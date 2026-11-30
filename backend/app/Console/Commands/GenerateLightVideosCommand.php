@@ -46,6 +46,7 @@ class GenerateLightVideosCommand extends Command implements Isolatable
             'missing_sources' => 0,
             'failed' => 0,
             'no_gain' => 0,
+            'skipped' => 0,
         ];
 
         $totals['already_done'] = FaceVideo::query()->whereNotNull('filename')->whereNotNull('light_filename')->count()
@@ -74,7 +75,7 @@ class GenerateLightVideosCommand extends Command implements Isolatable
         Log::info('videos:generate-light terminé', ['dry_run' => $dryRun, 'sync' => $sync, 'queue' => $queue] + $totals);
 
         $this->info(sprintf(
-            '%s : %d vidéo(s) mise(s) en file, %d traitée(s), %d déjà faite(s) ignorée(s), %d original(aux) absent(s), %d échec(s), %d sans gain (retentée(s) au prochain passage).',
+            '%s : %d vidéo(s) mise(s) en file, %d traitée(s), %d déjà faite(s) ignorée(s), %d original(aux) absent(s), %d échec(s), %d sans gain (retentée(s) au prochain passage), %d ignorée(s) car modifiée(s) entre-temps.',
             $dryRun ? 'Dry-run terminé' : 'Rattrapage terminé',
             $totals['queued'],
             $totals['processed'],
@@ -82,6 +83,7 @@ class GenerateLightVideosCommand extends Command implements Isolatable
             $totals['missing_sources'],
             $totals['failed'],
             $totals['no_gain'],
+            $totals['skipped'],
         ));
 
         // Seule l'exécution directe connaît l'issue des encodages ; une vidéo sans gain
@@ -95,7 +97,7 @@ class GenerateLightVideosCommand extends Command implements Isolatable
      * @param  Builder<TModel>  $query
      * @param  \Closure(TModel): string  $originalPath
      * @param  \Closure(TModel): GenerateLightVideo  $makeJob
-     * @param  array{queued: int, processed: int, already_done: int, missing_sources: int, failed: int, no_gain: int}  $totals
+     * @param  array{queued: int, processed: int, already_done: int, missing_sources: int, failed: int, no_gain: int, skipped: int}  $totals
      */
     private function processVideos(Builder $query, \Closure $originalPath, \Closure $makeJob, bool $dryRun, bool $sync, ?string $queue, array &$totals): void
     {
@@ -149,8 +151,8 @@ class GenerateLightVideosCommand extends Command implements Isolatable
                     GenerateLightVideo::OUTCOME_NO_GAIN => $totals['no_gain']++,
                     GenerateLightVideo::OUTCOME_MISSING_SOURCE => $totals['missing_sources']++,
                     GenerateLightVideo::OUTCOME_FAILED => $totals['failed']++,
-                    // Ligne supprimée, original remplacé ou version légère réclamée entre-temps.
-                    default => $totals['already_done']++,
+                    // Ligne supprimée, original remplacé ou version légère réclamée entre la sélection et l'encodage.
+                    default => $totals['skipped']++,
                 };
             }
         });

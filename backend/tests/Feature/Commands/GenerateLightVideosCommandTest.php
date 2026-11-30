@@ -10,6 +10,8 @@ use App\Models\FaceVideo;
 use App\Services\PresentationVideoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -138,7 +140,21 @@ class GenerateLightVideosCommandTest extends TestCase
             ->assertSuccessful();
 
         Queue::assertPushed(GenerateLightVideo::class, 1);
-        Queue::assertPushed(GenerateLightVideo::class, fn (GenerateLightVideo $job): bool => $job->queue === null);
+        Queue::assertPushed(GenerateLightVideo::class, fn (GenerateLightVideo $job): bool => $job->queue === 'default');
+    }
+
+    public function test_default_mode_uses_the_configured_media_queue_and_the_queue_option_wins(): void
+    {
+        Queue::fake();
+        config(['queue.media_queue' => 'encodage']);
+
+        $this->legacyPortfolioVideo($this->placeholder());
+
+        $this->artisan('videos:generate-light')->assertSuccessful();
+        Queue::assertPushedOn('encodage', GenerateLightVideo::class);
+
+        $this->artisan('videos:generate-light', ['--queue' => 'rattrapage'])->assertSuccessful();
+        Queue::assertPushedOn('rattrapage', GenerateLightVideo::class);
     }
 
     public function test_dry_run_writes_nothing_and_counts_what_would_be_processed(): void
@@ -209,6 +225,31 @@ class GenerateLightVideosCommandTest extends TestCase
 
         $this->assertNull($video->fresh()->light_filename);
         $this->assertSame(['videos/faces/acting/'.$video->filename], Storage::disk('public')->files('videos/faces/acting'));
+    }
+
+    public function test_sync_mode_counts_a_video_modified_in_the_meantime_apart_from_the_already_done(): void
+    {
+        $video = $this->legacyPortfolioVideo($this->placeholder());
+
+        // Original remplacé entre la sélection (chunk) et l'encodage (relecture du job).
+        $replaced = false;
+        FaceVideo::retrieved(function (FaceVideo $model) use (&$replaced): void {
+            if (! $replaced) {
+                $replaced = true;
+                DB::table('face_videos')->where('id', $model->id)->update(['filename' => 'replaced.mp4']);
+            }
+        });
+
+        Log::spy();
+
+        $this->artisan('videos:generate-light', ['--sync' => true])
+            ->expectsOutputToContain('0 traitée(s), 0 déjà faite(s) ignorée(s), 0 original(aux) absent(s), 0 échec(s), 0 sans gain (retentée(s) au prochain passage), 1 ignorée(s) car modifiée(s) entre-temps')
+            ->assertSuccessful();
+
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message, array $context = []): bool => $message === 'videos:generate-light terminé'
+            && ($context['skipped'] ?? null) === 1
+            && ($context['already_done'] ?? null) === 0)->once();
+        $this->assertNull($video->fresh()->light_filename);
     }
 
     public function test_sync_mode_reports_an_encoding_failure_and_exits_with_failure(): void

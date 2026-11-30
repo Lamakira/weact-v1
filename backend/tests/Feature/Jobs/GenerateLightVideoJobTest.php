@@ -215,6 +215,37 @@ class GenerateLightVideoJobTest extends TestCase
         $this->assertLightVersion($video, 720, 1280);
     }
 
+    public function test_small_but_heavy_original_gets_a_light_version_at_the_same_dimensions(): void
+    {
+        // 640x360 (petit côté < 720) encodée sans perte : lourde, donc un gain existe, mais jamais d'agrandissement.
+        $video = $this->storedVideo(function (string $path): void {
+            if (! $this->ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=duration=1:size=640x360:rate=15', '-c:v', 'libx264', '-crf', '0', $path])) {
+                $this->markTestSkipped('ffmpeg indisponible.');
+            }
+        });
+
+        GenerateLightVideo::dispatchSync(GenerateLightVideo::TYPE_FACE_VIDEO, $video->id, $video->filename);
+
+        $this->assertLightVersion($video, 640, 360);
+    }
+
+    public function test_job_is_pushed_on_the_configured_media_queue(): void
+    {
+        Queue::fake();
+        config(['queue.media_queue' => 'encodage']);
+
+        $video = FaceVideo::factory()->acting()->create(['filename' => 'original.mp4']);
+
+        dispatch(GenerateLightVideo::forFaceVideo($video));
+
+        Queue::assertPushedOn('encodage', GenerateLightVideo::class);
+    }
+
+    public function test_media_queue_defaults_to_the_default_queue(): void
+    {
+        $this->assertSame('default', config('queue.media_queue'));
+    }
+
     public function test_small_video_without_gain_gets_no_light_version_and_no_extra_file(): void
     {
         $video = $this->storedVideo(fn (string $path) => $this->tinyCompressedVideo($path));

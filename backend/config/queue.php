@@ -17,6 +17,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | File des jobs média lourds
+    |--------------------------------------------------------------------------
+    |
+    | File visée par GenerateLightVideo (encodage ffmpeg). Pointer MEDIA_QUEUE sur
+    | une file dédiée, servie par son propre worker, isole ces jobs sans changer de code.
+    |
+    */
+
+    'media_queue' => env('MEDIA_QUEUE', 'default'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Connections
     |--------------------------------------------------------------------------
     |

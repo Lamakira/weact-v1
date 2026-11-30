@@ -74,6 +74,8 @@ class GenerateLightVideo implements ShouldQueue
     ) {
         // Attendre le commit de la transaction englobante : le job relit la ligne par id.
         $this->afterCommit = true;
+        // File dédiée configurable (MEDIA_QUEUE) ; onQueue() après coup (commande de rattrapage) l'emporte.
+        $this->onQueue((string) config('queue.media_queue', 'default'));
     }
 
     public static function forFaceVideo(FaceVideo $video, ?int $encodeTimeoutSeconds = null): self
