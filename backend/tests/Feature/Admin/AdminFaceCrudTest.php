@@ -7,6 +7,7 @@ namespace Tests\Feature\Admin;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\FaceCategory;
+use App\Enums\FaceVideoType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Models\Admin;
@@ -16,6 +17,7 @@ use App\Models\EscrowTransaction;
 use App\Models\Experience;
 use App\Models\Face;
 use App\Models\FacePhoto;
+use App\Models\FaceVideo;
 use App\Models\FaceSubscription;
 use App\Models\Mission;
 use App\Models\MissionPayment;
@@ -25,6 +27,7 @@ use App\Models\User;
 use App\Services\FaceExclusivityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -664,6 +667,52 @@ class AdminFaceCrudTest extends TestCase
 
         $this->assertDatabaseMissing('faces', ['id' => $face->id]);
         $this->assertDatabaseMissing('users', ['id' => $user->id]);
+    }
+
+    public function test_delete_face_removes_all_video_files_from_disk(): void
+    {
+        Storage::fake('public');
+
+        $face = Face::factory()->create([
+            'presentation_video' => 'pres.mp4',
+            'presentation_video_light' => 'pres-light.mp4',
+            'presentation_video_thumbnail' => 'pres-thumb.jpg',
+        ]);
+        User::factory()->create([
+            'userable_type' => Face::class,
+            'userable_id' => $face->id,
+        ]);
+        FaceVideo::factory()->create([
+            'face_id' => $face->id, 'type' => FaceVideoType::Acting, 'position' => 1,
+            'filename' => 'act.mp4', 'light_filename' => 'act-light.mp4', 'thumbnail' => 'act-thumb.jpg',
+        ]);
+        FaceVideo::factory()->create([
+            'face_id' => $face->id, 'type' => FaceVideoType::Ugc, 'position' => 1,
+            'filename' => 'ugc.mp4', 'light_filename' => 'ugc-light.mp4', 'thumbnail' => 'ugc-thumb.jpg',
+        ]);
+
+        $paths = [
+            'videos/faces/acting/act.mp4',
+            'videos/faces/acting/act-light.mp4',
+            'videos/faces/acting/thumbnails/act-thumb.jpg',
+            'videos/faces/ugc/ugc.mp4',
+            'videos/faces/ugc/ugc-light.mp4',
+            'videos/faces/ugc/thumbnails/ugc-thumb.jpg',
+            'videos/faces/presentation/pres.mp4',
+            'videos/faces/presentation/pres-light.mp4',
+            'videos/faces/presentation/thumbnails/pres-thumb.jpg',
+        ];
+        foreach ($paths as $path) {
+            Storage::disk('public')->put($path, 'x');
+        }
+
+        $this->withToken($this->adminToken)
+            ->deleteJson("/api/v1/admin/faces/{$face->uuid}")
+            ->assertOk();
+
+        foreach ($paths as $path) {
+            Storage::disk('public')->assertMissing($path);
+        }
     }
 
     public function test_delete_blocked_by_active_candidatures(): void
