@@ -37,6 +37,7 @@ class PublicFaceResource extends JsonResource
             'nom' => $viewerIsProducer ? $this->nom : $this->lastNameInitial(),
             'display_name' => $viewerIsProducer ? $this->display_name : $this->publicDisplayName(),
             'ville' => $this->ville,
+            'pays' => $this->pays,
             'categories' => $this->categoriesWithLabels(),
             'is_available' => $this->is_available,
             'profile_photo_url' => $this->profile_photo_url,

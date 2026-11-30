@@ -129,7 +129,7 @@ const handleSubmit = () => {
       <FloatingSelect
         id="pays"
         v-model="form.pays"
-        label="Pays"
+        label="Pays de résidence"
         :icon="Globe"
         :options="countryOptions"
         data-testid="pays-input"
