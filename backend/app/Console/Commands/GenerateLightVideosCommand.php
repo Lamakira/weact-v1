@@ -21,7 +21,7 @@ class GenerateLightVideosCommand extends Command implements Isolatable
      */
     protected $signature = 'videos:generate-light
         {--dry-run : Compte ce qui serait traité sans rien écrire (ni fichier, ni ligne, ni job)}
-        {--queue= : File visée par les jobs (sans option : file par défaut)}
+        {--queue= : File visée par les jobs (sans option : la file MEDIA_QUEUE, par défaut la file par défaut)}
         {--sync : Encode directement, sans passer par la file}
         {--timeout=600 : Délai de l\'encodeur en secondes, avec --sync}';
 
