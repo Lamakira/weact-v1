@@ -260,6 +260,27 @@ describe('PresentationVideoUpload', () => {
     )
   })
 
+  it('avec vidéo : « Changer la vidéo » et « Supprimer » sont dans la rangée du bouton HD, sous la vidéo', () => {
+    const wrapper = mount(PresentationVideoUpload, {
+      props: {
+        videoInfo: { ...mockVideoInfo, presentation_video_hd_url: 'http://localhost/original.mp4' },
+      },
+    })
+
+    const row = wrapper.get('[data-testid="video-hd-toggle"]').element.parentElement as HTMLElement
+    expect(row.contains(wrapper.get('[data-testid="upload-button"]').element)).toBe(true)
+    expect(row.contains(wrapper.get('[data-testid="delete-button"]').element)).toBe(true)
+    const video = wrapper.get('[data-testid="video-player"]').element
+    expect(video.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('sans vidéo : « Ajouter une vidéo » reste hors du lecteur et sans rangée', () => {
+    const wrapper = mount(PresentationVideoUpload, { props: { videoInfo: null } })
+    const add = wrapper.get('[data-testid="upload-button"]')
+    expect(add.text()).toBe('Ajouter une vidéo')
+    expect(wrapper.find('[data-testid="delete-button"]').exists()).toBe(false)
+  })
+
   it('sans original, aucun bouton HD', () => {
     const wrapper = mount(PresentationVideoUpload, { props: { videoInfo: mockVideoInfo } })
     expect(wrapper.find('[data-testid="video-hd-toggle"]').exists()).toBe(false)
