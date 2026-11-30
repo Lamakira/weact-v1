@@ -17,9 +17,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $face_id
  * @property \App\Enums\FaceVideoType $type
  * @property string $filename
+ * @property string|null $light_filename
  * @property string|null $thumbnail
  * @property int $position
  * @property-read string|null $video_url
+ * @property-read string|null $video_hd_url
  * @property-read string|null $thumbnail_url
  * @property-read \App\Models\Face|null $face
  */
@@ -32,6 +34,7 @@ class FaceVideo extends Model
         'face_id',
         'type',
         'filename',
+        'light_filename',
         'thumbnail',
         'position',
     ];
@@ -42,6 +45,7 @@ class FaceVideo extends Model
 
     protected $appends = [
         'video_url',
+        'video_hd_url',
         'thumbnail_url',
     ];
 
@@ -50,11 +54,26 @@ class FaceVideo extends Model
         return $this->belongsTo(Face::class);
     }
 
+    /**
+     * URL servie par défaut : la version légère 720p si elle existe, sinon l'original.
+     */
     protected function videoUrl(): Attribute
     {
         return Attribute::make(
-            get: fn (): ?string => $this->filename
-                ? asset('storage/videos/faces/'.$this->type->value.'/'.$this->filename)
+            get: fn (): ?string => $this->light_filename
+                ? $this->storageUrl($this->light_filename)
+                : ($this->filename ? $this->storageUrl($this->filename) : null),
+        );
+    }
+
+    /**
+     * URL de l'original (« HD »), seulement quand une version légère existe.
+     */
+    protected function videoHdUrl(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): ?string => $this->light_filename && $this->filename
+                ? $this->storageUrl($this->filename)
                 : null,
         );
     }
@@ -66,5 +85,10 @@ class FaceVideo extends Model
                 ? asset('storage/videos/faces/'.$this->type->value.'/thumbnails/'.$this->thumbnail)
                 : null,
         );
+    }
+
+    private function storageUrl(string $filename): string
+    {
+        return asset('storage/videos/faces/'.$this->type->value.'/'.$filename);
     }
 }

@@ -212,6 +212,28 @@ class StripMediaMetadataCommandTest extends TestCase
         $this->assertFileExists($new, 'un temporaire récent peut appartenir à un run en cours');
     }
 
+    public function test_light_video_encoding_temp_files_are_treated_as_temporaries(): void
+    {
+        // Temporaire de GenerateLightVideo ({uuid}.encoding.{hex}.mp4), à moitié écrit :
+        // jamais scanné comme média, supprimé seulement s'il est périmé.
+        $dir = 'videos/faces/acting';
+        Storage::disk('public')->put($dir.'/a1b2.encoding.0f3c9e.mp4', 'partial');
+        Storage::disk('public')->put($dir.'/c3d4.encoding.7a1b2c.mp4', 'partial');
+        $old = Storage::disk('public')->path($dir.'/a1b2.encoding.0f3c9e.mp4');
+        $new = Storage::disk('public')->path($dir.'/c3d4.encoding.7a1b2c.mp4');
+        touch($old, time() - 7200);
+
+        $this->artisan('media:strip-metadata')->expectsOutputToContain('0 scanné(s)')->assertExitCode(0);
+        $this->assertFileExists($old);
+
+        $this->artisan('media:strip-metadata', ['--apply' => true])
+            ->expectsOutputToContain('1 temporaire(s) périmé(s) supprimé(s)')
+            ->assertExitCode(0);
+
+        $this->assertFileDoesNotExist($old);
+        $this->assertFileExists($new);
+    }
+
     public function test_failures_do_not_consume_limit_slots_and_are_listed(): void
     {
         $tiff = "II*\0".pack('V', 8).pack('v', 0).pack('V', 0);

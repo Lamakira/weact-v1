@@ -231,6 +231,7 @@ class FaceResource extends JsonResource
                     'id' => $video->uuid,
                     'type' => $video->type->value,
                     'video_url' => $video->video_url,
+                    'video_hd_url' => $video->video_hd_url,
                     'thumbnail_url' => $video->thumbnail_url,
                     'position' => $video->position,
                 ];
