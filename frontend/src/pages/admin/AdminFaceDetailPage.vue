@@ -639,7 +639,7 @@ function closeVideoModal(): void {
                 <dd class="text-sm font-medium text-gray-900">{{ face.ville || '—' }}</dd>
               </div>
               <div class="flex justify-between">
-                <dt class="text-sm text-gray-500">Pays</dt>
+                <dt class="text-sm text-gray-500">Pays de résidence</dt>
                 <dd class="text-sm font-medium text-gray-900">{{ face.pays || '—' }}</dd>
               </div>
             </dl>
@@ -668,7 +668,7 @@ function closeVideoModal(): void {
                 <p v-if="editErrors.ville" class="mt-1 text-xs text-red-600">{{ editErrors.ville[0] }}</p>
               </div>
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Pays</label>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Pays de résidence</label>
                 <select
                   v-model="editForm.pays"
                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
@@ -849,9 +849,33 @@ function closeVideoModal(): void {
           </h2>
           <dl class="space-y-3">
             <div class="flex justify-between">
-              <dt class="text-sm text-gray-500">Taille</dt>
+              <dt class="text-sm text-gray-500">Stature</dt>
               <dd class="text-sm font-medium text-gray-900">
                 {{ face.taille ? `${face.taille} cm` : 'Non renseigné' }}
+              </dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-sm text-gray-500">T-shirt</dt>
+              <dd class="text-sm font-medium text-gray-900" data-testid="face-taille-tshirt">
+                {{ face.taille_tshirt || 'Non renseignée' }}
+              </dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-sm text-gray-500">Veste</dt>
+              <dd class="text-sm font-medium text-gray-900" data-testid="face-taille-veste">
+                {{ face.taille_veste || 'Non renseignée' }}
+              </dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-sm text-gray-500">Pantalon (taille EU)</dt>
+              <dd class="text-sm font-medium text-gray-900" data-testid="face-taille-pantalon">
+                {{ face.taille_pantalon || 'Non renseignée' }}
+              </dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-sm text-gray-500">Pointure (EU)</dt>
+              <dd class="text-sm font-medium text-gray-900" data-testid="face-pointure">
+                {{ face.pointure || 'Non renseignée' }}
               </dd>
             </div>
             <div class="flex justify-between">

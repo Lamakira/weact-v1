@@ -21,8 +21,10 @@ class PhysicalCharacteristicsService
             $updateData['taille'] = $data['taille'];
         }
 
-        if (array_key_exists('poids', $data)) {
-            $updateData['poids'] = $data['poids'];
+        foreach (['poids', 'taille_tshirt', 'taille_veste', 'taille_pantalon', 'pointure'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $updateData[$field] = $data[$field];
+            }
         }
 
         if (! empty($updateData)) {

@@ -29,6 +29,7 @@ const mockFace: PublicFace = {
   prenom: 'Adjoua',
   nom: 'Dossou',
   ville: 'Cotonou',
+  pays: 'Bénin',
   categories: [{ value: 'acteur', label: 'Acteur' }],
   is_available: true,
   profile_photo_thumbnail_url: 'https://example.com/photo.jpg',
@@ -294,6 +295,52 @@ describe('FaceCard', () => {
     it('affiche le prénom seul sans nom', () => {
       const wrapper = mountCard({ nom: null })
       expect(wrapper.find('[data-testid="face-card-name"]').text()).toBe('Adjoua')
+    })
+  })
+
+  describe('Localisation et pays de résidence', () => {
+    it('ne montre que la ville pour une Face du Bénin', () => {
+      const wrapper = mountCard({ ville: 'Cotonou', pays: 'Bénin' })
+
+      expect(wrapper.get('[data-testid="face-card-location"]').text()).toBe('Cotonou')
+      expect(wrapper.find('[data-testid="face-card-country"]').exists()).toBe(false)
+    })
+
+    it('montre la ville puis le pays hors du Bénin', () => {
+      const wrapper = mountCard({ ville: 'Lomé', pays: 'Togo' })
+
+      expect(wrapper.get('[data-testid="face-card-location"]').text()).toBe('Lomé\u00A0·\u00A0Togo')
+    })
+
+    it('montre le pays seul quand la ville est vide', () => {
+      const wrapper = mountCard({ ville: null, pays: 'France' })
+
+      const location = wrapper.get('[data-testid="face-card-location"]')
+      expect(location.text()).toBe('France')
+      expect(wrapper.find('[data-testid="face-card-city"]').exists()).toBe(false)
+    })
+
+    it('ne change rien quand le pays est vide', () => {
+      const wrapper = mountCard({ ville: 'Cotonou', pays: null })
+
+      expect(wrapper.get('[data-testid="face-card-location"]').text()).toBe('Cotonou')
+    })
+
+    it('ne montre aucune ligne sans ville ni pays étranger', () => {
+      const wrapper = mountCard({ ville: null, pays: 'Bénin' })
+
+      expect(wrapper.find('[data-testid="face-card-location"]').exists()).toBe(false)
+    })
+
+    it('coupe la ville, jamais le pays', () => {
+      const wrapper = mountCard({ ville: 'Yamoussoukro-Centre', pays: "Côte d'Ivoire" })
+
+      expect(wrapper.get('[data-testid="face-card-city"]').classes()).toEqual(
+        expect.arrayContaining(['min-w-0', 'truncate']),
+      )
+      const country = wrapper.get('[data-testid="face-card-country"]')
+      expect(country.classes()).toContain('shrink-0')
+      expect(country.classes()).not.toContain('truncate')
     })
   })
 })

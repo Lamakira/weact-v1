@@ -1091,4 +1091,26 @@ class AdminFaceCrudTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('data.subscription_tier', 'elite');
     }
+
+    public function test_admin_update_ignores_the_clothing_sizes(): void
+    {
+        $face = Face::factory()->create(['nom' => 'Avant']);
+
+        $this->withToken($this->adminToken)
+            ->putJson("/api/v1/admin/faces/{$face->uuid}", [
+                'nom' => 'Après',
+                'taille_tshirt' => 'XL',
+                'taille_veste' => 'XL',
+                'taille_pantalon' => 40,
+                'pointure' => 42,
+            ])
+            ->assertOk();
+
+        $fresh = $face->fresh();
+        $this->assertSame('Après', $fresh->nom);
+        $this->assertNull($fresh->taille_tshirt);
+        $this->assertNull($fresh->taille_veste);
+        $this->assertNull($fresh->taille_pantalon);
+        $this->assertNull($fresh->pointure);
+    }
 }

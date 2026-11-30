@@ -158,4 +158,67 @@ describe('CandidateResumeSummary', () => {
     })
     expect(withTarifs.get('[data-testid="resume-bio-section"]').classes()).not.toContain('sm:col-span-2')
   })
+
+  it('nomme la stature et le pays de résidence', () => {
+    const wrapper = mountComponent()
+
+    expect(wrapper.get('[data-testid="resume-taille"]').text()).toContain('Stature')
+    expect(wrapper.get('[data-testid="resume-taille"]').text()).not.toContain('Taille')
+    expect(wrapper.get('[data-testid="resume-pays"]').text()).toContain('Pays de résidence')
+  })
+
+  it('affiche les tailles renseignées sur une ligne Vêtements pleine largeur', () => {
+    const wrapper = mountComponent(
+      createCandidate({
+        taille_tshirt: 'M',
+        taille_veste: 'L',
+        taille_pantalon: 40,
+        pointure: 42,
+      }),
+    )
+
+    const row = wrapper.get('[data-testid="resume-vetements"]')
+    expect(row.text()).toContain('Vêtements')
+    expect(row.text()).toContain('T-shirt M · Veste L · Pantalon 40 · Pointure 42')
+    expect(row.classes()).toContain('sm:col-span-2')
+  })
+
+  it('ne liste que les tailles renseignées', () => {
+    const wrapper = mountComponent(createCandidate({ taille_tshirt: 'M', pointure: 42 }))
+
+    const text = wrapper.get('[data-testid="resume-vetements"]').text()
+    expect(text).toContain('T-shirt M · Pointure 42')
+    expect(text).not.toContain('Veste')
+    expect(text).not.toContain('Pantalon')
+  })
+
+  it('cache la ligne Vêtements sans aucune taille, ou pour le profil invité', () => {
+    expect(mountComponent().find('[data-testid="resume-vetements"]').exists()).toBe(false)
+    expect(
+      mountComponent(
+        createCandidate({ taille_tshirt: null, taille_veste: null, taille_pantalon: null, pointure: null }),
+      ).find('[data-testid="resume-vetements"]').exists(),
+    ).toBe(false)
+  })
+
+  it('compte le dernier champ impair hors ligne Vêtements, sans case vide', () => {
+    const sizes = { taille_tshirt: 'M' }
+
+    // 7 champs en colonnes : Talents (le dernier) prend la largeur, Vêtements aussi.
+    const odd = mountComponent(createCandidate(sizes))
+    expect(odd.get('[data-testid="resume-talents"]').classes()).toContain('sm:col-span-2')
+    expect(odd.get('[data-testid="resume-vetements"]').classes()).toContain('sm:col-span-2')
+
+    // 6 champs en colonnes (sans âge) : Talents reste en colonne, Vêtements en pleine largeur.
+    const even = mountComponent(createCandidate({ ...sizes, age: null }))
+    expect(even.get('[data-testid="resume-talents"]').classes()).not.toContain('sm:col-span-2')
+    expect(even.get('[data-testid="resume-vetements"]').classes()).toContain('sm:col-span-2')
+  })
+
+  it('élargit la colonne des libellés pour « Pays de résidence »', () => {
+    const wrapper = mountComponent()
+
+    const label = wrapper.get('[data-testid="resume-pays"] span.font-medium')
+    expect(label.classes()).toContain('w-32')
+  })
 })

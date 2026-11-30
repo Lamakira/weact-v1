@@ -12,6 +12,7 @@ import type {
   VideoUploadProgress,
   BioLocationResponse,
   PhysicalCharacteristicsResponse,
+  PhysicalCharacteristicsPayload,
   CategoryNicheResponse,
   CategoryOption,
   NicheOption,
@@ -272,10 +273,7 @@ export const faceApi = {
    * Update physical characteristics
    * @param data The physical characteristics data to update
    */
-  async updatePhysicalCharacteristics(data: {
-    taille?: number | null
-    poids?: number | null
-  }): Promise<PhysicalCharacteristicsResponse> {
+  async updatePhysicalCharacteristics(data: Partial<PhysicalCharacteristicsPayload>): Promise<PhysicalCharacteristicsResponse> {
     await getCsrfCookie()
     const response = await apiClient.put<PhysicalCharacteristicsResponse>(
       '/face/physical-characteristics',

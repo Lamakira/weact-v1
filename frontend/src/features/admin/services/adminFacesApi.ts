@@ -54,6 +54,10 @@ export interface AdminFaceData {
   videos?: FaceVideoView[]
   taille: number | null
   poids: number | null
+  taille_tshirt: string | null
+  taille_veste: string | null
+  taille_pantalon: number | null
+  pointure: number | null
   tarif_horaire: number | null
   tarif_journalier: number | null
   formatted_tarif_horaire: string | null

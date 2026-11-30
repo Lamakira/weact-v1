@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Requests\Face;
 
 use App\Models\Face;
+use App\Support\ClothingSizes;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdatePhysicalCharacteristicsRequest extends FormRequest
 {
@@ -51,6 +53,10 @@ class UpdatePhysicalCharacteristicsRequest extends FormRequest
                 'min:20',
                 'max:500',
             ],
+            'taille_tshirt' => ['nullable', 'string', Rule::in(ClothingSizes::TOPS)],
+            'taille_veste' => ['nullable', 'string', Rule::in(ClothingSizes::TOPS)],
+            'taille_pantalon' => ['nullable', 'integer', Rule::in(ClothingSizes::pants())],
+            'pointure' => ['nullable', 'integer', Rule::in(ClothingSizes::shoes())],
         ];
     }
 
@@ -62,12 +68,20 @@ class UpdatePhysicalCharacteristicsRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'taille.integer' => 'La taille doit être un nombre entier',
-            'taille.min' => 'La taille doit être entre 50 et 300 cm',
-            'taille.max' => 'La taille doit être entre 50 et 300 cm',
+            'taille.integer' => 'La stature doit être un nombre entier',
+            'taille.min' => 'La stature doit être entre 50 et 300 cm',
+            'taille.max' => 'La stature doit être entre 50 et 300 cm',
             'poids.integer' => 'Le poids doit être un nombre entier',
             'poids.min' => 'Le poids doit être entre 20 et 500 kg',
             'poids.max' => 'Le poids doit être entre 20 et 500 kg',
+            'taille_tshirt.in' => 'Choisissez une taille de T-shirt dans la liste.',
+            'taille_tshirt.string' => 'Choisissez une taille de T-shirt dans la liste.',
+            'taille_veste.in' => 'Choisissez une taille de veste dans la liste.',
+            'taille_veste.string' => 'Choisissez une taille de veste dans la liste.',
+            'taille_pantalon.in' => 'Choisissez une taille de pantalon dans la liste.',
+            'taille_pantalon.integer' => 'Choisissez une taille de pantalon dans la liste.',
+            'pointure.in' => 'Choisissez une pointure dans la liste.',
+            'pointure.integer' => 'Choisissez une pointure dans la liste.',
         ];
     }
 }
