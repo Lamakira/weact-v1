@@ -75,6 +75,7 @@ export interface PublicFaceProfile extends PublicFace {
   pays: string | null
   formatted_location: string | null
   presentation_video_url: string | null
+  presentation_video_hd_url?: string | null
   presentation_video_thumbnail_url: string | null
   videos?: FaceVideoView[]
   has_album_photos: boolean

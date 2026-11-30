@@ -41,6 +41,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property bool $show_age
  * @property bool $is_exclusive
  * @property string|null $presentation_video
+ * @property string|null $presentation_video_light
  * @property \App\Enums\FaceGender|null $sexe
  * @property \Carbon\CarbonInterface|null $date_naissance
  * @property bool $is_available
@@ -53,6 +54,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property-read string|null $grid_url
  * @property-read string|null $large_url
  * @property-read string|null $presentation_video_url
+ * @property-read string|null $presentation_video_hd_url
  * @property-read string|null $presentation_video_thumbnail_url
  * @property-read string|null $formatted_location
  * @property-read string|null $formatted_tarif_horaire
@@ -94,6 +96,7 @@ class Face extends Model
         'profile_photo_grid',
         'profile_photo_large',
         'presentation_video',
+        'presentation_video_light',
         'presentation_video_thumbnail',
         'bio',
         'ville',
@@ -142,6 +145,7 @@ class Face extends Model
         'large_url',
         'display_name',
         'presentation_video_url',
+        'presentation_video_hd_url',
         'presentation_video_thumbnail_url',
         'formatted_location',
         'formatted_tarif_horaire',
@@ -372,12 +376,26 @@ class Face extends Model
     }
 
     /**
-     * Get the full URL for the presentation video.
+     * URL servie par défaut : la version légère 720p si elle existe, sinon l'original.
      */
     protected function presentationVideoUrl(): Attribute
     {
         return Attribute::make(
-            get: fn (): ?string => $this->presentation_video
+            get: fn (): ?string => $this->presentation_video_light
+                ? asset('storage/videos/faces/presentation/'.$this->presentation_video_light)
+                : ($this->presentation_video
+                    ? asset('storage/videos/faces/presentation/'.$this->presentation_video)
+                    : null),
+        );
+    }
+
+    /**
+     * URL de l'original (« HD »), seulement quand une version légère existe.
+     */
+    protected function presentationVideoHdUrl(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): ?string => $this->presentation_video_light && $this->presentation_video
                 ? asset('storage/videos/faces/presentation/'.$this->presentation_video)
                 : null,
         );

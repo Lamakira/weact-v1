@@ -76,6 +76,9 @@ class FaceResource extends JsonResource
             'presentation_video_url' => ($isPrivileged || $capabilities->maxPresentationVideos >= 1)
                 ? $this->presentation_video_url
                 : null,
+            'presentation_video_hd_url' => ($isPrivileged || $capabilities->maxPresentationVideos >= 1)
+                ? $this->presentation_video_hd_url
+                : null,
             'presentation_video_thumbnail_url' => ($isPrivileged || $capabilities->maxPresentationVideos >= 1)
                 ? $this->presentation_video_thumbnail_url
                 : null,

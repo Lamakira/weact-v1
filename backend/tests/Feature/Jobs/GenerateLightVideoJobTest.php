@@ -226,6 +226,25 @@ class GenerateLightVideoJobTest extends TestCase
         $this->assertSame(asset('storage/'.self::DIR.'/'.$video->filename), $video->video_url);
     }
 
+    public function test_light_file_takes_the_mode_of_the_original_whatever_the_worker_umask(): void
+    {
+        $video = $this->storedVideo(fn (string $path) => $this->heavyVideo($path, 1280, 960));
+        $original = Storage::disk('public')->path(self::DIR.'/'.$video->filename);
+        chmod($original, 0644);
+
+        // Worker au umask restrictif : ffmpeg écrirait la sortie en 0600, illisible par nginx.
+        $previous = umask(0077);
+        try {
+            GenerateLightVideo::dispatchSync(GenerateLightVideo::TYPE_FACE_VIDEO, $video->id, $video->filename);
+        } finally {
+            umask($previous);
+        }
+
+        $light = Storage::disk('public')->path(self::DIR.'/'.$video->refresh()->light_filename);
+        clearstatcache();
+        $this->assertSame(0644, fileperms($light) & 0777);
+    }
+
     public function test_encoder_failure_keeps_the_original_served_logs_and_never_throws(): void
     {
         Log::spy();

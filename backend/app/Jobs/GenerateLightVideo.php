@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Models\Face;
 use App\Models\FaceVideo;
+use App\Services\PresentationVideoService;
 use App\Support\LightVideoEncoder;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
@@ -47,6 +49,8 @@ class GenerateLightVideo implements ShouldQueue
 
     public const TYPE_FACE_VIDEO = 'face_video';
 
+    public const TYPE_PRESENTATION = 'presentation';
+
     public function __construct(
         public readonly string $targetType,
         public readonly int $targetId,
@@ -59,6 +63,11 @@ class GenerateLightVideo implements ShouldQueue
     public static function forFaceVideo(FaceVideo $video): self
     {
         return new self(self::TYPE_FACE_VIDEO, (int) $video->getKey(), $video->filename);
+    }
+
+    public static function forPresentation(Face $face): self
+    {
+        return new self(self::TYPE_PRESENTATION, (int) $face->getKey(), (string) $face->presentation_video);
     }
 
     public function handle(): void
@@ -130,6 +139,13 @@ class GenerateLightVideo implements ShouldQueue
             return;
         }
 
+        // Mode de l'original (comme VideoMetadataStripper) : l'umask du worker pourrait
+        // sinon rendre la version légère illisible par nginx.
+        $perms = @fileperms($source);
+        if ($perms !== false) {
+            @chmod($final, $perms & 0777);
+        }
+
         try {
             $claimed = DB::transaction(function () use ($model, $layout, $lightFilename): bool {
                 $model->newQuery()->whereKey($this->targetId)->lockForUpdate()->first();
@@ -154,10 +170,11 @@ class GenerateLightVideo implements ShouldQueue
         }
     }
 
-    private function resolveTarget(): ?FaceVideo
+    private function resolveTarget(): FaceVideo|Face|null
     {
         return match ($this->targetType) {
             self::TYPE_FACE_VIDEO => FaceVideo::find($this->targetId),
+            self::TYPE_PRESENTATION => Face::find($this->targetId),
             default => null,
         };
     }
@@ -168,8 +185,16 @@ class GenerateLightVideo implements ShouldQueue
      *
      * @return array{original_column: string, light_column: string, dir: string}
      */
-    private static function layoutFor(FaceVideo $model): array
+    private static function layoutFor(FaceVideo|Face $model): array
     {
+        if ($model instanceof Face) {
+            return [
+                'original_column' => 'presentation_video',
+                'light_column' => 'presentation_video_light',
+                'dir' => PresentationVideoService::STORAGE_PATH,
+            ];
+        }
+
         return [
             'original_column' => 'filename',
             'light_column' => 'light_filename',

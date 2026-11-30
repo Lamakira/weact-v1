@@ -67,6 +67,7 @@ export interface AlbumPhotoResult {
 // Presentation video info from API
 export interface PresentationVideoInfo {
   presentation_video_url: string | null
+  presentation_video_hd_url?: string | null
   presentation_video_thumbnail_url: string | null
 }
 

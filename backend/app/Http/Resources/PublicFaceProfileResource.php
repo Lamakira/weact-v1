@@ -72,6 +72,7 @@ class PublicFaceProfileResource extends JsonResource
             'profile_photo_grid_url' => $this->grid_url,
             'profile_photo_large_url' => $this->large_url,
             'presentation_video_url' => $presentationVisible ? $this->presentation_video_url : null,
+            'presentation_video_hd_url' => $presentationVisible ? $this->presentation_video_hd_url : null,
             'presentation_video_thumbnail_url' => $presentationVisible ? $this->presentation_video_thumbnail_url : null,
             'average_rating' => $this->average_rating,
             'ratings_count' => $this->ratings_count,
