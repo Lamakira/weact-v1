@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\FaceVideoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -268,12 +269,29 @@ class FaceVideoTest extends TestCase
     {
         ['user' => $user] = $this->makeFace('pro');
 
+        Queue::fake();
+
         $response = $this->actingAs($user)->postJson('/api/v1/face/videos', [
             'type' => 'acting',
-            'video' => UploadedFile::fake()->create('big.mp4', 51 * 1024, 'video/mp4'),
+            'video' => UploadedFile::fake()->create('big.mp4', 100 * 1024 + 1, 'video/mp4'),
         ]);
 
         $response->assertUnprocessable()->assertJsonValidationErrors(['video']);
+        $this->assertStringContainsString('100 Mo', $response->json('errors.video.0'));
+    }
+
+    public function test_upload_accepts_video_just_under_100_mb(): void
+    {
+        ['user' => $user] = $this->makeFace('pro');
+        Queue::fake();
+        $this->mockVideoService(60.0);
+
+        $response = $this->actingAs($user)->postJson('/api/v1/face/videos', [
+            'type' => 'acting',
+            'video' => UploadedFile::fake()->create('big.mp4', 100 * 1024 - 1, 'video/mp4'),
+        ]);
+
+        $response->assertCreated();
     }
 
     public function test_upload_rejects_video_longer_than_2_minutes(): void

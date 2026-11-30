@@ -7,7 +7,7 @@ import { createSharedCachedResource } from '@/lib/createSharedCachedResource'
 // Allowed video file types
 const ALLOWED_TYPES = ['video/mp4', 'video/quicktime', 'video/x-msvideo', 'video/avi']
 const ALLOWED_EXTENSIONS = ['.mp4', '.mov', '.avi']
-const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50MB
+const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100 Mo
 const MAX_DURATION_SECONDS = 120 // 2 minutes
 const PRESENTATION_VIDEO_CACHE_TTL_MS = 5 * 60 * 1000
 
@@ -81,7 +81,7 @@ export function usePresentationVideo(): UsePresentationVideoReturn {
     if (file.size > MAX_FILE_SIZE) {
       return {
         valid: false,
-        error: 'Vidéo trop volumineuse (max 50MB)',
+        error: 'Vidéo trop volumineuse (max 100 Mo).',
       }
     }
 

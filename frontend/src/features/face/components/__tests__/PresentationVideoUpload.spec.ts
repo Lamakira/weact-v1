@@ -239,7 +239,7 @@ describe('PresentationVideoUpload', () => {
     })
 
     expect(wrapper.text()).toContain('MP4, MOV ou AVI')
-    expect(wrapper.text()).toContain('50MB')
+    expect(wrapper.text()).toContain('100 Mo')
     expect(wrapper.text()).toContain('2 minutes')
   })
 

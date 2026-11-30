@@ -52,7 +52,7 @@ const videoUgc1: FaceVideo = {
 }
 
 function makeValidFile(name = 'video.mp4', type = 'video/mp4', size = 1024): File {
-  const file = new File(['x'.repeat(size)], name, { type })
+  const file = new File(['x'.repeat(Math.min(size, 1024))], name, { type })
   Object.defineProperty(file, 'size', { value: size, writable: false })
   return file
 }
@@ -184,15 +184,23 @@ describe('useFaceVideos', () => {
       expect(faceApi.uploadFaceVideo).not.toHaveBeenCalled()
     })
 
-    it('rejects an oversized file (>50MB) without calling the API', async () => {
+    it('rejects an oversized file (>100 Mo) without calling the API', async () => {
       const { uploadVideo, error } = useFaceVideos()
-      const tooLargeFile = makeValidFile('big.mp4', 'video/mp4', 51 * 1024 * 1024)
+      const tooLargeFile = makeValidFile('big.mp4', 'video/mp4', 100 * 1024 * 1024 + 1)
       const result = await uploadVideo('acting', tooLargeFile)
 
       expect(result.success).toBe(false)
-      expect(result.message).toContain('trop volumineuse')
-      expect(error.value).toContain('trop volumineuse')
+      expect(result.message).toBe('Vidéo trop volumineuse (max 100 Mo).')
+      expect(error.value).toBe('Vidéo trop volumineuse (max 100 Mo).')
       expect(faceApi.uploadFaceVideo).not.toHaveBeenCalled()
+    })
+
+    it('accepts a file just under 100 Mo', async () => {
+      vi.mocked(faceApi.uploadFaceVideo).mockResolvedValue({ data: videoActing1, message: 'ok' })
+      const { uploadVideo } = useFaceVideos()
+      const result = await uploadVideo('acting', makeValidFile('ok.mp4', 'video/mp4', 100 * 1024 * 1024))
+
+      expect(result.success).toBe(true)
     })
 
     it('surfaces a server 422 (VIDEO_QUOTA_REACHED) error', async () => {
@@ -271,7 +279,7 @@ describe('useFaceVideos', () => {
     it('rejects unsupported extensions and oversized files', () => {
       const { validateFile } = useFaceVideos()
       expect(validateFile(makeValidFile('img.png', 'image/png')).valid).toBe(false)
-      const big = makeValidFile('big.mp4', 'video/mp4', 51 * 1024 * 1024)
+      const big = makeValidFile('big.mp4', 'video/mp4', 100 * 1024 * 1024 + 1)
       expect(validateFile(big).valid).toBe(false)
       expect(validateFile(makeValidFile()).valid).toBe(true)
     })
