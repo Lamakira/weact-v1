@@ -75,10 +75,13 @@ class GenerateLightVideosCommand extends Command implements Isolatable
         Log::info('videos:generate-light terminé', ['dry_run' => $dryRun, 'sync' => $sync, 'queue' => $queue] + $totals);
 
         $this->info(sprintf(
-            '%s : %d vidéo(s) mise(s) en file, %d traitée(s), %d déjà faite(s) ignorée(s), %d original(aux) absent(s), %d échec(s), %d sans gain (retentée(s) au prochain passage), %d ignorée(s) car modifiée(s) entre-temps.',
+            // En simulation, rien n'est mis en file ni traité : on dit ce qui le serait.
+            '%s : %d vidéo(s) %s, %d %s, %d déjà faite(s) ignorée(s), %d original(aux) absent(s), %d échec(s), %d sans gain (retentée(s) au prochain passage), %d ignorée(s) car modifiée(s) entre-temps.',
             $dryRun ? 'Dry-run terminé' : 'Rattrapage terminé',
             $totals['queued'],
+            $dryRun ? 'à mettre en file' : 'mise(s) en file',
             $totals['processed'],
+            $dryRun ? 'à traiter' : 'traitée(s)',
             $totals['already_done'],
             $totals['missing_sources'],
             $totals['failed'],

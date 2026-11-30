@@ -167,11 +167,11 @@ class GenerateLightVideosCommandTest extends TestCase
         $before = Storage::disk('public')->allFiles();
 
         $this->artisan('videos:generate-light', ['--dry-run' => true])
-            ->expectsOutputToContain('Dry-run terminé : 2 vidéo(s) mise(s) en file, 0 traitée(s), 0 déjà faite(s) ignorée(s), 1 original(aux) absent(s), 0 échec(s), 0 sans gain')
+            ->expectsOutputToContain('Dry-run terminé : 2 vidéo(s) à mettre en file, 0 à traiter, 0 déjà faite(s) ignorée(s), 1 original(aux) absent(s), 0 échec(s), 0 sans gain')
             ->assertSuccessful();
 
         $this->artisan('videos:generate-light', ['--dry-run' => true, '--sync' => true])
-            ->expectsOutputToContain('Dry-run terminé : 0 vidéo(s) mise(s) en file, 2 traitée(s), 0 déjà faite(s) ignorée(s), 1 original(aux) absent(s), 0 échec(s), 0 sans gain')
+            ->expectsOutputToContain('Dry-run terminé : 0 vidéo(s) à mettre en file, 2 à traiter, 0 déjà faite(s) ignorée(s), 1 original(aux) absent(s), 0 échec(s), 0 sans gain')
             ->assertSuccessful();
 
         Queue::assertNothingPushed();
