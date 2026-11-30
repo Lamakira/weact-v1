@@ -145,6 +145,54 @@ class LightVideoUrlsTest extends TestCase
         );
     }
 
+    /**
+     * Face Pro dont l'unique vidéo acting (visible par le palier) n'a pas de version légère.
+     */
+    private function makeFaceWithVisibleVideoWithoutLightVersion(): Face
+    {
+        $face = Face::factory()->create();
+        User::factory()->create([
+            'userable_type' => Face::class,
+            'userable_id' => $face->id,
+        ]);
+        FaceSubscription::factory()->pro()->active()->create(['face_id' => $face->id]);
+        FaceVideo::factory()->create([
+            'face_id' => $face->id, 'type' => FaceVideoType::Acting, 'position' => 1,
+            'filename' => self::ACTING_ORIGINAL, 'light_filename' => null,
+        ]);
+
+        return $face;
+    }
+
+    private function assertOriginalServedWithoutHdUrl(TestResponse $response): void
+    {
+        $response->assertOk()->assertJsonCount(1, 'data.videos');
+        $this->assertSame($this->url('acting', self::ACTING_ORIGINAL), $response->json('data.videos.0.video_url'));
+        $this->assertArrayHasKey('video_hd_url', $response->json('data.videos.0'));
+        $this->assertNull($response->json('data.videos.0.video_hd_url'));
+    }
+
+    public function test_public_profile_serves_the_original_without_hd_url_when_there_is_no_light_version(): void
+    {
+        $face = $this->makeFaceWithVisibleVideoWithoutLightVersion();
+
+        $this->assertOriginalServedWithoutHdUrl($this->getJson("/api/v1/public/faces/{$face->username}"));
+    }
+
+    public function test_producer_candidate_profile_serves_the_original_without_hd_url_when_there_is_no_light_version(): void
+    {
+        $face = $this->makeFaceWithVisibleVideoWithoutLightVersion();
+        $producer = Producer::factory()->create();
+        $producerUser = User::factory()->create([
+            'userable_type' => Producer::class,
+            'userable_id' => $producer->id,
+        ]);
+
+        $this->assertOriginalServedWithoutHdUrl(
+            $this->actingAs($producerUser)->getJson("/api/v1/producer/candidates/{$face->uuid}"),
+        );
+    }
+
     public function test_admin_face_detail_serves_light_url_and_hd_url_for_every_video(): void
     {
         ['face' => $face] = $this->makeProFace();
