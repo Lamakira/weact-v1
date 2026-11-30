@@ -617,9 +617,43 @@ class CreateUgcBookingTest extends TestCase
             ->postJson('/api/v1/bookings', array_merge($this->getValidUgcHybridData(), ['montant_remuneration' => 4999]))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('montant_remuneration')
-            ->assertJsonPath('errors.montant_remuneration.0', "Le montant minimum pour cette Face est de 5\u{202F}000 FCFA.");
+            ->assertJsonPath('errors.montant_remuneration.0', "Le montant minimum pour cette Face est de 5\u{202F}000\u{00A0}F\u{00A0}CFA.");
 
         $this->assertDatabaseCount('bookings', 0);
+    }
+
+    public function test_paid_only_preference_is_not_revealed_for_face_without_ugc_access(): void
+    {
+        FaceSubscription::query()->where('face_id', $this->face->id)->delete();
+        $this->face->update(['ugc_paid_only' => true]);
+
+        $response = $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', $this->getValidUgcProductData())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('type_contenu');
+
+        $this->assertArrayNotHasKey('type_compensation', $response->json('errors'));
+        $this->assertArrayNotHasKey('montant_remuneration', $response->json('errors'));
+        $this->assertDatabaseCount('bookings', 0);
+    }
+
+    public function test_paid_only_preference_is_not_revealed_for_suspended_pro_face(): void
+    {
+        UgcSuspension::create([
+            'face_id' => $this->face->id,
+            'reason' => UgcSuspensionReason::AvisDeadlineMissed,
+            'appeal_status' => UgcSuspensionAppealStatus::None,
+            'suspended_at' => now(),
+        ]);
+        $this->face->update(['ugc_paid_only' => true]);
+
+        $response = $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', array_merge($this->getValidUgcHybridData(), ['montant_remuneration' => 1000]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('type_contenu');
+
+        $this->assertArrayNotHasKey('type_compensation', $response->json('errors'));
+        $this->assertArrayNotHasKey('montant_remuneration', $response->json('errors'));
     }
 
     public function test_paid_only_face_accepts_hybrid_at_minimum(): void

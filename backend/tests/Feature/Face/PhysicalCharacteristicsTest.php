@@ -31,6 +31,24 @@ class PhysicalCharacteristicsTest extends TestCase
         ]);
     }
 
+    public function test_face_receives_clothing_sizes_on_its_own_profile(): void
+    {
+        $this->face->update([
+            'taille_tshirt' => 'M',
+            'taille_veste' => 'L',
+            'taille_pantalon' => 40,
+            'pointure' => 42,
+        ]);
+
+        $this->actingAs($this->faceUser)
+            ->getJson('/api/v1/face/profile')
+            ->assertOk()
+            ->assertJsonPath('data.taille_tshirt', 'M')
+            ->assertJsonPath('data.taille_veste', 'L')
+            ->assertJsonPath('data.taille_pantalon', 40)
+            ->assertJsonPath('data.pointure', 42);
+    }
+
     public function test_can_get_physical_characteristics(): void
     {
         $this->face->update([
@@ -388,12 +406,12 @@ class PhysicalCharacteristicsTest extends TestCase
     public function test_rejects_clothing_values_outside_the_lists_with_a_clear_message(): void
     {
         $cases = [
-            ['taille_tshirt', '4XL', 'Choisissez une taille de T-shirt dans la liste.'],
-            ['taille_veste', '4XL', 'Choisissez une taille de veste dans la liste.'],
-            ['taille_pantalon', 35, 'Choisissez une taille de pantalon dans la liste.'],
-            ['taille_pantalon', 58, 'Choisissez une taille de pantalon dans la liste.'],
-            ['pointure', 49, 'Choisissez une pointure dans la liste.'],
-            ['pointure', 34, 'Choisissez une pointure dans la liste.'],
+            ['taille_tshirt', '4XL', 'Choisissez une taille de T-shirt dans la liste'],
+            ['taille_veste', '4XL', 'Choisissez une taille de veste dans la liste'],
+            ['taille_pantalon', 35, 'Choisissez une taille de pantalon dans la liste'],
+            ['taille_pantalon', 58, 'Choisissez une taille de pantalon dans la liste'],
+            ['pointure', 49, 'Choisissez une pointure dans la liste'],
+            ['pointure', 34, 'Choisissez une pointure dans la liste'],
         ];
 
         foreach ($cases as [$field, $value, $message]) {

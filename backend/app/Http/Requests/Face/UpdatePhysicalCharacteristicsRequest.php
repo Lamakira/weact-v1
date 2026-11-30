@@ -74,14 +74,14 @@ class UpdatePhysicalCharacteristicsRequest extends FormRequest
             'poids.integer' => 'Le poids doit être un nombre entier',
             'poids.min' => 'Le poids doit être entre 20 et 500 kg',
             'poids.max' => 'Le poids doit être entre 20 et 500 kg',
-            'taille_tshirt.in' => 'Choisissez une taille de T-shirt dans la liste.',
-            'taille_tshirt.string' => 'Choisissez une taille de T-shirt dans la liste.',
-            'taille_veste.in' => 'Choisissez une taille de veste dans la liste.',
-            'taille_veste.string' => 'Choisissez une taille de veste dans la liste.',
-            'taille_pantalon.in' => 'Choisissez une taille de pantalon dans la liste.',
-            'taille_pantalon.integer' => 'Choisissez une taille de pantalon dans la liste.',
-            'pointure.in' => 'Choisissez une pointure dans la liste.',
-            'pointure.integer' => 'Choisissez une pointure dans la liste.',
+            'taille_tshirt.in' => 'Choisissez une taille de T-shirt dans la liste',
+            'taille_tshirt.string' => 'Choisissez une taille de T-shirt dans la liste',
+            'taille_veste.in' => 'Choisissez une taille de veste dans la liste',
+            'taille_veste.string' => 'Choisissez une taille de veste dans la liste',
+            'taille_pantalon.in' => 'Choisissez une taille de pantalon dans la liste',
+            'taille_pantalon.integer' => 'Choisissez une taille de pantalon dans la liste',
+            'pointure.in' => 'Choisissez une pointure dans la liste',
+            'pointure.integer' => 'Choisissez une pointure dans la liste',
         ];
     }
 }

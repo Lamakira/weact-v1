@@ -260,6 +260,24 @@ class AdminFaceCrudTest extends TestCase
             ->assertJsonPath('data.formatted_tarif_journalier', '150 000 F CFA / jour');
     }
 
+    public function test_show_face_exposes_clothing_sizes_to_admin(): void
+    {
+        $face = Face::factory()->create([
+            'taille_tshirt' => 'M',
+            'taille_veste' => 'L',
+            'taille_pantalon' => 40,
+            'pointure' => 42,
+        ]);
+
+        $this->withToken($this->adminToken)
+            ->getJson("/api/v1/admin/faces/{$face->uuid}")
+            ->assertOk()
+            ->assertJsonPath('data.taille_tshirt', 'M')
+            ->assertJsonPath('data.taille_veste', 'L')
+            ->assertJsonPath('data.taille_pantalon', 40)
+            ->assertJsonPath('data.pointure', 42);
+    }
+
     public function test_show_face_returns_empty_arrays_when_no_relations(): void
     {
         $face = Face::factory()->create();
