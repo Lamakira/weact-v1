@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { formatMoney } from '@/utils/money'
 import { Loader2 } from 'lucide-vue-next'
 import { useUgcPreference } from '@/features/face/composables/useUgcPreference'
 
@@ -7,8 +8,10 @@ const { preference, isSaving, error, fetchPreference, setPaidOnly } = useUgcPref
 
 onMounted(fetchPreference)
 
+// Échec du GET (pas de préférence reçue) : distinct d'un palier sans accès, qui n'affiche rien.
+const loadFailed = computed(() => error.value !== null && preference.value === null)
 const paidOnly = computed(() => preference.value?.ugc_paid_only ?? false)
-const minAmount = computed(() => new Intl.NumberFormat('fr-FR').format(preference.value?.min_amount ?? 0))
+const minAmount = computed(() => formatMoney(preference.value?.min_amount ?? 0))
 
 function toggle(): void {
   void setPaidOnly(!paidOnly.value)
@@ -17,11 +20,31 @@ function toggle(): void {
 
 <template>
   <section
-    v-if="preference?.available"
+    v-if="preference?.available || loadFailed"
     class="mt-6"
     data-testid="ugc-paid-only-section"
   >
-    <div class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+    <div
+      v-if="loadFailed"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm"
+      role="alert"
+      data-testid="ugc-paid-only-load-error"
+    >
+      <p class="text-sm text-gray-700">Impossible de charger votre préférence « UGC payants uniquement ».</p>
+      <button
+        type="button"
+        class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-weact hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact"
+        data-testid="ugc-paid-only-retry"
+        @click="fetchPreference"
+      >
+        Réessayer
+      </button>
+    </div>
+
+    <div
+      v-else
+      class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm"
+    >
       <div class="flex items-start justify-between gap-4">
         <div class="flex flex-col gap-1.5">
           <h3 id="ugc-paid-only-title" class="text-sm font-semibold text-gray-900">UGC payants uniquement</h3>
@@ -38,7 +61,7 @@ function toggle(): void {
           type="button"
           role="switch"
           :aria-checked="paidOnly"
-          aria-label="UGC payants uniquement"
+          aria-labelledby="ugc-paid-only-title"
           :disabled="isSaving"
           class="group relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
           :class="paidOnly ? 'bg-[var(--color-weact)]' : 'bg-gray-200'"
@@ -61,7 +84,7 @@ function toggle(): void {
       </div>
 
       <p class="mt-2.5 max-w-prose text-[13px] leading-[19px] text-gray-600">
-        Activé, un producteur qui vous booke en UGC devra ajouter une rémunération d'au moins {{ minAmount }}&nbsp;FCFA : il ne pourra plus vous proposer le produit seul.
+        Activé, un producteur qui vous booke en UGC devra ajouter une rémunération d'au moins {{ minAmount }} : il ne pourra plus vous proposer le produit seul.
       </p>
       <p class="mt-2.5 max-w-prose text-[13px] leading-[19px] text-gray-600">
         Vos bookings en cours ne changent pas. Vous pouvez toujours postuler à toutes les missions UGC publiques.
@@ -69,7 +92,7 @@ function toggle(): void {
     </div>
 
     <p
-      v-if="error"
+      v-if="error && !loadFailed"
       class="mt-2 text-xs text-red-600"
       role="alert"
       data-testid="ugc-paid-only-error"

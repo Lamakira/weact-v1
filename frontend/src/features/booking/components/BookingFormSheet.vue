@@ -209,7 +209,7 @@ watch(
 const paidOnlyMinMessage = computed(() =>
   props.ugcPaidOnlyMinAmount == null
     ? null
-    : `Le montant minimum pour cette Face est de ${new Intl.NumberFormat('fr-FR').format(props.ugcPaidOnlyMinAmount)} FCFA.`,
+    : `Le montant minimum pour cette Face est de ${formatMoney(props.ugcPaidOnlyMinAmount)}.`,
 )
 
 // Disponibilité de la Face (booking cash seulement) : les champs date sont natifs et ne peuvent pas

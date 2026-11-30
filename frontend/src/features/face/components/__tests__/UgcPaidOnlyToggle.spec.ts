@@ -49,9 +49,27 @@ describe('UgcPaidOnlyToggle', () => {
     expect(wrapper.find('[data-testid="ugc-paid-only-badge"]').text()).toBe('Produit seul accepté')
     expect(sw.attributes('role')).toBe('switch')
     expect(sw.attributes('aria-checked')).toBe('false')
-    expect(sw.attributes('aria-label')).toBe('UGC payants uniquement')
-    expect(wrapper.text().replace(/\s/g, ' ')).toContain('une rémunération d\'au moins 7 500 FCFA : il ne pourra plus vous proposer le produit seul.')
+    expect(sw.attributes('aria-labelledby')).toBe('ugc-paid-only-title')
+    expect(wrapper.find('#ugc-paid-only-title').text()).toBe('UGC payants uniquement')
+    expect(wrapper.text().replace(/\s/g, ' ')).toContain('une rémunération d\'au moins 7 500 F CFA : il ne pourra plus vous proposer le produit seul.')
     expect(wrapper.text()).toContain('Vos bookings en cours ne changent pas. Vous pouvez toujours postuler à toutes les missions UGC publiques.')
+  })
+
+  it('affiche un message et « Réessayer » quand le chargement échoue, sans le confondre avec un palier sans accès', async () => {
+    vi.mocked(faceApi.getUgcPreference).mockRejectedValueOnce(new Error('500'))
+    const wrapper = mount(UgcPaidOnlyToggle)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-paid-only-load-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ugc-paid-only-switch"]').exists()).toBe(false)
+
+    vi.mocked(faceApi.getUgcPreference).mockResolvedValue({ data: info() })
+    await wrapper.get('[data-testid="ugc-paid-only-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(faceApi.getUgcPreference).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="ugc-paid-only-load-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ugc-paid-only-switch"]').exists()).toBe(true)
   })
 
   it('bascule au clic et enregistre immédiatement', async () => {

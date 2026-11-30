@@ -13,13 +13,19 @@ export const EMPTY_CLOTHING_SIZES: ClothingSizes = {
   pointure: null,
 }
 
+/** Tailles renseignées, dans l'ordre T-shirt, Veste, Pantalon, Pointure. */
+export function clothingSizeEntries(sizes: Partial<ClothingSizes>): Array<{ label: string; value: string }> {
+  const entries: Array<[string, string | number | null | undefined]> = [
+    ['T-shirt', sizes.taille_tshirt],
+    ['Veste', sizes.taille_veste],
+    ['Pantalon', sizes.taille_pantalon],
+    ['Pointure', sizes.pointure],
+  ]
+  return entries.flatMap(([label, value]) => (value ? [{ label, value: String(value) }] : []))
+}
+
 /** Une taille par morceau, séparées par « · » ; seules les tailles renseignées. null si aucune. */
 export function formatClothingSizes(sizes: Partial<ClothingSizes>): string | null {
-  const parts = [
-    sizes.taille_tshirt ? `T-shirt ${sizes.taille_tshirt}` : null,
-    sizes.taille_veste ? `Veste ${sizes.taille_veste}` : null,
-    sizes.taille_pantalon ? `Pantalon ${sizes.taille_pantalon}` : null,
-    sizes.pointure ? `Pointure ${sizes.pointure}` : null,
-  ].filter((part): part is string => part !== null)
+  const parts = clothingSizeEntries(sizes).map(({ label, value }) => `${label} ${value}`)
   return parts.length ? parts.join(' · ') : null
 }

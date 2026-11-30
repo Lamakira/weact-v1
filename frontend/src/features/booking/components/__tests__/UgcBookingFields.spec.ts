@@ -64,7 +64,7 @@ describe('UgcBookingFields', () => {
       const notice = wrapper.find('[data-testid="ugc-paid-only-notice"]')
       expect(notice.exists()).toBe(true)
       expect(notice.text().replace(/\s/g, ' ')).toContain(
-        'Kossi accepte uniquement les UGC payants : ajoutez une rémunération d\'au moins 5 000 FCFA.',
+        'Kossi accepte uniquement les UGC payants : ajoutez une rémunération d\'au moins 5 000 F CFA.',
       )
     })
 
@@ -79,10 +79,10 @@ describe('UgcBookingFields', () => {
     it('affiche l\'aide « Minimum … » sous le montant, remplacée par l\'erreur quand il y en a une', () => {
       const wrapper = mountFields(paidOnly)
       expect(wrapper.find('[data-testid="ugc-paid-only-min-hint"]').text().replace(/\s/g, ' ')).toBe(
-        'Minimum 5 000 FCFA pour cette Face',
+        'Minimum 5 000 F CFA pour cette Face',
       )
 
-      const withError = mountFields({ ...paidOnly, montantRemunerationError: 'Le montant minimum pour cette Face est de 5 000 FCFA.' })
+      const withError = mountFields({ ...paidOnly, montantRemunerationError: 'Le montant minimum pour cette Face est de 5 000 F CFA.' })
       expect(withError.find('[data-testid="ugc-paid-only-min-hint"]').exists()).toBe(false)
     })
 

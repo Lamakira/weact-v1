@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 const props = defineProps<{
   /** Identifiant unique du groupe (ids des boutons et du libellé) */
@@ -12,6 +12,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string | null): void
 }>()
+
+// « Effacer la taille de T-shirt » / « … de veste » : minuscule initiale sauf pour « T-shirt ».
+const clearLabel = computed(() => {
+  const name = props.label.charAt(1) === '-' ? props.label : props.label.charAt(0).toLowerCase() + props.label.slice(1)
+  return `Effacer la taille de ${name}`
+})
 
 const buttons = ref<HTMLButtonElement[]>([])
 
@@ -46,7 +52,8 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
       <button
         v-if="modelValue !== null"
         type="button"
-        class="rounded px-1 text-sm font-medium text-[#198496] hover:text-[#146c7a] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#198496]"
+        :aria-label="clearLabel"
+        class="inline-flex min-h-6 min-w-6 items-center justify-center rounded px-1 text-sm font-medium text-weact hover:text-[#146c7a] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact"
         :data-testid="`${id}-clear`"
         @click="emit('update:modelValue', null)"
       >
@@ -67,10 +74,10 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
         role="radio"
         :aria-checked="modelValue === option"
         :tabindex="isTabStop(option, index) ? 0 : -1"
-        class="h-9 min-w-11 touch-manipulation rounded-lg border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#198496] focus-visible:ring-offset-1"
+        class="h-9 min-w-11 touch-manipulation pointer-coarse:h-11 rounded-lg border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact focus-visible:ring-offset-1"
         :class="
           modelValue === option
-            ? 'border-[#198496] bg-[#198496]/10 font-semibold text-[#146c7a] shadow-[inset_0_0_0_1px_#198496]'
+            ? 'border-weact bg-weact/10 font-semibold text-[#146c7a] shadow-[inset_0_0_0_1px_var(--color-weact)]'
             : 'border-gray-200 bg-white font-medium text-gray-700 hover:border-gray-300 hover:bg-gray-50'
         "
         :data-testid="`${id}-option-${option}`"

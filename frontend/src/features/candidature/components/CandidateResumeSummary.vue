@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatMoney } from '@/utils/money'
 import { User, Calendar, Languages, MapPin, Flag, Ruler, Palette, FileText, Wallet, Shirt, BadgeCheck } from 'lucide-vue-next'
 import { formatClothingSizes } from '@/features/face/clothingSizes'
 import type { CandidateFullProfile } from '../types'
@@ -35,7 +36,7 @@ const vetementsDisplay = computed((): string | null => formatClothingSizes(props
 const ugcDisplay = computed((): string | null => {
   const { ugc_paid_only, ugc_paid_only_min_amount } = props.candidate
   if (!ugc_paid_only || ugc_paid_only_min_amount == null) return null
-  return `Payants uniquement, à partir de ${new Intl.NumberFormat('fr-FR').format(ugc_paid_only_min_amount)}\u00A0FCFA`
+  return `Payants uniquement, à partir de ${formatMoney(ugc_paid_only_min_amount)}`
 })
 
 const hasBio = computed((): boolean => !!props.candidate.bio)

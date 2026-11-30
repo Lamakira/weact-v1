@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatMoney } from '@/utils/money'
 import { Video, Package, Coins, Film, Wallet, Info } from 'lucide-vue-next'
 import { FloatingField } from '@/components/ui/form'
-import { formatClothingSizes, EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
+import { clothingSizeEntries, EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
 import { CompensationToggle, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
 
 const props = withDefaults(
@@ -42,20 +43,11 @@ const props = withDefaults(
 )
 
 const minAmountLabel = computed(() =>
-  props.paidOnlyMinAmount == null ? null : new Intl.NumberFormat('fr-FR').format(props.paidOnlyMinAmount),
+  props.paidOnlyMinAmount == null ? null : formatMoney(props.paidOnlyMinAmount),
 )
 
-// Tailles renseignées, une par morceau : [libellé, valeur] pour mettre la valeur en gras.
-const sizeEntries = computed((): [string, string | number][] => {
-  const { taille_tshirt, taille_veste, taille_pantalon, pointure } = props.clothingSizes
-  const entries: [string, string | number | null][] = [
-    ['T-shirt', taille_tshirt],
-    ['Veste', taille_veste],
-    ['Pantalon', taille_pantalon],
-    ['Pointure', pointure],
-  ]
-  return entries.filter((entry): entry is [string, string | number] => !!entry[1])
-})
+// Tailles renseignées, une par morceau : libellé et valeur séparés pour mettre la valeur en gras.
+const sizeEntries = computed(() => clothingSizeEntries(props.clothingSizes))
 
 const emit = defineEmits<{
   'update:compensationType': [value: UgcCompensationType]
@@ -91,7 +83,7 @@ const emit = defineEmits<{
       >
         <Info :size="14" class="mt-0.5 shrink-0 text-weact" aria-hidden="true" />
         <span>
-          {{ faceName }} accepte uniquement les UGC payants : ajoutez une rémunération<template v-if="minAmountLabel"> d'au moins {{ minAmountLabel }}&nbsp;FCFA</template>.
+          {{ faceName }} accepte uniquement les UGC payants : ajoutez une rémunération<template v-if="minAmountLabel"> d'au moins {{ minAmountLabel }}</template>.
         </span>
       </div>
       <p
@@ -117,12 +109,12 @@ const emit = defineEmits<{
 
     <!-- Rappel des tailles de la Face (rien si aucune n'est renseignée) -->
     <p
-      v-if="formatClothingSizes(clothingSizes)"
+      v-if="sizeEntries.length"
       class="rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-[13px] text-gray-700"
       data-testid="ugc-face-sizes"
     >
       Tailles de {{ faceName }} :
-      <template v-for="([label, value], index) in sizeEntries" :key="label">
+      <template v-for="({ label, value }, index) in sizeEntries" :key="label">
         <template v-if="index > 0"> · </template>{{ label }} <strong class="font-semibold">{{ value }}</strong>
       </template>
     </p>
@@ -186,7 +178,7 @@ const emit = defineEmits<{
         class="mt-1 px-0.5 text-xs text-gray-500"
         data-testid="ugc-paid-only-min-hint"
       >
-        Minimum {{ minAmountLabel }}&nbsp;FCFA pour cette Face
+        Minimum {{ minAmountLabel }} pour cette Face
       </p>
     </div>
   </div>

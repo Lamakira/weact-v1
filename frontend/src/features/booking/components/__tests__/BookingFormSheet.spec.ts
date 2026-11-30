@@ -673,7 +673,7 @@ describe('BookingFormSheet — Face en « UGC payants uniquement »', () => {
 
     expect(createBookingMock).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="montant_remuneration-error"]').text().replace(/\s/g, ' ')).toContain(
-      'Le montant minimum pour cette Face est de 5 000 FCFA.',
+      'Le montant minimum pour cette Face est de 5 000 F CFA.',
     )
   })
 

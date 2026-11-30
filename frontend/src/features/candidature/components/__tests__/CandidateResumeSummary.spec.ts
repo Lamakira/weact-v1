@@ -206,7 +206,7 @@ describe('CandidateResumeSummary', () => {
 
     const row = wrapper.get('[data-testid="resume-ugc"]')
     expect(row.text()).toContain('UGC')
-    expect(row.text().replace(/\u00A0|\u202F/g, ' ')).toContain('Payants uniquement, à partir de 5 000 FCFA')
+    expect(row.text().replace(/\u00A0|\u202F/g, ' ')).toContain('Payants uniquement, à partir de 5 000 F CFA')
     expect(row.classes()).toContain('sm:col-span-2')
   })
 

@@ -390,10 +390,20 @@ describe('PhysicalCharacteristicsForm', () => {
       await wrapper.get('[data-testid="taille-veste-option-S"]').trigger('click')
       const clear = wrapper.get('[data-testid="taille-veste-clear"]')
       expect(clear.text()).toBe('Effacer')
+      expect(clear.attributes('aria-label')).toBe('Effacer la taille de veste')
 
       await clear.trigger('click')
       expect(wrapper.find('[data-testid="taille-veste-clear"]').exists()).toBe(false)
       expect(wrapper.get('[data-testid="taille-veste-option-S"]').attributes('aria-checked')).toBe('false')
+    })
+
+    it('donne un nom accessible distinct au bouton « Effacer » de chaque groupe', async () => {
+      const wrapper = mountForm()
+      await wrapper.get('[data-testid="taille-tshirt-option-M"]').trigger('click')
+      await wrapper.get('[data-testid="taille-veste-option-S"]').trigger('click')
+
+      expect(wrapper.get('[data-testid="taille-tshirt-clear"]').attributes('aria-label')).toBe('Effacer la taille de T-shirt')
+      expect(wrapper.get('[data-testid="taille-veste-clear"]').attributes('aria-label')).toBe('Effacer la taille de veste')
     })
 
     it('efface pantalon et pointure avec « Non renseignée »', async () => {
