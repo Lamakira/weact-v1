@@ -63,13 +63,22 @@ import {
   ShieldCheck,
 } from 'lucide-vue-next'
 
-const props = defineProps<{
-  isOpen: boolean
-  faceId: string
-  faceName: string
-  tarifHoraire: number | null
-  tarifJournalier: number | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    isOpen: boolean
+    faceId: string
+    faceName: string
+    tarifHoraire: number | null
+    tarifJournalier: number | null
+    /** Face en « UGC payants uniquement » : booking UGC en « Produit + argent » d'office, minimum de rémunération. */
+    ugcPaidOnly?: boolean
+    ugcPaidOnlyMinAmount?: number | null
+  }>(),
+  {
+    ugcPaidOnly: false,
+    ugcPaidOnlyMinAmount: null,
+  },
+)
 
 const emit = defineEmits<{
   close: []
@@ -142,7 +151,7 @@ const makeDefaultValues = () => ({
   type_contenu: 'Publicité',
   lieu: '',
   message: '',
-  type_compensation: 'product',
+  type_compensation: props.ugcPaidOnly ? 'hybrid' : 'product',
   nom_produit: '',
   valeur_produit: undefined,
   nombre_videos: undefined,
@@ -169,7 +178,7 @@ const { value: lieu, errorMessage: lieuError } = useField<string>('lieu')
 const { value: message, errorMessage: messageError } = useField<string>('message')
 
 // UGC fields (validated conditionally when type_contenu === 'UGC')
-const { value: type_compensation } = useField<UgcCompensationType>('type_compensation')
+const { value: type_compensation, errorMessage: typeCompensationError } = useField<UgcCompensationType>('type_compensation')
 const { value: nom_produit, errorMessage: nomProduitError } = useField<string>('nom_produit')
 const { value: valeur_produit, errorMessage: valeurProduitError } = useField<number | string | undefined>('valeur_produit')
 const { value: nombre_videos, errorMessage: nombreVideosError } = useField<number | string | undefined>('nombre_videos')
@@ -181,6 +190,23 @@ const productPhotos = ref<File[]>([])
 const productPhotosError = ref<string>('')
 
 const isUgc = computed(() => type_contenu.value === 'UGC')
+
+// Face en « UGC payants uniquement » : « Produit + argent » d'office, y compris si le Producteur
+// passe en UGC après l'ouverture du formulaire ; « Produit seul » n'est pas sélectionnable.
+watch(
+  [() => props.ugcPaidOnly, isUgc, type_compensation],
+  ([paidOnly, ugc, compensation]) => {
+    if (paidOnly && ugc && compensation !== 'hybrid') type_compensation.value = 'hybrid'
+  },
+  { immediate: true },
+)
+
+/** Même message que le serveur (CreateBookingRequest::validateFacePaidOnlyPreference). */
+const paidOnlyMinMessage = computed(() =>
+  props.ugcPaidOnlyMinAmount == null
+    ? null
+    : `Le montant minimum pour cette Face est de ${new Intl.NumberFormat('fr-FR').format(props.ugcPaidOnlyMinAmount)} FCFA.`,
+)
 
 // Disponibilité de la Face (booking cash seulement) : les champs date sont natifs et ne peuvent pas
 // griser des jours, on prévient donc ici. Le serveur refuse aussi la plage (même message).
@@ -457,6 +483,18 @@ const onSubmit = handleSubmit(async (values) => {
   // désactivé, garde défensive miroir du backend `product_photos.required`).
   if (values.type_contenu === 'UGC' && productPhotos.value.length === 0) {
     productPhotosError.value = 'Au moins une photo du produit est requise.'
+    return
+  }
+
+  // Face en payants uniquement : minimum vérifié avant l'envoi (le serveur le refait).
+  if (
+    values.type_contenu === 'UGC'
+    && props.ugcPaidOnly
+    && props.ugcPaidOnlyMinAmount != null
+    && paidOnlyMinMessage.value
+    && Number(values.montant_remuneration) < props.ugcPaidOnlyMinAmount
+  ) {
+    setFieldError('montant_remuneration', paidOnlyMinMessage.value)
     return
   }
 
@@ -751,6 +789,10 @@ function closeSignDialog(): void {
                   :nombre-videos-error="nombreVideosError"
                   :montant-remuneration-error="montantRemunerationError"
                   :product-photos-error="productPhotosError || undefined"
+                  :compensation-type-error="typeCompensationError"
+                  :paid-only="ugcPaidOnly"
+                  :paid-only-min-amount="ugcPaidOnlyMinAmount"
+                  :face-name="faceName"
                 />
                 <CommissionBreakdown
                   :product-value="Number(valeur_produit) || 0"

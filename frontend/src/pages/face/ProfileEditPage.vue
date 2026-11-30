@@ -56,6 +56,7 @@ import CategoryNicheForm from '@/features/face/components/CategoryNicheForm.vue'
 import ExperiencesList from '@/features/face/components/ExperiencesList.vue'
 import TarifsForm from '@/features/face/components/TarifsForm.vue'
 import AvailabilityToggle from '@/features/face/components/AvailabilityToggle.vue'
+import UgcPaidOnlyToggle from '@/features/face/components/UgcPaidOnlyToggle.vue'
 import ProfileCompletionIndicator from '@/features/face/components/ProfileCompletionIndicator.vue'
 import RatingDisplay from '@/components/RatingDisplay.vue'
 import BasicInfoSection from '@/features/face/components/BasicInfoSection.vue'
@@ -1561,6 +1562,7 @@ async function handleCompletionItemClick(itemKey: string): Promise<void> {
                     :error="tarifsError"
                     @save="handleTarifsSave"
                   />
+                  <UgcPaidOnlyToggle />
                 </div>
               </Teleport>
 

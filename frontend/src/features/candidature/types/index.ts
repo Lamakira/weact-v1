@@ -370,6 +370,9 @@ export interface CandidateFullProfile {
   experiences: FaceExperience[]
   has_elite_badge: boolean
   photos: FacePhoto[]
+  // Préférence « UGC payants uniquement » (valeur effective) et son minimum en FCFA, fournis par l'API.
+  ugc_paid_only?: boolean
+  ugc_paid_only_min_amount?: number
 }
 
 // API response for candidate full profile
