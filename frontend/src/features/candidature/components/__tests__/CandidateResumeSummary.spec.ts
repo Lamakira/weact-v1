@@ -201,6 +201,27 @@ describe('CandidateResumeSummary', () => {
     ).toBe(false)
   })
 
+  it('affiche la ligne UGC avec le minimum formaté quand la préférence « payants uniquement » est active', () => {
+    const wrapper = mountComponent(createCandidate({ ugc_paid_only: true, ugc_paid_only_min_amount: 5000 }))
+
+    const row = wrapper.get('[data-testid="resume-ugc"]')
+    expect(row.text()).toContain('UGC')
+    expect(row.text().replace(/\u00A0|\u202F/g, ' ')).toContain('Payants uniquement, à partir de 5 000 FCFA')
+    expect(row.classes()).toContain('sm:col-span-2')
+  })
+
+  it('cache la ligne UGC sans préférence active, sans montant, ou pour le profil invité', () => {
+    expect(mountComponent().find('[data-testid="resume-ugc"]').exists()).toBe(false)
+    expect(
+      mountComponent(createCandidate({ ugc_paid_only: false, ugc_paid_only_min_amount: 5000 }))
+        .find('[data-testid="resume-ugc"]').exists(),
+    ).toBe(false)
+    expect(
+      mountComponent(createCandidate({ ugc_paid_only: true, ugc_paid_only_min_amount: null }))
+        .find('[data-testid="resume-ugc"]').exists(),
+    ).toBe(false)
+  })
+
   it('compte le dernier champ impair hors ligne Vêtements, sans case vide', () => {
     const sizes = { taille_tshirt: 'M' }
 

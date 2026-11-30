@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { User, Calendar, Languages, MapPin, Flag, Ruler, Palette, FileText, Wallet, Shirt } from 'lucide-vue-next'
+import { User, Calendar, Languages, MapPin, Flag, Ruler, Palette, FileText, Wallet, Shirt, BadgeCheck } from 'lucide-vue-next'
+import { formatClothingSizes } from '@/features/face/clothingSizes'
 import type { CandidateFullProfile } from '../types'
 
 const props = defineProps<{
@@ -28,15 +29,13 @@ const tailleDisplay = computed((): string | null => {
 })
 
 // Tailles de vêtement renseignées, sur une seule ligne ; absentes du profil invité.
-const vetementsDisplay = computed((): string | null => {
-  const { taille_tshirt, taille_veste, taille_pantalon, pointure } = props.candidate
-  const parts = [
-    taille_tshirt ? `T-shirt ${taille_tshirt}` : null,
-    taille_veste ? `Veste ${taille_veste}` : null,
-    taille_pantalon ? `Pantalon ${taille_pantalon}` : null,
-    pointure ? `Pointure ${pointure}` : null,
-  ].filter((part): part is string => part !== null)
-  return parts.length ? parts.join(' · ') : null
+const vetementsDisplay = computed((): string | null => formatClothingSizes(props.candidate))
+
+// Préférence « UGC payants uniquement » : visible seulement si activée et chiffrée.
+const ugcDisplay = computed((): string | null => {
+  const { ugc_paid_only, ugc_paid_only_min_amount } = props.candidate
+  if (!ugc_paid_only || ugc_paid_only_min_amount == null) return null
+  return `Payants uniquement, à partir de ${new Intl.NumberFormat('fr-FR').format(ugc_paid_only_min_amount)}\u00A0FCFA`
 })
 
 const hasBio = computed((): boolean => !!props.candidate.bio)
@@ -110,6 +109,15 @@ const fields = computed((): ResumeField[] => [
     icon: Shirt,
     testId: 'resume-vetements',
     hidden: vetementsDisplay.value === null,
+    fullWidth: true,
+  },
+  {
+    label: 'UGC',
+    value: ugcDisplay.value,
+    fallback: 'Non renseigné',
+    icon: BadgeCheck,
+    testId: 'resume-ugc',
+    hidden: ugcDisplay.value === null,
     fullWidth: true,
   },
 ])
