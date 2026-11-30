@@ -325,8 +325,8 @@ class AlbumTest extends TestCase
 
     public function test_rejects_oversized_file(): void
     {
-        // Create a file larger than 8MB (8192KB)
-        $file = UploadedFile::fake()->image('album.jpg')->size(9 * 1024);
+        // Juste au-dessus de 15 Mo (15 * 1024 Ko)
+        $file = UploadedFile::fake()->image('album.jpg')->size(15 * 1024 + 1);
 
         $response = $this->actingAs($this->faceUser)
             ->postJson('/api/v1/face/album', [
@@ -335,6 +335,20 @@ class AlbumTest extends TestCase
 
         $response->assertUnprocessable()
             ->assertJsonValidationErrors(['photo']);
+
+        $this->assertStringContainsString('15 Mo', $response->json('errors.photo.0'));
+    }
+
+    public function test_accepts_file_just_under_15_mb(): void
+    {
+        $file = UploadedFile::fake()->image('album.jpg', 500, 500)->size(15 * 1024 - 1);
+
+        $response = $this->actingAs($this->faceUser)
+            ->postJson('/api/v1/face/album', [
+                'photo' => $file,
+            ]);
+
+        $response->assertCreated();
     }
 
     public function test_position_increments_correctly(): void

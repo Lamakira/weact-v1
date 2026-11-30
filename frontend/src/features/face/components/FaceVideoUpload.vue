@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
         <p class="text-sm text-gray-600 text-center">
           Cliquez ou glissez-déposez une vidéo {{ typeLabel }}
         </p>
-        <p class="text-xs text-gray-400 mt-1">MP4, MOV ou AVI - Max 50MB - Max 2 min</p>
+        <p class="text-xs text-gray-400 mt-1">MP4, MOV ou AVI - Max 100 Mo - Max 2 min</p>
       </div>
 
       <!-- Upload progress overlay -->
@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
       class="text-xs text-gray-500 text-center"
       data-testid="face-video-help-text"
     >
-      Format MP4, MOV ou AVI. Taille max: 50MB. Durée max: 2 minutes
+      Format MP4, MOV ou AVI. Taille max : 100 Mo. Durée max: 2 minutes
     </p>
 
     <!-- Hidden file input — only mounted when the user can actually add a video (AC #8 invariant). -->

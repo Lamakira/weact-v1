@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\PresentationVideoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -252,8 +253,9 @@ class PresentationVideoTest extends TestCase
 
     public function test_rejects_oversized_video(): void
     {
-        // Create a file larger than 50MB (50 * 1024 KB)
-        $file = UploadedFile::fake()->create('video.mp4', 51 * 1024, 'video/mp4');
+        // Juste au-dessus de 100 Mo (100 * 1024 Ko)
+        Queue::fake();
+        $file = UploadedFile::fake()->create('video.mp4', 100 * 1024 + 1, 'video/mp4');
 
         $response = $this->actingAs($this->faceUser)
             ->postJson('/api/v1/face/presentation-video', [
@@ -264,7 +266,22 @@ class PresentationVideoTest extends TestCase
             ->assertJsonValidationErrors(['video']);
 
         $errors = $response->json('errors.video');
-        $this->assertStringContainsString('50MB', $errors[0]);
+        $this->assertStringContainsString('100 Mo', $errors[0]);
+    }
+
+    public function test_accepts_video_just_under_100_mb(): void
+    {
+        Queue::fake();
+        $this->mockVideoService(60.0);
+
+        $file = UploadedFile::fake()->create('video.mp4', 100 * 1024 - 1, 'video/mp4');
+
+        $response = $this->actingAs($this->faceUser)
+            ->postJson('/api/v1/face/presentation-video', [
+                'video' => $file,
+            ]);
+
+        $response->assertCreated();
     }
 
     public function test_rejects_video_longer_than_2_minutes(): void

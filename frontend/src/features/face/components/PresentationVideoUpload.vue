@@ -285,7 +285,7 @@ function cancelDelete(): void {
               Cliquez ou glissez-déposez une vidéo
             </p>
             <p class="text-xs text-gray-400 mt-1">
-              MP4, MOV ou AVI - Max 50MB - Max 2 min
+              MP4, MOV ou AVI - Max 100 Mo - Max 2 min
             </p>
           </div>
 
@@ -374,7 +374,7 @@ function cancelDelete(): void {
 
       <!-- Help text -->
       <p class="text-xs text-gray-500 text-center">
-        Format MP4, MOV ou AVI. Taille max: 50MB. Durée max: 2 minutes
+        Format MP4, MOV ou AVI. Taille max : 100 Mo. Durée max: 2 minutes
       </p>
     </div>
 
