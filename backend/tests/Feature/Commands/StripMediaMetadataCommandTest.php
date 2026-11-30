@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Commands;
 
 use App\Support\ImageMetadataStripper;
+use App\Support\LightVideoEncoder;
 use App\Support\MediaMetadataCleaner;
 use App\Support\VideoMetadataStripper;
 use Illuminate\Support\Facades\Log;
@@ -232,6 +233,28 @@ class StripMediaMetadataCommandTest extends TestCase
 
         $this->assertFileDoesNotExist($old);
         $this->assertFileExists($new);
+    }
+
+    public function test_light_video_versions_are_neither_failures_nor_rewritten(): void
+    {
+        // Original à métadonnées + sa vraie version légère (LightVideoEncoder), côte à côte
+        // comme en production : seul l'original est à nettoyer.
+        $dir = 'videos/faces/acting';
+        Storage::disk('public')->makeDirectory($dir);
+        $original = Storage::disk('public')->path($dir.'/original.mp4');
+        $light = Storage::disk('public')->path($dir.'/light.mp4');
+        if (! $this->ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=duration=1:size=1280x720:rate=15', '-c:v', 'libx264', '-crf', '10', '-metadata', 'location=+06.3703+002.3912/', $original])) {
+            $this->markTestSkipped('ffmpeg indisponible.');
+        }
+        $this->assertTrue(LightVideoEncoder::encode($original, $light));
+        $lightHash = hash_file('sha256', $light);
+
+        $this->artisan('media:strip-metadata', ['--apply' => true])
+            ->expectsOutputToContain('2 scanné(s), 1 avec métadonnées, 1 nettoyé(s), 0 échec(s)')
+            ->assertExitCode(0);
+
+        $this->assertFalse(MediaMetadataCleaner::videoHasMetadata($original));
+        $this->assertSame($lightHash, hash_file('sha256', $light), 'version légère non réécrite');
     }
 
     public function test_failures_do_not_consume_limit_slots_and_are_listed(): void

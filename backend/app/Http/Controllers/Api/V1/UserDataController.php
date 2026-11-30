@@ -112,12 +112,13 @@ class UserDataController extends Controller
                 'tarif_journalier' => $face->tarif_journalier,
                 'is_available' => $face->is_available,
                 'profile_photo_url' => $face->profile_photo_url,
-                'presentation_video_url' => $face->presentation_video_url,
+                // Export = l'original, jamais la version légère 720p (lot 3).
+                'presentation_video_url' => $face->presentation_video_hd_url ?? $face->presentation_video_url,
             ];
 
             $data['media'] = [
                 'photos' => $face->photos()->get()->map(fn (FacePhoto $p) => $p->photo_url)->filter()->values()->all(),
-                'videos' => $face->videos()->get()->map(fn (FaceVideo $v) => $v->video_url)->filter()->values()->all(),
+                'videos' => $face->videos()->get()->map(fn (FaceVideo $v) => $v->video_hd_url ?? $v->video_url)->filter()->values()->all(),
             ];
 
             /** @var EloquentCollection<int, FaceSubscription> $subscriptions */
