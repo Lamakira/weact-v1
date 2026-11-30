@@ -627,13 +627,6 @@ describe('BookingFormSheet — Face en « UGC payants uniquement »', () => {
   const FACE_UUID = '550e8400-e29b-41d4-a716-446655440000'
   const paidOnlyProps = { faceId: FACE_UUID, faceName: 'Kossi', ugcPaidOnly: true, ugcPaidOnlyMinAmount: 5000 }
 
-  const waitForValidation = async () => {
-    await flushPromises()
-    await nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    await flushPromises()
-  }
-
   const fillUgc = async (wrapper: ReturnType<typeof mountForm>, montant: string) => {
     await setSelectValue(wrapper, '#type_contenu', 'UGC')
     await flushPromises()
@@ -669,7 +662,11 @@ describe('BookingFormSheet — Face en « UGC payants uniquement »', () => {
     await fillUgc(wrapper, '4999')
 
     await wrapper.find('form').trigger('submit')
-    await waitForValidation()
+    // La validation de vee-validate se termine sur une tâche ultérieure, plus ou moins tard selon la
+    // machine : on attend le résultat visible, pas un délai fixe (10 ms ne suffisaient pas en CI).
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="montant_remuneration-error"]').exists()).toBe(true)
+    })
 
     expect(createBookingMock).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="montant_remuneration-error"]').text().replace(/\s/g, ' ')).toContain(
@@ -683,9 +680,10 @@ describe('BookingFormSheet — Face en « UGC payants uniquement »', () => {
     await fillUgc(wrapper, '5000')
 
     await wrapper.find('form').trigger('submit')
-    await waitForValidation()
+    await vi.waitFor(() => {
+      expect(createBookingMock).toHaveBeenCalledTimes(1)
+    })
 
-    expect(createBookingMock).toHaveBeenCalledTimes(1)
     expect(createBookingMock.mock.calls[0][0]).toMatchObject({
       type_compensation: 'hybrid',
       montant_remuneration: 5000,
@@ -701,7 +699,9 @@ describe('BookingFormSheet — Face en « UGC payants uniquement »', () => {
     await fillUgc(wrapper, '6000')
 
     await wrapper.find('form').trigger('submit')
-    await waitForValidation()
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="compensation-type-error"]').exists()).toBe(true)
+    })
 
     expect(wrapper.find('[data-testid="compensation-type-error"]').text()).toContain('Cette Face accepte uniquement')
   })
