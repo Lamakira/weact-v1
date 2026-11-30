@@ -58,6 +58,7 @@ class FaceResource extends JsonResource
         $capabilities = $entitlement->capabilities($this->resource);
         $viewer = $this->resolveViewerContext($request);
         $isPrivileged = $viewer === 'owner' || $viewer === 'admin';
+        $presentationVisible = $isPrivileged || $capabilities->maxPresentationVideos >= 1;
 
         return [
             'id' => $this->uuid,
@@ -73,13 +74,13 @@ class FaceResource extends JsonResource
             'thumbnail_url' => $this->thumbnail_url,
             // 400px card variant (server falls back grid → medium → original)
             'profile_photo_grid_url' => $this->grid_url,
-            'presentation_video_url' => ($isPrivileged || $capabilities->maxPresentationVideos >= 1)
+            'presentation_video_url' => $presentationVisible
                 ? $this->presentation_video_url
                 : null,
-            'presentation_video_hd_url' => ($isPrivileged || $capabilities->maxPresentationVideos >= 1)
+            'presentation_video_hd_url' => $presentationVisible
                 ? $this->presentation_video_hd_url
                 : null,
-            'presentation_video_thumbnail_url' => ($isPrivileged || $capabilities->maxPresentationVideos >= 1)
+            'presentation_video_thumbnail_url' => $presentationVisible
                 ? $this->presentation_video_thumbnail_url
                 : null,
             ...($isPrivileged ? [

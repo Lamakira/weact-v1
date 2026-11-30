@@ -12,6 +12,7 @@ use App\Enums\FaceGender;
 use App\Enums\FaceNiche;
 use App\Enums\FaceSubscriptionStatus;
 use App\Enums\FaceVideoType;
+use App\Services\PresentationVideoService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -382,9 +383,9 @@ class Face extends Model
     {
         return Attribute::make(
             get: fn (): ?string => $this->presentation_video_light
-                ? asset('storage/videos/faces/presentation/'.$this->presentation_video_light)
+                ? asset('storage/'.PresentationVideoService::STORAGE_PATH.'/'.$this->presentation_video_light)
                 : ($this->presentation_video
-                    ? asset('storage/videos/faces/presentation/'.$this->presentation_video)
+                    ? asset('storage/'.PresentationVideoService::STORAGE_PATH.'/'.$this->presentation_video)
                     : null),
         );
     }
@@ -396,7 +397,7 @@ class Face extends Model
     {
         return Attribute::make(
             get: fn (): ?string => $this->presentation_video_light && $this->presentation_video
-                ? asset('storage/videos/faces/presentation/'.$this->presentation_video)
+                ? asset('storage/'.PresentationVideoService::STORAGE_PATH.'/'.$this->presentation_video)
                 : null,
         );
     }
@@ -408,7 +409,7 @@ class Face extends Model
     {
         return Attribute::make(
             get: fn (): ?string => $this->presentation_video_thumbnail
-                ? asset('storage/videos/faces/presentation/thumbnails/'.$this->presentation_video_thumbnail)
+                ? asset('storage/'.PresentationVideoService::STORAGE_PATH.'/thumbnails/'.$this->presentation_video_thumbnail)
                 : null,
         );
     }

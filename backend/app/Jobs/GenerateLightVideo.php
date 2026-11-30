@@ -226,7 +226,7 @@ class GenerateLightVideo implements ShouldQueue
         return [
             'original_column' => 'filename',
             'light_column' => 'light_filename',
-            'dir' => 'videos/faces/'.$model->type->value,
+            'dir' => $model->storageDirectory(),
         ];
     }
 

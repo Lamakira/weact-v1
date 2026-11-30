@@ -82,13 +82,21 @@ class FaceVideo extends Model
     {
         return Attribute::make(
             get: fn (): ?string => $this->thumbnail
-                ? asset('storage/videos/faces/'.$this->type->value.'/thumbnails/'.$this->thumbnail)
+                ? asset('storage/'.$this->storageDirectory().'/thumbnails/'.$this->thumbnail)
                 : null,
         );
     }
 
+    /**
+     * Dossier de stockage (disque `public`) de l'original, de la version légère et des miniatures.
+     */
+    public function storageDirectory(): string
+    {
+        return 'videos/faces/'.$this->type->value;
+    }
+
     private function storageUrl(string $filename): string
     {
-        return asset('storage/videos/faces/'.$this->type->value.'/'.$filename);
+        return asset('storage/'.$this->storageDirectory().'/'.$filename);
     }
 }

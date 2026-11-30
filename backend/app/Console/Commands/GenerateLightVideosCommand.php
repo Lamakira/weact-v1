@@ -53,7 +53,7 @@ class GenerateLightVideosCommand extends Command implements Isolatable
 
         $this->processVideos(
             FaceVideo::query()->select(['id', 'type', 'filename', 'light_filename'])->whereNotNull('filename')->whereNull('light_filename'),
-            fn (FaceVideo $video): string => 'videos/faces/'.$video->type->value.'/'.$video->filename,
+            fn (FaceVideo $video): string => $video->storageDirectory().'/'.$video->filename,
             fn (FaceVideo $video): GenerateLightVideo => GenerateLightVideo::forFaceVideo($video, $sync ? $timeout : null),
             $dryRun,
             $sync,

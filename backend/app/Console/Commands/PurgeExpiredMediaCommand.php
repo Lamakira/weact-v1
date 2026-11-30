@@ -154,13 +154,13 @@ class PurgeExpiredMediaCommand extends Command
         $type = $video->type->value;
 
         if ($video->filename) {
-            $this->deletePathOrWarn($disk, "videos/faces/{$type}/".$video->filename, "{$type}_video", $video->id);
+            $this->deletePathOrWarn($disk, $video->storageDirectory().'/'.$video->filename, "{$type}_video", $video->id);
         }
         if ($lightFilename) {
-            $this->deletePathOrWarn($disk, "videos/faces/{$type}/".$lightFilename, "{$type}_video_light", $video->id);
+            $this->deletePathOrWarn($disk, $video->storageDirectory().'/'.$lightFilename, "{$type}_video_light", $video->id);
         }
         if ($video->thumbnail) {
-            $this->deletePathOrWarn($disk, "videos/faces/{$type}/thumbnails/".$video->thumbnail, "{$type}_video_thumbnail", $video->id);
+            $this->deletePathOrWarn($disk, $video->storageDirectory().'/thumbnails/'.$video->thumbnail, "{$type}_video_thumbnail", $video->id);
         }
     }
 
