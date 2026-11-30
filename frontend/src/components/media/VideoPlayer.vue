@@ -38,7 +38,15 @@ const hasSwitched = ref(false)
 let pendingResume: { time: number; play: boolean } | null = null
 // Ratio de la vidéo (variante dark) retenu à loadedmetadata : le cadre garde sa hauteur
 // pendant le chargement de l'autre source, sans saut de mise en page à la bascule.
-const videoRatio = ref<string | null>(null)
+const videoRatio = ref<{ w: number; h: number } | null>(null)
+
+// Fenêtre de lecture : la vidéo tient dans 70 % de la hauteur d'écran (portrait compris),
+// pour que la rangée « Voir en HD » reste visible sans défilement.
+const darkFrameStyle = computed(() => {
+  if (props.variant !== 'dark' || !videoRatio.value) return undefined
+  const { w, h } = videoRatio.value
+  return { aspectRatio: `${w} / ${h}`, '--video-ratio': `${w / h}` }
+})
 
 const hasHd = computed(() => !!props.hdSrc && !!props.src)
 const currentSrc = computed(() => (isHd.value && props.hdSrc ? props.hdSrc : props.src))
@@ -68,7 +76,7 @@ function onLoadedMetadata(): void {
   const el = videoRef.value
   if (!el) return
   if (props.variant === 'dark' && el.videoWidth > 0 && el.videoHeight > 0) {
-    videoRatio.value = `${el.videoWidth} / ${el.videoHeight}`
+    videoRatio.value = { w: el.videoWidth, h: el.videoHeight }
   }
   if (!pendingResume) return
   const { time, play } = pendingResume
@@ -89,9 +97,9 @@ function onLoadedMetadata(): void {
       :class="
         variant === 'light'
           ? 'relative aspect-video overflow-hidden rounded-lg border-2'
-          : 'relative'
+          : ['relative mx-auto max-w-full', videoRatio ? 'w-[min(100%,calc(70dvh*var(--video-ratio)))]' : '']
       "
-      :style="variant === 'dark' && videoRatio ? { aspectRatio: videoRatio } : undefined"
+      :style="darkFrameStyle"
     >
       <video
         v-if="currentSrc"
@@ -105,7 +113,7 @@ function onLoadedMetadata(): void {
         :class="
           variant === 'light'
             ? 'h-full w-full object-cover'
-            : ['w-full rounded-xl bg-black', videoRatio ? 'h-full object-contain' : '']
+            : ['w-full rounded-xl bg-black object-contain', videoRatio ? 'h-full' : 'max-h-[70dvh]']
         "
         @loadedmetadata="onLoadedMetadata"
       >

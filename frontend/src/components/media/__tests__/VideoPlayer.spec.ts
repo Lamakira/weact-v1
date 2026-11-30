@@ -116,6 +116,18 @@ describe('VideoPlayer', () => {
       return frameOf(wrapper).style.aspectRatio.replace(/\s/g, '')
     }
 
+    it('borne la vidéo à 70 % de la hauteur d’écran, portrait compris, pour garder « Voir en HD » visible', async () => {
+      const wrapper = mountPlayer({ hdSrc: HD, variant: 'dark' })
+      const video = wrapper.get('video').element as HTMLVideoElement
+      expect(video.className).toContain('max-h-[70dvh]')
+
+      setSize(video, 720, 1280)
+      video.dispatchEvent(new Event('loadedmetadata'))
+      await nextTick()
+      expect(frameOf(wrapper).style.getPropertyValue('--video-ratio')).toBe(String(720 / 1280))
+      expect(frameOf(wrapper).className).toContain('w-[min(100%,calc(70dvh*var(--video-ratio)))]')
+    })
+
     it('retient le ratio à loadedmetadata et le garde pendant le chargement de l’autre source', async () => {
       const wrapper = mountPlayer({ hdSrc: HD, variant: 'dark' })
       const video = wrapper.get('video').element as HTMLVideoElement
