@@ -455,6 +455,47 @@ describe('AdminFaceDetailPage', () => {
     expect(wrapper.find('[data-testid="acting-video"]').exists()).toBe(false)
   })
 
+  it('la fenêtre admin lit la version légère et bascule sur l\'original HD (portfolio et présentation)', async () => {
+    const { wrapper } = await mountPage(
+      makeFace({
+        presentation_video_url: 'https://x/p-light.mp4',
+        presentation_video_hd_url: 'https://x/p.mp4',
+        videos: [
+          { id: 'a1', type: 'acting', video_url: 'https://x/a1-light.mp4', video_hd_url: 'https://x/a1.mp4', thumbnail_url: null, position: 1 },
+        ],
+      }),
+    )
+
+    await wrapper.get('[data-testid="portfolio-video-0"] button').trigger('click')
+    let modal = document.body.querySelector('[data-testid="video-modal"]') as HTMLElement
+    expect(modal.querySelector('video')?.getAttribute('src')).toBe('https://x/a1-light.mp4')
+    ;(modal.querySelector('[data-testid="video-hd-toggle"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(modal.querySelector('video')?.getAttribute('src')).toBe('https://x/a1.mp4')
+    ;(modal.querySelector('button') as HTMLButtonElement).click()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="presentation-video"] button').trigger('click')
+    modal = document.body.querySelector('[data-testid="video-modal"]') as HTMLElement
+    expect(modal.querySelector('video')?.getAttribute('src')).toBe('https://x/p-light.mp4')
+    ;(modal.querySelector('[data-testid="video-hd-toggle"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(modal.querySelector('video')?.getAttribute('src')).toBe('https://x/p.mp4')
+  })
+
+  it('la fenêtre admin sans version HD lit src sans bouton HD', async () => {
+    const { wrapper } = await mountPage(
+      makeFace({
+        videos: [{ id: 'a1', type: 'acting', video_url: 'https://x/a1.mp4', thumbnail_url: null, position: 1 }],
+      }),
+    )
+
+    await wrapper.get('[data-testid="portfolio-video-0"] button').trigger('click')
+    const modal = document.body.querySelector('[data-testid="video-modal"]') as HTMLElement
+    expect(modal.querySelector('video')?.getAttribute('src')).toBe('https://x/a1.mp4')
+    expect(modal.querySelector('[data-testid="video-hd-toggle"]')).toBeNull()
+  })
+
   it("affiche l'état vide quand il n'y a aucune vidéo de portfolio", async () => {
     const { wrapper } = await mountPage(makeFace({ videos: [] }))
 
