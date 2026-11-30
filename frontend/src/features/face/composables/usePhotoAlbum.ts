@@ -72,7 +72,7 @@ export function usePhotoAlbum(): UsePhotoAlbumReturn {
     if (file.size > MAX_FILE_SIZE) {
       return {
         valid: false,
-        error: 'Le fichier ne doit pas dépasser 15 Mo.',
+        error: 'Le fichier ne doit pas dépasser 15 Mo',
       }
     }
 

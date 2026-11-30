@@ -81,7 +81,7 @@ export function usePresentationVideo(): UsePresentationVideoReturn {
     if (file.size > MAX_FILE_SIZE) {
       return {
         valid: false,
-        error: 'Vidéo trop volumineuse (max 100 Mo).',
+        error: 'Vidéo trop volumineuse (max 100 Mo)',
       }
     }
 

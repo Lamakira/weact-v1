@@ -57,6 +57,15 @@ describe.each([
     expect(wrapper.find('[data-testid="face-video-add-cta"]').text()).toBe(`Ajouter une vidéo ${label}`)
   })
 
+  it('cite les limites dans le texte d\'aide (100 Mo, 2 minutes)', () => {
+    const wrapper = mount(FaceVideoUpload, {
+      props: { type, videos: [], maxForType: 1 },
+    })
+
+    expect(wrapper.text()).toContain('Taille max : 100 Mo')
+    expect(wrapper.text()).toContain('Durée max : 2 minutes')
+  })
+
   it('renders a card without lock badge, hides add CTA, when one video at position 1 with maxForType=1', () => {
     const video = makeVideo({ id: 'v1', type, position: 1 })
     const wrapper = mount(FaceVideoUpload, {

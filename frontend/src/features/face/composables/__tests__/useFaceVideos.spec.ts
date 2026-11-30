@@ -190,8 +190,8 @@ describe('useFaceVideos', () => {
       const result = await uploadVideo('acting', tooLargeFile)
 
       expect(result.success).toBe(false)
-      expect(result.message).toBe('Vidéo trop volumineuse (max 100 Mo).')
-      expect(error.value).toBe('Vidéo trop volumineuse (max 100 Mo).')
+      expect(result.message).toBe('Vidéo trop volumineuse (max 100 Mo)')
+      expect(error.value).toBe('Vidéo trop volumineuse (max 100 Mo)')
       expect(faceApi.uploadFaceVideo).not.toHaveBeenCalled()
     })
 

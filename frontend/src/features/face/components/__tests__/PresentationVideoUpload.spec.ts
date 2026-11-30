@@ -239,8 +239,8 @@ describe('PresentationVideoUpload', () => {
     })
 
     expect(wrapper.text()).toContain('MP4, MOV ou AVI')
-    expect(wrapper.text()).toContain('100 Mo')
-    expect(wrapper.text()).toContain('2 minutes')
+    expect(wrapper.text()).toContain('Taille max\u00A0: 100 Mo')
+    expect(wrapper.text()).toContain('Durée max\u00A0: 2 minutes')
   })
 
   it('propose « Voir en HD » quand un original existe et bascule la source', async () => {

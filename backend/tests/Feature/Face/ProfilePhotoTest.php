@@ -150,7 +150,7 @@ class ProfilePhotoTest extends TestCase
         $response->assertUnprocessable()
             ->assertJsonValidationErrors(['photo']);
 
-        $this->assertStringContainsString('15 Mo', $response->json('errors.photo.0'));
+        $this->assertSame('Le fichier ne doit pas dépasser 15 Mo', $response->json('errors.photo.0'));
     }
 
     public function test_accepts_file_just_under_15_mb(): void

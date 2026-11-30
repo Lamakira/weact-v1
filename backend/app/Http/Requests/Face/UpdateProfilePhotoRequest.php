@@ -50,7 +50,7 @@ class UpdateProfilePhotoRequest extends FormRequest
             'photo.required' => 'Une photo est requise.',
             'photo.image' => 'Le fichier doit être une image.',
             'photo.mimes' => 'Format non supporté (JPG, PNG uniquement).',
-            'photo.max' => 'Le fichier ne doit pas dépasser 15 Mo.',
+            'photo.max' => 'Le fichier ne doit pas dépasser 15 Mo',
         ];
     }
 }

@@ -239,7 +239,7 @@ describe('useProfilePhoto', () => {
       const result = validateFile(file)
 
       expect(result.valid).toBe(false)
-      expect(result.error).toBe('Le fichier ne doit pas dépasser 15 Mo.')
+      expect(result.error).toBe('Le fichier ne doit pas dépasser 15 Mo')
     })
 
     it('rejects invalid file before calling API', async () => {
@@ -279,7 +279,7 @@ describe('useProfilePhoto', () => {
 
       await uploadPhoto(file)
 
-      expect(error.value).toBe('Le fichier ne doit pas dépasser 15 Mo.')
+      expect(error.value).toBe('Le fichier ne doit pas dépasser 15 Mo')
     })
   })
 

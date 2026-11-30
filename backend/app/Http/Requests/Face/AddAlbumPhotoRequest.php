@@ -52,7 +52,7 @@ class AddAlbumPhotoRequest extends FormRequest
             'photo.required' => 'Une photo est requise.',
             'photo.image' => 'Le fichier doit être une image.',
             'photo.mimes' => 'Le fichier doit être au format JPG ou PNG.',
-            'photo.max' => 'Le fichier ne doit pas dépasser 15 Mo.',
+            'photo.max' => 'Le fichier ne doit pas dépasser 15 Mo',
         ];
     }
 

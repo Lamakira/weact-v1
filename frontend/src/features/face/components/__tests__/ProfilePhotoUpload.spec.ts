@@ -179,7 +179,7 @@ describe('ProfilePhotoUpload', () => {
     })
 
     expect(wrapper.text()).toContain('Format JPG ou PNG')
-    expect(wrapper.text()).toContain('Taille max : 15 Mo')
+    expect(wrapper.text()).toContain('Taille max\u00A0: 15 Mo')
   })
 
   it('clears preview and shows original photo when error occurs after file selection', async () => {

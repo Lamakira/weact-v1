@@ -300,7 +300,7 @@ describe('usePhotoAlbum', () => {
       const result = validateFile(file)
 
       expect(result.valid).toBe(false)
-      expect(result.error).toBe('Le fichier ne doit pas dépasser 15 Mo.')
+      expect(result.error).toBe('Le fichier ne doit pas dépasser 15 Mo')
     })
 
     it('accepts a file just under 15 Mo', () => {
@@ -329,7 +329,7 @@ describe('usePhotoAlbum', () => {
 
       await addPhoto(file)
 
-      expect(error.value).toBe('Le fichier ne doit pas dépasser 15 Mo.')
+      expect(error.value).toBe('Le fichier ne doit pas dépasser 15 Mo')
     })
   })
 

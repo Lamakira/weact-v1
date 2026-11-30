@@ -94,7 +94,7 @@ class UploadPresentationVideoRequest extends FormRequest
         return [
             'video.required' => 'La vidéo est requise',
             'video.mimetypes' => 'Format non supporté (MP4, MOV, AVI uniquement)',
-            'video.max' => 'Vidéo trop volumineuse (max 100 Mo).',
+            'video.max' => 'Vidéo trop volumineuse (max 100 Mo)',
             'video.duration' => 'Vidéo trop longue (max 2 minutes)',
         ];
     }

@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
       class="text-xs text-gray-500 text-center"
       data-testid="face-video-help-text"
     >
-      Format MP4, MOV ou AVI. Taille max : 100 Mo. Durée max: 2 minutes
+      Format MP4, MOV ou AVI. Taille max&nbsp;: 100 Mo. Durée max&nbsp;: 2 minutes
     </p>
 
     <!-- Hidden file input — only mounted when the user can actually add a video (AC #8 invariant). -->

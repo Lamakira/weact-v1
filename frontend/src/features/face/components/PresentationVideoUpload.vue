@@ -376,7 +376,7 @@ function cancelDelete(): void {
 
       <!-- Help text -->
       <p class="text-xs text-gray-500 text-center">
-        Format MP4, MOV ou AVI. Taille max : 100 Mo. Durée max: 2 minutes
+        Format MP4, MOV ou AVI. Taille max&nbsp;: 100 Mo. Durée max&nbsp;: 2 minutes
       </p>
     </div>
 

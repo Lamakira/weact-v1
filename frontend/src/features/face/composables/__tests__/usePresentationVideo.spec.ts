@@ -282,7 +282,7 @@ describe('usePresentationVideo', () => {
       const result = validateFile(file)
 
       expect(result.valid).toBe(false)
-      expect(result.error).toBe('Vidéo trop volumineuse (max 100 Mo).')
+      expect(result.error).toBe('Vidéo trop volumineuse (max 100 Mo)')
     })
 
     it('accepts a file just under 100 Mo', () => {
@@ -323,7 +323,7 @@ describe('usePresentationVideo', () => {
 
       await uploadVideo(file)
 
-      expect(error.value).toBe('Vidéo trop volumineuse (max 100 Mo).')
+      expect(error.value).toBe('Vidéo trop volumineuse (max 100 Mo)')
     })
   })
 

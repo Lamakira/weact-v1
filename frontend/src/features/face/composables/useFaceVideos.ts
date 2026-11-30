@@ -82,7 +82,7 @@ export function useFaceVideos(): UseFaceVideosReturn {
       return { valid: false, error: 'Format non supporté (MP4, MOV, AVI uniquement)' }
     }
     if (file.size > MAX_FILE_SIZE) {
-      return { valid: false, error: 'Vidéo trop volumineuse (max 100 Mo).' }
+      return { valid: false, error: 'Vidéo trop volumineuse (max 100 Mo)' }
     }
     return { valid: true }
   }

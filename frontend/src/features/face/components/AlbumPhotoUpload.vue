@@ -177,7 +177,7 @@ function handleDragLeave(): void {
       </div>
 
       <!-- Help text -->
-      <p class="mt-2 text-xs text-gray-500">Format JPG ou PNG. Taille max : 15 Mo</p>
+      <p class="mt-2 text-xs text-gray-500">Format JPG ou PNG. Taille max&nbsp;: 15 Mo</p>
     </div>
 
     <!-- Hidden file input -->

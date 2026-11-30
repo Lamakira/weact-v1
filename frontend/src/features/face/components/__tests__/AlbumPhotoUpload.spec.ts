@@ -118,7 +118,7 @@ describe('AlbumPhotoUpload', () => {
     })
 
     expect(wrapper.text()).toContain('Format JPG ou PNG')
-    expect(wrapper.text()).toContain('Taille max : 15 Mo')
+    expect(wrapper.text()).toContain('Taille max\u00A0: 15 Mo')
   })
 
   it('file input is disabled when full', () => {
