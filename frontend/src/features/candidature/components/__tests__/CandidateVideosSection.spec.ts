@@ -127,6 +127,34 @@ describe('CandidateVideosSection', () => {
     }
   })
 
+  it('la fenêtre reprend la miniature de la tuile comme affiche (poster)', async () => {
+    wrapper = mount(CandidateVideosSection, {
+      props: {
+        candidate: makeCandidate({
+          presentation_video_url: 'https://x/p.mp4',
+          presentation_video_thumbnail_url: 'https://x/p.jpg',
+          videos: [acting1, { ...acting1, id: 'u1', type: 'ugc', thumbnail_url: null, position: 1 }],
+        }),
+      },
+      attachTo: document.body,
+    })
+
+    for (const [tile, poster] of [
+      ['presentation', 'https://x/p.jpg'],
+      ['acting-1', 'https://x/a.jpg'],
+      ['ugc-1', null],
+    ]) {
+      await wrapper.get(`[data-testid="video-tile-${tile}"]`).trigger('click')
+      await nextTick()
+
+      const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement
+      expect(dialog.querySelector('video')?.getAttribute('poster')).toBe(poster)
+
+      ;(dialog.querySelector('[aria-label="Fermer la vidéo"]') as HTMLButtonElement).click()
+      await nextTick()
+    }
+  })
+
   it('sans version HD, la fenêtre lit src sans bouton HD', async () => {
     wrapper = mount(CandidateVideosSection, {
       props: { candidate: makeCandidate({ videos: [acting1] }) },

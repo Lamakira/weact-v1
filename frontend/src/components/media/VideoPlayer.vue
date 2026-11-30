@@ -36,6 +36,9 @@ const isHd = ref(false)
 // Après une bascule, l'attribut autoplay est retiré : il relancerait une lecture mise en pause.
 const hasSwitched = ref(false)
 let pendingResume: { time: number; play: boolean } | null = null
+// Ratio de la vidéo (variante dark) retenu à loadedmetadata : le cadre garde sa hauteur
+// pendant le chargement de l'autre source, sans saut de mise en page à la bascule.
+const videoRatio = ref<string | null>(null)
 
 const hasHd = computed(() => !!props.hdSrc && !!props.src)
 const currentSrc = computed(() => (isHd.value && props.hdSrc ? props.hdSrc : props.src))
@@ -48,6 +51,7 @@ watch(
     isHd.value = false
     hasSwitched.value = false
     pendingResume = null
+    videoRatio.value = null
   },
 )
 
@@ -62,7 +66,11 @@ function toggleHd(): void {
 
 function onLoadedMetadata(): void {
   const el = videoRef.value
-  if (!el || !pendingResume) return
+  if (!el) return
+  if (props.variant === 'dark' && el.videoWidth > 0 && el.videoHeight > 0) {
+    videoRatio.value = `${el.videoWidth} / ${el.videoHeight}`
+  }
+  if (!pendingResume) return
   const { time, play } = pendingResume
   pendingResume = null
   el.currentTime = time
@@ -83,6 +91,7 @@ function onLoadedMetadata(): void {
           ? 'relative aspect-video overflow-hidden rounded-lg border-2'
           : 'relative'
       "
+      :style="variant === 'dark' && videoRatio ? { aspectRatio: videoRatio } : undefined"
     >
       <video
         v-if="currentSrc"
@@ -93,7 +102,11 @@ function onLoadedMetadata(): void {
         :data-testid="videoTestid"
         controls
         :autoplay="autoplay && !hasSwitched"
-        :class="variant === 'light' ? 'h-full w-full object-cover' : 'w-full rounded-xl bg-black'"
+        :class="
+          variant === 'light'
+            ? 'h-full w-full object-cover'
+            : ['w-full rounded-xl bg-black', videoRatio ? 'h-full object-contain' : '']
+        "
         @loadedmetadata="onLoadedMetadata"
       >
         Votre navigateur ne supporte pas la lecture vidéo.
@@ -117,7 +130,6 @@ function onLoadedMetadata(): void {
         v-if="hasHd"
         type="button"
         data-testid="video-hd-toggle"
-        :aria-pressed="isHd"
         class="inline-flex min-h-8 touch-manipulation items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:min-h-11"
         :class="
           variant === 'dark'

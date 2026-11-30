@@ -24,7 +24,12 @@ interface VideoTile {
 /**
  * State for video modal/expanded view
  */
-const activeVideo = ref<{ url: string; hdUrl: string | null; title: string } | null>(null)
+const activeVideo = ref<{
+  url: string
+  hdUrl: string | null
+  poster: string | null
+  title: string
+} | null>(null)
 const closeButtonRef = ref<HTMLButtonElement | null>(null)
 
 /**
@@ -64,7 +69,12 @@ const hasAnyVideos = computed((): boolean => tiles.value.length > 0)
  * Open video player
  */
 function openVideo(tile: VideoTile): void {
-  activeVideo.value = { url: tile.url, hdUrl: tile.hdUrl, title: tile.label }
+  activeVideo.value = {
+    url: tile.url,
+    hdUrl: tile.hdUrl,
+    poster: tile.thumbnailUrl,
+    title: tile.label,
+  }
 }
 
 /**
@@ -105,6 +115,11 @@ const currentVideoUrl = computed((): string | null => activeVideo.value?.url ?? 
  * Get current video HD (original) URL
  */
 const currentVideoHdUrl = computed((): string | null => activeVideo.value?.hdUrl ?? null)
+
+/**
+ * Get current video poster (tile thumbnail)
+ */
+const currentVideoPoster = computed((): string | null => activeVideo.value?.poster ?? null)
 
 /**
  * Get current video title
@@ -200,6 +215,7 @@ const currentVideoTitle = computed((): string => activeVideo.value?.title ?? '')
           <VideoPlayer
             :src="currentVideoUrl"
             :hd-src="currentVideoHdUrl"
+            :poster="currentVideoPoster"
             :label="currentVideoTitle"
             variant="dark"
             autoplay

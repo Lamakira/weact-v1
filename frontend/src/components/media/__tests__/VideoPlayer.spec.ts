@@ -41,7 +41,7 @@ describe('VideoPlayer', () => {
     const button = wrapper.get('[data-testid="video-hd-toggle"]')
     expect(button.text()).toContain('Voir en HD')
     expect(button.attributes('type')).toBe('button')
-    expect(button.attributes('aria-pressed')).toBe('false')
+    expect(button.attributes('aria-pressed')).toBeUndefined()
     expect(wrapper.get('video').attributes('src')).toBe(LIGHT)
   })
 
@@ -50,18 +50,18 @@ describe('VideoPlayer', () => {
     expect(wrapper.html()).not.toContain(HD)
   })
 
-  it('au clic : bascule sur hdSrc, aria-pressed, libellé changé ; re-clic revient à src', async () => {
+  it('au clic : bascule sur hdSrc, libellé changé (sans aria-pressed) ; re-clic revient à src', async () => {
     const wrapper = mountPlayer({ hdSrc: HD })
     const button = wrapper.get('[data-testid="video-hd-toggle"]')
 
     await button.trigger('click')
     expect(wrapper.get('video').attributes('src')).toBe(HD)
-    expect(button.attributes('aria-pressed')).toBe('true')
+    expect(button.attributes('aria-pressed')).toBeUndefined()
     expect(button.text()).toContain('Revenir en qualité standard')
 
     await button.trigger('click')
     expect(wrapper.get('video').attributes('src')).toBe(LIGHT)
-    expect(button.attributes('aria-pressed')).toBe('false')
+    expect(button.attributes('aria-pressed')).toBeUndefined()
     expect(button.text()).toContain('Voir en HD')
   })
 
@@ -99,7 +99,60 @@ describe('VideoPlayer', () => {
     await wrapper.setProps({ src: 'https://x/other-light.mp4', hdSrc: 'https://x/other.mp4' })
     await nextTick()
     expect(wrapper.get('video').attributes('src')).toBe('https://x/other-light.mp4')
-    expect(wrapper.get('[data-testid="video-hd-toggle"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="video-hd-toggle"]').text()).toContain('Voir en HD')
+  })
+
+  describe('ratio de la vidéo (variante dark)', () => {
+    function setSize(video: HTMLVideoElement, width: number, height: number): void {
+      Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => width })
+      Object.defineProperty(video, 'videoHeight', { configurable: true, get: () => height })
+    }
+
+    function frameOf(wrapper: ReturnType<typeof mountPlayer>): HTMLElement {
+      return wrapper.get('video').element.parentElement as HTMLElement
+    }
+
+    function ratioOf(wrapper: ReturnType<typeof mountPlayer>): string {
+      return frameOf(wrapper).style.aspectRatio.replace(/\s/g, '')
+    }
+
+    it('retient le ratio à loadedmetadata et le garde pendant le chargement de l’autre source', async () => {
+      const wrapper = mountPlayer({ hdSrc: HD, variant: 'dark' })
+      const video = wrapper.get('video').element as HTMLVideoElement
+      expect(ratioOf(wrapper)).toBe('')
+
+      setSize(video, 1280, 720)
+      video.dispatchEvent(new Event('loadedmetadata'))
+      await nextTick()
+      expect(ratioOf(wrapper)).toBe('1280/720')
+
+      // Bascule : la nouvelle source n'a pas encore de métadonnées, le cadre garde sa hauteur.
+      await wrapper.get('[data-testid="video-hd-toggle"]').trigger('click')
+      setSize(video, 0, 0)
+      expect(ratioOf(wrapper)).toBe('1280/720')
+    })
+
+    it('réinitialise le ratio quand src change d’une vidéo à l’autre', async () => {
+      const wrapper = mountPlayer({ hdSrc: HD, variant: 'dark' })
+      const video = wrapper.get('video').element as HTMLVideoElement
+      setSize(video, 1080, 1920)
+      video.dispatchEvent(new Event('loadedmetadata'))
+      await nextTick()
+      expect(ratioOf(wrapper)).toBe('1080/1920')
+
+      await wrapper.setProps({ src: 'https://x/other-light.mp4', hdSrc: null })
+      await nextTick()
+      expect(ratioOf(wrapper)).toBe('')
+    })
+
+    it('ne force aucun ratio en variante light (cadre déjà en 16/9)', async () => {
+      const wrapper = mountPlayer({ hdSrc: HD, variant: 'light' })
+      const video = wrapper.get('video').element as HTMLVideoElement
+      setSize(video, 1080, 1920)
+      video.dispatchEvent(new Event('loadedmetadata'))
+      await nextTick()
+      expect(ratioOf(wrapper)).toBe('')
+    })
   })
 
   it('rend le slot d’action à côté du bouton HD (variante light)', () => {

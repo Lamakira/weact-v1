@@ -96,6 +96,7 @@ const { showOriginal, lightboxSrc, canViewOriginal, reset: resetHqView } =
 // Video modal state
 const videoModalUrl = ref<string | null>(null)
 const videoModalHdUrl = ref<string | null>(null)
+const videoModalPoster = ref<string | null>(null)
 const videoModalTitle = ref('')
 
 onMounted(() => {
@@ -282,15 +283,22 @@ function handleLightboxKeydown(event: KeyboardEvent): void {
 }
 
 // Video modal functions
-function openVideoModal(url: string, hdUrl: string | null | undefined, title: string): void {
+function openVideoModal(
+  url: string,
+  hdUrl: string | null | undefined,
+  title: string,
+  poster?: string | null,
+): void {
   videoModalUrl.value = url
   videoModalHdUrl.value = hdUrl ?? null
+  videoModalPoster.value = poster ?? null
   videoModalTitle.value = title
 }
 
 function closeVideoModal(): void {
   videoModalUrl.value = null
   videoModalHdUrl.value = null
+  videoModalPoster.value = null
   videoModalTitle.value = ''
 }
 </script>
@@ -727,7 +735,7 @@ function closeVideoModal(): void {
               <button
                 type="button"
                 class="relative w-full aspect-video rounded-lg bg-gray-100 overflow-hidden group"
-                @click="openVideoModal(face.presentation_video_url!, face.presentation_video_hd_url, 'Vidéo de présentation')"
+                @click="openVideoModal(face.presentation_video_url!, face.presentation_video_hd_url, 'Vidéo de présentation', face.presentation_video_thumbnail_url)"
               >
                 <img
                   v-if="face.presentation_video_thumbnail_url"
@@ -761,7 +769,7 @@ function closeVideoModal(): void {
                 <button
                   type="button"
                   class="relative w-full aspect-video rounded-lg bg-gray-100 overflow-hidden group"
-                  @click="openVideoModal(item.video.video_url!, item.video.video_hd_url, item.label)"
+                  @click="openVideoModal(item.video.video_url!, item.video.video_hd_url, item.label, item.video.thumbnail_url)"
                 >
                   <img
                     v-if="item.video.thumbnail_url"
@@ -1047,6 +1055,7 @@ function closeVideoModal(): void {
           <VideoPlayer
             :src="videoModalUrl"
             :hd-src="videoModalHdUrl"
+            :poster="videoModalPoster"
             :label="videoModalTitle"
             variant="dark"
             autoplay
