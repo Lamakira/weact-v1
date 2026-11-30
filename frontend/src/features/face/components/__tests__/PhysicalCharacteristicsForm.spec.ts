@@ -7,6 +7,16 @@ describe('PhysicalCharacteristicsForm', () => {
   const mockPhysicalCharacteristicsInfo: PhysicalCharacteristicsInfo = {
     taille: 175,
     poids: 70,
+    taille_tshirt: null,
+    taille_veste: null,
+    taille_pantalon: null,
+    pointure: null,
+    size_options: {
+      tshirt: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'],
+      veste: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'],
+      pantalon: [34, 36, 38, 40],
+      pointure: [35, 36, 37],
+    },
   }
 
   beforeEach(() => {
@@ -50,13 +60,13 @@ describe('PhysicalCharacteristicsForm', () => {
       props: {
         physicalCharacteristicsInfo: null,
         isSaving: false,
-        error: 'La taille doit être entre 50 et 300 cm',
+        error: 'La stature doit être entre 50 et 300 cm',
       },
     })
 
     const errorMessage = wrapper.find('[data-testid="error-message"]')
     expect(errorMessage.exists()).toBe(true)
-    expect(errorMessage.text()).toContain('La taille doit être entre 50 et 300 cm')
+    expect(errorMessage.text()).toContain('La stature doit être entre 50 et 300 cm')
   })
 
   it('does not display error when error prop is null', () => {
@@ -165,6 +175,10 @@ describe('PhysicalCharacteristicsForm', () => {
     expect(emitted?.[0][0]).toEqual({
       taille: 180,
       poids: 75,
+      taille_tshirt: null,
+      taille_veste: null,
+      taille_pantalon: null,
+      pointure: null,
     })
   })
 
@@ -190,6 +204,10 @@ describe('PhysicalCharacteristicsForm', () => {
     expect(emitted?.[0][0]).toEqual({
       taille: null,
       poids: null,
+      taille_tshirt: null,
+      taille_veste: null,
+      taille_pantalon: null,
+      pointure: null,
     })
   })
 
@@ -265,6 +283,10 @@ describe('PhysicalCharacteristicsForm', () => {
     expect(emitted?.[0][0]).toEqual({
       taille: 180,
       poids: null,
+      taille_tshirt: null,
+      taille_veste: null,
+      taille_pantalon: null,
+      pointure: null,
     })
   })
 
@@ -287,6 +309,127 @@ describe('PhysicalCharacteristicsForm', () => {
     expect(emitted?.[0][0]).toEqual({
       taille: null,
       poids: 75,
+      taille_tshirt: null,
+      taille_veste: null,
+      taille_pantalon: null,
+      pointure: null,
+    })
+  })
+
+  describe('Tailles de vêtement', () => {
+    const mountForm = (info: PhysicalCharacteristicsInfo | null = mockPhysicalCharacteristicsInfo) =>
+      mount(PhysicalCharacteristicsForm, {
+        props: { physicalCharacteristicsInfo: info, isSaving: false, error: null },
+        attachTo: document.body,
+      })
+
+    it('nomme le premier champ « Stature (cm) » et regroupe les tailles avec leur aide', () => {
+      const wrapper = mountForm()
+
+      expect(wrapper.get('label[for="taille"]').text()).toContain('Stature (cm)')
+      const group = wrapper.get('[data-testid="clothing-sizes"]')
+      expect(group.text()).toContain('Tailles de vêtement')
+      expect(group.text()).toContain('Facultatif. Visible seulement par les producteurs connectés.')
+    })
+
+    it('lit les options depuis size_options de l\'API', () => {
+      const wrapper = mountForm()
+
+      const radios = wrapper.findAll('[data-testid="taille-tshirt-radiogroup"] [role="radio"]')
+      expect(radios.map((radio) => radio.text())).toEqual(['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'])
+      const pantalon = wrapper.findAll('#taille-pantalon option').map((option) => option.text())
+      expect(pantalon).toEqual(['Non renseignée', '34', '36', '38', '40'])
+      const pointure = wrapper.findAll('#pointure option').map((option) => option.text())
+      expect(pointure).toEqual(['Non renseignée', '35', '36', '37'])
+    })
+
+    it('expose T-shirt et Veste en radiogroup avec aria-checked', async () => {
+      const wrapper = mountForm({ ...mockPhysicalCharacteristicsInfo, taille_tshirt: 'M' })
+
+      const group = wrapper.get('[data-testid="taille-tshirt-radiogroup"]')
+      expect(group.attributes('role')).toBe('radiogroup')
+      expect(wrapper.get('[data-testid="taille-tshirt-option-M"]').attributes('aria-checked')).toBe('true')
+      expect(wrapper.get('[data-testid="taille-tshirt-option-L"]').attributes('aria-checked')).toBe('false')
+      expect(wrapper.get('[data-testid="taille-veste-radiogroup"]').attributes('role')).toBe('radiogroup')
+    })
+
+    it('choisit une taille au clic et la sauvegarde avec les six champs', async () => {
+      const wrapper = mountForm()
+
+      await wrapper.get('[data-testid="taille-tshirt-option-L"]').trigger('click')
+      await wrapper.get('[data-testid="taille-veste-option-XS"]').trigger('click')
+      await wrapper.get('#taille-pantalon').setValue('38')
+      await wrapper.get('#pointure').setValue('36')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.emitted('save')?.[0][0]).toEqual({
+        taille: 175,
+        poids: 70,
+        taille_tshirt: 'L',
+        taille_veste: 'XS',
+        taille_pantalon: 38,
+        pointure: 36,
+      })
+    })
+
+    it('efface la taille en recliquant le bouton choisi', async () => {
+      const wrapper = mountForm({ ...mockPhysicalCharacteristicsInfo, taille_tshirt: 'M' })
+
+      await wrapper.get('[data-testid="taille-tshirt-option-M"]').trigger('click')
+
+      expect(wrapper.get('[data-testid="taille-tshirt-option-M"]').attributes('aria-checked')).toBe('false')
+      await wrapper.find('form').trigger('submit')
+      expect(wrapper.emitted('save')?.[0][0]).toMatchObject({ taille_tshirt: null })
+    })
+
+    it('montre « Effacer » seulement quand une valeur est choisie, et l\'utilise', async () => {
+      const wrapper = mountForm()
+      expect(wrapper.find('[data-testid="taille-veste-clear"]').exists()).toBe(false)
+
+      await wrapper.get('[data-testid="taille-veste-option-S"]').trigger('click')
+      const clear = wrapper.get('[data-testid="taille-veste-clear"]')
+      expect(clear.text()).toBe('Effacer')
+
+      await clear.trigger('click')
+      expect(wrapper.find('[data-testid="taille-veste-clear"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="taille-veste-option-S"]').attributes('aria-checked')).toBe('false')
+    })
+
+    it('efface pantalon et pointure avec « Non renseignée »', async () => {
+      const wrapper = mountForm({
+        ...mockPhysicalCharacteristicsInfo,
+        taille_pantalon: 40,
+        pointure: 36,
+      })
+      expect((wrapper.get('#taille-pantalon').element as HTMLSelectElement).value).toBe('40')
+
+      await wrapper.get('#taille-pantalon').setValue('')
+      await wrapper.get('#pointure').setValue('')
+      await wrapper.find('form').trigger('submit')
+
+      expect(wrapper.emitted('save')?.[0][0]).toMatchObject({ taille_pantalon: null, pointure: null })
+    })
+
+    it('navigue aux flèches : choisit et focalise la taille voisine', async () => {
+      const wrapper = mountForm({ ...mockPhysicalCharacteristicsInfo, taille_tshirt: 'M' })
+
+      await wrapper.get('[data-testid="taille-tshirt-option-M"]').trigger('keydown', { key: 'ArrowRight' })
+
+      expect(wrapper.get('[data-testid="taille-tshirt-option-L"]').attributes('aria-checked')).toBe('true')
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="taille-tshirt-option-L"]').element)
+      expect(wrapper.get('[data-testid="taille-tshirt-option-L"]').attributes('tabindex')).toBe('0')
+      expect(wrapper.get('[data-testid="taille-tshirt-option-M"]').attributes('tabindex')).toBe('-1')
+    })
+
+    it('garde un seul bouton dans l\'ordre de tabulation sans valeur choisie', () => {
+      const wrapper = mountForm()
+
+      const tabbable = wrapper
+        .findAll('[data-testid="taille-tshirt-radiogroup"] [role="radio"]')
+        .filter((radio) => radio.attributes('tabindex') === '0')
+      expect(tabbable).toHaveLength(1)
+      expect(tabbable[0].text()).toBe('XS')
     })
   })
 })

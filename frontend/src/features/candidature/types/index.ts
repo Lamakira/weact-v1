@@ -354,6 +354,11 @@ export interface CandidateFullProfile {
   formatted_location: string | null
   taille: number | null
   poids: number | null
+  // Absents du profil invité : tailles de vêtement réservées aux Producteurs connectés
+  taille_tshirt?: string | null
+  taille_veste?: string | null
+  taille_pantalon?: number | null
+  pointure?: number | null
   categories: Array<{ value: string; label: string }>
   niches: Array<{ value: string; label: string }>
   tarif_horaire: number | null

@@ -489,4 +489,24 @@ class ProducerViewCandidateProfileTest extends TestCase
             ->assertJsonPath('data.photos', [])
             ->assertJsonPath('data.experiences', []);
     }
+
+    public function test_producer_sees_the_clothing_sizes_of_a_candidate(): void
+    {
+        $this->face->update([
+            'taille_tshirt' => 'M',
+            'taille_veste' => 'L',
+            'taille_pantalon' => 40,
+            'pointure' => 42,
+        ]);
+
+        $this->getJson(
+            "/api/v1/producer/candidates/{$this->face->uuid}",
+            $this->authHeaders($this->producerUser),
+        )
+            ->assertOk()
+            ->assertJsonPath('data.taille_tshirt', 'M')
+            ->assertJsonPath('data.taille_veste', 'L')
+            ->assertJsonPath('data.taille_pantalon', 40)
+            ->assertJsonPath('data.pointure', 42);
+    }
 }

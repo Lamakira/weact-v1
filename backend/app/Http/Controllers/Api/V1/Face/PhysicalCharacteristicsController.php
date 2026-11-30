@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Face\UpdatePhysicalCharacteristicsRequest;
 use App\Models\Face;
 use App\Services\PhysicalCharacteristicsService;
+use App\Support\ClothingSizes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -31,10 +32,7 @@ class PhysicalCharacteristicsController extends Controller
         $face = $result;
 
         return response()->json([
-            'data' => [
-                'taille' => $face->taille,
-                'poids' => $face->poids,
-            ],
+            'data' => $this->payload($face),
         ]);
     }
 
@@ -57,12 +55,25 @@ class PhysicalCharacteristicsController extends Controller
         );
 
         return response()->json([
-            'data' => [
-                'taille' => $updatedFace->taille,
-                'poids' => $updatedFace->poids,
-            ],
+            'data' => $this->payload($updatedFace),
             'message' => 'Profil mis à jour avec succès',
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payload(Face $face): array
+    {
+        return [
+            'taille' => $face->taille,
+            'poids' => $face->poids,
+            'taille_tshirt' => $face->taille_tshirt,
+            'taille_veste' => $face->taille_veste,
+            'taille_pantalon' => $face->taille_pantalon,
+            'pointure' => $face->pointure,
+            'size_options' => ClothingSizes::options(),
+        ];
     }
 
     /**

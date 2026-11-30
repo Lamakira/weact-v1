@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { User, Calendar, Languages, MapPin, Flag, Ruler, Palette, FileText, Wallet } from 'lucide-vue-next'
+import { User, Calendar, Languages, MapPin, Flag, Ruler, Palette, FileText, Wallet, Shirt } from 'lucide-vue-next'
 import type { CandidateFullProfile } from '../types'
 
 const props = defineProps<{
@@ -27,6 +27,18 @@ const tailleDisplay = computed((): string | null => {
   return `${taille} cm`
 })
 
+// Tailles de vêtement renseignées, sur une seule ligne ; absentes du profil invité.
+const vetementsDisplay = computed((): string | null => {
+  const { taille_tshirt, taille_veste, taille_pantalon, pointure } = props.candidate
+  const parts = [
+    taille_tshirt ? `T-shirt ${taille_tshirt}` : null,
+    taille_veste ? `Veste ${taille_veste}` : null,
+    taille_pantalon ? `Pantalon ${taille_pantalon}` : null,
+    pointure ? `Pointure ${pointure}` : null,
+  ].filter((part): part is string => part !== null)
+  return parts.length ? parts.join(' · ') : null
+})
+
 const hasBio = computed((): boolean => !!props.candidate.bio)
 
 interface ResumeField {
@@ -36,6 +48,8 @@ interface ResumeField {
   icon: typeof User
   testId: string
   hidden?: boolean
+  /** Ligne toujours pleine largeur, hors de la règle du dernier champ impair */
+  fullWidth?: boolean
 }
 
 const fields = computed((): ResumeField[] => [
@@ -55,7 +69,7 @@ const fields = computed((): ResumeField[] => [
     hidden: props.candidate.age == null,
   },
   {
-    label: 'Taille',
+    label: 'Stature',
     value: tailleDisplay.value,
     fallback: 'Non renseigné',
     icon: Ruler,
@@ -76,7 +90,7 @@ const fields = computed((): ResumeField[] => [
     testId: 'resume-langues',
   },
   {
-    label: 'Pays',
+    label: 'Pays de résidence',
     value: props.candidate.pays,
     fallback: 'Non renseigné',
     icon: MapPin,
@@ -89,14 +103,28 @@ const fields = computed((): ResumeField[] => [
     icon: Palette,
     testId: 'resume-talents',
   },
+  {
+    label: 'Vêtements',
+    value: vetementsDisplay.value,
+    fallback: 'Non renseigné',
+    icon: Shirt,
+    testId: 'resume-vetements',
+    hidden: vetementsDisplay.value === null,
+    fullWidth: true,
+  },
 ])
 
 const visibleFields = computed((): ResumeField[] => fields.value.filter((field) => !field.hidden))
 const hasTarifs = computed((): boolean => !!props.tarifHoraire || !!props.tarifJournalier)
 
-// Nombre impair de champs : le dernier prend toute la largeur pour ne pas laisser de case vide.
-function spansFullWidth(index: number): boolean {
-  return visibleFields.value.length % 2 === 1 && index === visibleFields.value.length - 1
+// Nombre impair de champs en deux colonnes (hors lignes pleine largeur) : le dernier prend
+// toute la largeur pour ne pas laisser de case vide.
+const columnFields = computed((): ResumeField[] => visibleFields.value.filter((field) => !field.fullWidth))
+
+function spansFullWidth(field: ResumeField): boolean {
+  if (field.fullWidth) return true
+  const last = columnFields.value[columnFields.value.length - 1]
+  return columnFields.value.length % 2 === 1 && field === last
 }
 </script>
 
@@ -118,10 +146,10 @@ function spansFullWidth(index: number): boolean {
     <!-- Fields : deux colonnes dès sm -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:flex-1 lg:auto-rows-fr" data-testid="resume-fields">
       <div
-        v-for="(field, index) in visibleFields"
+        v-for="field in visibleFields"
         :key="field.testId"
-        class="flex items-center gap-3 border-b border-border px-6 py-3 sm:even:border-l"
-        :class="{ 'sm:col-span-2': spansFullWidth(index) }"
+        class="flex items-center gap-3 border-b border-border px-6 py-3"
+        :class="spansFullWidth(field) ? 'sm:col-span-2' : 'sm:even:border-l'"
         :data-testid="field.testId"
       >
         <component
@@ -129,7 +157,7 @@ function spansFullWidth(index: number): boolean {
           class="h-4 w-4 flex-shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
-        <span class="text-sm font-medium text-foreground w-24 flex-shrink-0">
+        <span class="text-sm font-medium text-foreground w-32 flex-shrink-0">
           {{ field.label }}
         </span>
         <span
