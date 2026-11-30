@@ -243,6 +243,49 @@ describe('PresentationVideoUpload', () => {
     expect(wrapper.text()).toContain('2 minutes')
   })
 
+  it('propose « Voir en HD » quand un original existe et bascule la source', async () => {
+    const wrapper = mount(PresentationVideoUpload, {
+      props: {
+        videoInfo: {
+          ...mockVideoInfo,
+          presentation_video_hd_url: 'http://localhost/storage/videos/faces/presentation/original.mp4',
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-testid="video-player"]').attributes('src')).toBe(mockVideoInfo.presentation_video_url)
+    await wrapper.get('[data-testid="video-hd-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="video-player"]').attributes('src')).toBe(
+      'http://localhost/storage/videos/faces/presentation/original.mp4',
+    )
+  })
+
+  it('sans original, aucun bouton HD', () => {
+    const wrapper = mount(PresentationVideoUpload, { props: { videoInfo: mockVideoInfo } })
+    expect(wrapper.find('[data-testid="video-hd-toggle"]').exists()).toBe(false)
+  })
+
+  it("l'aperçu local d'un fichier en cours d'envoi n'a jamais de bouton HD", async () => {
+    global.URL.createObjectURL = vi.fn(() => 'blob:preview')
+    global.URL.revokeObjectURL = vi.fn()
+    const wrapper = mount(PresentationVideoUpload, {
+      props: {
+        videoInfo: { ...mockVideoInfo, presentation_video_hd_url: 'http://localhost/original.mp4' },
+      },
+    })
+    expect(wrapper.find('[data-testid="video-hd-toggle"]').exists()).toBe(true)
+
+    const input = wrapper.get('[data-testid="file-input"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [new File(['x'], 'v.mp4', { type: 'video/mp4' })],
+      configurable: true,
+    })
+    await input.trigger('change')
+
+    expect(wrapper.find('[data-testid="video-player"]').attributes('src')).toBe('blob:preview')
+    expect(wrapper.find('[data-testid="video-hd-toggle"]').exists()).toBe(false)
+  })
+
   it('displays upload progress when uploading', () => {
     const wrapper = mount(PresentationVideoUpload, {
       props: {

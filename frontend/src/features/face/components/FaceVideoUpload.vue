@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Lock } from 'lucide-vue-next'
 import type { FaceVideo, FaceVideoType, VideoUploadProgress } from '../types'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import VideoPlayer from '@/components/media/VideoPlayer.vue'
 
 interface Props {
   type: FaceVideoType
@@ -223,28 +224,27 @@ onBeforeUnmount(() => {
           <Lock class="w-3 h-3" />
           Visible en privé
         </div>
-        <div class="relative aspect-video rounded-lg overflow-hidden border-2 border-gray-200">
-          <video
-            :src="video.video_url ?? undefined"
-            :poster="video.thumbnail_url ?? undefined"
-            controls
-            class="w-full h-full object-cover"
-          >
-            Votre navigateur ne supporte pas la lecture vidéo.
-          </video>
-        </div>
-        <div class="mt-2 flex justify-end">
-          <button
-            type="button"
-            :disabled="isProcessing"
-            class="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 rounded-md hover:bg-red-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            :data-testid="`face-video-delete-${video.id}`"
-            :aria-label="`Supprimer la vidéo ${typeLabel}`"
-            @click="openDeleteModal(video.id)"
-          >
-            Supprimer
-          </button>
-        </div>
+        <VideoPlayer
+          :src="video.video_url"
+          :hd-src="video.video_hd_url"
+          :poster="video.thumbnail_url"
+          :label="`Vidéo ${typeLabel}`"
+          variant="light"
+          class="border-gray-200"
+        >
+          <template #actions>
+            <button
+              type="button"
+              :disabled="isProcessing"
+              class="min-h-8 px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 rounded-md hover:bg-red-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors pointer-coarse:min-h-11"
+              :data-testid="`face-video-delete-${video.id}`"
+              :aria-label="`Supprimer la vidéo ${typeLabel}`"
+              @click="openDeleteModal(video.id)"
+            >
+              Supprimer
+            </button>
+          </template>
+        </VideoPlayer>
       </div>
     </div>
 

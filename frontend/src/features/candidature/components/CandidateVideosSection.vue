@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { Play, Video, X } from 'lucide-vue-next'
 import type { CandidateFullProfile } from '../types'
 import { labelledPortfolioVideos } from '@/features/face/lib/portfolioVideos'
+import VideoPlayer from '@/components/media/VideoPlayer.vue'
 
 /**
  * Props
@@ -14,6 +15,7 @@ const props = defineProps<{
 interface VideoTile {
   key: string
   url: string
+  hdUrl: string | null
   thumbnailUrl: string | null
   label: string
   locked: boolean
@@ -22,7 +24,7 @@ interface VideoTile {
 /**
  * State for video modal/expanded view
  */
-const activeVideo = ref<{ url: string; title: string } | null>(null)
+const activeVideo = ref<{ url: string; hdUrl: string | null; title: string } | null>(null)
 const closeButtonRef = ref<HTMLButtonElement | null>(null)
 
 /**
@@ -34,6 +36,7 @@ const tiles = computed((): VideoTile[] => {
     list.push({
       key: 'presentation',
       url: props.candidate.presentation_video_url,
+      hdUrl: props.candidate.presentation_video_hd_url ?? null,
       thumbnailUrl: props.candidate.presentation_video_thumbnail_url,
       label: 'Vidéo de présentation',
       locked: false,
@@ -43,6 +46,7 @@ const tiles = computed((): VideoTile[] => {
     list.push({
       key: `${video.type}-${rank}`,
       url: video.video_url as string,
+      hdUrl: video.video_hd_url ?? null,
       thumbnailUrl: video.thumbnail_url,
       label,
       locked: video.is_locked === true,
@@ -60,7 +64,7 @@ const hasAnyVideos = computed((): boolean => tiles.value.length > 0)
  * Open video player
  */
 function openVideo(tile: VideoTile): void {
-  activeVideo.value = { url: tile.url, title: tile.label }
+  activeVideo.value = { url: tile.url, hdUrl: tile.hdUrl, title: tile.label }
 }
 
 /**
@@ -96,6 +100,11 @@ watch(activeVideo, async (newValue) => {
  * Get current video URL
  */
 const currentVideoUrl = computed((): string | null => activeVideo.value?.url ?? null)
+
+/**
+ * Get current video HD (original) URL
+ */
+const currentVideoHdUrl = computed((): string | null => activeVideo.value?.hdUrl ?? null)
 
 /**
  * Get current video title
@@ -188,14 +197,13 @@ const currentVideoTitle = computed((): string => activeVideo.value?.title ?? '')
           </h3>
 
           <!-- Video player -->
-          <video
+          <VideoPlayer
             :src="currentVideoUrl"
-            controls
+            :hd-src="currentVideoHdUrl"
+            :label="currentVideoTitle"
+            variant="dark"
             autoplay
-            class="w-full rounded-xl bg-black"
-          >
-            Votre navigateur ne supporte pas la lecture vidéo.
-          </video>
+          />
         </div>
       </div>
     </Teleport>
