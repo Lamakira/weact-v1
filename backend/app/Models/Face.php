@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property int|null $poids
  * @property int|null $tarif_horaire
  * @property int|null $tarif_journalier
+ * @property bool $ugc_paid_only
  * @property bool $show_age
  * @property bool $is_exclusive
  * @property string|null $presentation_video
@@ -109,6 +110,7 @@ class Face extends Model
         'niches',
         'tarif_horaire',
         'tarif_journalier',
+        'ugc_paid_only',
         'is_available',
         'is_exclusive',
         'show_age',
@@ -127,6 +129,7 @@ class Face extends Model
         'categories' => 'array',
         'niches' => 'array',
         'is_available' => 'boolean',
+        'ugc_paid_only' => 'boolean',
         'is_exclusive' => 'boolean',
         'show_age' => 'boolean',
         'rating_penalty' => 'float',
