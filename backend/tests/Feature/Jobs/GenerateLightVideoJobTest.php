@@ -132,8 +132,9 @@ class GenerateLightVideoJobTest extends TestCase
         $this->assertFileExists($original);
         $this->assertFileExists($light);
         $this->assertLessThan(filesize($original), filesize($light));
-        $this->assertSame(['width' => $expectedWidth, 'height' => $expectedHeight], $this->dimensions($light));
-        $this->assertLessThanOrEqual(720, min($expectedWidth, $expectedHeight));
+        $measured = $this->dimensions($light);
+        $this->assertSame(['width' => $expectedWidth, 'height' => $expectedHeight], $measured);
+        $this->assertLessThanOrEqual(720, min($measured['width'], $measured['height']), 'plus petit côté ≤ 720');
         $this->assertFalse(MediaMetadataCleaner::videoHasMetadata($light));
         $expected = [self::DIR.'/'.$video->filename, self::DIR.'/'.$video->light_filename];
         sort($expected);
