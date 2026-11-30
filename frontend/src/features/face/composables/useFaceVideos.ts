@@ -12,7 +12,7 @@ import { createSharedCachedResource } from '@/lib/createSharedCachedResource'
 
 const ALLOWED_TYPES = ['video/mp4', 'video/quicktime', 'video/x-msvideo', 'video/avi']
 const ALLOWED_EXTENSIONS = ['.mp4', '.mov', '.avi']
-const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50MB
+const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100 Mo
 const MAX_DURATION_SECONDS = 120 // 2 minutes
 const DURATION_PROBE_TIMEOUT_MS = 10_000 // safety net if the browser fires neither metadata nor error
 const FACE_VIDEOS_CACHE_TTL_MS = 5 * 60 * 1000
@@ -82,7 +82,7 @@ export function useFaceVideos(): UseFaceVideosReturn {
       return { valid: false, error: 'Format non supporté (MP4, MOV, AVI uniquement)' }
     }
     if (file.size > MAX_FILE_SIZE) {
-      return { valid: false, error: 'Vidéo trop volumineuse (max 50MB)' }
+      return { valid: false, error: 'Vidéo trop volumineuse (max 100 Mo)' }
     }
     return { valid: true }
   }

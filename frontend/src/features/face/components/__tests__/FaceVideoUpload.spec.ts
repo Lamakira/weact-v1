@@ -57,6 +57,15 @@ describe.each([
     expect(wrapper.find('[data-testid="face-video-add-cta"]').text()).toBe(`Ajouter une vidéo ${label}`)
   })
 
+  it('cite les limites dans le texte d\'aide (100 Mo, 2 minutes)', () => {
+    const wrapper = mount(FaceVideoUpload, {
+      props: { type, videos: [], maxForType: 1 },
+    })
+
+    expect(wrapper.text()).toContain('Taille max : 100 Mo')
+    expect(wrapper.text()).toContain('Durée max : 2 minutes')
+  })
+
   it('renders a card without lock badge, hides add CTA, when one video at position 1 with maxForType=1', () => {
     const video = makeVideo({ id: 'v1', type, position: 1 })
     const wrapper = mount(FaceVideoUpload, {
@@ -67,6 +76,28 @@ describe.each([
     expect(wrapper.find(`[data-testid="face-video-lock-badge-${video.id}"]`).exists()).toBe(false)
     expect(wrapper.find('[data-testid="face-video-add-cta"]').exists()).toBe(false)
     expect(wrapper.find(`[data-testid="face-video-dropzone-${type}"]`).exists()).toBe(false)
+  })
+
+  it('card: lit la version légère avec « Voir en HD » à côté de « Supprimer » quand un original existe', async () => {
+    const video = { ...makeVideo({ id: 'v1', type, position: 1, video_url: 'http://x/light.mp4' }), video_hd_url: 'http://x/orig.mp4' }
+    const wrapper = mount(FaceVideoUpload, { props: { type, videos: [video], maxForType: 1 } })
+
+    const card = wrapper.get(`[data-testid="face-video-card-${video.id}"]`)
+    expect(card.get('video').attributes('src')).toBe('http://x/light.mp4')
+    expect(card.find(`[data-testid="face-video-delete-${video.id}"]`).exists()).toBe(true)
+
+    await card.get('[data-testid="video-hd-toggle"]').trigger('click')
+    expect(card.get('video').attributes('src')).toBe('http://x/orig.mp4')
+  })
+
+  it('card: sans original, pas de bouton HD et la vidéo lit son URL', () => {
+    const video = makeVideo({ id: 'v1', type, position: 1 })
+    const wrapper = mount(FaceVideoUpload, { props: { type, videos: [video], maxForType: 1 } })
+
+    const card = wrapper.get(`[data-testid="face-video-card-${video.id}"]`)
+    expect(card.get('video').attributes('src')).toBe('http://x/v.mp4')
+    expect(card.find('[data-testid="video-hd-toggle"]').exists()).toBe(false)
+    expect(card.find(`[data-testid="face-video-delete-${video.id}"]`).exists()).toBe(true)
   })
 
   it('renders a card with tier_below_required lock + banner when maxForType=0 and the video exists', () => {

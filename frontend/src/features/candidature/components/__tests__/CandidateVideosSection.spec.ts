@@ -93,6 +93,81 @@ describe('CandidateVideosSection', () => {
     expect(dialog?.querySelector('video')?.getAttribute('src')).toBe('https://x/a.mp4')
   })
 
+  it('la fenêtre lit la version légère et propose l\'original HD pour la présentation et le portfolio', async () => {
+    wrapper = mount(CandidateVideosSection, {
+      props: {
+        candidate: makeCandidate({
+          presentation_video_url: 'https://x/p-light.mp4',
+          presentation_video_hd_url: 'https://x/p.mp4',
+          videos: [{ ...acting1, video_url: 'https://x/a-light.mp4', video_hd_url: 'https://x/a.mp4' }],
+        }),
+      },
+      attachTo: document.body,
+    })
+
+    for (const [tile, light, hd] of [
+      ['presentation', 'https://x/p-light.mp4', 'https://x/p.mp4'],
+      ['acting-1', 'https://x/a-light.mp4', 'https://x/a.mp4'],
+    ]) {
+      await wrapper.get(`[data-testid="video-tile-${tile}"]`).trigger('click')
+      await nextTick()
+
+      const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement
+      const video = dialog.querySelector('video') as HTMLVideoElement
+      const toggle = dialog.querySelector('[data-testid="video-hd-toggle"]') as HTMLButtonElement
+      expect(video.getAttribute('src')).toBe(light)
+      expect(toggle.textContent).toContain('Voir en HD')
+
+      toggle.click()
+      await nextTick()
+      expect(video.getAttribute('src')).toBe(hd)
+
+      ;(dialog.querySelector('[aria-label="Fermer la vidéo"]') as HTMLButtonElement).click()
+      await nextTick()
+    }
+  })
+
+  it('la fenêtre reprend la miniature de la tuile comme affiche (poster)', async () => {
+    wrapper = mount(CandidateVideosSection, {
+      props: {
+        candidate: makeCandidate({
+          presentation_video_url: 'https://x/p.mp4',
+          presentation_video_thumbnail_url: 'https://x/p.jpg',
+          videos: [acting1, { ...acting1, id: 'u1', type: 'ugc', thumbnail_url: null, position: 1 }],
+        }),
+      },
+      attachTo: document.body,
+    })
+
+    for (const [tile, poster] of [
+      ['presentation', 'https://x/p.jpg'],
+      ['acting-1', 'https://x/a.jpg'],
+      ['ugc-1', null],
+    ]) {
+      await wrapper.get(`[data-testid="video-tile-${tile}"]`).trigger('click')
+      await nextTick()
+
+      const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement
+      expect(dialog.querySelector('video')?.getAttribute('poster')).toBe(poster)
+
+      ;(dialog.querySelector('[aria-label="Fermer la vidéo"]') as HTMLButtonElement).click()
+      await nextTick()
+    }
+  })
+
+  it('sans version HD, la fenêtre lit src sans bouton HD', async () => {
+    wrapper = mount(CandidateVideosSection, {
+      props: { candidate: makeCandidate({ videos: [acting1] }) },
+      attachTo: document.body,
+    })
+    await wrapper.get('[data-testid="video-tile-acting-1"]').trigger('click')
+    await nextTick()
+
+    const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement
+    expect(dialog.querySelector('video')?.getAttribute('src')).toBe('https://x/a.mp4')
+    expect(dialog.querySelector('[data-testid="video-hd-toggle"]')).toBeNull()
+  })
+
   it("affiche l'état vide sans présentation ni vidéo de portfolio", () => {
     wrapper = mount(CandidateVideosSection, {
       props: { candidate: makeCandidate() },

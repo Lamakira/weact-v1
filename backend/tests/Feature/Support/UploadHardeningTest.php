@@ -6,6 +6,7 @@ namespace Tests\Feature\Support;
 
 use App\Enums\DeliverableKind;
 use App\Enums\FaceVideoType;
+use App\Jobs\GenerateLightVideo;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\Producer;
@@ -209,6 +210,8 @@ class UploadHardeningTest extends TestCase
             $this->markTestSkipped('ffmpeg indisponible.');
         }
         Storage::fake('public');
+        // L'encodage de la version légère (worker, #250) n'est pas le sujet : seuls les remux sont comptés.
+        Queue::fake([GenerateLightVideo::class]);
         $face = Face::factory()->create();
         FaceSubscription::factory()->elite()->active()->create(['face_id' => $face->id]);
 

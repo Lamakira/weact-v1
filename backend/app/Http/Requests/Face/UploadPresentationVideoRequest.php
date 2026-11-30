@@ -36,7 +36,7 @@ class UploadPresentationVideoRequest extends FormRequest
             'video' => [
                 'required',
                 File::types(['mp4', 'mov', 'avi'])
-                    ->max(50 * 1024), // 50MB in KB
+                    ->max(100 * 1024), // 100 Mo en Ko
                 'mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/avi',
             ],
         ];
@@ -94,7 +94,7 @@ class UploadPresentationVideoRequest extends FormRequest
         return [
             'video.required' => 'La vidéo est requise',
             'video.mimetypes' => 'Format non supporté (MP4, MOV, AVI uniquement)',
-            'video.max' => 'Vidéo trop volumineuse (max 50MB)',
+            'video.max' => 'Vidéo trop volumineuse (max 100 Mo)',
             'video.duration' => 'Vidéo trop longue (max 2 minutes)',
         ];
     }

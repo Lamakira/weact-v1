@@ -197,6 +197,86 @@ class PurgeExpiredMediaCommandTest extends TestCase
         Storage::disk('public')->assertMissing('videos/faces/ugc/thumbnails/ugc-1.jpg');
     }
 
+    public function test_command_purges_the_light_versions_of_purged_videos(): void
+    {
+        $face = $this->makeFaceWithUser();
+
+        $acting = FaceVideo::factory()->acting()->position(1)->create([
+            'face_id' => $face->id,
+            'filename' => 'acting-1.mp4',
+            'light_filename' => 'acting-1-light.mp4',
+            'thumbnail' => 'acting-1.jpg',
+        ]);
+        $ugc = FaceVideo::factory()->ugc()->position(1)->create([
+            'face_id' => $face->id,
+            'filename' => 'ugc-1.mp4',
+            'light_filename' => 'ugc-1-light.mp4',
+            'thumbnail' => 'ugc-1.jpg',
+        ]);
+        $this->seedVideoFilesOnDisk($acting);
+        $this->seedVideoFilesOnDisk($ugc);
+        Storage::disk('public')->put('videos/faces/acting/acting-1-light.mp4', 'light');
+        Storage::disk('public')->put('videos/faces/ugc/ugc-1-light.mp4', 'light');
+
+        FaceSubscription::factory()->elite()->expired()->create([
+            'face_id' => $face->id,
+            'starts_at' => now()->subYear()->subDays(100),
+            'expires_at' => now()->subDays(100),
+        ]);
+
+        $this->artisan('faces:purge-expired-media')
+            ->expectsOutputToContain('Done. Faces purged: 1, Photos: 0, Acting videos: 1, UGC videos: 1, Errored: 0.')
+            ->assertExitCode(0);
+
+        Storage::disk('public')->assertMissing('videos/faces/acting/acting-1.mp4');
+        Storage::disk('public')->assertMissing('videos/faces/acting/acting-1-light.mp4');
+        Storage::disk('public')->assertMissing('videos/faces/ugc/ugc-1.mp4');
+        Storage::disk('public')->assertMissing('videos/faces/ugc/ugc-1-light.mp4');
+    }
+
+    public function test_command_purges_a_light_version_claimed_after_the_inventory_was_loaded(): void
+    {
+        $face = $this->makeFaceWithUser();
+
+        // Une photo hors quota est supprimée avant les vidéos, dans la même transaction :
+        // son hook simule GenerateLightVideo qui réclame la version légère après le
+        // chargement de l'inventaire (modèle chargé périmé : light_filename encore null).
+        $photos = FacePhoto::factory()->createSequentialForFace($face, 2);
+        foreach ($photos as $photo) {
+            $this->seedPhotoFilesOnDisk($photo);
+        }
+        $video = FaceVideo::factory()->acting()->position(1)->create([
+            'face_id' => $face->id,
+            'filename' => 'acting-1.mp4',
+            'light_filename' => null,
+            'thumbnail' => 'acting-1.jpg',
+        ]);
+        $this->seedVideoFilesOnDisk($video);
+
+        FaceSubscription::factory()->elite()->expired()->create([
+            'face_id' => $face->id,
+            'starts_at' => now()->subYear()->subDays(100),
+            'expires_at' => now()->subDays(100),
+        ]);
+
+        FacePhoto::deleting(function () use ($video): void {
+            FaceVideo::query()->whereKey($video->id)->update(['light_filename' => 'acting-1-light.mp4']);
+            Storage::disk('public')->put('videos/faces/acting/acting-1-light.mp4', 'light');
+        });
+
+        try {
+            $this->artisan('faces:purge-expired-media')
+                ->expectsOutputToContain('Done. Faces purged: 1, Photos: 1, Acting videos: 1, UGC videos: 0, Errored: 0.')
+                ->assertExitCode(0);
+        } finally {
+            FacePhoto::getEventDispatcher()->forget('eloquent.deleting: '.FacePhoto::class);
+        }
+
+        $this->assertSame(0, FaceVideo::where('face_id', $face->id)->count());
+        Storage::disk('public')->assertMissing('videos/faces/acting/acting-1.mp4');
+        Storage::disk('public')->assertMissing('videos/faces/acting/acting-1-light.mp4');
+    }
+
     public function test_command_is_idempotent_on_consecutive_runs(): void
     {
         $face = $this->makeFaceWithUser();

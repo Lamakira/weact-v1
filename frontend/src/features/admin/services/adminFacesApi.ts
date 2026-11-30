@@ -49,6 +49,7 @@ export interface AdminFaceData {
   profile_photo_url: string | null
   thumbnail_url: string | null
   presentation_video_url: string | null
+  presentation_video_hd_url?: string | null
   presentation_video_thumbnail_url: string | null
   videos?: FaceVideoView[]
   taille: number | null

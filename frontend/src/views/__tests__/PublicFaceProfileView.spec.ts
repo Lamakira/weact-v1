@@ -521,6 +521,27 @@ describe('PublicFaceProfileView — blocs vides et signalement', () => {
     expect(wrapper.find('[data-testid="videos-section"]').exists()).toBe(true)
   })
 
+  it('visiteur : les URL HD de la présentation et du portfolio arrivent jusqu\'à la section vidéos', async () => {
+    loadProfile({
+      presentation_video_url: 'https://x/p-light.mp4',
+      presentation_video_hd_url: 'https://x/p.mp4',
+      videos: [
+        { id: 'v1', type: 'acting', video_url: 'https://x/a-light.mp4', video_hd_url: 'https://x/a.mp4', thumbnail_url: null, position: 1 },
+      ],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const candidate = wrapper.findComponent('[data-testid="videos-section"]').props('candidate') as {
+      presentation_video_url: string
+      presentation_video_hd_url: string | null
+      videos: Array<{ video_url: string; video_hd_url: string | null }>
+    }
+    expect(candidate.presentation_video_url).toBe('https://x/p-light.mp4')
+    expect(candidate.presentation_video_hd_url).toBe('https://x/p.mp4')
+    expect(candidate.videos[0]).toMatchObject({ video_url: 'https://x/a-light.mp4', video_hd_url: 'https://x/a.mp4' })
+  })
+
   it('la Face propriétaire garde les blocs vides', async () => {
     loginAsFace('face-uuid')
     loadProfile()

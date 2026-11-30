@@ -80,6 +80,9 @@ class SignatureCodeTest extends TestCase
     public function test_a_second_code_within_60_seconds_is_refused_with_retry_after(): void
     {
         Mail::fake();
+        // Horloge figée : sans elle, les deux requêtes peuvent tomber de part et
+        // d'autre d'une seconde (created_at tronqué à la seconde) et rendre 59.
+        $this->freezeSecond();
 
         $this->actingAs($this->producerUser)
             ->postJson('/api/v1/image-contract/code', ['purpose' => 'booking_request'])
