@@ -13,6 +13,7 @@ use App\Services\FaceVideoService;
 use App\Support\MediaMetadataCleaner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -273,6 +274,16 @@ class GenerateLightVideoJobTest extends TestCase
         Log::shouldHaveReceived('warning')
             ->withArgs(fn (string $message): bool => str_contains($message, 'GenerateLightVideo'))
             ->once();
+    }
+
+    public function test_queued_job_keeps_the_130_second_encoder_timeout(): void
+    {
+        Process::fake();
+        $video = $this->storedVideo(fn (string $path) => file_put_contents($path, 'video'));
+
+        GenerateLightVideo::dispatchSync(GenerateLightVideo::TYPE_FACE_VIDEO, $video->id, $video->filename);
+
+        Process::assertRan(fn (PendingProcess $process): bool => $process->timeout === 130);
     }
 
     // =========================================================================

@@ -62,12 +62,13 @@ final class LightVideoEncoder
     /**
      * Encode $source vers $output.
      *
+     * @param  int|null  $timeoutSeconds  Délai du process ffmpeg ; null = TIMEOUT_SECONDS
      * @return bool true si $output est écrit et strictement plus léger que $source ;
      *              false si l'encodage ne gagne rien ($output supprimé)
      *
      * @throws \RuntimeException Si l'encodage échoue ou dépasse le temps imparti ($output supprimé)
      */
-    public static function encode(string $source, string $output): bool
+    public static function encode(string $source, string $output, ?int $timeoutSeconds = null): bool
     {
         $sourceSize = @filesize($source);
         if ($sourceSize === false) {
@@ -76,7 +77,7 @@ final class LightVideoEncoder
 
         try {
             try {
-                $result = Process::timeout(self::TIMEOUT_SECONDS)->run(self::command($source, $output));
+                $result = Process::timeout($timeoutSeconds ?? self::TIMEOUT_SECONDS)->run(self::command($source, $output));
             } catch (ProcessTimedOutException) {
                 throw new \RuntimeException('Light video encoding failed: ffmpeg timed out.');
             }

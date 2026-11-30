@@ -51,26 +51,50 @@ class GenerateLightVideo implements ShouldQueue
 
     public const TYPE_PRESENTATION = 'presentation';
 
+    /** Issues de run() : la commande de rattrapage les compte en exécution directe. */
+    public const OUTCOME_GENERATED = 'generated';
+
+    public const OUTCOME_NO_GAIN = 'no_gain';
+
+    public const OUTCOME_MISSING_SOURCE = 'missing_source';
+
+    public const OUTCOME_SKIPPED = 'skipped';
+
+    public const OUTCOME_FAILED = 'failed';
+
+    /**
+     * @param  int|null  $encodeTimeoutSeconds  Délai du process ffmpeg ; null = LightVideoEncoder::TIMEOUT_SECONDS
+     *                                          (seule l'exécution directe de la commande de rattrapage le change)
+     */
     public function __construct(
         public readonly string $targetType,
         public readonly int $targetId,
         public readonly string $expectedFilename,
+        public readonly ?int $encodeTimeoutSeconds = null,
     ) {
         // Attendre le commit de la transaction englobante : le job relit la ligne par id.
         $this->afterCommit = true;
     }
 
-    public static function forFaceVideo(FaceVideo $video): self
+    public static function forFaceVideo(FaceVideo $video, ?int $encodeTimeoutSeconds = null): self
     {
-        return new self(self::TYPE_FACE_VIDEO, (int) $video->getKey(), $video->filename);
+        return new self(self::TYPE_FACE_VIDEO, (int) $video->getKey(), $video->filename, $encodeTimeoutSeconds);
     }
 
-    public static function forPresentation(Face $face): self
+    public static function forPresentation(Face $face, ?int $encodeTimeoutSeconds = null): self
     {
-        return new self(self::TYPE_PRESENTATION, (int) $face->getKey(), (string) $face->presentation_video);
+        return new self(self::TYPE_PRESENTATION, (int) $face->getKey(), (string) $face->presentation_video, $encodeTimeoutSeconds);
     }
 
     public function handle(): void
+    {
+        $this->run();
+    }
+
+    /**
+     * Déroulé du job ; renvoie son issue (OUTCOME_*), ignorée par la file.
+     */
+    public function run(): string
     {
         $model = $this->resolveTarget();
 
@@ -78,7 +102,7 @@ class GenerateLightVideo implements ShouldQueue
             // Ligne supprimée entre le dispatch et l'exécution (ou type inconnu).
             $this->skip('cible introuvable');
 
-            return;
+            return self::OUTCOME_SKIPPED;
         }
 
         $layout = self::layoutFor($model);
@@ -86,13 +110,13 @@ class GenerateLightVideo implements ShouldQueue
         if ($model->getAttribute($layout['original_column']) !== $this->expectedFilename) {
             $this->skip('original remplacé depuis le dispatch');
 
-            return;
+            return self::OUTCOME_SKIPPED;
         }
 
         if ($model->getAttribute($layout['light_column']) !== null) {
             $this->skip('version légère déjà présente');
 
-            return;
+            return self::OUTCOME_SKIPPED;
         }
 
         $dir = $layout['dir'];
@@ -102,7 +126,7 @@ class GenerateLightVideo implements ShouldQueue
         if (! is_file($source)) {
             $this->skip('fichier original absent');
 
-            return;
+            return self::OUTCOME_MISSING_SOURCE;
         }
 
         // Nom UUID neuf (jamais celui de l'original : même dossier, même extension).
@@ -112,7 +136,7 @@ class GenerateLightVideo implements ShouldQueue
         $final = $disk->path($dir.'/'.$lightFilename);
 
         try {
-            $lighter = LightVideoEncoder::encode($source, $temp);
+            $lighter = LightVideoEncoder::encode($source, $temp, $this->encodeTimeoutSeconds);
         } catch (\Throwable $e) {
             @unlink($temp);
 
@@ -123,20 +147,20 @@ class GenerateLightVideo implements ShouldQueue
                 'exception_message' => $e->getMessage(),
             ]);
 
-            return;
+            return self::OUTCOME_FAILED;
         }
 
         if (! $lighter) {
             $this->skip('version légère pas plus légère que l\'original');
 
-            return;
+            return self::OUTCOME_NO_GAIN;
         }
 
         if (! @rename($temp, $final)) {
             @unlink($temp);
             Log::warning('GenerateLightVideo: renommage du temporaire impossible, original servi', $this->context());
 
-            return;
+            return self::OUTCOME_FAILED;
         }
 
         // Mode de l'original (comme VideoMetadataStripper) : l'umask du worker pourrait
@@ -167,7 +191,11 @@ class GenerateLightVideo implements ShouldQueue
         if (! $claimed) {
             @unlink($final);
             $this->skip('cible supprimée ou modifiée pendant l\'encodage');
+
+            return self::OUTCOME_SKIPPED;
         }
+
+        return self::OUTCOME_GENERATED;
     }
 
     private function resolveTarget(): FaceVideo|Face|null
