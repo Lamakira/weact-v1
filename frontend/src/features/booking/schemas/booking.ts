@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CONTACT_DETAILS_MESSAGE, containsContactDetails } from '@/lib/contactDetails'
 import { businessTodayIso } from '@/lib/dates'
+import { formatMoney } from '@/utils/money'
 
 /** True only when the value is a real, finite number (not '', NaN or undefined). */
 const isFilledNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -169,3 +170,30 @@ export const bookingSchema = z
       path: ['lieu'],
     },
   )
+
+/** Message du minimum « UGC payants uniquement », identique à celui du serveur (CreateBookingRequest). */
+export function paidOnlyMinMessage(minAmount: number): string {
+  return `Le montant minimum pour cette Face est de ${formatMoney(minAmount)}.`
+}
+
+/**
+ * Schéma du formulaire pour une Face donnée. Pour une Face en « UGC payants uniquement », le minimum
+ * de rémunération est une règle du schéma : vee-validate en reste maître. Une erreur posée à la main
+ * après la validation pouvait être effacée par la validation du champ encore en cours (montant tapé
+ * puis envoi immédiat) : le formulaire ne partait pas et n'affichait rien.
+ */
+export function bookingSchemaFor(paidOnlyMinAmount: number | null) {
+  if (paidOnlyMinAmount == null) return bookingSchema
+
+  return bookingSchema.refine(
+    (d) =>
+      d.type_contenu !== 'UGC' ||
+      d.type_compensation !== 'hybrid' ||
+      !isFilledNumber(d.montant_remuneration) ||
+      d.montant_remuneration >= paidOnlyMinAmount,
+    {
+      message: paidOnlyMinMessage(paidOnlyMinAmount),
+      path: ['montant_remuneration'],
+    },
+  )
+}

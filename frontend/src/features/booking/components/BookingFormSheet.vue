@@ -4,7 +4,7 @@ import { contrepartieLines } from '@/features/imageContract/utils/contrepartie'
 import { ref, computed, watch, nextTick, toRef } from 'vue'
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
-import { bookingSchema } from '../schemas/booking'
+import { bookingSchemaFor } from '../schemas/booking'
 import { useBookingCreate } from '../composables/useBookingCreate'
 import { calculatePricingPreview, type CreateBookingData, type Booking } from '../types'
 import BookingPricingBreakdown from './BookingPricingBreakdown.vue'
@@ -163,7 +163,10 @@ const makeDefaultValues = () => ({
 })
 
 const { handleSubmit, setFieldError, resetForm } = useForm({
-  validationSchema: toTypedSchema(bookingSchema),
+  // Le minimum « UGC payants uniquement » est une règle du schéma (voir bookingSchemaFor).
+  validationSchema: computed(() =>
+    toTypedSchema(bookingSchemaFor(props.ugcPaidOnly ? props.ugcPaidOnlyMinAmount : null)),
+  ),
   initialValues: makeDefaultValues(),
 })
 
@@ -203,13 +206,6 @@ watch(
     if (paidOnly && ugc && compensation !== 'hybrid') type_compensation.value = 'hybrid'
   },
   { immediate: true },
-)
-
-/** Même message que le serveur (CreateBookingRequest::validateFacePaidOnlyPreference). */
-const paidOnlyMinMessage = computed(() =>
-  props.ugcPaidOnlyMinAmount == null
-    ? null
-    : `Le montant minimum pour cette Face est de ${formatMoney(props.ugcPaidOnlyMinAmount)}.`,
 )
 
 // Disponibilité de la Face (booking cash seulement) : les champs date sont natifs et ne peuvent pas
@@ -487,18 +483,6 @@ const onSubmit = handleSubmit(async (values) => {
   // désactivé, garde défensive miroir du backend `product_photos.required`).
   if (values.type_contenu === 'UGC' && productPhotos.value.length === 0) {
     productPhotosError.value = 'Au moins une photo du produit est requise.'
-    return
-  }
-
-  // Face en payants uniquement : minimum vérifié avant l'envoi (le serveur le refait).
-  if (
-    values.type_contenu === 'UGC'
-    && props.ugcPaidOnly
-    && props.ugcPaidOnlyMinAmount != null
-    && paidOnlyMinMessage.value
-    && Number(values.montant_remuneration) < props.ugcPaidOnlyMinAmount
-  ) {
-    setFieldError('montant_remuneration', paidOnlyMinMessage.value)
     return
   }
 

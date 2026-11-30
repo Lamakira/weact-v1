@@ -674,6 +674,23 @@ describe('BookingFormSheet — Face en « UGC payants uniquement »', () => {
     )
   })
 
+  it('garde l\'erreur du minimum quand le montant est tapé puis envoyé aussitôt', async () => {
+    // Régression CI : la validation du champ encore en cours effaçait une erreur posée à la main,
+    // le formulaire ne partait pas et n'affichait rien.
+    const wrapper = mountForm(paidOnlyProps)
+    await fillUgc(wrapper, '6000')
+    void wrapper.find('#montant_remuneration').setValue('4999')
+    await wrapper.find('form').trigger('submit')
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="montant_remuneration-error"]').exists()).toBe(true)
+    })
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="montant_remuneration-error"]').text().replace(/\s/g, ' ')).toContain(
+      'Le montant minimum pour cette Face est de 5 000 F CFA.',
+    )
+  })
+
   it('envoie le booking quand le montant atteint le minimum', async () => {
     createBookingMock.mockResolvedValue({ success: true, data: { id: 'abc' } })
     const wrapper = mountForm(paidOnlyProps)
