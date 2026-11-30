@@ -600,6 +600,29 @@ describe('BookingFormSheet — UGC', () => {
   })
 })
 
+describe('BookingFormSheet — rappel des tailles de la Face (UGC)', () => {
+  const sizes = { taille_tshirt: 'M', taille_veste: null, taille_pantalon: 40, pointure: 42 }
+
+  it('transmet les tailles au bloc UGC, absent hors UGC', async () => {
+    const wrapper = mountForm({ faceName: 'Kossi', clothingSizes: sizes })
+    expect(wrapper.find('[data-testid="ugc-face-sizes"]').exists()).toBe(false)
+
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+
+    const text = wrapper.get('[data-testid="ugc-face-sizes"]').text().replace(/\s+/g, ' ')
+    expect(text).toBe('Tailles de Kossi : T-shirt M · Pantalon 40 · Pointure 42')
+  })
+
+  it('n\'affiche aucun rappel quand la Face n\'a renseigné aucune taille', async () => {
+    const wrapper = mountForm({ faceName: 'Kossi' })
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-face-sizes"]').exists()).toBe(false)
+  })
+})
+
 describe('BookingFormSheet — Face en « UGC payants uniquement »', () => {
   const FACE_UUID = '550e8400-e29b-41d4-a716-446655440000'
   const paidOnlyProps = { faceId: FACE_UUID, faceName: 'Kossi', ugcPaidOnly: true, ugcPaidOnlyMinAmount: 5000 }

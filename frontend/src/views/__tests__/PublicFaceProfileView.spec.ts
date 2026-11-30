@@ -153,8 +153,8 @@ vi.mock('@/components/ReviewsList.vue', () => ({
 vi.mock('@/features/booking/components/BookingFormSheet.vue', () => ({
   __esModule: true,
   default: {
-    template: '<div data-testid="booking-form-sheet"></div>',
-    props: ['isOpen', 'faceId', 'faceName', 'tarifHoraire', 'tarifJournalier'],
+    template: '<div data-testid="booking-form-sheet" :data-clothing-sizes="JSON.stringify(clothingSizes)"></div>',
+    props: ['isOpen', 'faceId', 'faceName', 'tarifHoraire', 'tarifJournalier', 'clothingSizes'],
   },
 }))
 
@@ -633,6 +633,29 @@ describe('PublicFaceProfileView — UGC booking redirect (story 1.6)', () => {
       name: 'producer-booking-detail',
       params: { id: 'booking-uuid-1' },
       query: { pay: '1' },
+    })
+  })
+
+  it('transmet les tailles de la Face au formulaire de booking pour un Producer', async () => {
+    accessHolder.fullProfile!.value = {
+      id: 1,
+      prenom: 'Adjoua',
+      is_available: true,
+      tarif_journalier: 50000,
+      tarif_horaire: 10000,
+      taille_tshirt: 'M',
+      taille_veste: null,
+      taille_pantalon: 40,
+      pointure: 42,
+    }
+    const wrapper = mountView()
+    await flushPromises()
+    const sheet = wrapper.findComponent('[data-testid="booking-form-sheet"]')
+    expect(JSON.parse(sheet.attributes('data-clothing-sizes') ?? 'null')).toEqual({
+      taille_tshirt: 'M',
+      taille_veste: null,
+      taille_pantalon: 40,
+      pointure: 42,
     })
   })
 

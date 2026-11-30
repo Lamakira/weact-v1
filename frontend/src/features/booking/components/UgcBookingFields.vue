@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { Video, Package, Coins, Film, Wallet, Info } from 'lucide-vue-next'
 import { FloatingField } from '@/components/ui/form'
+import { formatClothingSizes, EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
 import { CompensationToggle, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
 
 const props = withDefaults(
@@ -22,6 +23,8 @@ const props = withDefaults(
     paidOnly?: boolean
     paidOnlyMinAmount?: number | null
     faceName?: string
+    /** Tailles de la Face, rappelées sous le nom du produit ; rien si aucune n'est renseignée. */
+    clothingSizes?: ClothingSizes
   }>(),
   {
     productPhotos: () => [],
@@ -34,12 +37,25 @@ const props = withDefaults(
     paidOnly: false,
     paidOnlyMinAmount: null,
     faceName: 'Cette Face',
+    clothingSizes: () => ({ ...EMPTY_CLOTHING_SIZES }),
   },
 )
 
 const minAmountLabel = computed(() =>
   props.paidOnlyMinAmount == null ? null : new Intl.NumberFormat('fr-FR').format(props.paidOnlyMinAmount),
 )
+
+// Tailles renseignées, une par morceau : [libellé, valeur] pour mettre la valeur en gras.
+const sizeEntries = computed((): [string, string | number][] => {
+  const { taille_tshirt, taille_veste, taille_pantalon, pointure } = props.clothingSizes
+  const entries: [string, string | number | null][] = [
+    ['T-shirt', taille_tshirt],
+    ['Veste', taille_veste],
+    ['Pantalon', taille_pantalon],
+    ['Pointure', pointure],
+  ]
+  return entries.filter((entry): entry is [string, string | number] => !!entry[1])
+})
 
 const emit = defineEmits<{
   'update:compensationType': [value: UgcCompensationType]
@@ -98,6 +114,18 @@ const emit = defineEmits<{
       required
       @update:model-value="emit('update:nomProduit', $event)"
     />
+
+    <!-- Rappel des tailles de la Face (rien si aucune n'est renseignée) -->
+    <p
+      v-if="formatClothingSizes(clothingSizes)"
+      class="rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-[13px] text-gray-700"
+      data-testid="ugc-face-sizes"
+    >
+      Tailles de {{ faceName }} :
+      <template v-for="([label, value], index) in sizeEntries" :key="label">
+        <template v-if="index > 0"> · </template>{{ label }} <strong class="font-semibold">{{ value }}</strong>
+      </template>
+    </p>
 
     <!-- Photos du produit (1-2, obligatoires — spec photos produit, symétrie réception Face) -->
     <ProductPhotosUpload

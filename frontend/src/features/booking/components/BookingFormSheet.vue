@@ -9,6 +9,7 @@ import { useBookingCreate } from '../composables/useBookingCreate'
 import { calculatePricingPreview, type CreateBookingData, type Booking } from '../types'
 import BookingPricingBreakdown from './BookingPricingBreakdown.vue'
 import UgcBookingFields from './UgcBookingFields.vue'
+import { EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
 import ImageTermsFields from '@/features/imageContract/components/ImageTermsFields.vue'
 import ImageContractCodeNotice from '@/features/imageContract/components/ImageContractCodeNotice.vue'
 import ImageContractSignDialog from '@/features/imageContract/components/ImageContractSignDialog.vue'
@@ -73,10 +74,13 @@ const props = withDefaults(
     /** Face en « UGC payants uniquement » : booking UGC en « Produit + argent » d'office, minimum de rémunération. */
     ugcPaidOnly?: boolean
     ugcPaidOnlyMinAmount?: number | null
+    /** Tailles de la Face, rappelées dans le bloc UGC. */
+    clothingSizes?: ClothingSizes
   }>(),
   {
     ugcPaidOnly: false,
     ugcPaidOnlyMinAmount: null,
+    clothingSizes: () => ({ ...EMPTY_CLOTHING_SIZES }),
   },
 )
 
@@ -793,6 +797,7 @@ function closeSignDialog(): void {
                   :paid-only="ugcPaidOnly"
                   :paid-only-min-amount="ugcPaidOnlyMinAmount"
                   :face-name="faceName"
+                  :clothing-sizes="clothingSizes"
                 />
                 <CommissionBreakdown
                   :product-value="Number(valeur_produit) || 0"

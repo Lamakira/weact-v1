@@ -102,4 +102,35 @@ describe('UgcBookingFields', () => {
       expect(wrapper.find('[data-testid="compensation-product"]').attributes('aria-disabled')).toBeUndefined()
     })
   })
+
+  describe('rappel des tailles de la Face', () => {
+    const allSizes = { taille_tshirt: 'M', taille_veste: 'L', taille_pantalon: 40, pointure: 42 }
+
+    it('affiche toutes les tailles, valeurs en gras', () => {
+      const wrapper = mountFields({ faceName: 'Kossi', clothingSizes: allSizes })
+
+      const block = wrapper.get('[data-testid="ugc-face-sizes"]')
+      expect(block.text().replace(/\s+/g, ' ')).toBe('Tailles de Kossi : T-shirt M · Veste L · Pantalon 40 · Pointure 42')
+      expect(block.findAll('strong').map((s) => s.text())).toEqual(['M', 'L', '40', '42'])
+    })
+
+    it('n\'affiche que les tailles renseignées', () => {
+      const wrapper = mountFields({
+        faceName: 'Kossi',
+        clothingSizes: { taille_tshirt: 'M', taille_veste: null, taille_pantalon: null, pointure: 42 },
+      })
+
+      const text = wrapper.get('[data-testid="ugc-face-sizes"]').text().replace(/\s+/g, ' ')
+      expect(text).toBe('Tailles de Kossi : T-shirt M · Pointure 42')
+    })
+
+    it('n\'affiche rien sans aucune taille', () => {
+      expect(mountFields({ faceName: 'Kossi' }).find('[data-testid="ugc-face-sizes"]').exists()).toBe(false)
+      expect(
+        mountFields({
+          clothingSizes: { taille_tshirt: null, taille_veste: null, taille_pantalon: null, pointure: null },
+        }).find('[data-testid="ugc-face-sizes"]').exists(),
+      ).toBe(false)
+    })
+  })
 })
