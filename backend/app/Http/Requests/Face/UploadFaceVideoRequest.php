@@ -39,7 +39,7 @@ class UploadFaceVideoRequest extends FormRequest
             'type' => ['required', Rule::enum(FaceVideoType::class)],
             'video' => [
                 'required',
-                File::types(['mp4', 'mov', 'avi'])->max(50 * 1024), // 50MB in KB
+                File::types(['mp4', 'mov', 'avi'])->max(100 * 1024), // 100 Mo en Ko
                 'mimetypes:video/mp4,video/quicktime,video/x-msvideo',
             ],
         ];
@@ -115,7 +115,7 @@ class UploadFaceVideoRequest extends FormRequest
             'type.enum' => 'Type de vidéo invalide.',
             'video.required' => 'La vidéo est requise.',
             'video.mimetypes' => 'Format non supporté (MP4, MOV, AVI uniquement).',
-            'video.max' => 'Vidéo trop volumineuse (max 50MB).',
+            'video.max' => 'Vidéo trop volumineuse (max 100 Mo)',
             'video.duration' => 'Vidéo trop longue (max 2 minutes).',
             'video.unreadable' => 'Vidéo illisible ou corrompue.',
         ];

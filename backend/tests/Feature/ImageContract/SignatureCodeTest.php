@@ -12,6 +12,7 @@ use App\Models\SignatureChallenge;
 use App\Services\ImageContract\SignatureChallengeService;
 use App\Support\EmailMask;
 use App\Support\ImageContractTemplate;
+use App\Support\Money;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -79,6 +80,9 @@ class SignatureCodeTest extends TestCase
     public function test_a_second_code_within_60_seconds_is_refused_with_retry_after(): void
     {
         Mail::fake();
+        // Horloge figée : sans elle, les deux requêtes peuvent tomber de part et
+        // d'autre d'une seconde (created_at tronqué à la seconde) et rendre 59.
+        $this->freezeSecond();
 
         $this->actingAs($this->producerUser)
             ->postJson('/api/v1/image-contract/code', ['purpose' => 'booking_request'])
@@ -349,7 +353,9 @@ class SignatureCodeTest extends TestCase
                 && str_contains($html, 'Réseaux sociaux, Site web')
                 && str_contains($html, 'Bénin')
                 && str_contains($html, '3 ans')
-                && str_contains($html, 'Rémunération reçue par la Face')
+                && str_contains($html, 'Cachet : '.Money::format(100000).', avant commission WeAct')
+                && str_contains($html, 'La Face reçoit '.Money::format(90000))
+                && ! str_contains($html, 'Rémunération reçue')
                 && str_contains($html, 'vous signez cette autorisation à la place de')
                 && ! str_contains($html, '—');
         });

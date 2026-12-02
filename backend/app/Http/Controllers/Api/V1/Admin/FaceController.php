@@ -9,6 +9,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateAdminFaceRequest;
 use App\Http\Resources\FaceResource;
 use App\Models\Face;
+use App\Services\FaceExclusivityService;
+use App\Services\PresentationVideoService;
 use App\Services\Ugc\UgcMediaCleanupService;
 use App\Support\AccountDeletionGuard;
 use App\Support\LockedEscrowGuard;
@@ -16,13 +18,14 @@ use App\Support\Sql;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class FaceController extends Controller
 {
     /**
      * List all faces with pagination, search, and filters.
      */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, FaceExclusivityService $exclusivity): JsonResponse
     {
         $query = Face::with(['user', 'activeSubscription'])->withRatingAggregates()->withActingVideoFlag()->orderBy('created_at', 'desc');
 
@@ -51,8 +54,15 @@ class FaceController extends Controller
 
         $faces = $query->paginate(15);
 
+        // One count for the whole page instead of one per row.
+        $exclusiveSlotsTaken = $exclusivity->slotsTaken();
+        $resources = FaceResource::collection($faces);
+        $resources->collection->each(
+            fn (FaceResource $resource) => $resource->withExclusiveSlotsTaken($exclusiveSlotsTaken)
+        );
+
         return response()->json([
-            'data' => FaceResource::collection($faces),
+            'data' => $resources,
             'meta' => [
                 'current_page' => $faces->currentPage(),
                 'last_page' => $faces->lastPage(),
@@ -76,11 +86,9 @@ class FaceController extends Controller
     /**
      * Update a face's admin-editable fields.
      */
-    public function update(UpdateAdminFaceRequest $request, Face $face): JsonResponse
+    public function update(UpdateAdminFaceRequest $request, Face $face, FaceExclusivityService $exclusivity): JsonResponse
     {
-        $validated = $request->validated();
-
-        $face->update($validated);
+        $exclusivity->applyAdminUpdate($face, $request->validated());
 
         return response()->json([
             'data' => new FaceResource($this->loadDetailRelations($face->refresh())),
@@ -171,7 +179,34 @@ class FaceController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($face) {
+        $videoPaths = DB::transaction(function () use ($face): array {
+            // Fichiers vidéo (portfolio + présentation) : noms relus sous verrou, car
+            // GenerateLightVideo a pu réclamer une version légère depuis le chargement
+            // du modèle (même verrou que le job). Effacés du disque après le commit.
+            $paths = [];
+            $videos = $face->videos()->lockForUpdate()->get();
+            foreach ($videos as $video) {
+                $directory = $video->storageDirectory();
+                $paths[] = $directory.'/'.$video->filename;
+                if ($video->light_filename) {
+                    $paths[] = $directory.'/'.$video->light_filename;
+                }
+                if ($video->thumbnail) {
+                    $paths[] = $directory.'/thumbnails/'.$video->thumbnail;
+                }
+            }
+
+            $current = Face::query()->whereKey($face->getKey())->lockForUpdate()->firstOrFail();
+            if ($current->presentation_video) {
+                $paths[] = PresentationVideoService::STORAGE_PATH.'/'.$current->presentation_video;
+            }
+            if ($current->presentation_video_light) {
+                $paths[] = PresentationVideoService::STORAGE_PATH.'/'.$current->presentation_video_light;
+            }
+            if ($current->presentation_video_thumbnail) {
+                $paths[] = PresentationVideoService::STORAGE_PATH.'/thumbnails/'.$current->presentation_video_thumbnail;
+            }
+
             // Médias UGC (bookings de la Face + shipments/livrables/photos de
             // réception des candidatures) : fichiers + rows AVANT la cascade — les
             // tables enfants morph n'ont pas de FK (orphelinage disque + DB sinon).
@@ -182,7 +217,11 @@ class FaceController extends Controller
             $face->user?->pushSubscriptions()->delete();
             $face->user?->delete();
             $face->delete();
+
+            return $paths;
         });
+
+        Storage::disk('public')->delete($videoPaths);
 
         return response()->json([
             'message' => 'Profil Face supprimé avec succès',

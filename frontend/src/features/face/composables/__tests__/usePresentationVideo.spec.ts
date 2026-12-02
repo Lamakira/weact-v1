@@ -275,14 +275,22 @@ describe('usePresentationVideo', () => {
 
     it('rejects oversized file', () => {
       const { validateFile } = usePresentationVideo()
-      // Create a small file but mock its size to be > 50MB
+      // Create a small file but mock its size to be > 100 Mo
       const file = new File(['test'], 'test.mp4', { type: 'video/mp4' })
-      Object.defineProperty(file, 'size', { value: 51 * 1024 * 1024 })
+      Object.defineProperty(file, 'size', { value: 100 * 1024 * 1024 + 1 })
 
       const result = validateFile(file)
 
       expect(result.valid).toBe(false)
-      expect(result.error).toBe('Vidéo trop volumineuse (max 50MB)')
+      expect(result.error).toBe('Vidéo trop volumineuse (max 100 Mo)')
+    })
+
+    it('accepts a file just under 100 Mo', () => {
+      const { validateFile } = usePresentationVideo()
+      const file = new File(['test'], 'test.mp4', { type: 'video/mp4' })
+      Object.defineProperty(file, 'size', { value: 100 * 1024 * 1024 })
+
+      expect(validateFile(file).valid).toBe(true)
     })
 
     it('rejects invalid file before calling API', async () => {
@@ -309,13 +317,13 @@ describe('usePresentationVideo', () => {
 
     it('sets error ref when file is too large', async () => {
       const { uploadVideo, error } = usePresentationVideo()
-      // Create a small file but mock its size to be > 50MB
+      // Create a small file but mock its size to be > 100 Mo
       const file = new File(['test'], 'test.mp4', { type: 'video/mp4' })
-      Object.defineProperty(file, 'size', { value: 51 * 1024 * 1024 })
+      Object.defineProperty(file, 'size', { value: 100 * 1024 * 1024 + 1 })
 
       await uploadVideo(file)
 
-      expect(error.value).toBe('Vidéo trop volumineuse (max 50MB)')
+      expect(error.value).toBe('Vidéo trop volumineuse (max 100 Mo)')
     })
   })
 

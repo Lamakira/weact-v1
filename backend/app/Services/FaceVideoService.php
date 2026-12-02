@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\FaceVideoType;
 use App\Exceptions\VideoQuotaReachedException;
+use App\Jobs\GenerateLightVideo;
 use App\Models\Face;
 use App\Models\FaceVideo;
 use App\Support\UploadedMedia;
@@ -109,11 +110,15 @@ class FaceVideoService
         // (warning loggé, rattrapé par media:strip-metadata).
         VideoMetadataStripper::stripOrLog(Storage::disk('public')->path($storagePath.'/'.$filename));
 
+        // Version légère 720p fabriquée par le worker, jamais dans la requête d'envoi :
+        // l'original est servi en attendant (ou si l'encodage échoue).
+        dispatch(GenerateLightVideo::forFaceVideo($faceVideo));
+
         return $faceVideo;
     }
 
     /**
-     * Delete one portfolio video (files + DB row) and close the position gap
+     * Delete one portfolio video (files incl. light version + DB row) and close the position gap
      * for the remaining videos of the same type.
      */
     public function deleteVideo(FaceVideo $video): bool
@@ -129,9 +134,16 @@ class FaceVideoService
         $filename = $video->filename;
         $thumbnail = $video->thumbnail;
 
-        DB::transaction(function () use ($video, $face, $type): void {
+        $lightFilename = DB::transaction(function () use ($video, $face, $type): ?string {
+            // Relit la version légère sous verrou : le modèle chargé avant peut être périmé
+            // (réclamée par GenerateLightVideo depuis), et le job la réclame sous le même
+            // verrou — l'un des deux voit toujours l'autre, jamais de fichier orphelin.
+            $light = FaceVideo::query()->whereKey($video->getKey())->lockForUpdate()->value('light_filename');
+
             $video->delete();
             $this->reorderAfterDelete($face, $type);
+
+            return is_string($light) ? $light : null;
         });
 
         // Filesystem cleanup runs only after the DB mutation has committed, so
@@ -139,6 +151,9 @@ class FaceVideoService
         // missing file.
         if ($filename) {
             $disk->delete($this->storagePath($type).'/'.$filename);
+        }
+        if ($lightFilename) {
+            $disk->delete($this->storagePath($type).'/'.$lightFilename);
         }
         if ($thumbnail) {
             $disk->delete($this->thumbnailPath($type).'/'.$thumbnail);

@@ -9,6 +9,7 @@ use App\Models\Admin;
 use App\Models\Face;
 use App\Models\FaceVideo;
 use App\Services\FaceEntitlementService;
+use App\Services\FaceExclusivityService;
 use App\ValueObjects\TierCapabilities;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -24,6 +25,19 @@ class FaceResource extends JsonResource
      * Google responses, where `$request->user()` is not reliable).
      */
     private bool $renderedForOwner = false;
+
+    /**
+     * Admin only: precomputed exclusivity slot count, so a listing page
+     * counts once instead of once per row. Null = counted on render.
+     */
+    private ?int $exclusiveSlotsTaken = null;
+
+    public function withExclusiveSlotsTaken(int $taken): self
+    {
+        $this->exclusiveSlotsTaken = $taken;
+
+        return $this;
+    }
 
     public static function forOwner(Face $face): self
     {
@@ -44,6 +58,7 @@ class FaceResource extends JsonResource
         $capabilities = $entitlement->capabilities($this->resource);
         $viewer = $this->resolveViewerContext($request);
         $isPrivileged = $viewer === 'owner' || $viewer === 'admin';
+        $presentationVisible = $isPrivileged || $capabilities->maxPresentationVideos >= 1;
 
         return [
             'id' => $this->uuid,
@@ -59,10 +74,13 @@ class FaceResource extends JsonResource
             'thumbnail_url' => $this->thumbnail_url,
             // 400px card variant (server falls back grid → medium → original)
             'profile_photo_grid_url' => $this->grid_url,
-            'presentation_video_url' => ($isPrivileged || $capabilities->maxPresentationVideos >= 1)
+            'presentation_video_url' => $presentationVisible
                 ? $this->presentation_video_url
                 : null,
-            'presentation_video_thumbnail_url' => ($isPrivileged || $capabilities->maxPresentationVideos >= 1)
+            'presentation_video_hd_url' => $presentationVisible
+                ? $this->presentation_video_hd_url
+                : null,
+            'presentation_video_thumbnail_url' => $presentationVisible
                 ? $this->presentation_video_thumbnail_url
                 : null,
             ...($isPrivileged ? [
@@ -88,10 +106,12 @@ class FaceResource extends JsonResource
             'formatted_tarif_horaire' => $this->formatted_tarif_horaire,
             'formatted_tarif_journalier' => $this->formatted_tarif_journalier,
             'is_available' => $this->is_available,
-            'is_featured' => $this->is_featured,
             'has_elite_badge' => $capabilities->hasEliteBadge,
             ...($viewer === 'admin' ? [
+                'is_exclusive' => $this->is_exclusive,
                 'subscription_tier' => $capabilities->tier->value,
+                'exclusive_slots_taken' => $this->exclusiveSlotsTaken ?? app(FaceExclusivityService::class)->slotsTaken(),
+                'exclusive_slots_max' => FaceExclusivityService::MAX_SLOTS,
             ] : []),
             'availability_badge' => $this->availability_badge,
             'availability_badge_color' => $this->availability_badge_color,
@@ -215,6 +235,7 @@ class FaceResource extends JsonResource
                     'id' => $video->uuid,
                     'type' => $video->type->value,
                     'video_url' => $video->video_url,
+                    'video_hd_url' => $video->video_hd_url,
                     'thumbnail_url' => $video->thumbnail_url,
                     'position' => $video->position,
                 ];

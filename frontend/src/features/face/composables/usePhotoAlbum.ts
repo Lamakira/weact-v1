@@ -11,7 +11,7 @@ const ABSOLUTE_ALBUM_UPLOAD_CEILING = 6
 
 // Allowed file types
 const ALLOWED_TYPES = ['image/jpeg', 'image/png']
-const MAX_FILE_SIZE = 8 * 1024 * 1024 // 8MB
+const MAX_FILE_SIZE = 15 * 1024 * 1024 // 15 Mo
 const PHOTO_ALBUM_CACHE_TTL_MS = 5 * 60 * 1000
 
 const photoAlbumResource = createSharedCachedResource<FacePhoto[]>({
@@ -72,7 +72,7 @@ export function usePhotoAlbum(): UsePhotoAlbumReturn {
     if (file.size > MAX_FILE_SIZE) {
       return {
         valid: false,
-        error: 'Le fichier ne doit pas dépasser 8 Mo',
+        error: 'Le fichier ne doit pas dépasser 15 Mo',
       }
     }
 

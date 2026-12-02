@@ -232,14 +232,14 @@ describe('useProfilePhoto', () => {
 
     it('rejects oversized file', () => {
       const { validateFile } = useProfilePhoto()
-      // Create a file larger than 8MB
-      const largeContent = new Array(9 * 1024 * 1024).fill('a').join('')
-      const file = new File([largeContent], 'test.jpg', { type: 'image/jpeg' })
+      // Juste au-dessus de 15 Mo
+      const file = new File(['test'], 'test.jpg', { type: 'image/jpeg' })
+      Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + 1 })
 
       const result = validateFile(file)
 
       expect(result.valid).toBe(false)
-      expect(result.error).toBe('Le fichier ne doit pas dépasser 8 Mo')
+      expect(result.error).toBe('Le fichier ne doit pas dépasser 15 Mo')
     })
 
     it('rejects invalid file before calling API', async () => {
@@ -251,6 +251,14 @@ describe('useProfilePhoto', () => {
       expect(result.success).toBe(false)
       expect(result.message).toBe('Le fichier doit être au format JPG ou PNG')
       expect(faceApi.uploadProfilePhoto).not.toHaveBeenCalled()
+    })
+
+    it('accepts a file just under 15 Mo', () => {
+      const { validateFile } = useProfilePhoto()
+      const file = new File(['test'], 'test.jpg', { type: 'image/jpeg' })
+      Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 })
+
+      expect(validateFile(file).valid).toBe(true)
     })
 
     it('sets error ref when validation fails', async () => {
@@ -266,12 +274,12 @@ describe('useProfilePhoto', () => {
 
     it('sets error ref when file is too large', async () => {
       const { uploadPhoto, error } = useProfilePhoto()
-      const largeContent = new Array(9 * 1024 * 1024).fill('a').join('')
-      const file = new File([largeContent], 'test.jpg', { type: 'image/jpeg' })
+      const file = new File(['test'], 'test.jpg', { type: 'image/jpeg' })
+      Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + 1 })
 
       await uploadPhoto(file)
 
-      expect(error.value).toBe('Le fichier ne doit pas dépasser 8 Mo')
+      expect(error.value).toBe('Le fichier ne doit pas dépasser 15 Mo')
     })
   })
 

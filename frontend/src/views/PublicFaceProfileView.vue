@@ -163,6 +163,7 @@ const displayProfile = computed((): CandidateFullProfile | null => {
       profile_photo_url: f.profile_photo_url,
       thumbnail_url: null,
       presentation_video_url: fa.presentation_video_url ?? null,
+      presentation_video_hd_url: fa.presentation_video_hd_url ?? null,
       presentation_video_thumbnail_url: fa.presentation_video_thumbnail_url ?? null,
       videos: fa.videos ?? [],
       tarif_horaire: null,

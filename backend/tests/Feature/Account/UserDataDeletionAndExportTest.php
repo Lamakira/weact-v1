@@ -10,6 +10,7 @@ use App\Models\Candidature;
 use App\Models\Conversation;
 use App\Models\EscrowTransaction;
 use App\Models\Face;
+use App\Models\FaceVideo;
 use App\Models\Message;
 use App\Models\Mission;
 use App\Models\MissionPayment;
@@ -20,6 +21,7 @@ use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -195,6 +197,71 @@ class UserDataDeletionAndExportTest extends TestCase
         $this->deleteAccount($user)->assertOk();
 
         $this->assertFalse($user->fresh()->is_active);
+    }
+
+    public function test_deleting_a_face_deletes_the_light_versions_of_its_videos(): void
+    {
+        Storage::fake('public');
+        $user = $this->faceUser();
+        $face = $user->userable;
+        $this->assertInstanceOf(Face::class, $face);
+        $face->update([
+            'presentation_video' => 'presentation.mp4',
+            'presentation_video_light' => 'presentation-light.mp4',
+        ]);
+        FaceVideo::factory()->acting()->create([
+            'face_id' => $face->id,
+            'filename' => 'acting.mp4',
+            'light_filename' => 'acting-light.mp4',
+        ]);
+        $disk = Storage::disk('public');
+        $paths = [
+            'videos/faces/presentation/presentation.mp4',
+            'videos/faces/presentation/presentation-light.mp4',
+            'videos/faces/acting/acting.mp4',
+            'videos/faces/acting/acting-light.mp4',
+        ];
+        foreach ($paths as $path) {
+            $disk->put($path, 'video');
+            $disk->assertExists($path);
+        }
+
+        $this->deleteAccount($user)->assertOk()->assertJsonPath('warning', null);
+
+        foreach ($paths as $path) {
+            $disk->assertMissing($path);
+        }
+    }
+
+    public function test_export_gives_the_original_video_urls_never_the_light_versions(): void
+    {
+        $user = $this->faceUser();
+        $face = $user->userable;
+        $this->assertInstanceOf(Face::class, $face);
+        $face->update([
+            'presentation_video' => 'presentation.mp4',
+            'presentation_video_light' => 'presentation-light.mp4',
+        ]);
+        FaceVideo::factory()->acting()->create([
+            'face_id' => $face->id,
+            'filename' => 'acting.mp4',
+            'light_filename' => 'acting-light.mp4',
+        ]);
+        // Vidéo encore sans version légère : son original est exporté tel quel.
+        FaceVideo::factory()->ugc()->create([
+            'face_id' => $face->id,
+            'filename' => 'ugc.mp4',
+            'light_filename' => null,
+        ]);
+
+        $response = $this->actingAs($user)->getJson('/api/v1/user/data-export')->assertOk();
+
+        $response->assertJsonPath('data.profile.presentation_video_url', asset('storage/videos/faces/presentation/presentation.mp4'));
+        $this->assertEqualsCanonicalizing([
+            asset('storage/videos/faces/acting/acting.mp4'),
+            asset('storage/videos/faces/ugc/ugc.mp4'),
+        ], $response->json('data.media.videos'));
+        $this->assertStringNotContainsString('-light.mp4', $response->getContent());
     }
 
     // ---------------------------------------------------------------- scrub

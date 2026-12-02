@@ -12,6 +12,7 @@ use App\Enums\FaceGender;
 use App\Enums\FaceNiche;
 use App\Enums\FaceSubscriptionStatus;
 use App\Enums\FaceVideoType;
+use App\Services\PresentationVideoService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -39,8 +40,9 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property int|null $tarif_horaire
  * @property int|null $tarif_journalier
  * @property bool $show_age
- * @property bool $is_featured
+ * @property bool $is_exclusive
  * @property string|null $presentation_video
+ * @property string|null $presentation_video_light
  * @property \App\Enums\FaceGender|null $sexe
  * @property \Carbon\CarbonInterface|null $date_naissance
  * @property bool $is_available
@@ -53,6 +55,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property-read string|null $grid_url
  * @property-read string|null $large_url
  * @property-read string|null $presentation_video_url
+ * @property-read string|null $presentation_video_hd_url
  * @property-read string|null $presentation_video_thumbnail_url
  * @property-read string|null $formatted_location
  * @property-read string|null $formatted_tarif_horaire
@@ -94,6 +97,7 @@ class Face extends Model
         'profile_photo_grid',
         'profile_photo_large',
         'presentation_video',
+        'presentation_video_light',
         'presentation_video_thumbnail',
         'bio',
         'ville',
@@ -106,7 +110,7 @@ class Face extends Model
         'tarif_horaire',
         'tarif_journalier',
         'is_available',
-        'is_featured',
+        'is_exclusive',
         'show_age',
         'rating_penalty',
     ];
@@ -123,7 +127,7 @@ class Face extends Model
         'categories' => 'array',
         'niches' => 'array',
         'is_available' => 'boolean',
-        'is_featured' => 'boolean',
+        'is_exclusive' => 'boolean',
         'show_age' => 'boolean',
         'rating_penalty' => 'float',
         'last_page1_exposed_at' => 'datetime',
@@ -142,6 +146,7 @@ class Face extends Model
         'large_url',
         'display_name',
         'presentation_video_url',
+        'presentation_video_hd_url',
         'presentation_video_thumbnail_url',
         'formatted_location',
         'formatted_tarif_horaire',
@@ -344,6 +349,18 @@ class Face extends Model
     }
 
     /**
+     * Faces carrying the Exclusivité Élite flag (effective or not: the Élite
+     * live check is FaceExclusivityService's job).
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeExclusive(Builder $query): Builder
+    {
+        return $query->where('is_exclusive', true);
+    }
+
+    /**
      * Get the professional experiences for this Face.
      */
     public function experiences(): HasMany
@@ -360,13 +377,27 @@ class Face extends Model
     }
 
     /**
-     * Get the full URL for the presentation video.
+     * URL servie par défaut : la version légère 720p si elle existe, sinon l'original.
      */
     protected function presentationVideoUrl(): Attribute
     {
         return Attribute::make(
-            get: fn (): ?string => $this->presentation_video
-                ? asset('storage/videos/faces/presentation/'.$this->presentation_video)
+            get: fn (): ?string => $this->presentation_video_light
+                ? asset('storage/'.PresentationVideoService::STORAGE_PATH.'/'.$this->presentation_video_light)
+                : ($this->presentation_video
+                    ? asset('storage/'.PresentationVideoService::STORAGE_PATH.'/'.$this->presentation_video)
+                    : null),
+        );
+    }
+
+    /**
+     * URL de l'original (« HD »), seulement quand une version légère existe.
+     */
+    protected function presentationVideoHdUrl(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): ?string => $this->presentation_video_light && $this->presentation_video
+                ? asset('storage/'.PresentationVideoService::STORAGE_PATH.'/'.$this->presentation_video)
                 : null,
         );
     }
@@ -378,7 +409,7 @@ class Face extends Model
     {
         return Attribute::make(
             get: fn (): ?string => $this->presentation_video_thumbnail
-                ? asset('storage/videos/faces/presentation/thumbnails/'.$this->presentation_video_thumbnail)
+                ? asset('storage/'.PresentationVideoService::STORAGE_PATH.'/thumbnails/'.$this->presentation_video_thumbnail)
                 : null,
         );
     }

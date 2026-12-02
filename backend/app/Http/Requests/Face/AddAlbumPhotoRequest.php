@@ -35,8 +35,8 @@ class AddAlbumPhotoRequest extends FormRequest
                 'required',
                 File::image()
                     ->types(['jpg', 'jpeg', 'png'])
-                    ->max(8 * 1024)
-                    ->rules([UploadedMedia::maxDimensions()]), // 8MB in KB
+                    ->max(15 * 1024)
+                    ->rules([UploadedMedia::maxDimensions()]), // 15 Mo en Ko
             ],
         ];
     }
@@ -52,7 +52,7 @@ class AddAlbumPhotoRequest extends FormRequest
             'photo.required' => 'Une photo est requise.',
             'photo.image' => 'Le fichier doit être une image.',
             'photo.mimes' => 'Le fichier doit être au format JPG ou PNG.',
-            'photo.max' => 'Le fichier ne doit pas dépasser 8 Mo.',
+            'photo.max' => 'Le fichier ne doit pas dépasser 15 Mo',
         ];
     }
 

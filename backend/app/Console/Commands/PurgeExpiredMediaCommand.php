@@ -62,16 +62,21 @@ class PurgeExpiredMediaCommand extends Command
                         // DB row deletion is committed FIRST inside the transaction;
                         // disk delete + per-item Log::info run ONLY after commit so a
                         // rollback never orphans disk files behind live DB rows.
-                        DB::transaction(function () use ($inventory): void {
+                        // Version légère relue sous verrou, juste avant la suppression de la
+                        // ligne : l'inventaire chargé peut être périmé (réclamée depuis par
+                        // GenerateLightVideo, sous le même verrou) — jamais d'orphelin.
+                        $lightFilenames = DB::transaction(function () use ($inventory): array {
+                            $lightFilenames = [];
                             foreach ($inventory['photos'] as $photo) {
                                 $photo->delete();
                             }
-                            foreach ($inventory['acting_videos'] as $video) {
+                            foreach ([...$inventory['acting_videos'], ...$inventory['ugc_videos']] as $video) {
+                                $light = FaceVideo::query()->whereKey($video->getKey())->lockForUpdate()->value('light_filename');
+                                $lightFilenames[$video->id] = is_string($light) ? $light : null;
                                 $video->delete();
                             }
-                            foreach ($inventory['ugc_videos'] as $video) {
-                                $video->delete();
-                            }
+
+                            return $lightFilenames;
                         });
 
                         foreach ($inventory['photos'] as $photo) {
@@ -86,7 +91,7 @@ class PurgeExpiredMediaCommand extends Command
                             $purgedPhotos++;
                         }
                         foreach ($inventory['acting_videos'] as $video) {
-                            $this->purgeVideoFiles($video);
+                            $this->purgeVideoFiles($video, $lightFilenames[$video->id] ?? null);
                             Log::info('Face media purged after retention window elapsed', [
                                 'face_id' => $face->id,
                                 'media_type' => 'acting_video',
@@ -97,7 +102,7 @@ class PurgeExpiredMediaCommand extends Command
                             $purgedActingVideos++;
                         }
                         foreach ($inventory['ugc_videos'] as $video) {
-                            $this->purgeVideoFiles($video);
+                            $this->purgeVideoFiles($video, $lightFilenames[$video->id] ?? null);
                             Log::info('Face media purged after retention window elapsed', [
                                 'face_id' => $face->id,
                                 'media_type' => 'ugc_video',
@@ -143,16 +148,19 @@ class PurgeExpiredMediaCommand extends Command
         }
     }
 
-    private function purgeVideoFiles(FaceVideo $video): void
+    private function purgeVideoFiles(FaceVideo $video, ?string $lightFilename): void
     {
         $disk = Storage::disk('public');
         $type = $video->type->value;
 
         if ($video->filename) {
-            $this->deletePathOrWarn($disk, "videos/faces/{$type}/".$video->filename, "{$type}_video", $video->id);
+            $this->deletePathOrWarn($disk, $video->storageDirectory().'/'.$video->filename, "{$type}_video", $video->id);
+        }
+        if ($lightFilename) {
+            $this->deletePathOrWarn($disk, $video->storageDirectory().'/'.$lightFilename, "{$type}_video_light", $video->id);
         }
         if ($video->thumbnail) {
-            $this->deletePathOrWarn($disk, "videos/faces/{$type}/thumbnails/".$video->thumbnail, "{$type}_video_thumbnail", $video->id);
+            $this->deletePathOrWarn($disk, $video->storageDirectory().'/thumbnails/'.$video->thumbnail, "{$type}_video_thumbnail", $video->id);
         }
     }
 

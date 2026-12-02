@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Jobs\GenerateLightVideo;
 use App\Models\Face;
 use App\Support\UploadedMedia;
 use App\Support\VideoMetadataStripper;
@@ -18,7 +19,7 @@ use Illuminate\Support\Str;
 
 class PresentationVideoService
 {
-    private const STORAGE_PATH = 'videos/faces/presentation';
+    public const STORAGE_PATH = 'videos/faces/presentation';
 
     private const THUMBNAIL_PATH = 'videos/faces/presentation/thumbnails';
 
@@ -68,23 +69,36 @@ class PresentationVideoService
                 $thumbnailFilename
             );
 
-            $face->refresh();
-            $oldPaths = array_filter([
-                $face->presentation_video ? self::STORAGE_PATH.'/'.$face->presentation_video : null,
-                $face->presentation_video_thumbnail ? self::THUMBNAIL_PATH.'/'.$face->presentation_video_thumbnail : null,
-            ]);
+            $oldPaths = DB::transaction(function () use ($face, $filename, $thumbnailFilename): array {
+                // Relit la ligne sous verrou : le modèle chargé avant peut être périmé (version
+                // légère réclamée par GenerateLightVideo depuis), et le job la réclame sous le
+                // même verrou — l'un des deux voit toujours l'autre, jamais de fichier orphelin.
+                $current = Face::query()->whereKey($face->getKey())->lockForUpdate()->firstOrFail();
 
-            // Une seule mise à jour vers les nouveaux noms.
-            $face->update([
-                'presentation_video' => $filename,
-                'presentation_video_thumbnail' => $thumbnailFilename,
-            ]);
+                $oldPaths = array_filter([
+                    $current->presentation_video ? self::STORAGE_PATH.'/'.$current->presentation_video : null,
+                    $current->presentation_video_light ? self::STORAGE_PATH.'/'.$current->presentation_video_light : null,
+                    $current->presentation_video_thumbnail ? self::THUMBNAIL_PATH.'/'.$current->presentation_video_thumbnail : null,
+                ]);
+
+                // Une seule mise à jour vers les nouveaux noms, sur l'instance relue (un modèle
+                // périmé ne verrait pas la version légère comme modifiée et ne l'effacerait pas).
+                $current->update([
+                    'presentation_video' => $filename,
+                    'presentation_video_light' => null,
+                    'presentation_video_thumbnail' => $thumbnailFilename,
+                ]);
+
+                return $oldPaths;
+            });
         } catch (\Throwable $e) {
             $disk->delete(self::STORAGE_PATH.'/'.$filename);
             $disk->delete(self::THUMBNAIL_PATH.'/'.$thumbnailFilename);
 
             throw $e;
         }
+
+        $face->refresh();
 
         // Les anciens fichiers ne sont supprimés qu'APRÈS le succès de l'écriture DB.
         $disk->delete(array_values($oldPaths));
@@ -99,11 +113,15 @@ class PresentationVideoService
         // rattrapé par media:strip-metadata).
         VideoMetadataStripper::stripOrLog(Storage::disk('public')->path(self::STORAGE_PATH.'/'.$result['video']));
 
+        // Version légère 720p fabriquée par le worker, jamais dans la requête d'envoi :
+        // l'original est servi en attendant (ou si l'encodage échoue).
+        dispatch(GenerateLightVideo::forPresentation($face));
+
         return $result;
     }
 
     /**
-     * Delete presentation video and thumbnail for a Face.
+     * Delete presentation video (incl. light version) and thumbnail for a Face.
      */
     public function deletePresentationVideo(Face $face): bool
     {
@@ -111,36 +129,41 @@ class PresentationVideoService
             return false;
         }
 
-        return DB::transaction(function () use ($face) {
-            $deleted = false;
-            $disk = Storage::disk('public');
+        $disk = Storage::disk('public');
 
-            $videoPath = $face->presentation_video
-                ? self::STORAGE_PATH.'/'.$face->presentation_video
-                : null;
-            $thumbnailPath = $face->presentation_video_thumbnail
-                ? self::THUMBNAIL_PATH.'/'.$face->presentation_video_thumbnail
-                : null;
+        $paths = DB::transaction(function () use ($face): array {
+            // Relit la ligne sous verrou : la version légère a pu être réclamée par
+            // GenerateLightVideo depuis le chargement du modèle (même verrou que le job).
+            $current = Face::query()->whereKey($face->getKey())->lockForUpdate()->firstOrFail();
+
+            $paths = array_filter([
+                $current->presentation_video ? self::STORAGE_PATH.'/'.$current->presentation_video : null,
+                $current->presentation_video_light ? self::STORAGE_PATH.'/'.$current->presentation_video_light : null,
+                $current->presentation_video_thumbnail ? self::THUMBNAIL_PATH.'/'.$current->presentation_video_thumbnail : null,
+            ]);
 
             // Clear database fields first (within transaction)
-            $face->update([
+            $current->update([
                 'presentation_video' => null,
+                'presentation_video_light' => null,
                 'presentation_video_thumbnail' => null,
             ]);
 
-            // Delete files after successful DB update
-            if ($videoPath && $disk->exists($videoPath)) {
-                $disk->delete($videoPath);
-                $deleted = true;
-            }
-
-            if ($thumbnailPath && $disk->exists($thumbnailPath)) {
-                $disk->delete($thumbnailPath);
-                $deleted = true;
-            }
-
-            return $deleted;
+            return $paths;
         });
+
+        $face->refresh();
+
+        // Files are deleted only after the DB mutation has committed.
+        $deleted = false;
+        foreach ($paths as $path) {
+            if ($disk->exists($path)) {
+                $disk->delete($path);
+                $deleted = true;
+            }
+        }
+
+        return $deleted;
     }
 
     /**

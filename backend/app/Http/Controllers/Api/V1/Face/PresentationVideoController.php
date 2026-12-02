@@ -39,6 +39,7 @@ class PresentationVideoController extends Controller
         return response()->json([
             'data' => [
                 'presentation_video_url' => $face->presentation_video_url,
+                'presentation_video_hd_url' => $face->presentation_video_hd_url,
                 'presentation_video_thumbnail_url' => $face->presentation_video_thumbnail_url,
             ],
         ]);
@@ -60,6 +61,7 @@ class PresentationVideoController extends Controller
         return response()->json([
             'data' => [
                 'presentation_video_url' => $face->presentation_video_url,
+                'presentation_video_hd_url' => $face->presentation_video_hd_url,
                 'presentation_video_thumbnail_url' => $face->presentation_video_thumbnail_url,
             ],
             'message' => 'Vidéo de présentation uploadée avec succès',

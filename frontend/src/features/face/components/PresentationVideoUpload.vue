@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { Lock } from 'lucide-vue-next'
 import type { PresentationVideoInfo, VideoUploadProgress } from '../types'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import VideoPlayer from '@/components/media/VideoPlayer.vue'
 
 interface Props {
   videoInfo: PresentationVideoInfo | null
@@ -48,6 +49,11 @@ const displayThumbnail = computed(() => {
 const displayVideoUrl = computed(() => {
   return props.videoInfo?.presentation_video_url ?? null
 })
+
+// Pas de bouton HD pour l'aperçu local (URL blob) : seule la vidéo stockée a un original.
+const displayHdUrl = computed(() =>
+  previewUrl.value ? null : (props.videoInfo?.presentation_video_hd_url ?? null),
+)
 
 const hasVideo = computed(() => !!displayVideoUrl.value || !!previewUrl.value)
 
@@ -237,8 +243,13 @@ function cancelDelete(): void {
         @click="!isProcessing && !hasVideo && triggerFileInput()"
       >
         <!-- Drop zone / Video display -->
-        <div
-          class="relative aspect-video rounded-lg overflow-hidden border-2 transition-all"
+        <VideoPlayer
+          :src="previewUrl || displayVideoUrl"
+          :hd-src="displayHdUrl"
+          :poster="displayThumbnail"
+          label="Vidéo de présentation"
+          variant="light"
+          class="transition-all"
           :class="[
             isDragging ? 'border-teal-500 ring-4 ring-teal-200 border-dashed' : 'border-gray-200',
             isProcessing ? 'opacity-50' : '',
@@ -248,91 +259,109 @@ function cancelDelete(): void {
           @dragleave="handleDragLeave"
           @drop.prevent="handleDrop"
         >
-          <!-- Video player (when video exists) -->
-          <video
-            v-if="previewUrl || displayVideoUrl"
-            :src="previewUrl || displayVideoUrl || undefined"
-            :poster="displayThumbnail || undefined"
-            controls
-            class="w-full h-full object-cover"
-            data-testid="video-player"
-          >
-            Votre navigateur ne supporte pas la lecture vidéo.
-          </video>
-
           <!-- Placeholder (when no video) -->
-          <div
-            v-else
-            class="w-full h-full flex flex-col items-center justify-center p-6 cursor-pointer"
-            @click="triggerFileInput"
-            data-testid="video-placeholder"
-          >
-            <svg
-              class="w-16 h-16 text-gray-400 mb-3"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke-width="1.5"
-              stroke="currentColor"
+          <template #empty>
+            <div
+              class="w-full h-full flex flex-col items-center justify-center p-6 cursor-pointer"
+              @click="triggerFileInput"
+              data-testid="video-placeholder"
             >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z"
-              />
-            </svg>
-            <p class="text-sm text-gray-600 text-center">
-              Cliquez ou glissez-déposez une vidéo
-            </p>
-            <p class="text-xs text-gray-400 mt-1">
-              MP4, MOV ou AVI - Max 50MB - Max 2 min
-            </p>
-          </div>
-
-          <!-- Upload progress overlay -->
-          <div
-            v-if="isUploading && uploadProgress"
-            class="absolute inset-0 flex flex-col items-center justify-center bg-black/60 rounded-lg"
-            data-testid="upload-progress"
-          >
-            <!-- Progress bar -->
-            <div class="w-3/4 bg-gray-200 rounded-full h-2.5 mb-3">
-              <div
-                class="bg-teal-500 h-2.5 rounded-full transition-all duration-300"
-                :style="{ width: `${progressPercentage}%` }"
-              ></div>
-            </div>
-            <p class="text-white text-sm font-medium">{{ progressPercentage }}%</p>
-            <p class="text-white/80 text-xs mt-1">Envoi en cours...</p>
-          </div>
-
-          <!-- Delete loading overlay -->
-          <div
-            v-else-if="isDeleting"
-            class="absolute inset-0 flex items-center justify-center bg-black/60 rounded-lg"
-          >
-            <svg
-              class="animate-spin h-10 w-10 text-white"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
+              <svg
+                class="w-16 h-16 text-gray-400 mb-3"
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke-width="1.5"
                 stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-          </div>
-        </div>
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z"
+                />
+              </svg>
+              <p class="text-sm text-gray-600 text-center">
+                Cliquez ou glissez-déposez une vidéo
+              </p>
+              <p class="text-xs text-gray-400 mt-1">
+                MP4, MOV ou AVI - Max 100 Mo - Max 2 min
+              </p>
+            </div>
+          </template>
+
+          <template #overlay>
+            <!-- Upload progress overlay -->
+            <div
+              v-if="isUploading && uploadProgress"
+              class="absolute inset-0 flex flex-col items-center justify-center bg-black/60 rounded-lg"
+              data-testid="upload-progress"
+            >
+              <!-- Progress bar -->
+              <div class="w-3/4 bg-gray-200 rounded-full h-2.5 mb-3">
+                <div
+                  class="bg-teal-500 h-2.5 rounded-full transition-all duration-300"
+                  :style="{ width: `${progressPercentage}%` }"
+                ></div>
+              </div>
+              <p class="text-white text-sm font-medium">{{ progressPercentage }}%</p>
+              <p class="text-white/80 text-xs mt-1">Envoi en cours...</p>
+            </div>
+
+            <!-- Delete loading overlay -->
+            <div
+              v-else-if="isDeleting"
+              class="absolute inset-0 flex items-center justify-center bg-black/60 rounded-lg"
+            >
+              <svg
+                class="animate-spin h-10 w-10 text-white"
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+              >
+                <circle
+                  class="opacity-25"
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  stroke-width="4"
+                ></circle>
+                <path
+                  class="opacity-75"
+                  fill="currentColor"
+                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                ></path>
+              </svg>
+            </div>
+          </template>
+          <!-- Actions : même rangée que le bouton HD, sous la vidéo -->
+          <template v-if="hasVideo" #actions>
+            <div class="flex gap-2">
+              <button
+                type="button"
+                :disabled="isProcessing || isTierLocked"
+                class="px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded-lg hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                @click="triggerFileInput"
+                data-testid="upload-button"
+              >
+                Changer la vidéo
+              </button>
+
+              <!-- Delete button (only show if has video and not in preview mode) -->
+              <button
+                v-if="displayVideoUrl && !previewUrl"
+                type="button"
+                :disabled="isProcessing || isTierLocked"
+                class="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                aria-label="Supprimer la vidéo de présentation"
+                @click="handleDelete"
+                data-testid="delete-button"
+              >
+                Supprimer
+              </button>
+            </div>
+          </template>
+        </VideoPlayer>
       </div>
 
       <!-- Hidden file input -->
@@ -345,36 +374,21 @@ function cancelDelete(): void {
         data-testid="file-input"
       />
 
-      <!-- Action buttons -->
-      <div class="flex gap-3">
-        <!-- Upload/Change button -->
-        <button
-          type="button"
-          :disabled="isProcessing || isTierLocked"
-          class="px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded-lg hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          @click="triggerFileInput"
-          data-testid="upload-button"
-        >
-          {{ hasVideo ? 'Changer la vidéo' : 'Ajouter une vidéo' }}
-        </button>
-
-        <!-- Delete button (only show if has video and not in preview mode) -->
-        <button
-          v-if="displayVideoUrl && !previewUrl"
-          type="button"
-          :disabled="isProcessing || isTierLocked"
-          class="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          aria-label="Supprimer la vidéo de présentation"
-          @click="handleDelete"
-          data-testid="delete-button"
-        >
-          Supprimer
-        </button>
-      </div>
+      <!-- Add button (no video yet) -->
+      <button
+        v-if="!hasVideo"
+        type="button"
+        :disabled="isProcessing || isTierLocked"
+        class="px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded-lg hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        @click="triggerFileInput"
+        data-testid="upload-button"
+      >
+        Ajouter une vidéo
+      </button>
 
       <!-- Help text -->
       <p class="text-xs text-gray-500 text-center">
-        Format MP4, MOV ou AVI. Taille max: 50MB. Durée max: 2 minutes
+        Format MP4, MOV ou AVI. Taille max&nbsp;: 100 Mo. Durée max&nbsp;: 2 minutes
       </p>
     </div>
 

@@ -67,6 +67,7 @@ export interface AlbumPhotoResult {
 // Presentation video info from API
 export interface PresentationVideoInfo {
   presentation_video_url: string | null
+  presentation_video_hd_url?: string | null
   presentation_video_thumbnail_url: string | null
 }
 
@@ -98,7 +99,10 @@ export type FaceVideoType = 'acting' | 'ugc'
 export interface FaceVideo {
   id: string // uuid
   type: FaceVideoType
+  /** Version légère 720p si elle existe, sinon l'original. */
   video_url: string | null
+  /** Original (« HD »), présent seulement quand une version légère existe. */
+  video_hd_url?: string | null
   thumbnail_url: string | null
   position: number
 }
