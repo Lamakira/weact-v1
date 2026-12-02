@@ -32,6 +32,7 @@ use App\Http\Controllers\Api\V1\Face\TarifsController;
 use App\Http\Controllers\Api\V1\Face\UgcDeliverableUploadController;
 use App\Http\Controllers\Api\V1\Face\UgcEngagementController;
 use App\Http\Controllers\Api\V1\Face\UgcMissionDiscoveryController;
+use App\Http\Controllers\Api\V1\Face\UgcPreferenceController;
 use App\Http\Controllers\Api\V1\Face\UgcSuspensionActionController;
 use App\Http\Controllers\Api\V1\Face\UgcSuspensionStatusController;
 use Illuminate\Support\Facades\Route;
@@ -140,6 +141,12 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     Route::get('/tarifs', [TarifsController::class, 'show'])
         ->middleware('throttle:ui-read');
     Route::put('/tarifs', [TarifsController::class, 'update'])
+        ->middleware('throttle:60,1');
+
+    // Préférence « UGC payants uniquement »
+    Route::get('/ugc-preference', [UgcPreferenceController::class, 'show'])
+        ->middleware('throttle:ui-read');
+    Route::put('/ugc-preference', [UgcPreferenceController::class, 'update'])
         ->middleware('throttle:60,1');
 
     // Availability routes

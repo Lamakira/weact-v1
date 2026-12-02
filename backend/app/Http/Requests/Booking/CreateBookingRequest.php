@@ -13,6 +13,7 @@ use App\Models\Producer;
 use App\Models\User;
 use App\Rules\NoContactDetails;
 use App\Services\FaceEntitlementService;
+use App\Support\Money;
 use App\Support\UploadedMedia;
 use App\ValueObjects\BookingPricing;
 use Carbon\CarbonImmutable;
@@ -26,6 +27,10 @@ class CreateBookingRequest extends FormRequest
     use ImageTermsRules;
 
     private const MAX_UNSIGNED_INTEGER = 4294967295;
+
+    private ?Face $targetFace = null;
+
+    private bool $targetFaceResolved = false;
 
     public function authorize(): bool
     {
@@ -161,6 +166,7 @@ class CreateBookingRequest extends FormRequest
     {
         $validator->after(function (Validator $validator): void {
             $this->validateFaceCanReceiveUgc($validator);
+            $this->validateFacePaidOnlyPreference($validator);
 
             $faceUuid = $this->input('face_id');
             $dateDebut = $this->input('date_debut');
@@ -218,15 +224,61 @@ class CreateBookingRequest extends FormRequest
      */
     private function validateFaceCanReceiveUgc(Validator $validator): void
     {
-        $faceUuid = $this->input('face_id');
-        if ($this->input('type_contenu') !== 'UGC' || ! is_string($faceUuid)) {
+        if ($this->input('type_contenu') !== 'UGC') {
             return;
         }
 
-        $face = Face::where('uuid', $faceUuid)->first();
+        $face = $this->targetFace();
         if ($face && ! app(FaceEntitlementService::class)->canAccessUgc($face)) {
             $validator->errors()->add('type_contenu', "Cette Face n'est pas disponible pour les contenus UGC.");
         }
+    }
+
+    /**
+     * Face en « UGC payants uniquement » : un booking UGC direct doit être « Produit + argent »
+     * avec une rémunération brute d'au moins le minimum de config. Ne vaut qu'à la création
+     * (les bookings existants, missions et candidatures ne passent pas ici). N'ajoute rien si
+     * le champ porte déjà une erreur. Ne s'applique qu'à une Face qui a accès aux UGC : pour une
+     * Face redescendue ou suspendue, seul le refus neutre sur type_contenu doit sortir (sinon une
+     * erreur sur la compensation révélerait sa préférence).
+     */
+    private function validateFacePaidOnlyPreference(Validator $validator): void
+    {
+        $errors = $validator->errors();
+        if ($this->input('type_contenu') !== 'UGC' || $errors->has('type_contenu')) {
+            return;
+        }
+
+        $face = $this->targetFace();
+        if (! $face || ! $face->ugc_paid_only || ! app(FaceEntitlementService::class)->canAccessUgc($face)) {
+            return;
+        }
+
+        $min = (int) config('ugc.paid_only_min_amount');
+
+        if ($this->input('type_compensation') !== CompensationType::Hybrid->value) {
+            if (! $errors->has('type_compensation')) {
+                $errors->add('type_compensation', 'Cette Face accepte uniquement les UGC payants : choisissez « Produit + argent ».');
+            }
+
+            return;
+        }
+
+        if (! $errors->has('montant_remuneration') && $this->integer('montant_remuneration') < $min) {
+            $errors->add('montant_remuneration', 'Le montant minimum pour cette Face est de '.Money::format($min).'.');
+        }
+    }
+
+    /** Face visée par le booking, chargée une seule fois pour les contrôles UGC. */
+    private function targetFace(): ?Face
+    {
+        if (! $this->targetFaceResolved) {
+            $faceUuid = $this->input('face_id');
+            $this->targetFace = is_string($faceUuid) ? Face::where('uuid', $faceUuid)->first() : null;
+            $this->targetFaceResolved = true;
+        }
+
+        return $this->targetFace;
     }
 
     private function validateUgcTotalFitsStorage(Validator $validator): void

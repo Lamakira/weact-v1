@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bookingSchema } from '../booking'
+import { bookingSchema, bookingSchemaFor, paidOnlyMinMessage } from '../booking'
 
 const FACE_UUID = '550e8400-e29b-41d4-a716-446655440000'
 
@@ -183,5 +183,38 @@ describe('bookingSchema — UGC hybrid mode', () => {
 
   it('rejects a non-integer remuneration amount', () => {
     expect(errorPaths({ ...ugcHybrid(), montant_remuneration: 12.5 })).toContain('montant_remuneration')
+  })
+})
+
+describe('bookingSchemaFor — Face en « UGC payants uniquement »', () => {
+  const ugcHybrid = (montant: number) => ({
+    ...base(),
+    type_contenu: 'UGC',
+    type_compensation: 'hybrid',
+    nom_produit: 'Tenue Shade Fit M',
+    valeur_produit: 45000,
+    nombre_videos: 3,
+    montant_remuneration: montant,
+  })
+
+  it('refuse une rémunération sous le minimum, avec le message du serveur', () => {
+    const result = bookingSchemaFor(5000).safeParse(ugcHybrid(4999))
+    expect(result.success).toBe(false)
+    const issue = result.success ? undefined : result.error.issues.find((i) => i.path.join('.') === 'montant_remuneration')
+    expect(issue?.message).toBe(paidOnlyMinMessage(5000))
+    expect(paidOnlyMinMessage(5000).replace(/\s/g, ' ')).toBe('Le montant minimum pour cette Face est de 5 000 F CFA.')
+  })
+
+  it('accepte une rémunération au minimum', () => {
+    expect(bookingSchemaFor(5000).safeParse(ugcHybrid(5000)).success).toBe(true)
+  })
+
+  it('sans minimum, garde les règles habituelles', () => {
+    expect(bookingSchemaFor(null)).toBe(bookingSchema)
+    expect(bookingSchemaFor(null).safeParse(ugcHybrid(1000)).success).toBe(true)
+  })
+
+  it('ne touche pas un booking cash', () => {
+    expect(bookingSchemaFor(5000).safeParse({ ...base(), type_contenu: 'Publicité' }).success).toBe(true)
   })
 })

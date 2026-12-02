@@ -37,8 +37,13 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property string|null $whatsapp_number
  * @property int|null $taille
  * @property int|null $poids
+ * @property string|null $taille_tshirt
+ * @property string|null $taille_veste
+ * @property int|null $taille_pantalon
+ * @property int|null $pointure
  * @property int|null $tarif_horaire
  * @property int|null $tarif_journalier
+ * @property bool $ugc_paid_only
  * @property bool $show_age
  * @property bool $is_exclusive
  * @property string|null $presentation_video
@@ -105,10 +110,15 @@ class Face extends Model
         'whatsapp_number',
         'taille',
         'poids',
+        'taille_tshirt',
+        'taille_veste',
+        'taille_pantalon',
+        'pointure',
         'categories',
         'niches',
         'tarif_horaire',
         'tarif_journalier',
+        'ugc_paid_only',
         'is_available',
         'is_exclusive',
         'show_age',
@@ -127,8 +137,11 @@ class Face extends Model
         'categories' => 'array',
         'niches' => 'array',
         'is_available' => 'boolean',
+        'ugc_paid_only' => 'boolean',
         'is_exclusive' => 'boolean',
         'show_age' => 'boolean',
+        'taille_pantalon' => 'integer',
+        'pointure' => 'integer',
         'rating_penalty' => 'float',
         'last_page1_exposed_at' => 'datetime',
     ];

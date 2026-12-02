@@ -56,13 +56,14 @@ import CategoryNicheForm from '@/features/face/components/CategoryNicheForm.vue'
 import ExperiencesList from '@/features/face/components/ExperiencesList.vue'
 import TarifsForm from '@/features/face/components/TarifsForm.vue'
 import AvailabilityToggle from '@/features/face/components/AvailabilityToggle.vue'
+import UgcPaidOnlyToggle from '@/features/face/components/UgcPaidOnlyToggle.vue'
 import ProfileCompletionIndicator from '@/features/face/components/ProfileCompletionIndicator.vue'
 import RatingDisplay from '@/components/RatingDisplay.vue'
 import BasicInfoSection from '@/features/face/components/BasicInfoSection.vue'
 import EmailChangeForm from '@/features/auth/components/EmailChangeForm.vue'
 import PasswordChangeForm from '@/features/auth/components/PasswordChangeForm.vue'
 import DataPrivacySection from '@/components/account/DataPrivacySection.vue'
-import type { ExperienceFormData, TarifsFormData } from '@/features/face/types'
+import type { ExperienceFormData, PhysicalCharacteristicsPayload, TarifsFormData } from '@/features/face/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -897,10 +898,7 @@ async function handlePersonalInfoSave(data: {
 /**
  * Handle physical characteristics save
  */
-async function handlePhysicalCharacteristicsSave(data: {
-  taille: number | null
-  poids: number | null
-}): Promise<void> {
+async function handlePhysicalCharacteristicsSave(data: PhysicalCharacteristicsPayload): Promise<void> {
   const result = await updatePhysicalCharacteristics(data)
 
   if (result.success) {
@@ -1233,7 +1231,7 @@ async function handleCompletionItemClick(itemKey: string): Promise<void> {
                 <dd class="text-gray-900 font-medium text-right">{{ summaryAge !== null ? `${summaryAge} ans` : '—' }}</dd>
               </div>
               <div class="flex justify-between gap-3">
-                <dt class="text-gray-500">Taille</dt>
+                <dt class="text-gray-500">Stature</dt>
                 <dd class="text-gray-900 font-medium text-right">{{ physicalCharacteristicsInfo?.taille ? `${physicalCharacteristicsInfo.taille} cm` : '—' }}</dd>
               </div>
               <div class="flex justify-between gap-3">
@@ -1346,7 +1344,7 @@ async function handleCompletionItemClick(itemKey: string): Promise<void> {
                 <div v-show="isActiveSection('profil', 'physique')" class="p-6 md:p-7" data-testid="panel-physique">
                   <h2 class="hidden text-lg font-semibold text-slate-900 md:block">Caractéristiques physiques</h2>
                   <p class="mt-1 mb-6 text-sm text-slate-500">
-                    Indiquez votre taille et poids pour aider les producteurs à trouver des talents correspondant à leurs besoins.
+                    Indiquez votre stature, votre poids et vos tailles pour aider les producteurs à vous choisir et à vous envoyer des vêtements à votre taille.
                   </p>
                   <PhysicalCharacteristicsForm
                     :physical-characteristics-info="physicalCharacteristicsInfo"
@@ -1561,6 +1559,7 @@ async function handleCompletionItemClick(itemKey: string): Promise<void> {
                     :error="tarifsError"
                     @save="handleTarifsSave"
                   />
+                  <UgcPaidOnlyToggle />
                 </div>
               </Teleport>
 

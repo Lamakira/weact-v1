@@ -25,6 +25,10 @@ return [
     // valent suspended_at + N jours ; 5.2 l'affiche (reactivation_deadline). Ne pas
     // hardcoder 7 ailleurs (front compris).
     'suspension_days' => 7,
+    // Minimum, en FCFA, de la rémunération d'un booking UGC direct pour une Face en « UGC payants
+    // uniquement ». Montant BRUT saisi par le Producteur (montant_remuneration), avant frais et
+    // commission (décision PO 2026-11-30). Source unique : lu aussi par l'API pour l'affichage.
+    'paid_only_min_amount' => 5000,
     // Disque de stockage des médias livrables : disque PRIVÉ `local`
     // (storage/app/private, `serve => true`) — distinct du `public` du
     // portfolio FaceVideo (D7 / AC5). La lecture Producteur (URL signée) = 4.4.

@@ -1,4 +1,5 @@
 import apiClient, { getCsrfCookie } from '@/services/apiClient'
+import type { UgcPreferenceResponse } from '../ugcPreference'
 import type {
   FaceProfileResponse,
   FacePhotosResponse,
@@ -11,6 +12,7 @@ import type {
   VideoUploadProgress,
   BioLocationResponse,
   PhysicalCharacteristicsResponse,
+  PhysicalCharacteristicsPayload,
   CategoryNicheResponse,
   CategoryOption,
   NicheOption,
@@ -271,10 +273,7 @@ export const faceApi = {
    * Update physical characteristics
    * @param data The physical characteristics data to update
    */
-  async updatePhysicalCharacteristics(data: {
-    taille?: number | null
-    poids?: number | null
-  }): Promise<PhysicalCharacteristicsResponse> {
+  async updatePhysicalCharacteristics(data: Partial<PhysicalCharacteristicsPayload>): Promise<PhysicalCharacteristicsResponse> {
     await getCsrfCookie()
     const response = await apiClient.put<PhysicalCharacteristicsResponse>(
       '/face/physical-characteristics',
@@ -401,6 +400,22 @@ export const faceApi = {
   async updateAvailability(data: AvailabilityFormData): Promise<AvailabilityResponse> {
     await getCsrfCookie()
     const response = await apiClient.put<AvailabilityResponse>('/face/availability', data)
+    return response.data
+  },
+
+  /**
+   * Préférence « UGC payants uniquement » (palier Pro et Élite)
+   */
+  async getUgcPreference(): Promise<UgcPreferenceResponse> {
+    const response = await apiClient.get<UgcPreferenceResponse>('/face/ugc-preference')
+    return response.data
+  },
+
+  async updateUgcPreference(ugcPaidOnly: boolean): Promise<UgcPreferenceResponse> {
+    await getCsrfCookie()
+    const response = await apiClient.put<UgcPreferenceResponse>('/face/ugc-preference', {
+      ugc_paid_only: ugcPaidOnly,
+    })
     return response.data
   },
 

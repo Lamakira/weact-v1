@@ -521,4 +521,21 @@ class FaceRegistrationTest extends TestCase
 
         $this->assertNull($face->age);
     }
+
+    public function test_registration_ignores_the_clothing_sizes(): void
+    {
+        $this->postJson('/api/v1/auth/register/face', [
+            ...$this->validData,
+            'taille_tshirt' => 'XL',
+            'taille_veste' => 'XL',
+            'taille_pantalon' => 40,
+            'pointure' => 42,
+        ])->assertStatus(201);
+
+        $face = Face::query()->firstOrFail();
+        $this->assertNull($face->taille_tshirt);
+        $this->assertNull($face->taille_veste);
+        $this->assertNull($face->taille_pantalon);
+        $this->assertNull($face->pointure);
+    }
 }

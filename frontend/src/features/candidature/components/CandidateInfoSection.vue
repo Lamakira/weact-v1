@@ -70,7 +70,7 @@ function formatWeight(poids: number | null): string | null {
               <Ruler class="h-4 w-4 text-primary" />
             </div>
             <div>
-              <p class="text-xs text-muted-foreground">Taille</p>
+              <p class="text-xs text-muted-foreground">Stature</p>
               <p class="font-medium text-foreground">
                 {{ formatHeight(candidate.taille) }}
               </p>

@@ -45,6 +45,7 @@ export interface PublicFace {
   nom?: string | null
   display_name?: string
   ville: string | null
+  pays: string | null
   categories: ValueLabel[]
   is_available: boolean
   profile_photo_url: string | null

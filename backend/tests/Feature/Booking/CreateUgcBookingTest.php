@@ -8,6 +8,7 @@ use App\Enums\BookingStatus;
 use App\Enums\UgcSuspensionAppealStatus;
 use App\Enums\UgcSuspensionReason;
 use App\Events\BookingCreated;
+use App\Models\Booking;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\FaceUnavailableDay;
@@ -593,6 +594,109 @@ class CreateUgcBookingTest extends TestCase
                 'lieu' => 'Cotonou',
             ])
             ->assertCreated();
+    }
+
+    public function test_paid_only_face_refuses_product_only_ugc_booking(): void
+    {
+        $this->face->update(['ugc_paid_only' => true]);
+
+        $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', $this->getValidUgcProductData())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('type_compensation')
+            ->assertJsonPath('errors.type_compensation.0', 'Cette Face accepte uniquement les UGC payants : choisissez « Produit + argent ».');
+
+        $this->assertDatabaseCount('bookings', 0);
+    }
+
+    public function test_paid_only_face_refuses_hybrid_below_minimum(): void
+    {
+        $this->face->update(['ugc_paid_only' => true]);
+
+        $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', array_merge($this->getValidUgcHybridData(), ['montant_remuneration' => 4999]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('montant_remuneration')
+            ->assertJsonPath('errors.montant_remuneration.0', "Le montant minimum pour cette Face est de 5\u{202F}000\u{00A0}F\u{00A0}CFA.");
+
+        $this->assertDatabaseCount('bookings', 0);
+    }
+
+    public function test_paid_only_preference_is_not_revealed_for_face_without_ugc_access(): void
+    {
+        FaceSubscription::query()->where('face_id', $this->face->id)->delete();
+        $this->face->update(['ugc_paid_only' => true]);
+
+        $response = $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', $this->getValidUgcProductData())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('type_contenu');
+
+        $this->assertArrayNotHasKey('type_compensation', $response->json('errors'));
+        $this->assertArrayNotHasKey('montant_remuneration', $response->json('errors'));
+        $this->assertDatabaseCount('bookings', 0);
+    }
+
+    public function test_paid_only_preference_is_not_revealed_for_suspended_pro_face(): void
+    {
+        UgcSuspension::create([
+            'face_id' => $this->face->id,
+            'reason' => UgcSuspensionReason::AvisDeadlineMissed,
+            'appeal_status' => UgcSuspensionAppealStatus::None,
+            'suspended_at' => now(),
+        ]);
+        $this->face->update(['ugc_paid_only' => true]);
+
+        $response = $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', array_merge($this->getValidUgcHybridData(), ['montant_remuneration' => 1000]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('type_contenu');
+
+        $this->assertArrayNotHasKey('type_compensation', $response->json('errors'));
+        $this->assertArrayNotHasKey('montant_remuneration', $response->json('errors'));
+    }
+
+    public function test_paid_only_face_accepts_hybrid_at_minimum(): void
+    {
+        Event::fake([BookingCreated::class]);
+        $this->face->update(['ugc_paid_only' => true]);
+
+        $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', array_merge($this->getValidUgcHybridData(), ['montant_remuneration' => 5000]))
+            ->assertCreated()
+            ->assertJsonPath('data.montant_remuneration', 5000);
+    }
+
+    public function test_default_face_accepts_product_only_and_low_hybrid(): void
+    {
+        Event::fake([BookingCreated::class]);
+
+        $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', $this->getValidUgcProductData())
+            ->assertCreated();
+
+        $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', array_merge($this->getValidUgcHybridData(), ['montant_remuneration' => 1000]))
+            ->assertCreated();
+    }
+
+    public function test_product_only_booking_created_before_activation_stays_acceptable(): void
+    {
+        Event::fake([BookingCreated::class]);
+
+        $uuid = $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings', $this->getValidUgcProductData())
+            ->assertCreated()
+            ->json('data.id');
+        $booking = Booking::where('uuid', $uuid)->firstOrFail();
+        $booking->update(['status' => BookingStatus::CommissionPaid]);
+
+        $this->face->update(['ugc_paid_only' => true]);
+
+        $this->actingAs($this->faceUser)
+            ->postJson("/api/v1/bookings/{$booking->uuid}/accept")
+            ->assertOk()
+            ->assertJsonPath('data.status', BookingStatus::Accepted->value);
     }
 
     public function test_ugc_booking_ignores_the_days_blocked_by_the_face(): void

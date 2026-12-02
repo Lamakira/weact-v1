@@ -93,6 +93,8 @@ class PublicFacesListTest extends TestCase
         $this->assertArrayHasKey('id', $faceData);
         $this->assertArrayHasKey('prenom', $faceData);
         $this->assertArrayHasKey('ville', $faceData);
+        // Lot 1 (#256) : le pays de résidence est public, la vignette l'affiche hors Bénin.
+        $this->assertArrayHasKey('pays', $faceData);
         $this->assertArrayHasKey('categories', $faceData);
         $this->assertArrayHasKey('is_available', $faceData);
         $this->assertArrayHasKey('profile_photo_thumbnail_url', $faceData);
@@ -110,7 +112,6 @@ class PublicFacesListTest extends TestCase
         $this->assertArrayNotHasKey('tarif_journalier', $faceData);
         $this->assertArrayNotHasKey('is_exclusive', $faceData);
         $this->assertArrayNotHasKey('quartier', $faceData);
-        $this->assertArrayNotHasKey('pays', $faceData);
         $this->assertArrayNotHasKey('whatsapp_number', $faceData);
     }
 

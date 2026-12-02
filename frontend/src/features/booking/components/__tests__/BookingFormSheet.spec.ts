@@ -600,6 +600,144 @@ describe('BookingFormSheet — UGC', () => {
   })
 })
 
+describe('BookingFormSheet — rappel des tailles de la Face (UGC)', () => {
+  const sizes = { taille_tshirt: 'M', taille_veste: null, taille_pantalon: 40, pointure: 42 }
+
+  it('transmet les tailles au bloc UGC, absent hors UGC', async () => {
+    const wrapper = mountForm({ faceName: 'Kossi', clothingSizes: sizes })
+    expect(wrapper.find('[data-testid="ugc-face-sizes"]').exists()).toBe(false)
+
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+
+    const text = wrapper.get('[data-testid="ugc-face-sizes"]').text().replace(/\s+/g, ' ')
+    expect(text).toBe('Tailles de Kossi : T-shirt M · Pantalon 40 · Pointure 42')
+  })
+
+  it('n\'affiche aucun rappel quand la Face n\'a renseigné aucune taille', async () => {
+    const wrapper = mountForm({ faceName: 'Kossi' })
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-face-sizes"]').exists()).toBe(false)
+  })
+})
+
+describe('BookingFormSheet — Face en « UGC payants uniquement »', () => {
+  const FACE_UUID = '550e8400-e29b-41d4-a716-446655440000'
+  const paidOnlyProps = { faceId: FACE_UUID, faceName: 'Kossi', ugcPaidOnly: true, ugcPaidOnlyMinAmount: 5000 }
+
+  const fillUgc = async (wrapper: ReturnType<typeof mountForm>, montant: string) => {
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+    await wrapper.find('#nom_produit').setValue('Tenue Shade Fit M')
+    await wrapper.find('#valeur_produit').setValue('45000')
+    await wrapper.find('#nombre_videos').setValue('3')
+    await wrapper.find('#montant_remuneration').setValue(montant)
+    await attachProductPhoto(wrapper)
+    await flushPromises()
+  }
+
+  beforeEach(() => {
+    createBookingMock.mockReset()
+  })
+
+  it('choisit « Produit + argent » d\'office dès le passage en UGC, « Produit seul » non sélectionnable', async () => {
+    const wrapper = mountForm(paidOnlyProps)
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="compensation-hybrid"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-testid="compensation-product"]').attributes('aria-disabled')).toBe('true')
+    expect(wrapper.find('#montant_remuneration').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="compensation-product"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="compensation-hybrid"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('#montant_remuneration').exists()).toBe(true)
+  })
+
+  it('refuse côté client un montant sous le minimum, avec le message du serveur, sans appel', async () => {
+    const wrapper = mountForm(paidOnlyProps)
+    await fillUgc(wrapper, '4999')
+
+    await wrapper.find('form').trigger('submit')
+    // La validation de vee-validate se termine sur une tâche ultérieure, plus ou moins tard selon la
+    // machine : on attend le résultat visible, pas un délai fixe (10 ms ne suffisaient pas en CI).
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="montant_remuneration-error"]').exists()).toBe(true)
+    })
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="montant_remuneration-error"]').text().replace(/\s/g, ' ')).toContain(
+      'Le montant minimum pour cette Face est de 5 000 F CFA.',
+    )
+  })
+
+  it('garde l\'erreur du minimum quand le montant est tapé puis envoyé aussitôt', async () => {
+    // Régression CI : la validation du champ encore en cours effaçait une erreur posée à la main,
+    // le formulaire ne partait pas et n'affichait rien.
+    const wrapper = mountForm(paidOnlyProps)
+    await fillUgc(wrapper, '6000')
+    void wrapper.find('#montant_remuneration').setValue('4999')
+    await wrapper.find('form').trigger('submit')
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="montant_remuneration-error"]').exists()).toBe(true)
+    })
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="montant_remuneration-error"]').text().replace(/\s/g, ' ')).toContain(
+      'Le montant minimum pour cette Face est de 5 000 F CFA.',
+    )
+  })
+
+  it('envoie le booking quand le montant atteint le minimum', async () => {
+    createBookingMock.mockResolvedValue({ success: true, data: { id: 'abc' } })
+    const wrapper = mountForm(paidOnlyProps)
+    await fillUgc(wrapper, '5000')
+
+    await wrapper.find('form').trigger('submit')
+    await vi.waitFor(() => {
+      expect(createBookingMock).toHaveBeenCalledTimes(1)
+    })
+
+    expect(createBookingMock.mock.calls[0][0]).toMatchObject({
+      type_compensation: 'hybrid',
+      montant_remuneration: 5000,
+    })
+  })
+
+  it('affiche une erreur serveur posée sur type_compensation', async () => {
+    createBookingMock.mockResolvedValue({
+      success: false,
+      errors: { type_compensation: ['Cette Face accepte uniquement les UGC payants : choisissez « Produit + argent ».'] },
+    })
+    const wrapper = mountForm(paidOnlyProps)
+    await fillUgc(wrapper, '6000')
+
+    await wrapper.find('form').trigger('submit')
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="compensation-type-error"]').exists()).toBe(true)
+    })
+
+    expect(wrapper.find('[data-testid="compensation-type-error"]').text()).toContain('Cette Face accepte uniquement')
+  })
+
+  it('reste inchangé sans la prop : « Produit seul » par défaut et sélectionnable, pas d\'encadré', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="compensation-product"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-testid="compensation-product"]').attributes('aria-disabled')).toBeUndefined()
+    expect(wrapper.find('[data-testid="ugc-paid-only-notice"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="compensation-hybrid"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="ugc-paid-only-min-hint"]').exists()).toBe(false)
+  })
+})
+
 describe('BookingFormSheet — monté déjà ouvert (chargement asynchrone)', () => {
   it('déplace le focus vers le premier champ quand le composant se monte avec isOpen=true', async () => {
     const wrapper = mount(BookingFormSheet, {
