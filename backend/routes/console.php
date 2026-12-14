@@ -29,6 +29,7 @@ use App\Console\Commands\RemindBookingPaymentCommand;
 use App\Console\Commands\RemindCandidatureResponseCommand;
 use App\Console\Commands\RemindFaceBookingResponseCommand;
 use App\Console\Commands\RemindFaceSubscriptionRenewalsCommand;
+use App\Console\Commands\RemindMailOutageCommand;
 use App\Console\Commands\RemindPendingBookingConfirmationCommand;
 use App\Console\Commands\RemindShootingDayCommand;
 use App\Console\Commands\RemindUnconfirmedFacesCommand;
@@ -102,6 +103,8 @@ app(Schedule::class)->command(RemindFaceSubscriptionRenewalsCommand::class)->hou
 // Exclusivité Élite perdue (expiration, annulation, passage en Pro, correction) : drapeau retiré + alerte admin « place libre ».
 // Après les tâches d'expiration ci-dessus. Idempotente (écriture conditionnelle ⇒ aucun e-mail en double).
 app(Schedule::class)->command(ReleaseLostFaceExclusivitiesCommand::class)->hourly()->withoutOverlapping()->onOneServer();
+// Panne d'envoi d'e-mails confirmée : rappel web push aux admins toutes les 24 h tant qu'elle dure.
+app(Schedule::class)->command(RemindMailOutageCommand::class)->hourly()->withoutOverlapping();
 app(Schedule::class)->command(PurgeExpiredMediaCommand::class)
     ->dailyAt('03:00')
     ->timezone('UTC')

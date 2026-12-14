@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\Admin\AdminAlertController;
 use App\Http\Controllers\Api\V1\Admin\AdminAttendanceDisputeController;
 use App\Http\Controllers\Api\V1\Admin\AdminBookingDisputeController;
 use App\Http\Controllers\Api\V1\Admin\AdminController;
@@ -111,6 +112,17 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
         Route::get('/dashboard/recent-activity', [AdminDashboardController::class, 'recentActivity'])
             ->middleware('throttle:30,1')
             ->name('admin.dashboard.recent-activity');
+
+        // Alertes d'exploitation : état de l'envoi d'e-mails + appareils web push de l'admin
+        Route::get('/alerts/status', [AdminAlertController::class, 'status'])
+            ->middleware('throttle:30,1')
+            ->name('admin.alerts.status');
+        Route::post('/push-subscriptions', [AdminAlertController::class, 'storeSubscription'])
+            ->middleware('throttle:30,1')
+            ->name('admin.push-subscriptions.store');
+        Route::delete('/push-subscriptions', [AdminAlertController::class, 'destroySubscription'])
+            ->middleware('throttle:30,1')
+            ->name('admin.push-subscriptions.destroy');
 
         // Face management routes
         Route::get('/faces', [FaceController::class, 'index'])->name('admin.faces.index');

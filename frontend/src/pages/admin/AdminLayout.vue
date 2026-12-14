@@ -10,6 +10,7 @@ import { LayoutDashboard, FileText, ShieldCheck, Briefcase, CalendarCheck, UserC
 import { useAdminAuth } from '@/features/admin/composables/useAdminAuth'
 import { useAdminAuthStore } from '@/stores/adminAuth'
 import { DashboardLayout, KeepAliveRouterView, type SidebarItem } from '@/components/layout'
+import AdminAlertBar from '@/features/admin/components/AdminAlertBar.vue'
 
 const adminAuthStore = useAdminAuthStore()
 const { logout, isLoading } = useAdminAuth()
@@ -55,6 +56,11 @@ async function handleLogout(): Promise<void> {
     :show-notifications="false"
     @logout="handleLogout"
   >
+    <!-- Alertes d'administration (panne d'envoi d'e-mails) : refusées aux éditeurs -->
+    <template v-if="!adminAuthStore.isEditor" #alerts>
+      <AdminAlertBar />
+    </template>
+
     <!-- Child routes render here — meta.keepAlive-driven caching + page
          transitions live in the shared KeepAliveRouterView (see its header). -->
     <KeepAliveRouterView />

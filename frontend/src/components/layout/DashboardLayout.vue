@@ -74,6 +74,17 @@ function restoreScroll(destination: DashboardScrollDestination): void {
 
   const target = contentEl.value
   if (!target) return
+
+  // A link to a section of the page (`#alertes`): bring that section into view
+  // instead of resetting to the top. The window never scrolls here, so the
+  // browser's own anchor handling does nothing.
+  const anchorId = route.hash ? decodeURIComponent(route.hash.slice(1)) : ''
+  const anchor = anchorId ? target.querySelector(`[id=${JSON.stringify(anchorId)}]`) : null
+  if (anchor) {
+    anchor.scrollIntoView?.({ block: 'start' })
+    return
+  }
+
   target.scrollTop = destination.keepAlive
     ? (savedScrollPositions.get(destination.fullPath) ?? 0)
     : 0

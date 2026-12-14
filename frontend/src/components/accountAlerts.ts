@@ -1,15 +1,23 @@
+import type { Component } from 'vue'
+
 /**
- * Modèle d'une alerte de la barre d'alertes du compte (AccountAlertBar).
- * Les alertes sont affichées une à la fois, dans l'ordre fixe d'urgence de
- * {@link ALERT_ORDER}.
+ * Modèle d'une alerte de la barre d'alertes partagée (AlertBar), utilisée par la
+ * barre du compte (AccountAlertBar) et celle du back-office (AdminAlertBar).
+ * Les alertes du compte sont affichées une à la fois, dans l'ordre fixe d'urgence
+ * de {@link ALERT_ORDER}.
  */
 export type AccountAlertId = 'ugc-suspension' | 'payment-pending' | 'payment-failed' | 'email-verification'
+
+/** Alertes du back-office (AdminAlertBar), ordonnées par cette barre elle-même */
+export type AdminAlertId = 'mail-outage' | 'push-inactive'
 
 export type AccountAlertTone = 'danger' | 'warn' | 'info'
 
 export interface AccountAlert {
-  id: AccountAlertId
+  id: AccountAlertId | AdminAlertId
   tone: AccountAlertTone
+  /** Icône lucide de la pastille ; par défaut selon le ton (Info ou AlertTriangle) */
+  icon?: Component
   /** Phrase d'accroche, en gras */
   title: string
   message: string
@@ -24,7 +32,7 @@ export interface AccountAlert {
 }
 
 /** Ordre d'urgence fixe : suspension UGC, paiement d'abonnement, e-mail à vérifier. */
-export const ALERT_ORDER: readonly AccountAlertId[] = [
+export const ALERT_ORDER: readonly AccountAlert['id'][] = [
   'ugc-suspension',
   'payment-pending',
   'payment-failed',

@@ -117,6 +117,10 @@ const DetailPage = defineComponent({
   template: '<div data-testid="detail-page">Détail</div>',
 })
 
+const AnchoredPage = defineComponent({
+  template: '<div><p>Haut de page</p><section id="alertes">Alertes</section></div>',
+})
+
 const RootApp = defineComponent({
   template: '<router-view />',
 })
@@ -311,5 +315,42 @@ describe('DashboardLayout — scroll reset/restore du <main> (bug F4)', () => {
     capturedRestoreDashboardScroll?.({ fullPath: '/parent/detail', keepAlive: false })
 
     expect(main.scrollTop).toBe(321)
+  })
+
+  it('lien vers une section (#ancre) : la section est amenée à l\'écran au lieu du retour en haut', async () => {
+    const router = makeRouter()
+    router.addRoute({
+      path: '/parent-anchored',
+      component: LayoutHost,
+      children: [{ path: 'page', name: 'anchored', component: AnchoredPage }],
+    })
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      router.push('/parent-anchored/page')
+      await router.isReady()
+      const wrapper = mount(RootApp, { global: { plugins: [router], stubs: { Teleport: true } } })
+      await flushPromises()
+      const main = wrapper.find('[data-testid="dashboard-content"]').element as HTMLElement
+
+      // Ancre présente dans la page : on y va, sans remise à zéro.
+      main.scrollTop = 500
+      await router.push('/parent-anchored/page#alertes')
+      await flushPromises()
+      await nextTick()
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView.mock.contexts[0]).toBe(wrapper.find('#alertes').element)
+      expect(main.scrollTop).toBe(500)
+
+      // Ancre absente de la page : comportement habituel, retour en haut.
+      await router.push('/parent-anchored/page#inconnue')
+      await flushPromises()
+      await nextTick()
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(main.scrollTop).toBe(0)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
   })
 })

@@ -4,19 +4,73 @@
  * Two-factor management for the logged-in admin: regenerate recovery codes
  * or disable 2FA (both require the current password + a current code).
  * Disabling forces a new enrolment at the next admin request.
+ * Also hosts the « Alertes » card (push alerts on this device + mail status),
+ * hidden for editors (the alert routes are refused to them).
  */
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { ShieldCheck, Lock, KeyRound, Loader2 } from 'lucide-vue-next'
+import { ref, onMounted, watch, nextTick } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { ShieldCheck, Lock, KeyRound, Loader2, Check, AlertTriangle } from 'lucide-vue-next'
 import { useAdminTwoFactor } from '@/features/admin/composables/useAdminTwoFactor'
 import { useToast } from '@/composables/useToast'
 import AdminRecoveryCodes from '@/features/admin/components/AdminRecoveryCodes.vue'
 import { FloatingField } from '@/components/ui/form'
+import PushToggle from '@/features/notification/components/PushToggle.vue'
+import { useAdminAuthStore } from '@/stores/adminAuth'
+import { useAdminPush } from '@/features/admin/push/adminPush'
+import {
+  useAdminAlerts,
+  formatAlertDate,
+  formatRefusedCount,
+} from '@/features/admin/composables/useAdminAlerts'
 
 const router = useRouter()
+const route = useRoute()
 const toast = useToast()
+const adminAuthStore = useAdminAuthStore()
+const showAlerts = !adminAuthStore.isEditor
+const adminPush = showAlerts ? useAdminPush() : null
+const {
+  mail,
+  isLoaded: alertsLoaded,
+  loadError: alertsLoadError,
+  refresh: refreshAlerts,
+} = useAdminAlerts()
+const alertsCard = ref<HTMLElement | null>(null)
+
+// Un échec réseau masque aussi la bascule (clé publique introuvable) : on relance les deux.
+function retryAlerts(): void {
+  void refreshAlerts()
+  void adminPush?.refresh()
+}
+
+// Le contenu défile dans <main>, pas dans la fenêtre : on amène nous-mêmes la carte
+// à l'écran quand on arrive par le lien « #alertes » (barre d'alertes).
+watch(
+  () => route.hash,
+  async (hash) => {
+    if (hash !== '#alertes') return
+    await nextTick()
+    alertsCard.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  },
+)
+
+onMounted(() => {
+  if (!showAlerts) return
+  void refreshAlerts()
+  if (route.hash === '#alertes') {
+    void nextTick(() => alertsCard.value?.scrollIntoView?.({ block: 'start' }))
+  }
+})
 const { status, recoveryCodes, isLoading, fetchStatus, regenerateRecoveryCodes, disable, clearRecoveryCodes } =
   useAdminTwoFactor()
+
+// La carte du dessus (double authentification) et l'état des e-mails arrivent après le
+// montage et déplacent la carte « Alertes » : on la ramène à l'écran une fois chargés.
+watch([() => status.value !== null, alertsLoaded], async () => {
+  if (!showAlerts || route.hash !== '#alertes') return
+  await nextTick()
+  alertsCard.value?.scrollIntoView?.({ block: 'start' })
+})
 
 type Action = 'regenerate' | 'disable' | null
 
@@ -234,5 +288,87 @@ async function submitAction(): Promise<void> {
         </button>
       </template>
     </div>
+
+    <!-- Alertes de panne : bascule de l'appareil + état de l'envoi d'e-mails -->
+    <section
+      v-if="showAlerts && adminPush"
+      id="alertes"
+      ref="alertsCard"
+      class="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm space-y-4 scroll-mt-6"
+      aria-labelledby="alertes-title"
+      data-testid="alerts-card"
+    >
+      <h2 id="alertes-title" class="text-sm font-medium text-gray-900">Alertes</h2>
+
+      <PushToggle
+        :push="adminPush"
+        label="Alertes sur cet appareil"
+        description="Une notification dès qu'une panne est détectée, même back-office fermé."
+        enabled-toast="Alertes activées sur cet appareil"
+        disabled-toast="Alertes désactivées sur cet appareil"
+        error-toast="Impossible d'activer les alertes. Réessayez dans un instant."
+        bare
+        @change="refreshAlerts"
+      />
+
+      <div class="border-t border-gray-100 pt-4" data-testid="alerts-mail-status">
+        <p class="text-sm font-medium text-gray-900">Envoi d'e-mails</p>
+
+        <div
+          v-if="alertsLoaded && mail?.state === 'outage'"
+          class="mt-1 space-y-1"
+        >
+          <p
+            class="flex items-center gap-1.5 text-sm font-medium text-red-700"
+            data-testid="alerts-mail-outage"
+          >
+            <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{{ mail.started_at ? `En panne depuis le ${formatAlertDate(mail.started_at)}` : 'En panne' }}</span>
+          </p>
+          <p class="text-sm text-gray-600" data-testid="alerts-mail-last-failure">
+            <template v-if="mail.last_failure_at">Dernier refus le {{ formatAlertDate(mail.last_failure_at) }}. </template>{{ formatRefusedCount(mail.failure_count) }}.
+          </p>
+          <p
+            v-if="mail.last_error"
+            class="font-mono text-xs text-gray-500 break-words"
+            translate="no"
+            data-testid="alerts-mail-error-detail"
+          >{{ mail.last_error }}</p>
+        </div>
+
+        <p
+          v-else-if="alertsLoaded"
+          class="mt-1 flex items-center gap-1.5 text-sm text-gray-600"
+          data-testid="alerts-mail-ok"
+        >
+          <Check class="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Fonctionne</span>
+        </p>
+
+        <div
+          v-else-if="alertsLoadError"
+          class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2"
+          role="alert"
+          data-testid="alerts-mail-load-error"
+        >
+          <p class="text-sm text-gray-600">Impossible de charger l'état des alertes.</p>
+          <button
+            type="button"
+            class="inline-flex items-center px-3 py-1 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
+            data-testid="alerts-mail-retry"
+            @click="retryAlerts"
+          >
+            Réessayer
+          </button>
+        </div>
+
+        <div
+          v-else
+          class="mt-1 h-5 w-40 max-w-full rounded bg-gray-100 animate-pulse motion-reduce:animate-none"
+          aria-hidden="true"
+          data-testid="alerts-mail-skeleton"
+        />
+      </div>
+    </section>
   </div>
 </template>
