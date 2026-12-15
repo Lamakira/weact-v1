@@ -1,0 +1,429 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import type { AdminUgcDispute } from '@/features/admin/services/adminUgcDisputesApi'
+import { resetAdminUgcDisputeCount, useAdminUgcDisputeCount } from '@/features/admin/composables/useAdminUgcDisputeCount'
+import AdminUgcDisputesPage from '../AdminUgcDisputesPage.vue'
+
+/** Page entière, seule l'API est simulée (client HTTP du back-office). */
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+
+vi.mock('@/features/admin/services/adminApiClient', () => ({
+  default: http,
+  getCsrfCookie: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
+
+const NOW = new Date('2026-12-16T11:00:00Z')
+
+function photo(id: string) {
+  return { id, position: 1, photo_url: `https://x/${id}.jpg`, grid_url: `https://x/${id}-grid.webp`, large_url: `https://x/${id}-large.webp` }
+}
+
+function makeDispute(overrides: Partial<AdminUgcDispute> = {}): AdminUgcDispute {
+  return {
+    id: 'litige-aicha',
+    type: 'reception_contested',
+    type_label: 'Réception contestée',
+    status: 'open',
+    status_label: 'Litige ouvert',
+    opened_at: '2026-12-15T10:40:00+00:00',
+    opened_by: 'producer',
+    opened_by_name: 'Nala Cosmétiques',
+    reason_label: 'Le produit est différent de celui envoyé',
+    message: 'Les photos montrent un tube en plastique d’une autre marque.',
+    face: { id: 'face-1', display_name: 'Aïcha Dossou' },
+    producer: { id: 'producer-1', display_name: 'Nala Cosmétiques' },
+    deal: { kind: 'booking', kind_label: 'Booking', formula_label: 'UGC payant', id: 'booking-1', product_name: 'Coffret karité', product_value: 60000 },
+    amounts: { paid: 44000, paid_note: null, held: 36000, held_note: null },
+    shipment: {
+      transporteur: 'Gozem',
+      numero_suivi: 'GZ-48213',
+      note_envoi: null,
+      shipped_at: '2026-12-08T08:30:00+00:00',
+      recu_le: '2026-12-14T09:20:00+00:00',
+      step_label: 'Unboxing attendu',
+      face_deadline_at: '2026-12-21T09:20:00+00:00',
+    },
+    product_photos: [photo('envoi-1'), photo('envoi-2')],
+    reception_photos: [photo('recu-1')],
+    options: [
+      {
+        outcome: 'favor_face',
+        title: 'La Face a raison',
+        action_label: 'Donner raison à la Face',
+        closes_deal: false,
+        refund_amount: 0,
+        summary: [
+          { icon: 'check', lead: null, text: 'Le deal continue' },
+          { icon: 'wallet', lead: null, text: 'Aucun mouvement d\'argent' },
+        ],
+        confirm: {
+          title: 'Donner raison à Aïcha Dossou ?',
+          consequences: [
+            { icon: 'check', lead: null, text: 'Le deal continue. Les délais de la Face ne changent pas.' },
+            { icon: 'wallet', lead: null, text: 'Aucun mouvement d\'argent.' },
+          ],
+          submit_label: 'Confirmer la réception',
+        },
+      },
+    ],
+    outcome: null,
+    outcome_label: null,
+    admin_note: null,
+    resolved_by_name: null,
+    resolved_at: null,
+    withdrawn_at: null,
+    ...overrides,
+  }
+}
+
+const OLDEST = makeDispute({
+  id: 'litige-kossi',
+  opened_at: '2026-12-12T09:00:00+00:00',
+  face: { id: 'face-2', display_name: 'Kossi Amevor' },
+  producer: { id: 'producer-2', display_name: 'Maison Tissée' },
+  opened_by_name: 'Maison Tissée',
+  deal: { kind: 'mission', kind_label: 'Mission', formula_label: 'UGC produit seul', id: 'mission-1', product_name: 'Pagne', product_value: 25000 },
+  amounts: { paid: null, paid_note: '3 000 F CFA de commission pour toute la mission', held: null, held_note: null },
+})
+
+function serverHolds(disputes: AdminUgcDispute[]): void {
+  http.get.mockImplementation((url: string) => {
+    if (url !== '/admin/ugc/disputes') throw new Error(`Appel inattendu : ${url}`)
+    return Promise.resolve({ data: { data: disputes } })
+  })
+}
+
+function apiError(status: number, data: unknown): unknown {
+  return Object.assign(new Error(`HTTP ${status}`), { isAxiosError: true, response: { status, data } })
+}
+
+let router: Router
+
+async function openPage(url = '/admin/ugc/disputes'): Promise<VueWrapper> {
+  const stub = { template: '<div />' }
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/admin/ugc/disputes', name: 'admin-ugc-disputes', component: AdminUgcDisputesPage },
+      { path: '/admin/ugc/suspensions', name: 'admin-ugc-suspensions', component: stub },
+      { path: '/admin/faces/:id', name: 'admin-face-detail', component: stub },
+      { path: '/admin/producers/:id', name: 'admin-producer-detail', component: stub },
+      { path: '/admin/bookings/:id', name: 'admin-booking-detail', component: stub },
+      { path: '/admin/missions/:id', name: 'admin-mission-detail', component: stub },
+    ],
+  })
+  await router.push(url)
+  const wrapper = mount(AdminUgcDisputesPage, { attachTo: document.body, global: { plugins: [router] } })
+  await flushPromises()
+  return wrapper
+}
+
+const cards = (page: VueWrapper) => page.findAll('[data-testid="ugc-dispute-card"]')
+const detail = (page: VueWrapper) => page.get('[data-testid="ugc-dispute-detail"]')
+const button = (label: string): HTMLButtonElement => {
+  const found = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
+  if (!found) throw new Error(`Bouton « ${label} » absent`)
+  return found
+}
+const dialog = (): HTMLElement | null => document.querySelector('[role="dialog"]')
+
+async function click(element: HTMLElement): Promise<void> {
+  element.click()
+  await flushPromises()
+}
+
+async function writeNote(text: string): Promise<void> {
+  const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!
+  field.value = text
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  resetAdminUgcDisputeCount()
+  return () => vi.useRealTimers()
+})
+
+describe('AdminUgcDisputesPage : liste et détail', () => {
+  it('liste les litiges dans l\'ordre du serveur, avec leur ancienneté, et ouvre le premier', async () => {
+    serverHolds([OLDEST, makeDispute(), makeDispute({ id: 'litige-recent', opened_at: '2026-12-16T09:00:00+00:00' })])
+    const page = await openPage()
+
+    expect(page.text()).toContain('À trancher (3)')
+    expect(cards(page).map((card) => card.text().replace(/\u00A0/g, ' '))).toEqual([
+      expect.stringMatching(/Réception contestée.*4 jours.*Kossi Amevor et Maison Tissée.*Mission · UGC produit seul/s),
+      expect.stringMatching(/Réception contestée.*1 jour.*Aïcha Dossou et Nala Cosmétiques.*Booking · UGC payant/s),
+      expect.stringContaining('2 h'),
+    ])
+    expect(detail(page).text()).toContain('Ouvert par Maison Tissée')
+  })
+
+  it('montre tout ce qu\'il faut pour décider', async () => {
+    serverHolds([makeDispute()])
+    const page = await openPage()
+    const text = detail(page).text().replace(/[\u00A0\u202F]/g, ' ')
+
+    expect(text).toContain('Ouvert par Nala Cosmétiques le 15 décembre 2026 à 11:40')
+    expect(text).toContain('Motif et message du Producteur')
+    expect(text).toContain('Le produit est différent de celui envoyé')
+    expect(text).toContain('Les photos montrent un tube en plastique')
+    for (const value of ['UGC payant, booking', '60 000 F CFA', '44 000 F CFA', '36 000 F CFA', 'Gozem', 'GZ-48213',
+      '8 déc. 2026 à 09:30', '14 déc. 2026 à 10:20', 'Unboxing attendu', '21 déc. 2026 à 10:20']) {
+      expect(text).toContain(value)
+    }
+    expect(page.findAll('img').map((img) => img.attributes('alt'))).toEqual([
+      'Produit envoyé 1', 'Produit envoyé 2', 'Photo de réception 1',
+    ])
+    const links = Object.fromEntries(detail(page).findAll('a').map((a) => [a.text(), a.attributes('href')]))
+    expect(links).toMatchObject({
+      'Voir la réservation': '/admin/bookings/booking-1',
+      'Aïcha Dossou': '/admin/faces/face-1',
+      'Nala Cosmétiques': '/admin/producers/producer-1',
+      'Suspensions UGC': '/admin/ugc/suspensions',
+    })
+  })
+
+  it('un deal de mission ouvre la mission et explique les montants absents', async () => {
+    serverHolds([OLDEST])
+    const page = await openPage()
+
+    expect(detail(page).text()).toContain('3 000 F CFA de commission pour toute la mission')
+    expect(detail(page).text()).toContain('Aucun séquestre')
+    expect(detail(page).findAll('a').find((a) => a.text() === 'Voir la mission')?.attributes('href')).toBe('/admin/missions/mission-1')
+  })
+
+  it('choisir un litige le met dans l\'adresse, et le lien de l\'e-mail l\'ouvre', async () => {
+    serverHolds([OLDEST, makeDispute()])
+    const page = await openPage()
+
+    await cards(page)[1]!.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query.litige).toBe('litige-aicha')
+    expect(detail(page).text()).toContain('Ouvert par Nala Cosmétiques')
+    expect(cards(page)[1]!.attributes('aria-current')).toBe('true')
+
+    page.unmount()
+    const direct = await openPage('/admin/ugc/disputes?litige=litige-aicha')
+    expect(detail(direct).text()).toContain('Ouvert par Nala Cosmétiques')
+  })
+
+  it('sur téléphone : la liste seule, puis le détail seul avec « Retour »', async () => {
+    serverHolds([OLDEST, makeDispute()])
+    const page = await openPage()
+    const hiddenOnPhone = (testid: string) => page.get(`[data-testid="${testid}"]`).classes().includes('max-lg:hidden')
+
+    expect(hiddenOnPhone('ugc-disputes-list')).toBe(false)
+    expect(hiddenOnPhone('ugc-disputes-detail-column')).toBe(true)
+
+    await cards(page)[0]!.trigger('click')
+    await flushPromises()
+    expect(hiddenOnPhone('ugc-disputes-list')).toBe(true)
+    expect(hiddenOnPhone('ugc-disputes-detail-column')).toBe(false)
+
+    await page.findAll('a').find((a) => a.text() === 'Retour')!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.litige).toBeUndefined()
+    expect(hiddenOnPhone('ugc-disputes-list')).toBe(false)
+  })
+
+  it('la décision se lit avant les informations du deal', async () => {
+    serverHolds([makeDispute()])
+    const text = detail(await openPage()).text()
+
+    expect(text.indexOf('Motif et message')).toBeLessThan(text.indexOf('Votre décision'))
+    expect(text.indexOf('Votre décision')).toBeLessThan(text.indexOf('Valeur du produit'))
+  })
+})
+
+describe('AdminUgcDisputesPage : décision', () => {
+  it('affiche les choix envoyés par le serveur, sans en ajouter', async () => {
+    serverHolds([makeDispute()])
+    const panel = (await openPage()).get('[data-testid="ugc-dispute-decision"]')
+
+    expect(panel.findAll('button').map((b) => b.text())).toEqual(['Donner raison à la Face'])
+    expect(panel.text()).toContain('Le deal continue')
+    expect(panel.text()).toContain('Aucun mouvement d\'argent')
+  })
+
+  it('enregistre la décision, retire le litige de la liste et du compteur du menu', async () => {
+    serverHolds([OLDEST, makeDispute()])
+    const page = await openPage('/admin/ugc/disputes?litige=litige-aicha')
+    expect(useAdminUgcDisputeCount().openCount.value).toBe(2)
+
+    await click(button('Donner raison à la Face'))
+    expect(dialog()?.textContent).toContain('Donner raison à Aïcha Dossou ?')
+    expect(dialog()?.textContent).toContain('Les délais de la Face ne changent pas.')
+    expect(dialog()?.textContent).toContain('Cette décision est définitive.')
+
+    http.post.mockResolvedValue({ data: { data: {}, message: 'Décision enregistrée.' } })
+    serverHolds([OLDEST])
+    await writeNote('  Les photos montrent bien le coffret.  ')
+    await click(button('Confirmer la réception'))
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/admin/ugc/disputes/litige-aicha/resolve', {
+      outcome: 'favor_face',
+      notes: 'Les photos montrent bien le coffret.',
+    })
+    expect(dialog()).toBeNull()
+    expect(toast.success).toHaveBeenCalledWith('Décision enregistrée.')
+    expect(page.text()).toContain('À trancher (1)')
+    expect(cards(page)).toHaveLength(1)
+    expect(useAdminUgcDisputeCount().openCount.value).toBe(1)
+    expect(router.currentRoute.value.query.litige).toBeUndefined()
+  })
+
+  it.each([
+    ['vide', '   ', 'Écrivez un motif d\'au moins 5 caractères.'],
+    ['trop court', 'Non.', 'Écrivez un motif d\'au moins 5 caractères.'],
+    ['trop long', 'é'.repeat(1001), 'Le motif ne peut pas dépasser 1 000 caractères.'],
+  ])('motif %s : aucun envoi, l\'erreur est reliée au champ qui reprend le focus', async (_case, note, message) => {
+    serverHolds([makeDispute()])
+    await openPage()
+    await click(button('Donner raison à la Face'))
+    await writeNote(note)
+    await click(button('Confirmer la réception'))
+
+    const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!
+    const described = field.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent?.trim())
+    expect(described.join(' ').replace(/[\u00A0\u202F]/g, ' ')).toContain(message)
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(field)
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
+  it('un échec garde la fenêtre ouverte et le motif écrit', async () => {
+    serverHolds([makeDispute()])
+    await openPage()
+    await click(button('Donner raison à la Face'))
+    await writeNote('Les photos sont claires.')
+    http.post.mockRejectedValue(new Error('Network Error'))
+    await click(button('Confirmer la réception'))
+
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('La décision n\'a pas été enregistrée')
+    expect(dialog()?.querySelector('textarea')?.value).toBe('Les photos sont claires.')
+    expect(button('Confirmer la réception').disabled).toBe(false)
+  })
+
+  it('au clavier : le focus entre dans la fenêtre, Échap ferme et le rend au bouton', async () => {
+    serverHolds([makeDispute()])
+    await openPage()
+    const trigger = button('Donner raison à la Face')
+    trigger.focus()
+    await click(trigger)
+    expect(dialog()?.contains(document.activeElement)).toBe(true)
+
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('un choix qui clôt le deal a une confirmation rouge et ses montants en gras', async () => {
+    const closing = makeDispute()
+    closing.options.unshift({
+      outcome: 'favor_producer',
+      title: 'Le Producteur a raison',
+      action_label: 'Donner raison au Producteur',
+      closes_deal: true,
+      refund_amount: 36000,
+      summary: [{ icon: 'wallet', lead: '36 000 F CFA', text: 'rendus à Nala Cosmétiques' }],
+      confirm: { title: 'Donner raison à Nala Cosmétiques ?', consequences: [], submit_label: 'Clore et rendre 36 000 F CFA' },
+    })
+    serverHolds([closing])
+    const page = await openPage()
+
+    expect(page.get('[data-testid="ugc-dispute-decision"] strong').text()).toBe('36 000 F CFA')
+    await click(button('Donner raison au Producteur'))
+    expect(button('Clore et rendre 36 000 F CFA').className).toContain('bg-red-600')
+  })
+})
+
+describe('AdminUgcDisputesPage : litige déjà tranché', () => {
+  const decided = makeDispute({
+    status: 'resolved',
+    options: [],
+    outcome: 'favor_face',
+    outcome_label: 'La Face a raison',
+    admin_note: 'Le coffret est visible sur la première photo.',
+    resolved_by_name: 'Afi Mensah',
+    resolved_at: '2026-12-16T10:30:00+00:00',
+  })
+
+  it('montre la décision de l\'autre administrateur à la place du panneau', async () => {
+    serverHolds([makeDispute()])
+    const page = await openPage()
+    await click(button('Donner raison à la Face'))
+    await writeNote('Les photos sont claires.')
+    http.post.mockRejectedValue(apiError(409, {
+      error: {
+        code: 'CONFLICT',
+        message: 'Ce litige vient d\'être tranché par Afi Mensah. Votre décision n\'a pas été enregistrée.',
+        dispute: decided,
+      },
+    }))
+    serverHolds([])
+    await click(button('Confirmer la réception'))
+
+    expect(dialog()).toBeNull()
+    const banner = page.get('[role="alert"]')
+    expect(banner.text()).toContain('Ce litige vient d\'être tranché par Afi Mensah.')
+    expect(document.activeElement).toBe(banner.element)
+
+    const target = banner.get('a').attributes('href')!.split('#')[1]!
+    const decision = document.getElementById(target)!.textContent!
+    expect(decision).toContain('La Face a raison')
+    expect(decision).toContain('Le coffret est visible sur la première photo.')
+    expect(decision).toContain('Afi Mensah')
+    expect(decision).toContain('16 déc. 2026 à 11:30')
+    expect(page.find('[data-testid="ugc-dispute-decision"] button').exists()).toBe(false)
+    expect(page.text()).toContain('À trancher (0)')
+    expect(useAdminUgcDisputeCount().openCount.value).toBe(0)
+  })
+
+  it('le lien d\'un litige qui n\'est plus ouvert le dit, sans en montrer un autre', async () => {
+    serverHolds([OLDEST])
+    const page = await openPage('/admin/ugc/disputes?litige=litige-aicha')
+
+    expect(page.text()).toContain('Ce litige n\'est plus à trancher')
+    expect(page.find('[data-testid="ugc-dispute-detail"]').exists()).toBe(false)
+    expect(cards(page)).toHaveLength(1)
+  })
+})
+
+describe('AdminUgcDisputesPage : états', () => {
+  it('chargement : des squelettes annoncés, pas d\'état vide', async () => {
+    http.get.mockReturnValue(new Promise(() => {}))
+    const page = await openPage()
+
+    expect(page.get('[role="status"]').text()).toBe('Chargement des litiges…')
+    expect(page.text()).not.toContain('Aucun litige à trancher')
+    expect(page.text()).not.toContain('À trancher (')
+  })
+
+  it('aucun litige', async () => {
+    serverHolds([])
+    const page = await openPage()
+
+    expect(page.text()).toContain('Aucun litige à trancher')
+    expect(page.text()).toContain('À trancher (0)')
+  })
+
+  it('échec : message distinct du vide, « Réessayer » recharge', async () => {
+    http.get.mockRejectedValue(new Error('Network Error'))
+    const page = await openPage()
+
+    expect(page.text()).toContain('Les litiges ne s\'affichent pas')
+    expect(page.text()).not.toContain('Aucun litige à trancher')
+
+    serverHolds([makeDispute()])
+    await click(button('Réessayer'))
+    expect(cards(page)).toHaveLength(1)
+  })
+})

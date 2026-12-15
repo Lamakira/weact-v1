@@ -85,3 +85,18 @@ export function formatBusinessDeadline(deadline: Date, now: Date = new Date()): 
   const [, m, d] = day.split('-')
   return `le ${d}/${m} à ${time}`
 }
+
+/** « 15 déc. 2026 à 11:40 » (ou mois entier), à l'heure du Bénin quel que soit le navigateur. */
+export function formatBusinessDateTime(iso: string, month: 'short' | 'long' = 'short'): string {
+  const parts = new Intl.DateTimeFormat('fr-FR', {
+    timeZone: BUSINESS_TIMEZONE,
+    day: 'numeric',
+    month,
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(new Date(iso))
+  const get = (type: Intl.DateTimeFormatPartTypes): string => parts.find((p) => p.type === type)?.value ?? ''
+
+  return `${get('day')} ${get('month')} ${get('year')} à ${get('hour')}:${get('minute')}`
+}

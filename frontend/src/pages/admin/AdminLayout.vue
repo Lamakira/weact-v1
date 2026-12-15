@@ -5,18 +5,25 @@
  * Uses DashboardLayout with admin-specific sidebar items.
  * Child routes render via <router-view> in the content area.
  */
-import { computed } from 'vue'
-import { LayoutDashboard, FileText, ShieldCheck, Briefcase, CalendarCheck, UserCheck, Building, TrendingUp, Scale, MessageCircle, Ban, CreditCard, Gavel, Lock } from 'lucide-vue-next'
+import { computed, onMounted } from 'vue'
+import { LayoutDashboard, FileText, ShieldCheck, Briefcase, CalendarCheck, UserCheck, Building, TrendingUp, Scale, MessageCircle, Ban, CreditCard, Gavel, Lock, PackageX } from 'lucide-vue-next'
 import { useAdminAuth } from '@/features/admin/composables/useAdminAuth'
+import { useAdminUgcDisputeCount } from '@/features/admin/composables/useAdminUgcDisputeCount'
 import { useAdminAuthStore } from '@/stores/adminAuth'
 import { DashboardLayout, KeepAliveRouterView, type SidebarItem } from '@/components/layout'
 import AdminAlertBar from '@/features/admin/components/AdminAlertBar.vue'
 
 const adminAuthStore = useAdminAuthStore()
 const { logout, isLoading } = useAdminAuth()
+const { openCount: openUgcDisputes, refresh: refreshUgcDisputeCount } = useAdminUgcDisputeCount()
+
+// Même droit que la page : la route du compteur est refusée aux éditeurs.
+onMounted(() => {
+  if (!adminAuthStore.isEditor) void refreshUgcDisputeCount()
+})
 
 // Sidebar navigation items for admin dashboard
-const allSidebarItems: SidebarItem[] = [
+const allSidebarItems = computed((): SidebarItem[] => [
   { label: 'Dashboard', icon: LayoutDashboard, to: '/admin/dashboard' },
   { label: 'Articles', icon: FileText, to: '/admin/articles' },
   { label: 'Faces', icon: UserCheck, to: '/admin/faces' },
@@ -27,14 +34,16 @@ const allSidebarItems: SidebarItem[] = [
   { label: 'Faces à contacter', icon: MessageCircle, to: '/admin/engagements' },
   { label: 'Litiges missions', icon: Scale, to: '/admin/attendance-disputes' },
   { label: 'Litiges réservations', icon: Gavel, to: '/admin/booking-disputes' },
+  // Compteur inconnu (chargement, échec) : aucun badge.
+  { label: 'Litiges UGC', icon: PackageX, to: '/admin/ugc/disputes', badge: openUgcDisputes.value ?? undefined },
   { label: 'Suspensions UGC', icon: Ban, to: '/admin/ugc/suspensions' },
   { label: 'Abonnements', icon: CreditCard, to: '/admin/subscriptions' },
   { label: 'Finances', icon: TrendingUp, to: '/admin/finance' },
   { label: 'Sécurité', icon: Lock, to: '/admin/security' },
-]
+])
 
 const sidebarItems = computed(() =>
-  allSidebarItems.filter((item) => {
+  allSidebarItems.value.filter((item) => {
     if (item.to === '/admin/admins') return adminAuthStore.isSuperAdmin
     if (adminAuthStore.isEditor) return item.to === '/admin/articles' || item.to === '/admin/security'
     return true

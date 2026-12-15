@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { X, ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { useHqLightbox } from '@/composables/useHqLightbox'
+import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import type { ProductPhoto } from './ugc'
 
 /**
@@ -13,7 +14,13 @@ import type { ProductPhoto } from './ugc'
 const props = defineProps<{
   photos: ProductPhoto[]
   title?: string
+  /** Nom d'une photo pour les lecteurs d'écran (défaut : « Photo du produit »). */
+  photoLabel?: string
+  /** Deux grandes vignettes par ligne au lieu de la bande de 96 px. */
+  large?: boolean
 }>()
+
+const photoName = (index: number): string => `${props.photoLabel ?? 'Photo du produit'} ${index + 1}`
 
 const selectedIndex = ref<number | null>(null)
 
@@ -27,14 +34,19 @@ const selectedPhoto = computed((): ProductPhoto | null => {
 const { showOriginal, lightboxSrc, canViewOriginal, reset: resetHqView } =
   useHqLightbox(selectedPhoto)
 
+const lightboxRef = ref<HTMLDivElement | null>(null)
+const { prepareModalFocus, restoreFocus, trapModalFocus } = useModalFocusTrap()
+
 function openLightbox(index: number): void {
   selectedIndex.value = index
   resetHqView()
+  void prepareModalFocus(lightboxRef)
 }
 
 function closeLightbox(): void {
   selectedIndex.value = null
   resetHqView()
+  restoreFocus()
 }
 
 function prevPhoto(): void {
@@ -56,6 +68,9 @@ function handleKeydown(event: KeyboardEvent): void {
     case 'Escape':
       closeLightbox()
       break
+    case 'Tab':
+      trapModalFocus(event, lightboxRef.value)
+      break
     case 'ArrowLeft':
       prevPhoto()
       break
@@ -70,19 +85,20 @@ function handleKeydown(event: KeyboardEvent): void {
   <div v-if="photos.length > 0" data-testid="product-photo-gallery">
     <p v-if="title" class="mb-2 text-xs text-gray-500">{{ title }}</p>
 
-    <div class="flex gap-3">
+    <div :class="large ? 'grid grid-cols-2 gap-2' : 'flex gap-3'">
       <button
         v-for="(photo, index) in photos"
         :key="photo.id"
         type="button"
-        class="group relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-gray-200 bg-gray-50"
-        :aria-label="`Agrandir la photo du produit ${index + 1}`"
+        class="group relative overflow-hidden rounded-xl border border-gray-200 bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2"
+        :class="large ? 'aspect-square w-full' : 'h-24 w-24 shrink-0'"
+        :aria-label="photoLabel ? `Agrandir : ${photoName(index)}` : `Agrandir la photo du produit ${index + 1}`"
         data-testid="product-photo-thumb"
         @click="openLightbox(index)"
       >
         <img
           :src="photo.grid_url || photo.photo_url || ''"
-          :alt="`Photo du produit ${index + 1}`"
+          :alt="photoName(index)"
           class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
           loading="lazy"
         />
@@ -94,8 +110,12 @@ function handleKeydown(event: KeyboardEvent): void {
     <Teleport to="body">
       <div
         v-if="selectedPhoto"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
-        tabindex="0"
+        ref="lightboxRef"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="photoName(selectedIndex!)"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 focus:outline-none"
+        tabindex="-1"
         data-testid="product-photo-lightbox"
         @click.self="closeLightbox"
         @keydown="handleKeydown"
@@ -121,7 +141,7 @@ function handleKeydown(event: KeyboardEvent): void {
 
         <img
           :src="lightboxSrc"
-          :alt="`Photo du produit ${selectedIndex! + 1}`"
+          :alt="photoName(selectedIndex!)"
           class="max-h-[85vh] max-w-[90vw] rounded-lg object-contain"
           data-testid="product-lightbox-image"
         />
