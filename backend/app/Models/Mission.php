@@ -637,6 +637,25 @@ class Mission extends Model
             ->exists();
     }
 
+    /** Refus de suppression une fois le produit envoyé, partagé par DeleteMissionRequest et MissionService::deleteMission. */
+    public const PRODUCT_SHIPPED_MESSAGE = 'Un produit a déjà été envoyé à une Face : cette mission ne peut plus être supprimée. Vous pouvez la clôturer pour ne plus recevoir de candidatures.';
+
+    /**
+     * Un produit est-il parti chez une Face dont la candidature est toujours active ? Supprimer la mission
+     * rendrait alors le séquestre hybride au Producteur et effacerait le deal en cours de la Face.
+     */
+    public function hasShippedProduct(): bool
+    {
+        return $this->candidatures()
+            ->whereNotIn('status', [
+                CandidatureStatus::Rejected->value,
+                CandidatureStatus::Cancelled->value,
+                CandidatureStatus::Expired->value,
+            ])
+            ->whereHas('shipment')
+            ->exists();
+    }
+
     /**
      * Whether a cash entry still blocks completion: a Disputed entry (open dispute) or an
      * Absent one whose 72 h dispute window has not elapsed. A legacy Absent row without `notified_at`

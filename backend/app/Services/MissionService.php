@@ -16,6 +16,7 @@ use App\Models\Candidature;
 use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\Producer;
+use App\Models\Shipment;
 use App\Models\User;
 use App\Services\DateChange\DateChangeNotifier;
 use App\Services\ImageContract\ImageContractService;
@@ -267,7 +268,20 @@ class MissionService
         /** @var \Closure|null $deleteMediaFiles */
         $deleteMediaFiles = null;
 
-        DB::transaction(function () use ($mission, &$deleteMediaFiles): void {
+        // Lu hors transaction : la première requête de la transaction doit être un verrou, pour
+        // que les lectures qui suivent soient fraîches.
+        $candidatureIds = $mission->candidatures()->pluck('id');
+
+        DB::transaction(function () use ($mission, $candidatureIds, &$deleteMediaFiles): void {
+            // Envois verrouillés avant la mission (ordre du tunnel UGC) : aucun produit ne peut
+            // partir pendant la suppression.
+            Shipment::query()
+                ->where('owner_type', Candidature::class)
+                ->whereIn('owner_id', $candidatureIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id']);
+
             // Lock the mission row and re-check under lock: a concurrent complete / attendance
             // validation must never race a delete of a mission holding cash escrow.
             /** @var Mission $locked */
@@ -284,6 +298,10 @@ class MissionService
                 throw ValidationException::withMessages([
                     'mission' => ['Une mission dont le paiement a été effectué ne peut pas être supprimée.'],
                 ]);
+            }
+
+            if ($locked->hasShippedProduct()) {
+                throw ValidationException::withMessages(['mission' => [Mission::PRODUCT_SHIPPED_MESSAGE]]);
             }
 
             $this->cancelActiveCandidatesOnDelete($mission);

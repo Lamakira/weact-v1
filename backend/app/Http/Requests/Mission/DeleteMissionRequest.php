@@ -78,6 +78,12 @@ class DeleteMissionRequest extends FormRequest
                     'mission',
                     'Une mission dont le paiement a été effectué ne peut pas être supprimée.'
                 );
+
+                return;
+            }
+
+            if ($mission->hasShippedProduct()) {
+                $validator->errors()->add('mission', Mission::PRODUCT_SHIPPED_MESSAGE);
             }
         });
     }
