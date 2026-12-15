@@ -432,6 +432,7 @@ describe('AdminUgcDisputesPage : états', () => {
     const page = await openPage()
 
     expect(page.text()).toContain('Aucun litige à trancher')
+    expect(page.text()).toContain('Un e-mail et un push vous préviennent.')
     expect(page.text()).toContain('À trancher (0)')
   })
 
