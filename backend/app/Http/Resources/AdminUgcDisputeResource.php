@@ -52,6 +52,8 @@ class AdminUgcDisputeResource extends JsonResource
             'opened_by_name' => $openedBy === 'producer' ? $producer['display_name'] : $face['display_name'],
             'reason_label' => $dispute->reasonLabel(),
             'message' => $dispute->message,
+            // Le message est obligatoire à l'ouverture : null veut dire effacé (compte de l'auteur supprimé).
+            'message_erased' => $dispute->message === null,
             'face' => $face,
             'producer' => $producer,
             'deal' => $deal === null ? null : $this->deal($deal),

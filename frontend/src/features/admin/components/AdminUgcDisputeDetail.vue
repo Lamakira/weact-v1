@@ -114,6 +114,7 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
           <h3 class="text-xs font-medium text-ink-2">Motif et message {{ author }}</h3>
           <p class="mt-1.5 font-semibold text-ink">{{ dispute.reason_label }}</p>
           <p v-if="dispute.message" class="mt-1 whitespace-pre-line break-words text-ink-2">{{ dispute.message }}</p>
+          <p v-else-if="dispute.message_erased" class="mt-1 text-ink-2">Message effacé&nbsp;: son auteur a supprimé son compte.</p>
         </div>
       </section>
 

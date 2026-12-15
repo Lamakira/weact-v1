@@ -45,6 +45,8 @@ export interface AdminUgcDispute {
   opened_by_name: string
   reason_label: string
   message: string | null
+  /** Vrai quand le texte a été effacé à la suppression du compte de son auteur. */
+  message_erased: boolean
   face: AdminUgcDisputeParty
   producer: AdminUgcDisputeParty
   deal: {

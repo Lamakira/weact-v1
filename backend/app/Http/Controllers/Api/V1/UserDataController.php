@@ -21,6 +21,7 @@ use App\Models\MissionPaymentCandidature;
 use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\Rating;
+use App\Models\UgcDispute;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
@@ -32,6 +33,7 @@ use App\Services\PhotoAlbumService;
 use App\Services\PresentationVideoService;
 use App\Services\ProducerProfilePhotoService;
 use App\Services\ProfilePhotoService;
+use App\Services\Ugc\UgcDisputeErasure;
 use App\Support\AccountDeletionGuard;
 use App\Support\MessageLocation;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -218,6 +220,25 @@ class UserDataController extends Controller
             'amount' => $user->userable_type === Face::class ? $b->montant_face_recoit : $b->montant_total_producteur,
             'created_at' => $b->created_at?->toIso8601String(),
         ])->toArray();
+
+        // Dispute messages written by this person, never the other party's (even without
+        // their message): the query is keyed on the author.
+        $data['ugc_disputes'] = UgcDispute::query()
+            ->where('opened_by_user_id', $user->id)
+            ->orderBy('opened_at')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (UgcDispute $d) => [
+                'type' => $d->type->value,
+                'reason' => $d->reason?->value,
+                'message' => $d->message,
+                'status' => $d->status->value,
+                'opened_at' => $d->opened_at->toIso8601String(),
+                'withdrawn_at' => $d->withdrawn_at?->toIso8601String(),
+                'resolved_at' => $d->resolved_at?->toIso8601String(),
+                'outcome' => $d->outcome?->value,
+                'admin_note' => $d->admin_note,
+            ])->all();
 
         // Ratings given
         /** @var EloquentCollection<int, Rating> $ratingsGiven */
@@ -463,6 +484,10 @@ class UserDataController extends Controller
                     }
                 }
             }
+
+            // Dispute messages are personal data of their author: the row, the decision and
+            // the money stay, only the text goes. An open dispute does not block deletion.
+            UgcDisputeErasure::messagesWrittenBy($user);
 
             // Messages authored by the user. Rows are kept so the counterpart's
             // thread stays coherent; only the content is replaced.
