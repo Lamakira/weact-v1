@@ -244,7 +244,7 @@ function notReceivedClosing(dispute: UgcDispute, reader: DisputeReader): Dispute
   const closed = `Le ${reader.dealNoun} est clos.`
   if (!isProducer) {
     // « pour ce deal » : un autre deal peut l'avoir suspendue.
-    return { title, text: [`${closed} Vous n'avez pas de vidéo à envoyer et votre compte n'est pas suspendu pour ce deal.`] }
+    return { title, text: [`${closed} Vous n'avez pas de vidéo à envoyer et votre compte n'est pas suspendu.`] }
   }
   const balance = producerBalance(dispute, reader)
   return { title, text: balance[0] === closed ? balance : [`${closed} `, ...balance] }

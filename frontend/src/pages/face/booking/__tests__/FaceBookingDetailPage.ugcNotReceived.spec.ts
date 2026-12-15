@@ -442,7 +442,7 @@ describe('Face : décision', () => {
     const text = read(card().text())
     expect(text).toContain('Clos par litige')
     expect(text).toContain('Un administrateur vous a donné raison')
-    expect(text).toContain("Le booking est clos. Vous n'avez pas de vidéo à envoyer et votre compte n'est pas suspendu pour ce deal.")
+    expect(text).toContain("Le booking est clos. Vous n'avez pas de vidéo à envoyer et votre compte n'est pas suspendu.")
     expect(text).toContain(`Motif de l'administrateur${NOTE}`)
     expect(text).not.toContain('portefeuille')
     expect(buttonsNamed('Produit reçu')).toHaveLength(0)
