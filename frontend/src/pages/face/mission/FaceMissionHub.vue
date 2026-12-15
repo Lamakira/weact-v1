@@ -384,7 +384,7 @@ const chatTarget = computed(() =>
 
     <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <!-- Colonne principale -->
-      <div class="grid min-w-0 gap-4">
+      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <UgcDisputeCard
           v-if="dispute && isDisputeLeading"
           ref="disputeCard"

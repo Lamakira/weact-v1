@@ -324,7 +324,7 @@ export function deriveFaceHubState(
         next: {
           headline: shipped ? 'Suivez votre livraison et vos vidéos' : 'Le producteur prépare l’envoi',
           text: shipped
-            ? 'Confirmez la réception du produit, puis déposez vos vidéos dans les délais indiqués.'
+            ? 'Déposez vos vidéos dans les délais indiqués.'
             : 'Mission acceptée : le producteur va expédier votre produit. Les chronos démarreront à la réception.',
           who: shipped ? 'À vous d’agir' : 'Le producteur doit agir',
           deadline: null,

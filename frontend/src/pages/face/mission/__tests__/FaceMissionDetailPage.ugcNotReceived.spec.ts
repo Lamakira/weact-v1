@@ -320,6 +320,7 @@ describe('signalement ouvert', () => {
     expect(toast.success).toHaveBeenCalledWith('Réception confirmée. Le litige est fermé.')
     expect(read(card().text())).toContain('Vous avez confirmé la réception du produit')
     expect(hub('pill')).toBe('Confirmée')
+    expect(hub('next')).not.toContain('Confirmez la réception')
     expect(tracking().find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(true)
     expect(tracking().element.contains(document.activeElement)).toBe(true)
   })
