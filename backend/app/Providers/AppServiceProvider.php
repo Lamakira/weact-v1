@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Logging\CriticalLogAlerter;
+use App\Mail\OutageAwareMailManager;
 use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\PersonalAccessToken;
@@ -25,7 +26,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Enveloppe chaque transport d'e-mail réel pour détecter les pannes d'envoi (alerte web push admin).
+        $this->app->extend('mail.manager', fn ($manager, $app) => new OutageAwareMailManager($app));
     }
 
     /**

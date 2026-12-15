@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use NotificationChannels\WebPush\HasPushSubscriptions;
 
 /**
  * @property int $id
@@ -28,7 +29,7 @@ use Laravel\Sanctum\HasApiTokens;
  */
 class Admin extends Authenticatable implements CanResetPasswordContract
 {
-    use CanResetPassword, HasApiTokens, HasFactory, HasRouteUuid, Notifiable;
+    use CanResetPassword, HasApiTokens, HasFactory, HasPushSubscriptions, HasRouteUuid, Notifiable;
 
     /**
      * Sanctum ability carried ONLY by tokens issued after a successful second
@@ -84,6 +85,16 @@ class Admin extends Authenticatable implements CanResetPasswordContract
             'two_factor_recovery_codes' => 'encrypted:array',
             'two_factor_confirmed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Les abonnements push sont polymorphes (pas de clé étrangère) : on les supprime avec l'admin.
+     */
+    protected static function booted(): void
+    {
+        static::deleting(function (Admin $admin): void {
+            $admin->pushSubscriptions()->delete();
+        });
     }
 
     /**

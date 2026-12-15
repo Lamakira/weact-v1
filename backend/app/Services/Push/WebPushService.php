@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Push;
 
+use App\Enums\AdminRole;
 use App\Jobs\SendWebPush;
+use App\Models\Admin;
 use App\Models\Face;
 use App\Models\Notification;
 use App\Models\Producer;
@@ -108,6 +110,37 @@ class WebPushService
             $user->notifyNow(new WebPushNotification($payload));
         } catch (Throwable $e) {
             Log::warning('Web push failed', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Send a payload to every device of every admin (superadmin, admin) that has one.
+     * Editors are never alerted. Each admin is isolated: one failure does not stop the others. Never throws.
+     *
+     * @param  array{title: string, body: string, url: string, tag: string, ttl: int}  $payload
+     */
+    public function sendToAdmins(array $payload): void
+    {
+        if (! $this->isEnabled()) {
+            return;
+        }
+
+        try {
+            $admins = Admin::whereIn('role', [AdminRole::SuperAdmin->value, AdminRole::Admin->value])
+                ->whereHas('pushSubscriptions')
+                ->get();
+        } catch (Throwable $e) {
+            Log::warning('Admin web push failed', ['error' => $e->getMessage()]);
+
+            return;
+        }
+
+        foreach ($admins as $admin) {
+            try {
+                $admin->notifyNow(new WebPushNotification($payload));
+            } catch (Throwable $e) {
+                Log::warning('Admin web push failed', ['admin_id' => $admin->id, 'error' => $e->getMessage()]);
+            }
         }
     }
 
