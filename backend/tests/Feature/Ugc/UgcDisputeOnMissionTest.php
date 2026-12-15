@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Ugc;
 
 use App\Enums\CandidatureStatus;
+use App\Enums\DeliverableKind;
+use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
@@ -82,6 +84,43 @@ class UgcDisputeOnMissionTest extends TestCase
         $this->otherPlace($contestable);
 
         $this->assertSame($one, $this->countQueries($contestable));
+    }
+
+    public function test_the_list_of_the_face_runs_as_many_queries_for_four_deals_as_for_one(): void
+    {
+        $list = fn () => $this->actingAs($this->faceUser)->getJson('/api/v1/face/candidatures')->assertOk();
+        $this->makeReceivedDeal('paid_mission');
+        $one = $this->queriesOf($list);
+
+        $this->makeDispute($this->makeReceivedDeal('paid_mission'));
+        $this->makeDispute($this->makeReceivedDeal('product_mission'));
+        $this->makeReceivedDeal('paid_mission', ['tunnel_status' => UgcTunnelStatus::AvisPending]);
+
+        $this->assertSame($one, $this->queriesOf($list));
+    }
+
+    /** L'échéance de la vidéo Avis est la même, lue sur les livrables chargés avec la liste ou en base. */
+    public function test_the_lists_keep_the_deadline_of_the_avis_video(): void
+    {
+        $deal = $this->makeReceivedDeal('paid_mission', ['tunnel_status' => UgcTunnelStatus::AvisPending]);
+        $deal->deliverables()->create([
+            'kind' => DeliverableKind::Unboxing,
+            'video_path' => 'ugc/unboxing.mp4',
+            'validation_status' => DeliverableValidationStatus::Validated,
+            'chrono_started_at' => now()->subDays(2),
+            'deadline_at' => now()->addDays(5),
+            'submitted_at' => now()->subDay(),
+            'validated_at' => now(),
+        ]);
+        $expected = now()->addDays(14)->toIso8601String();
+
+        $this->assertSame($expected, $this->candidature($deal, $deal)['shipment']['avis_deadline_at']);
+        $this->actingAs($this->faceUser)->getJson('/api/v1/face/candidatures')
+            ->assertOk()
+            ->assertJsonPath('data.0.shipment.avis_deadline_at', $expected);
+        $this->actingAs($this->faceUser)->getJson("/api/v1/face/missions/{$deal->mission->uuid}")
+            ->assertOk()
+            ->assertJsonPath('candidature.shipment.avis_deadline_at', $expected);
     }
 
     public function test_a_designated_candidature_is_found_on_its_page(): void
@@ -213,11 +252,16 @@ class UgcDisputeOnMissionTest extends TestCase
 
     private function countQueries(Candidature $candidature): int
     {
-        $candidature->mission;
-        $this->actingAs($this->producerUser);
+        $candidature->loadMissing('mission');
+
+        return $this->queriesOf(fn () => $this->list($candidature));
+    }
+
+    private function queriesOf(callable $call): int
+    {
         DB::flushQueryLog();
         DB::enableQueryLog();
-        $this->list($candidature);
+        $call();
         $count = count(DB::getQueryLog());
         DB::disableQueryLog();
 

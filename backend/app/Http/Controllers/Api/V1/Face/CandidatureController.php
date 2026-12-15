@@ -94,6 +94,11 @@ class CandidatureController extends Controller
 
         $candidatures = $query->paginate(15);
 
+        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        $candidatures->getCollection()->each(
+            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+        );
+
         return FaceCandidatureResource::collection($candidatures);
     }
 

@@ -98,6 +98,11 @@ class CandidatureController extends Controller
             page: $designated === null ? null : $this->pageOfCandidature($query, $designated, $perPage),
         );
 
+        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        $candidatures->getCollection()->each(
+            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+        );
+
         // Lot B4 : seules les candidatures que le serveur accepterait pour reprendre une place libérée.
         $replaceableIds = $freedPlaces->replaceableCandidatureIds($mission);
         $candidatures->getCollection()->each(
