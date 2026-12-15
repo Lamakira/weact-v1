@@ -95,6 +95,22 @@ trait BuildsUgcDisputes
     }
 
     /**
+     * Deal dont le produit est expédié depuis 8 jours et que la Face n'a pas confirmé : elle peut
+     * signaler un produit non reçu.
+     *
+     * @param  array<string, mixed>  $shipment
+     */
+    protected function makeShippedDeal(string $form, array $shipment = []): Booking|Candidature
+    {
+        return $this->makeReceivedDeal($form, [
+            'tunnel_status' => UgcTunnelStatus::Shipped,
+            'shipped_at' => now()->subDays(8),
+            'recu_le' => null,
+            ...$shipment,
+        ]);
+    }
+
+    /**
      * Litige enregistré directement en base, ouvert par défaut.
      *
      * @param  array<string, mixed>  $attributes
