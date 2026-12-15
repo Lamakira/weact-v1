@@ -10,13 +10,14 @@ use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
  * Litige UGC : désaccord sur la réception du produit, signalé par une partie du deal et
- * tranché par l'admin. Écrit uniquement par UgcDisputeService.
+ * tranché par l'admin. Écrit par UgcDisputeService ; UgcDisputeErasure en efface le message.
  *
  * `message` est réservé à son auteur et à l'admin : jamais dans une réponse, une
  * notification ou un e-mail destinés à l'autre partie.
@@ -106,6 +107,37 @@ class UgcDispute extends Model
     public function resolvedBy(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'resolved_by_admin_id');
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    public function scopeOpen(Builder $query): void
+    {
+        $query->where('status', UgcDisputeStatus::Open);
+    }
+
+    /**
+     * Litiges des deals dont la personne est partie, quel que soit leur auteur.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeInvolving(Builder $query, User $user): void
+    {
+        $query->where(function (Builder $query) use ($user): void {
+            // bookings.face_id / producer_id = users.id.
+            $query->whereHasMorph('owner', [Booking::class], fn (Builder $deal) => $deal
+                ->where(fn (Builder $parties) => $parties->where('face_id', $user->id)->orWhere('producer_id', $user->id)));
+
+            // candidatures.face_id = faces.id ; missions.producer_id = producers.id.
+            match ($user->userable_type) {
+                Face::class => $query->orWhereHasMorph('owner', [Candidature::class], fn (Builder $deal) => $deal
+                    ->where('face_id', $user->userable_id)),
+                Producer::class => $query->orWhereHasMorph('owner', [Candidature::class], fn (Builder $deal) => $deal
+                    ->whereRelation('mission', 'producer_id', $user->userable_id)),
+                default => null,
+            };
+        });
     }
 
     /**

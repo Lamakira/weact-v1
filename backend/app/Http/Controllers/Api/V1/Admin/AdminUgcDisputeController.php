@@ -126,14 +126,14 @@ class AdminUgcDisputeController extends Controller
     }
 
     /**
-     * Le deal supprimé emporte son litige : plus rien à trancher.
+     * Le litige survit à la suppression de son deal, mais il n'y a alors plus rien à trancher.
      *
      * @return Builder<UgcDispute>
      */
     private function openDisputes(): Builder
     {
         return UgcDispute::query()
-            ->where('status', UgcDisputeStatus::Open)
+            ->open()
             ->whereHasMorph('owner', [Booking::class, Candidature::class]);
     }
 

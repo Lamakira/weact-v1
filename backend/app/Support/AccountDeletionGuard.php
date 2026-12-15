@@ -14,13 +14,15 @@ use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
 use App\Models\Producer;
+use App\Models\UgcDispute;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
 
 /**
  * Source unique des raisons pour lesquelles un compte (User + Face/Producer)
- * ne peut pas être supprimé : argent détenu, dû ou en vol. Utilisée par la
+ * ne peut pas être supprimé : argent détenu, dû ou en vol, litige UGC à trancher
+ * (la suppression en emporterait les preuves). Utilisée par la
  * suppression self-service (UserDataController) ET par les suppressions admin
  * (Face / Producer), pour que les deux chemins refusent exactement pareil.
  *
@@ -66,6 +68,10 @@ final class AccountDeletionGuard
 
         if (self::hasPaidUgcCommissionInFlight($user)) {
             $blockers[] = 'Une commission UGC est en cours sur une mission ou un booking : attendez sa clôture ou contactez le support.';
+        }
+
+        if (UgcDispute::query()->open()->involving($user)->exists()) {
+            $blockers[] = "Un litige UGC est en cours\u{00A0}: le compte ne peut pas être supprimé avant sa fin.";
         }
 
         return $blockers;

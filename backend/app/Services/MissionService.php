@@ -11,7 +11,6 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
-use App\Enums\UgcDisputeStatus;
 use App\Exceptions\SignatureCodeException;
 use App\Models\Candidature;
 use App\Models\Mission;
@@ -304,7 +303,7 @@ class MissionService
 
             // Supprimer rendrait le séquestre au Producteur et effacerait le deal avant la décision.
             if (UgcDispute::query()
-                ->where('status', UgcDisputeStatus::Open)
+                ->open()
                 ->where('owner_type', Candidature::class)
                 ->whereIn('owner_id', $candidatureIds)
                 ->exists()) {
