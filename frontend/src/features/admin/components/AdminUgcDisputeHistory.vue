@@ -32,7 +32,7 @@ function closedBy(row: AdminUgcDisputeHistoryRow): string {
 }
 
 function date(row: AdminUgcDisputeHistoryRow): string {
-  return row.closed_at === null ? '—' : formatBusinessDateTime(row.closed_at)
+  return row.closed_at === null ? '' : formatBusinessDateTime(row.closed_at)
 }
 
 /** Texte lu à chaque changement : chargement, puis page affichée. */
@@ -110,12 +110,9 @@ const status = computed(() => {
               </td>
               <td class="break-words px-4 py-3.5">
                 <span class="block font-semibold text-ink">{{ row.decision_label }}</span>
-                <span v-if="row.decision_detail" class="block text-ink-2">{{ row.decision_detail }}</span>
+                <span v-if="row.admin_note" class="block text-ink-2">{{ row.admin_note }}</span>
               </td>
-              <td class="px-4 py-3.5 text-right tabular-nums text-ink">
-                <template v-if="row.refunded_amount !== null">{{ formatMoney(row.refunded_amount) }}</template>
-                <template v-else><span aria-hidden="true">—</span><span class="sr-only">Aucun montant</span></template>
-              </td>
+              <td class="px-4 py-3.5 text-right text-ink">{{ formatMoney(row.refunded_amount) }}</td>
               <td class="break-words px-4 py-3.5">
                 <span class="block text-ink">{{ date(row) }}</span>
                 <span class="block text-ink-2">{{ closedBy(row) }}</span>
@@ -143,16 +140,12 @@ const status = computed(() => {
           </p>
           <div class="break-words text-dash">
             <p class="font-semibold text-ink">{{ row.decision_label }}</p>
-            <p v-if="row.decision_detail" class="text-ink-2">{{ row.decision_detail }}</p>
+            <p v-if="row.admin_note" class="text-ink-2">{{ row.admin_note }}</p>
           </div>
           <dl class="flex flex-wrap justify-between gap-x-4 gap-y-1 text-dash">
-            <div v-if="row.refunded_amount !== null" class="flex gap-1.5">
+            <div class="flex gap-1.5">
               <dt class="text-ink-2">Rendu</dt>
-              <dd class="tabular-nums text-ink">{{ formatMoney(row.refunded_amount) }}</dd>
-            </div>
-            <div v-else class="flex gap-1.5">
-              <dt class="text-ink-2">Rendu</dt>
-              <dd class="text-ink-2">Aucun montant</dd>
+              <dd class="text-ink">{{ formatMoney(row.refunded_amount) }}</dd>
             </div>
             <div class="flex gap-1.5">
               <dt class="text-ink-2">Le</dt>

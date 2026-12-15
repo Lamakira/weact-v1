@@ -47,10 +47,10 @@ class AdminUgcDisputeHistoryResource extends JsonResource
             'producer' => $producer,
             'status' => $dispute->status->value,
             'status_label' => $dispute->status->label(),
-            'decision_label' => $isWithdrawn ? 'Retiré' : $this->outcomeLabel($dispute->outcome),
-            'decision_detail' => $isWithdrawn ? $this->withdrawalDetail($dispute->type) : $dispute->admin_note,
-            // Rendu PAR la décision, 0 compris ; un retrait ne rend rien et n'affiche pas de montant.
-            'refunded_amount' => $isWithdrawn ? null : $dispute->refunded_amount,
+            'decision_label' => $isWithdrawn ? $this->withdrawalLabel($dispute->type) : $this->outcomeLabel($dispute->outcome),
+            'admin_note' => $isWithdrawn ? null : $dispute->admin_note,
+            // Rendu PAR la décision, 0 compris ; un retrait ne rend rien.
+            'refunded_amount' => (int) $dispute->refunded_amount,
             'closed_at' => ($dispute->resolved_at ?? $dispute->withdrawn_at)?->toIso8601String(),
             'closed_by' => $this->closedBy($dispute, $face, $producer),
         ];
@@ -96,11 +96,11 @@ class AdminUgcDisputeHistoryResource extends JsonResource
     }
 
     /** Le retrait d'une contestation est le fait du Producteur ; un signalement se ferme quand la Face confirme la réception. */
-    private function withdrawalDetail(UgcDisputeType $type): string
+    private function withdrawalLabel(UgcDisputeType $type): string
     {
         return match ($type) {
-            UgcDisputeType::ReceptionContested => 'Contestation retirée par le Producteur.',
-            UgcDisputeType::ProductNotReceived => 'Réception confirmée par la Face.',
+            UgcDisputeType::ReceptionContested => "Retiré\u{00A0}: contestation abandonnée",
+            UgcDisputeType::ProductNotReceived => "Retiré\u{00A0}: réception confirmée",
         };
     }
 

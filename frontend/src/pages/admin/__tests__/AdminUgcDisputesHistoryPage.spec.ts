@@ -29,7 +29,7 @@ function row(overrides: Partial<AdminUgcDisputeHistoryRow> = {}): AdminUgcDisput
     status: 'resolved',
     status_label: 'Litige tranché',
     decision_label: 'Raison au Producteur',
-    decision_detail: 'Le coffret envoyé est en bois : ce n’est pas le même produit.',
+    admin_note: 'Le coffret envoyé est en bois : ce n’est pas le même produit.',
     refunded_amount: 36000,
     closed_at: '2026-12-16T14:10:00+00:00',
     closed_by: { role: 'admin', name: 'Afi Mensah' },
@@ -47,7 +47,7 @@ const FREE = row({
   face: { id: 'face-2', display_name: 'Kossi Amevor' },
   producer: { id: 'producer-2', display_name: 'Maison Tissée' },
   decision_label: 'Raison à la Face',
-  decision_detail: 'Le transporteur confirme la remise.',
+  admin_note: 'Le transporteur confirme la remise.',
   refunded_amount: 0,
   closed_at: '2026-12-09T15:45:00+00:00',
 })
@@ -55,9 +55,9 @@ const WITHDRAWN = row({
   id: 'h-3',
   status: 'withdrawn',
   status_label: 'Litige retiré',
-  decision_label: 'Retiré',
-  decision_detail: 'Contestation retirée par le Producteur.',
-  refunded_amount: null,
+  decision_label: 'Retiré\u00A0: contestation abandonnée',
+  admin_note: null,
+  refunded_amount: 0,
   closed_at: '2026-12-06T11:10:00+00:00',
   closed_by: { role: 'producer', name: 'Nala Cosmétiques' },
 })
@@ -172,17 +172,15 @@ describe('AdminUgcDisputesPage : onglet Historique', () => {
     expect(table.findAll('tbody th')[0]!.attributes('scope')).toBe('row')
   })
 
-  it('un retrait dit qui l\'a retiré, sans montant ni motif d\'administrateur', async () => {
+  it('un retrait dit qui l\'a retiré, rend 0 F et n\'a pas de motif d\'administrateur', async () => {
     serverHolds({ 1: { data: [WITHDRAWN], meta: meta({ total: 1 }) } })
     const page = await openPage()
     const text = norm(tableRows(page)[0]!.text())
 
-    expect(text).toContain('Retiré')
-    expect(text).toContain('Contestation retirée par le Producteur.')
+    expect(text).toContain('Retiré : contestation abandonnée')
     expect(text).toContain('6 déc. 2026 à 12:10')
     expect(text).toContain('Nala Cosmétiques')
-    expect(text).not.toContain('F CFA')
-    expect(tableRows(page)[0]!.text()).toContain('Aucun montant')
+    expect(text).toContain('0 F CFA')
   })
 
   it('un litige dont le deal a disparu reste lisible, sans parties', async () => {

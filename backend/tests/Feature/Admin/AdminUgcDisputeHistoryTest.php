@@ -129,7 +129,7 @@ class AdminUgcDisputeHistoryTest extends TestCase
             'status' => 'resolved',
             'status_label' => 'Litige tranché',
             'decision_label' => 'Raison au Producteur',
-            'decision_detail' => 'Le coffret reçu est en bois, pas en plastique.',
+            'admin_note' => 'Le coffret reçu est en bois, pas en plastique.',
             'refunded_amount' => 36000,
             'closed_at' => '2026-12-16T15:10:00+00:00',
             'closed_by' => ['role' => 'admin', 'name' => 'Afi Mensah'],
@@ -151,7 +151,7 @@ class AdminUgcDisputeHistoryTest extends TestCase
         $this->assertSame('UGC produit seul', $row['formula_label']);
     }
 
-    public function test_a_withdrawal_says_who_withdrew_it_without_any_admin_reason_or_amount(): void
+    public function test_a_withdrawal_says_who_withdrew_it_without_admin_reason_and_refunds_zero(): void
     {
         $this->withdrawn('paid_booking', [
             'withdrawn_at' => '2026-12-06 12:10:00',
@@ -164,9 +164,9 @@ class AdminUgcDisputeHistoryTest extends TestCase
 
         $this->assertSame('withdrawn', $row['status']);
         $this->assertSame('Litige retiré', $row['status_label']);
-        $this->assertSame('Retiré', $row['decision_label']);
-        $this->assertSame('Contestation retirée par le Producteur.', $row['decision_detail']);
-        $this->assertNull($row['refunded_amount']);
+        $this->assertSame("Retiré\u{00A0}: contestation abandonnée", $row['decision_label']);
+        $this->assertNull($row['admin_note']);
+        $this->assertSame(0, $row['refunded_amount']);
         $this->assertSame('2026-12-06T12:10:00+00:00', $row['closed_at']);
         $this->assertSame(['role' => 'producer', 'name' => 'Nala Cosmétiques'], $row['closed_by']);
     }
@@ -180,7 +180,7 @@ class AdminUgcDisputeHistoryTest extends TestCase
 
         $this->assertSame('Produit non reçu', $row['type_label']);
         $this->assertSame('Mission', $row['deal_kind_label']);
-        $this->assertSame('Réception confirmée par la Face.', $row['decision_detail']);
+        $this->assertSame("Retiré\u{00A0}: réception confirmée", $row['decision_label']);
         $this->assertSame(['role' => 'face', 'name' => 'Aïcha Dossou'], $row['closed_by']);
     }
 
