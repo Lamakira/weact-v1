@@ -466,6 +466,8 @@ describe('Face : décision', () => {
     expect(picker).toHaveBeenCalledOnce()
     await press('Choisir une vidéo', wrapper.find('[data-testid="booking-action-bar"]').element)
     expect(picker).toHaveBeenCalledTimes(2)
+    // La carte porte déjà le bouton : celui de l'en-tête s'efface à côté du chat.
+    expect(wrapper.get('[data-testid="booking-primary-action"]').classes()).toContain('booking-primary-action--in-card')
   })
 
   it('vidéo déjà envoyée : la date limite dépassée n’est plus demandée', async () => {
