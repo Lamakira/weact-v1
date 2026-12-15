@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
+import { TriangleAlert } from 'lucide-vue-next'
 import { formatBusinessDateTime } from '@/lib/dates'
 import type { AdminUgcDispute, AdminUgcDisputeOption } from '../services/adminUgcDisputesApi'
 import AdminUgcDisputeConsequences from './AdminUgcDisputeConsequences.vue'
@@ -25,8 +26,13 @@ defineEmits<{ choose: [option: AdminUgcDisputeOption] }>()
       <div class="mt-3 space-y-3">
         <div v-for="option in dispute.options" :key="option.outcome" class="rounded-lg border border-line p-3.5">
           <h4 class="text-dash font-semibold text-ink">{{ option.title }}</h4>
-          <AdminUgcDisputeConsequences :lines="option.summary" class="mt-2.5" />
+          <p v-if="option.blocked_reason" class="mt-2.5 flex items-start gap-2.5 text-dash text-ink-2">
+            <TriangleAlert class="mt-0.5 h-4 w-4 flex-none text-amber-700" aria-hidden="true" />
+            {{ option.blocked_reason }}
+          </p>
+          <AdminUgcDisputeConsequences v-else :lines="option.summary" class="mt-2.5" />
           <button
+            v-if="!option.blocked_reason"
             type="button"
             class="mt-3 min-h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-dash font-semibold text-ink transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
             @click="$emit('choose', option)"
