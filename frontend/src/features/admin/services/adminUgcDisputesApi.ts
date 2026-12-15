@@ -25,7 +25,10 @@ export interface AdminUgcDisputeOption {
   action_label: string
   /** Vrai : la décision clôt le deal (bouton de confirmation rouge). */
   closes_deal: boolean
+  /** Montant rendu par la décision, renvoyé tel quel au serveur à la confirmation. */
   refund_amount: number
+  /** Non nul : le serveur refusera ce choix. La raison remplace le bouton. */
+  blocked_reason: string | null
   summary: AdminUgcDisputeConsequence[]
   confirm: {
     title: string
@@ -97,11 +100,11 @@ export const adminUgcDisputesApi = {
     return response.data.data.open
   },
 
-  async resolveDispute(id: string, outcome: string, notes: string): Promise<string> {
+  async resolveDispute(id: string, outcome: string, notes: string, expectedRefund: number): Promise<string> {
     await getCsrfCookie()
     const response = await adminApiClient.post<{ data: AdminUgcDispute; message: string }>(
       `/admin/ugc/disputes/${id}/resolve`,
-      { outcome, notes },
+      { outcome, notes, expected_refund: expectedRefund },
     )
     return response.data.message
   },

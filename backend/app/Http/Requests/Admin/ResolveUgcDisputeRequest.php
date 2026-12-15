@@ -27,6 +27,9 @@ class ResolveUgcDisputeRequest extends FormRequest
         return [
             'outcome' => ['required', 'string', Rule::enum(DisputeResolutionOutcome::class)],
             'notes' => ['required', 'string', 'min:5', 'max:1000'],
+            // Montant à rendre lu par l'admin. Absent = aucun argent annoncé : une décision qui
+            // en rendrait est alors refusée (409).
+            'expected_refund' => ['sometimes', 'integer', 'min:0'],
         ];
     }
 

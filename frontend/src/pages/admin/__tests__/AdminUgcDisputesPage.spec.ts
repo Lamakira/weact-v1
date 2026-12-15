@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
-import type { AdminUgcDispute } from '@/features/admin/services/adminUgcDisputesApi'
+import type { AdminUgcDispute, AdminUgcDisputeOption } from '@/features/admin/services/adminUgcDisputesApi'
 import { resetAdminUgcDisputeCount, useAdminUgcDisputeCount } from '@/features/admin/composables/useAdminUgcDisputeCount'
 import AdminUgcDisputesPage from '../AdminUgcDisputesPage.vue'
 
@@ -56,6 +56,7 @@ function makeDispute(overrides: Partial<AdminUgcDispute> = {}): AdminUgcDispute 
         action_label: 'Donner raison à la Face',
         closes_deal: false,
         refund_amount: 0,
+        blocked_reason: null,
         summary: [
           { icon: 'check', lead: null, text: 'Le deal continue' },
           { icon: 'wallet', lead: null, text: 'Aucun mouvement d\'argent' },
@@ -289,6 +290,7 @@ describe('AdminUgcDisputesPage : décision', () => {
     expect(http.post).toHaveBeenCalledExactlyOnceWith('/admin/ugc/disputes/litige-aicha/resolve', {
       outcome: 'favor_face',
       notes: 'Les photos montrent bien le coffret.',
+      expected_refund: 0,
     })
     expect(dialog()).toBeNull()
     expect(toast.success).toHaveBeenCalledWith('Décision enregistrée.')
@@ -345,23 +347,120 @@ describe('AdminUgcDisputesPage : décision', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
-  it('un choix qui clôt le deal a une confirmation rouge et ses montants en gras', async () => {
-    const closing = makeDispute()
-    closing.options.unshift({
+  describe('raison au Producteur', () => {
+    const producerRight: AdminUgcDisputeOption = {
       outcome: 'favor_producer',
       title: 'Le Producteur a raison',
       action_label: 'Donner raison au Producteur',
       closes_deal: true,
       refund_amount: 36000,
-      summary: [{ icon: 'wallet', lead: '36 000 F CFA', text: 'rendus à Nala Cosmétiques' }],
-      confirm: { title: 'Donner raison à Nala Cosmétiques ?', consequences: [], submit_label: 'Clore et rendre 36 000 F CFA' },
-    })
-    serverHolds([closing])
-    const page = await openPage()
+      blocked_reason: null,
+      summary: [
+        { icon: 'closed', lead: null, text: 'Deal clos par litige' },
+        { icon: 'wallet', lead: '36 000 F CFA', text: 'rendus à Nala Cosmétiques' },
+        { icon: 'fee', lead: null, text: 'WeAct garde 8 000 F CFA' },
+      ],
+      confirm: {
+        title: 'Donner raison à Nala Cosmétiques ?',
+        consequences: [
+          { icon: 'closed', lead: null, text: 'Le deal est clos. Aïcha Dossou ne livre plus de vidéo.' },
+          { icon: 'wallet', lead: '36 000 F CFA', text: 'sont crédités sur le portefeuille de Nala Cosmétiques.' },
+          { icon: 'fee', lead: null, text: 'WeAct garde 8 000 F CFA : 4 000 F CFA de frais et 4 000 F CFA de part de palier.' },
+          { icon: 'person', lead: null, text: 'Aïcha Dossou n\'est pas suspendue.' },
+        ],
+        submit_label: 'Clore et rendre 36 000 F CFA',
+      },
+    }
+    /** Le séquestre a été rendu entre-temps : même choix, plus rien à rendre. */
+    const nothingLeft: AdminUgcDisputeOption = {
+      ...producerRight,
+      refund_amount: 0,
+      summary: [{ icon: 'wallet', lead: '0 F CFA', text: 'à rendre : 36 000 F CFA déjà rendus' }],
+      confirm: {
+        title: 'Donner raison à Nala Cosmétiques ?',
+        consequences: [
+          { icon: 'wallet', lead: '0 F CFA', text: 'à rendre : les 36 000 F CFA ont déjà été rendus le 22 décembre 2026, à la suspension d\'Aïcha Dossou.' },
+        ],
+        submit_label: 'Clore sans remboursement',
+      },
+    }
+    const withOption = (option: AdminUgcDisputeOption) => makeDispute({ options: [option, ...makeDispute().options] })
+    const CHANGED = 'Le montant à rendre a changé depuis l\'affichage de ce litige. Relisez ce qui va se passer, puis confirmez de nouveau.'
 
-    expect(page.get('[data-testid="ugc-dispute-decision"] strong').text()).toBe('36 000 F CFA')
-    await click(button('Donner raison au Producteur'))
-    expect(button('Clore et rendre 36 000 F CFA').className).toContain('bg-red-600')
+    it('montre le montant rendu et gardé avant d\'agir, puis envoie le montant affiché', async () => {
+      serverHolds([withOption(producerRight)])
+      const page = await openPage()
+      const panel = page.get('[data-testid="ugc-dispute-decision"]')
+      expect(panel.get('strong').text()).toBe('36 000 F CFA')
+      expect(panel.text()).toContain('WeAct garde 8 000 F CFA')
+
+      await click(button('Donner raison au Producteur'))
+      for (const line of producerRight.confirm.consequences) expect(dialog()!.textContent).toContain(line.text)
+      const submit = button('Clore et rendre 36 000 F CFA')
+      expect(submit.className).toContain('bg-red-600')
+
+      http.post.mockResolvedValue({ data: { data: {}, message: 'Décision enregistrée.' } })
+      serverHolds([])
+      await writeNote('Ce n\'est pas le produit envoyé.')
+      await click(submit)
+
+      expect(http.post).toHaveBeenCalledExactlyOnceWith('/admin/ugc/disputes/litige-aicha/resolve', {
+        outcome: 'favor_producer',
+        notes: 'Ce n\'est pas le produit envoyé.',
+        expected_refund: 36000,
+      })
+      expect(dialog()).toBeNull()
+      expect(toast.success).toHaveBeenCalledWith('Décision enregistrée.')
+      expect(page.text()).toContain('Aucun litige à trancher')
+    })
+
+    it('montant changé entre-temps : la fenêtre montre la nouvelle conséquence et garde le motif', async () => {
+      serverHolds([withOption(producerRight)])
+      const page = await openPage()
+      await click(button('Donner raison au Producteur'))
+      await writeNote('Ce n\'est pas le produit envoyé.')
+      http.post.mockRejectedValueOnce(apiError(409, {
+        error: { code: 'CONFLICT', message: CHANGED, dispute: withOption(nothingLeft) },
+      }))
+      await click(button('Clore et rendre 36 000 F CFA'))
+
+      expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain(CHANGED)
+      expect(dialog()!.textContent).toContain('ont déjà été rendus le 22 décembre 2026')
+      expect(dialog()!.textContent).not.toContain('sont crédités')
+      expect(dialog()!.querySelector('textarea')!.value).toBe('Ce n\'est pas le produit envoyé.')
+      // Le focus quitte le bouton : une seconde frappe ne confirme pas un texte non relu.
+      expect(document.activeElement?.textContent).toContain('Ce qui va se passer')
+      // Le litige reste à trancher, avec sa nouvelle conséquence.
+      expect(page.text()).toContain('À trancher (1)')
+      expect(page.get('[data-testid="ugc-dispute-decision"]').text()).toContain('36 000 F CFA déjà rendus')
+      expect(toast.success).not.toHaveBeenCalled()
+
+      http.post.mockResolvedValue({ data: { data: {}, message: 'Décision enregistrée.' } })
+      await click(button('Clore sans remboursement'))
+      expect(http.post.mock.lastCall![1]).toMatchObject({ outcome: 'favor_producer', expected_refund: 0 })
+      expect(dialog()).toBeNull()
+    })
+
+    it('argent introuvable : la raison remplace le bouton, l\'autre choix reste possible', async () => {
+      const reason = 'Le séquestre de ce booking n\'est ni bloqué ni déjà rendu. Faites vérifier le booking par l\'équipe technique avant de donner raison au Producteur.'
+      serverHolds([withOption({ ...producerRight, refund_amount: 0, blocked_reason: reason })])
+      const panel = (await openPage()).get('[data-testid="ugc-dispute-decision"]')
+
+      expect(panel.text()).toContain(reason)
+      expect(panel.text()).not.toContain('Deal clos par litige')
+      expect(panel.findAll('button').map((b) => b.text())).toEqual(['Donner raison à la Face'])
+    })
+
+    it('refus du serveur : le message reste dans la fenêtre', async () => {
+      serverHolds([withOption(producerRight)])
+      await openPage()
+      await click(button('Donner raison au Producteur'))
+      await writeNote('Ce n\'est pas le produit envoyé.')
+      http.post.mockRejectedValue(apiError(422, { error: { code: 'INVALID_STATUS', message: 'Le séquestre de ce booking n\'est ni bloqué ni déjà rendu.' } }))
+      await click(button('Clore et rendre 36 000 F CFA'))
+
+      expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain('ni bloqué ni déjà rendu')
+    })
   })
 })
 

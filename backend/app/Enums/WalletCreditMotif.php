@@ -14,6 +14,7 @@ enum WalletCreditMotif: string
     case UgcSettlementRefund = 'ugc_settlement_refund';
     case UgcSuspensionRefund = 'ugc_suspension_refund';
     case UgcCommissionPaidAfterExpiry = 'ugc_commission_paid_after_expiry';
+    case UgcDisputeRefund = 'ugc_dispute_refund';
 
     public function label(): string
     {
@@ -26,6 +27,7 @@ enum WalletCreditMotif: string
             self::UgcSettlementRefund => 'Remboursement du règlement UGC — deal non abouti',
             self::UgcSuspensionRefund => 'Remboursement suite à la suspension de la Face — deal UGC non livré',
             self::UgcCommissionPaidAfterExpiry => "Commission réglée après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct.",
+            self::UgcDisputeRefund => 'Remboursement suite à un litige UGC',
         };
     }
 }

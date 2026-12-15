@@ -10,6 +10,7 @@ use App\Models\Face;
 use App\Models\Producer;
 use App\Models\UgcDispute;
 use App\Models\User;
+use App\Services\Ugc\UgcDisputeAmounts;
 use App\Services\Ugc\UgcDisputeEligibility;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -108,8 +109,11 @@ class UgcDisputeContextResource extends JsonResource
             'resolved_at' => $dispute->resolved_at?->toIso8601String(),
             'outcome' => $dispute->outcome?->value,
             'admin_note' => $dispute->admin_note,
-            // Aucun deal n'est encore clos par litige : ces deux blocs n'ont rien à dire.
-            'amounts' => null,
+            // L'argent rendu et gardé ne regarde que le Producteur.
+            'amounts' => $this->side === self::PRODUCER
+                ? app(UgcDisputeAmounts::class)->closingBalance($this->resource, $dispute)
+                : null,
+            // Aucune candidature n'est encore close par litige.
             'place' => null,
         ];
     }

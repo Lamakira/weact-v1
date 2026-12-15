@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CircleAlert, Loader2, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { formatNumber } from '@/utils/money'
@@ -28,10 +28,18 @@ const note = ref('')
 const localError = ref<string | null>(null)
 const dialogRef = ref<HTMLDivElement | null>(null)
 const fieldRef = ref<HTMLTextAreaElement | null>(null)
+const consequencesRef = ref<HTMLHeadingElement | null>(null)
 const { prepareModalFocus, restoreFocus, trapModalFocus } = useModalFocusTrap()
 
 onMounted(() => prepareModalFocus(dialogRef))
 onBeforeUnmount(restoreFocus)
+
+// Le montant a changé pendant la confirmation : le focus quitte le bouton et revient aux
+// conséquences, pour qu'une seconde frappe ne confirme pas un texte non relu.
+watch(() => props.option, async () => {
+  await nextTick()
+  consequencesRef.value?.focus()
+})
 
 /** Même comptage que le serveur : en caractères, pas en unités UTF-16. */
 const length = computed(() => [...note.value.trim()].length)
@@ -102,7 +110,7 @@ function onKeydown(event: KeyboardEvent): void {
 
         <div class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           <section v-if="option.confirm.consequences.length > 0">
-            <h3 class="mb-2 text-dash font-semibold text-ink">Ce qui va se passer</h3>
+            <h3 ref="consequencesRef" tabindex="-1" class="mb-2 text-dash font-semibold text-ink rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2">Ce qui va se passer</h3>
             <AdminUgcDisputeConsequences :lines="option.confirm.consequences" />
           </section>
 

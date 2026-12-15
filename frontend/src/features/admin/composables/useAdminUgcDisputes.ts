@@ -9,6 +9,8 @@ export type UgcDisputeDecisionResult =
   | { kind: 'resolved'; message: string }
   /** Litige déjà tranché ou retiré : `closed` porte la décision existante. */
   | { kind: 'conflict' }
+  /** Montant à rendre différent de celui affiché : rien n'est enregistré, `dispute` est à jour. */
+  | { kind: 'changed'; dispute: AdminUgcDispute; message: string }
   | { kind: 'invalid_note'; message: string }
   | { kind: 'failed'; message: string }
 
@@ -51,18 +53,25 @@ export function useAdminUgcDisputes() {
     replaceList(disputes.value.filter((dispute) => dispute.id !== id))
   }
 
-  async function resolve(id: string, outcome: string, notes: string): Promise<UgcDisputeDecisionResult> {
+  async function resolve(id: string, outcome: string, notes: string, expectedRefund: number): Promise<UgcDisputeDecisionResult> {
     isResolving.value = true
     try {
-      const message = await adminUgcDisputesApi.resolveDispute(id, outcome, notes)
+      const message = await adminUgcDisputesApi.resolveDispute(id, outcome, notes, expectedRefund)
       removeFromList(id)
       void load()
       return { kind: 'resolved', message }
     } catch (error) {
       const payload = isAxiosError<ErrorPayload>(error) ? error.response?.data : undefined
 
-      if (payload?.error?.dispute) {
-        closed.value = { dispute: payload.error.dispute, message: payload.error.message ?? '' }
+      const current = payload?.error?.dispute
+      if (current) {
+        const reason = payload?.error?.message ?? ''
+        if (current.status === 'open') {
+          disputes.value = disputes.value.map((dispute) => (dispute.id === id ? current : dispute))
+          return { kind: 'changed', dispute: current, message: reason }
+        }
+
+        closed.value = { dispute: current, message: reason }
         removeFromList(id)
         void load()
         return { kind: 'conflict' }

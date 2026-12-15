@@ -104,6 +104,33 @@ class UgcRefundService
     }
 
     /**
+     * Litige UGC tranché en faveur du Producteur sur un booking produit seul : la commission,
+     * seule somme payée, lui est rendue. Sous le lock booking de l'appelant, dans sa
+     * transaction. NE dispatche PAS UgcCommissionRefunded : le litige a ses propres messages.
+     * NE catch PAS.
+     *
+     * @return int Montant crédité MAINTENANT ; 0 sur garde déterministe (déjà réglé, non encaissé).
+     *
+     * @throws \LogicException sur un booking payant : ce règlement rendrait aussi les frais de WeAct
+     *                         (passer par EscrowService::refundUgcDisputeToProducer).
+     */
+    public function settleDisputeOnProductOnlyBooking(Booking $locked, int $disputeId): int
+    {
+        if ($locked->montant_remuneration !== null || (int) $locked->montant_face_recoit > 0) {
+            throw new \LogicException("Booking {$locked->id} payant : règlement complet interdit pour un litige.");
+        }
+
+        $settled = $this->settleLockedBooking(
+            $locked,
+            UgcRefundReason::DisputeForProducer,
+            WalletCreditMotif::UgcDisputeRefund,
+            ['kind' => 'ugc_dispute', 'ugc_dispute_id' => $disputeId],
+        );
+
+        return $settled === null ? 0 : (int) $settled->montant_total_producteur;
+    }
+
+    /**
      * Règlement booking SOUS LOCK, DANS la transaction de l'appelant. Retourne le
      * booking réglé (à dispatcher APRÈS le commit) ou null sur garde déterministe
      * (hors-périmètre, déjà réglé, sans encaissement, commission invalide).
@@ -112,9 +139,15 @@ class UgcRefundService
      * pour que la transaction de l'appelant rollback — le chemin cron réessaiera alors
      * au tick suivant (settlement atomique avec le changement de statut, revue 2.6 #1).
      * Les points d'entrée publics (refuse, tinker) l'enrobent d'un try/no-throw.
+     *
+     * @param  array<string, mixed>  $auditMetadata
      */
-    private function settleLockedBooking(Booking $locked, UgcRefundReason $reason): ?Booking
-    {
+    private function settleLockedBooking(
+        Booking $locked,
+        UgcRefundReason $reason,
+        WalletCreditMotif $motif = WalletCreditMotif::UgcSettlementRefund,
+        array $auditMetadata = ['kind' => 'ugc_settlement'],
+    ): ?Booking {
         // Type-guard owner-spécifique + gardes déterministes partagées (D-2.6.b).
         if ($locked->type_contenu !== 'UGC'
             || ! $this->guardSharedRefundPreconditions($locked, 'booking_id', $reason)) {
@@ -134,7 +167,7 @@ class UgcRefundService
             (int) $locked->producer_id,
             (int) $locked->montant_total_producteur,
             $locked,
-            WalletCreditMotif::UgcSettlementRefund->label(),
+            $motif->label(),
         );
 
         // Audit booking-scopé (D-2.6.g) ; ref = transaction d'origine (stable, 1/owner).
@@ -147,7 +180,7 @@ class UgcRefundService
             $locked,
             (int) $locked->montant_total_producteur,
             ['fedapay_ref' => $ref, 'status' => 'refunded',
-                'metadata' => ['kind' => 'ugc_settlement', 'settlement' => 'wallet']],
+                'metadata' => [...$auditMetadata, 'settlement' => 'wallet']],
         );
 
         return $locked->fresh();

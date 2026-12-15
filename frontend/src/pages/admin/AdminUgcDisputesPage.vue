@@ -70,7 +70,7 @@ async function confirm(notes: string): Promise<void> {
   noteError.value = null
   submitError.value = null
 
-  const result = await resolve(dispute.id, option.outcome, notes)
+  const result = await resolve(dispute.id, option.outcome, notes, option.refund_amount)
 
   if (result.kind === 'invalid_note') {
     noteError.value = result.message
@@ -78,6 +78,14 @@ async function confirm(notes: string): Promise<void> {
   }
   if (result.kind === 'failed') {
     submitError.value = result.message
+    return
+  }
+  if (result.kind === 'changed') {
+    // La fenêtre reste ouverte sur la nouvelle conséquence, à relire puis à confirmer.
+    const updated = result.dispute.options.find((candidate) => candidate.outcome === option.outcome)
+    chosen.value = updated ? { dispute: result.dispute, option: updated } : null
+    if (updated) submitError.value = result.message
+    else toast.error(result.message)
     return
   }
 
