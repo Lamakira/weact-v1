@@ -11,6 +11,7 @@ use App\Http\Resources\FaceResource;
 use App\Models\Face;
 use App\Services\FaceExclusivityService;
 use App\Services\PresentationVideoService;
+use App\Services\Ugc\UgcDisputeErasure;
 use App\Services\Ugc\UgcMediaCleanupService;
 use App\Support\AccountDeletionGuard;
 use App\Support\LockedEscrowGuard;
@@ -211,6 +212,12 @@ class FaceController extends Controller
             // réception des candidatures) : fichiers + rows AVANT la cascade — les
             // tables enfants morph n'ont pas de FK (orphelinage disque + DB sinon).
             app(UgcMediaCleanupService::class)->purgeForFaceUser($face->user);
+
+            // Les messages de litige de la Face partent AVANT la suppression du compte : après,
+            // opened_by_user_id est null et plus rien ne les relie à elle.
+            if ($face->user !== null) {
+                UgcDisputeErasure::messagesWrittenBy($face->user);
+            }
 
             // Delete associated user first
             $face->user?->tokens()->delete();
