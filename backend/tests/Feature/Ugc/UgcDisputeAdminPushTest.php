@@ -60,6 +60,24 @@ class UgcDisputeAdminPushTest extends TestCase
         });
     }
 
+    #[DataProvider('ugcDealForms')]
+    public function test_a_product_not_received_is_pushed_the_same_way(string $form): void
+    {
+        Queue::fake();
+        $deal = $this->makeShippedDeal($form);
+
+        $this->reportNotReceived($deal, 'Le colis en plastique rose est introuvable.')->assertCreated();
+
+        Queue::assertPushed(SendAdminWebPush::class, 1);
+        Queue::assertPushed(SendAdminWebPush::class, function (SendAdminWebPush $job): bool {
+            $this->assertSame('Litige UGC : Produit non reçu', $job->payload['title']);
+            $this->assertStringContainsString('Aïcha Dossou', $job->payload['body']);
+            $this->assertStringNotContainsString('plastique rose', serialize($job->payload));
+
+            return true;
+        });
+    }
+
     public function test_two_disputes_get_two_distinct_tags_so_one_push_never_replaces_the_other(): void
     {
         Queue::fake();

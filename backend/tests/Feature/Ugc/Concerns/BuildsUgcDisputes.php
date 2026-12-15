@@ -21,6 +21,7 @@ use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Models\User;
+use Illuminate\Testing\TestResponse;
 
 /**
  * Deals UGC reçus et litiges, dans les quatre formes de deal. Montants d'un deal payant :
@@ -133,6 +134,15 @@ trait BuildsUgcDisputes
             'opened_at' => now(),
             ...$attributes,
         ]);
+    }
+
+    /** La Face signale un produit non reçu, par l'API. */
+    protected function reportNotReceived(Booking|Candidature $deal, mixed $message, ?User $as = null): TestResponse
+    {
+        $segment = $deal instanceof Booking ? 'bookings' : 'candidatures';
+
+        return $this->actingAs($as ?? $this->faceUser)
+            ->postJson("/api/v1/face/{$segment}/{$deal->uuid}/disputes", ['message' => $message]);
     }
 
     private function makeUgcBookingDeal(bool $paid): Booking

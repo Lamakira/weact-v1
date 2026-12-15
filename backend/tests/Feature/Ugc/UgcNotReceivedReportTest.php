@@ -253,10 +253,7 @@ class UgcNotReceivedReportTest extends TestCase
 
     private function report(Booking|Candidature $deal, mixed $message = self::MESSAGE, ?User $as = null): TestResponse
     {
-        $segment = $deal instanceof Booking ? 'bookings' : 'candidatures';
-
-        return $this->actingAs($as ?? $this->faceUser)
-            ->postJson("/api/v1/face/{$segment}/{$deal->uuid}/disputes", ['message' => $message]);
+        return $this->reportNotReceived($deal, $message, $as);
     }
 
     private function assertRefused(TestResponse $response, string $reason, ?string $message = null): void
