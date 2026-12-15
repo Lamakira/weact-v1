@@ -7,7 +7,7 @@ export interface AdminUgcDisputeParty {
   display_name: string
 }
 
-export type AdminUgcDisputeIcon = 'check' | 'closed' | 'wallet' | 'fee' | 'person' | 'place'
+export type AdminUgcDisputeIcon = 'check' | 'closed' | 'wallet' | 'fee' | 'person' | 'place' | 'clock' | 'lock'
 
 /** Une ligne « ce qui va se passer » ; `lead` est un début de phrase en gras (un montant). */
 export interface AdminUgcDisputeConsequence {
