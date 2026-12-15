@@ -233,8 +233,17 @@ class UgcDisputeContextTest extends TestCase
      */
     private function block(User $viewer, string $url, string $path): array
     {
-        $block = $this->actingAs($viewer)->getJson($url)->assertOk()->json($path);
+        $response = $this->actingAs($viewer)->getJson($url)->assertOk();
+        $block = $response->json($path);
         $this->assertIsArray($block, "{$url} sans bloc ugc_dispute");
+
+        // Nulle part dans la réponse, pas seulement dans le bloc : le message de l'autre partie.
+        $body = (string) json_encode($response->json(), JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString(
+            $viewer->is($this->producerUser) ? 'Le transporteur ne répond plus' : 'tube en plastique',
+            $body,
+            "{$url} expose le message de l'autre partie",
+        );
 
         return $block;
     }
