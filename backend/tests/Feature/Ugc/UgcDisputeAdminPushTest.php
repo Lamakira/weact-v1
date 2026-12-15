@@ -102,7 +102,7 @@ class UgcDisputeAdminPushTest extends TestCase
 
         $this->assertDatabaseCount('ugc_disputes', 1);
         Mail::assertQueuedCount(1);
-        $log->shouldHaveReceived('warning')->withArgs(fn (string $message): bool => str_contains($message, 'push'))->once();
+        $log->shouldHaveReceived('warning', ['Admin UGC dispute push dispatch failed', \Mockery::type('array')]);
     }
 
     private function contest(Booking|Candidature $deal): TestResponse
