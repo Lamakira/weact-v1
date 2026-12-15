@@ -110,7 +110,7 @@ function onKeydown(event: KeyboardEvent): void {
 
         <div class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           <section v-if="option.confirm.consequences.length > 0">
-            <h3 ref="consequencesRef" tabindex="-1" class="mb-2 text-dash font-semibold text-ink focus:outline-none">Ce qui va se passer</h3>
+            <h3 ref="consequencesRef" tabindex="-1" class="mb-2 text-dash font-semibold text-ink rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2">Ce qui va se passer</h3>
             <AdminUgcDisputeConsequences :lines="option.confirm.consequences" />
           </section>
 

@@ -23,10 +23,12 @@ use App\Models\UgcDispute;
 use App\Models\UgcSuspension;
 use App\Models\WalletTransaction;
 use App\Services\EscrowService;
+use App\Services\FedapayService;
 use App\Services\Ugc\UgcCommissionPaymentService;
 use App\Services\Ugc\UgcRefundService;
 use App\Services\Ugc\UgcSuspensionService;
 use App\Services\WalletService;
+use FedaPay\Transaction;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +36,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\ImageContract\Concerns\BuildsImageContracts;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
@@ -138,6 +141,53 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
             FinancialEvent::query()->sole()->metadata,
         );
         $this->assertNull(UgcSuspension::query()->sole()->reactivated_at, 'La suspension posée n\'est pas levée.');
+    }
+
+    /** Ordre inverse : la suspension court encore quand le deal est clos, puis elle prend fin. */
+    public function test_a_closed_deal_stays_closed_when_the_suspension_ends(): void
+    {
+        $deal = $this->makeReceivedDeal('paid_booking');
+        $this->makeDispute($deal);
+        $this->suspendFace($deal);
+        $this->resolve(UgcDispute::query()->sole(), expectedRefund: 0)->assertOk();
+        $before = $this->moneyAndStates($deal);
+        $suspension = UgcSuspension::query()->sole();
+
+        $this->assertSame('deal_unavailable', app(UgcSuspensionService::class)->resumeForLateCompletion($suspension));
+        $this->assertSame($before, $this->moneyAndStates($deal));
+
+        app(UgcSuspensionService::class)->reactivate($suspension);
+        $this->assertNotNull($suspension->fresh()->reactivated_at);
+        $this->assertSame($before, $this->moneyAndStates($deal));
+        $this->assertClosedByDispute($deal);
+    }
+
+    #[DataProvider('bookingForms')]
+    public function test_the_deadlines_of_a_closed_deal_never_suspend_the_face(string $form): void
+    {
+        $deal = $this->makeReceivedDeal($form);
+        $this->decide($deal);
+        $before = $this->moneyAndStates($deal);
+
+        $this->travel(60)->days();
+        foreach (['ugc:process-deadlines', 'ugc:enforce-suspensions', 'ugc:expire-unaccepted-deals'] as $command) {
+            $this->artisan($command)->assertSuccessful();
+        }
+
+        $this->assertDatabaseCount('ugc_suspensions', 0);
+        $this->assertSame($before, $this->moneyAndStates($deal));
+    }
+
+    #[DataProvider('bookingForms')]
+    public function test_the_decision_sends_no_notification_to_the_parties_yet(string $form): void
+    {
+        Mail::fake();
+        $deal = $this->makeReceivedDeal($form);
+
+        $this->decide($deal);
+
+        $this->assertDatabaseCount('notifications', 0);
+        Mail::assertNothingOutgoing();
     }
 
     public function test_a_commission_already_returned_outside_the_dispute_is_not_returned_twice(): void
@@ -343,18 +393,19 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $break($deal);
         $before = $this->moneyAndStates($deal);
         $message = $reason.' Faites vérifier le booking par l\'équipe technique avant de donner raison au Producteur.';
-        Log::spy();
+        $log = Log::spy();
 
         $this->assertSame($message, $this->producerOption()['blocked_reason']);
-        Log::shouldNotHaveReceived('critical');
+        $log->shouldNotHaveReceived('critical');
         $this->resolve($dispute, expectedRefund: 0)
             ->assertUnprocessable()
             ->assertJsonPath('error.code', 'INVALID_STATUS')
             ->assertJsonPath('error.message', $message);
 
-        Log::shouldHaveReceived('critical')->once()->withArgs(
-            fn (string $text, array $context): bool => $context['ugc_dispute_id'] === $dispute->id && $context['owner_id'] === $deal->id,
-        );
+        $log->shouldHaveReceived('critical', [
+            'Litige UGC : argent introuvable, décision refusée, vérification requise',
+            \Mockery::on(fn (array $context): bool => $context['ugc_dispute_id'] === $dispute->id && $context['owner_id'] === $deal->id),
+        ]);
         $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
         $this->assertSame($before, $this->moneyAndStates($deal));
         $this->resolve($dispute, outcome: 'favor_face')->assertOk();
@@ -527,23 +578,16 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
     #[DataProvider('bookingForms')]
     public function test_the_original_payment_seen_again_credits_nothing(string $form): void
     {
+        $this->mock(FedapayService::class, fn (MockInterface $mock) => $mock->shouldReceive('retrieveTransaction')
+            ->andReturn(new Transaction(['id' => 774411, 'status' => 'approved', 'reference' => 'ref_774411'])));
         $deal = $this->makeReceivedDeal($form);
         $deal->update(['fedapay_transaction_id' => 774411]);
-        FinancialEvent::create([
-            'type' => 'payment_confirmed',
-            'booking_id' => $deal->id,
-            'amount' => $deal->montant_total_producteur,
-            'fedapay_ref' => 'ref_774411',
-            'idempotency_key' => 'paiement-774411',
-            'status' => 'confirmed',
-            'metadata' => ['kind' => 'ugc_commission'],
-        ]);
         $this->decide($deal);
         $before = $this->moneyAndStates($deal);
 
         $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$deal->uuid}/payment-status")->assertOk();
         $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$deal->uuid}/commission-status")->assertOk();
-        app(UgcCommissionPaymentService::class)->markBookingCommissionPaid($deal, 'ref_774411');
+        app(UgcCommissionPaymentService::class)->markBookingCommissionPaid($deal->fresh(), 'ref_774411');
 
         $this->assertSame($before, $this->moneyAndStates($deal));
     }
