@@ -10,7 +10,9 @@ use App\Models\Candidature;
 use App\Models\FinancialEvent;
 use App\Models\Notification;
 use App\Models\WalletTransaction;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
 use Tests\TestCase;
@@ -72,6 +74,28 @@ class UgcFreedPlaceRefundMessagesTest extends TestCase
                 'reason' => $reason,
             ]],
         ], $this->notifications());
+    }
+
+    /** Même ordre que la décision d'un litige : candidature, mission, séquestre, portefeuille. */
+    #[DataProvider('releases')]
+    public function test_a_freed_place_locks_its_mission_before_moving_money(string $by): void
+    {
+        $candidature = $this->acceptedPlace(paid: true);
+        $locks = [];
+        DB::listen(function (QueryExecuted $query) use (&$locks): void {
+            $locked = preg_match('/^select .* from `(\\w+)`.* for update$/s', $query->sql, $table) === 1
+                || preg_match('/^update `(users)` set `balance`/', $query->sql, $table) === 1;
+            if ($locked) {
+                $locks[$table[1]] ??= true;
+            }
+        });
+
+        $this->free($candidature, $by);
+
+        $this->assertSame(
+            ['candidatures', 'missions', 'mission_payment_candidatures', 'users'],
+            array_values(array_intersect(array_keys($locks), ['candidatures', 'missions', 'mission_payment_candidatures', 'users'])),
+        );
     }
 
     /**

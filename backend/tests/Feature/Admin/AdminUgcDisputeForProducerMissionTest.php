@@ -82,6 +82,17 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
         $this->assertSingleCredit($deal, $dispute);
     }
 
+    public function test_a_place_marked_in_progress_is_closed_the_same_way(): void
+    {
+        $deal = $this->makeReceivedDeal('paid_mission');
+        $deal->update(['status' => CandidatureStatus::InProgress]);
+
+        $this->decide($deal);
+
+        $this->assertBalances(producer: 36000, face: 0);
+        $this->assertClosedByDispute($deal);
+    }
+
     public function test_a_product_only_place_is_closed_and_nothing_is_returned(): void
     {
         $deal = $this->makeReceivedDeal('product_mission');

@@ -1961,6 +1961,10 @@ class MissionPaymentService
 
                 return false;
             }
+            // Avant le séquestre et le portefeuille : même ordre que la décision d'un litige sur une
+            // autre place de la mission, sinon les deux s'attendent.
+            /** @var Mission $lockedMission */
+            $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
             $refundedAmount = null;
 
             if ($entry !== null && $entry->escrow_status === EscrowStatus::Locked) {
@@ -1975,8 +1979,6 @@ class MissionPaymentService
 
             $locked->update(['status' => CandidatureStatus::Cancelled]);
 
-            /** @var Mission $lockedMission */
-            $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
             $this->reopenMissionIfSlotFreed($lockedMission);
 
             if ($ugcDisputeId !== null) {
