@@ -36,9 +36,9 @@ const hasPhotos = computed(() => props.photos.length > 0)
       {{ hasPhotos ? 'Envoyées' : 'Réception confirmée' }} par {{ faceName }} le {{ formatBusinessDateTime(receivedAt, 'long') }}
     </p>
 
-    <div class="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-3.5">
+    <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
       <ProductPhotoGallery v-if="hasPhotos" :photos="photos" photo-label="Photo du produit reçu" />
-      <div class="flex min-w-0 flex-[1_1_260px] flex-col items-start gap-3.5">
+      <div class="flex min-w-0 flex-[1_1_220px] flex-col items-start gap-2.5">
         <p class="text-sm leading-5 text-pretty text-gray-700">
           {{ hasPhotos ? 'Ces photos ne montrent pas le produit que vous avez envoyé' : 'La réception ne vous semble pas correcte' }}&nbsp;?
           Vous pouvez contester la réception<template v-if="contest.deadline_at">

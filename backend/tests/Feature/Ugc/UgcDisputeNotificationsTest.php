@@ -226,7 +226,7 @@ class UgcDisputeNotificationsTest extends TestCase
         $this->resolve($dispute, 'favor_producer', 0)->assertOk();
 
         $text = $this->plain($this->soleNotification($this->producerUser, 'ugc_dispute_resolved')->data['message']);
-        $this->assertStringContainsString('Les 36 000 F CFA du séquestre vous avaient déjà été rendus.', $text);
+        $this->assertStringContainsString('Les 36 000 F CFA vous avaient déjà été rendus.', $text);
         $this->assertStringContainsString('WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.', $text);
         $this->assertStringNotContainsString('crédité', $text);
         $this->assertDoesNotMatchRegularExpression('/(?<!\d )\b0 F CFA/', $text);

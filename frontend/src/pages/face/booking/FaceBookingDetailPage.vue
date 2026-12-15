@@ -304,6 +304,10 @@ const isDisputeLeading = computed(
   () => ugcDispute.value !== null && (ugcDispute.value.status === 'open' || isDealClosedByDispute.value),
 )
 const hasLeadZone = computed(() => isDisputeLeading.value || canContestReception.value)
+/** Colonne latérale vide : elle laisserait un blanc à côté ou au-dessus des détails. */
+const hasSideColumn = computed(
+  () => !hasLeadZone.value || !isUgc.value || !!booking.value?.image_contract,
+)
 const pendingUpload = computed(() =>
   isFace.value ? activeUpload(booking.value?.shipment, booking.value?.deliverables) : null,
 )
@@ -1347,7 +1351,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Réception à vérifier ou litige en cours : avant la progression sur téléphone -->
-        <div v-if="hasLeadZone && disputeReader" class="mb-4 space-y-4" data-testid="ugc-lead-zone">
+        <div v-if="hasLeadZone && disputeReader" class="mb-4 space-y-3.5" data-testid="ugc-lead-zone">
           <UgcDisputeCard
             v-if="isDisputeLeading && ugcDispute"
             ref="disputeCard"
@@ -1416,8 +1420,8 @@ onUnmounted(() => {
         />
 
         <div
-          class="grid grid-cols-1 items-start gap-4 @3xl/info:grid-cols-[minmax(0,1fr)_300px]"
-          :class="{ 'max-sm:order-2': hasLeadZone }"
+          class="grid grid-cols-1 items-start gap-4"
+          :class="{ 'max-sm:order-2': hasLeadZone, '@3xl/info:grid-cols-[minmax(0,1fr)_300px]': hasSideColumn }"
         >
           <!-- Colonne principale -->
           <div class="min-w-0 space-y-4">
@@ -1766,7 +1770,7 @@ onUnmounted(() => {
 
           <!-- Colonne latérale : « Et ensuite ? » puis l'argent -->
           <!-- Chat à droite et infos sur une colonne : « Et ensuite ? » remonte en tête. -->
-        <aside class="booking-side space-y-4 @3xl/info:sticky @3xl/info:top-3">
+        <aside v-if="hasSideColumn" class="booking-side space-y-4 @3xl/info:sticky @3xl/info:top-3">
             <BookingNextBlock v-if="!hasLeadZone" :next="view.next" :now="nowTimestamp" />
 
             <!-- Financial section (cash bookings only) -->

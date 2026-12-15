@@ -227,11 +227,11 @@ class UgcDisputeNotices
                 ? Money::format($balance['refunded']).' ont été crédités sur votre portefeuille.'
                 : 'Votre commission de '.Money::format($balance['refunded']).' a été créditée sur votre portefeuille.',
             $balance['already_refunded'] > 0 => $isPaid
-                ? 'Les '.Money::format($balance['already_refunded']).' du séquestre vous avaient déjà été rendus.'
+                ? 'Les '.Money::format($balance['already_refunded']).' vous avaient déjà été rendus.'
                 : 'Votre commission de '.Money::format($balance['already_refunded']).' vous avait déjà été rendue.',
             default => '',
         };
-        $kept = $balance['kept'] === null
+        $kept = (int) $balance['kept'] === 0
             ? ''
             : 'WeAct garde '.Money::format($balance['kept']).' sur les '.Money::format($balance['paid']).' payés.';
 

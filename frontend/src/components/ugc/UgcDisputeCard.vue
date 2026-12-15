@@ -75,7 +75,7 @@ const secondaryButton =
 <template>
   <section
     :id="anchorId"
-    class="flex scroll-mt-20 flex-col gap-3.5 rounded-[10px] border border-gray-200 bg-white p-5"
+    class="flex scroll-mt-4 flex-col gap-3.5 rounded-[10px] border border-gray-200 bg-white p-5"
     :aria-labelledby="`${anchorId}-heading`"
     data-testid="ugc-dispute-card"
   >
