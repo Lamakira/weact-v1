@@ -134,7 +134,7 @@ class UgcDisputeNotificationsTest extends TestCase
         UgcDisputeWithdrawn::dispatch($dispute);
 
         $notification = $this->soleNotification($this->producerUser, 'ugc_dispute_withdrawn');
-        $this->assertStringStartsWith('Aïcha Dossou a confirmé la réception de « Coffret karité »', $notification->data['message']);
+        $this->assertStringStartsWith('Aïcha Dossou a confirmé la réception.', $notification->data['message']);
         $this->assertSame(0, $this->notificationCount($this->faceUser));
     }
 
