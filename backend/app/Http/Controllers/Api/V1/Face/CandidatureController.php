@@ -80,11 +80,7 @@ class CandidatureController extends Controller
             $query->toProcess();
         } elseif ($request->query('status') === 'active') {
             // Lot F4 : « En cours » = acceptée, confirmée ou en cours de mission.
-            $query->whereIn('status', [
-                CandidatureStatus::Accepted,
-                CandidatureStatus::Confirmed,
-                CandidatureStatus::InProgress,
-            ]);
+            $query->whereIn('status', CandidatureStatus::active());
         } elseif ($request->has('status') && $request->status !== '') {
             $status = CandidatureStatus::tryFrom($request->status);
             if ($status) {

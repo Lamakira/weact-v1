@@ -39,7 +39,7 @@ class IndexMissionCandidaturesRequest extends FormRequest
             'status' => [
                 'nullable',
                 'string',
-                Rule::in(CandidatureStatus::values()),
+                Rule::in([...CandidatureStatus::values(), 'active']),
             ],
             'page' => ['nullable', 'integer', 'min:1'],
             // Sans `page` : la page qui contient cette candidature (lien d'un litige).
@@ -60,16 +60,21 @@ class IndexMissionCandidaturesRequest extends FormRequest
     }
 
     /**
-     * Get the validated status as CandidatureStatus enum or null.
+     * Statuts demandés ; liste vide sans filtre. `active` regroupe les candidatures « En cours »,
+     * comme dans la liste de la Face.
+     *
+     * @return list<CandidatureStatus>
      */
-    public function getStatusFilter(): ?CandidatureStatus
+    public function getStatusFilter(): array
     {
         $status = $this->validated('status');
 
-        if (! $status) {
-            return null;
+        if ($status === 'active') {
+            return CandidatureStatus::active();
         }
 
-        return CandidatureStatus::tryFrom($status);
+        $single = $status ? CandidatureStatus::tryFrom($status) : null;
+
+        return $single === null ? [] : [$single];
     }
 }

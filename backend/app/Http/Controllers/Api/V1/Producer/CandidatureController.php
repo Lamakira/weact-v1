@@ -87,8 +87,8 @@ class CandidatureController extends Controller
 
         // Apply status filter if provided
         $statusFilter = $request->getStatusFilter();
-        if ($statusFilter) {
-            $query->where('status', $statusFilter);
+        if ($statusFilter !== []) {
+            $query->whereIn('status', $statusFilter);
         }
 
         $perPage = 15;

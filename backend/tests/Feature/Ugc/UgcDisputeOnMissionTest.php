@@ -169,6 +169,16 @@ class UgcDisputeOnMissionTest extends TestCase
         $this->assertNotContains($designated->uuid, array_column($response['data'], 'id'));
     }
 
+    /** Pastille « En cours » de la page mission : c'est sous elle que vivent les litiges ouverts. */
+    public function test_the_producer_filters_the_candidatures_in_progress(): void
+    {
+        $disputed = $this->makeReceivedDeal('product_mission');
+        $this->makeDispute($disputed);
+        $this->pendingCandidature($disputed);
+
+        $this->assertSame([$disputed->uuid], array_column($this->list($disputed, '?status=active')['data'], 'id'));
+    }
+
     public function test_a_candidature_of_another_mission_reveals_nothing(): void
     {
         $mine = $this->makeReceivedDeal('product_mission');
