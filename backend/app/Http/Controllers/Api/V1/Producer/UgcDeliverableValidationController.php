@@ -77,8 +77,8 @@ class UgcDeliverableValidationController extends Controller
             })
             ->with(['owner' => function ($morphTo): void {
                 $morphTo->morphWith([
-                    Booking::class => ['face.userable'],
-                    Candidature::class => ['face', 'mission'],
+                    Booking::class => ['face.userable', 'ugcDisputes', 'escrowTransaction'],
+                    Candidature::class => ['face', 'mission', 'ugcDisputes', 'paymentEntry'],
                 ]);
             }])
             ->orderBy('submitted_at')

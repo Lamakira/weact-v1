@@ -21,6 +21,7 @@ use App\Models\Face;
 use App\Services\Ugc\UgcDeliverableService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
@@ -193,6 +194,70 @@ class UgcAvisValidationDuringDisputeTest extends TestCase
         $this->assertSame(UgcTunnelStatus::AvisInReview, $deal->shipment->fresh()->tunnel_status);
     }
 
+    // --- Inbox de validation : l'API dit quelle vidéo est bloquée ---
+
+    #[DataProvider('dealsWithTheirExplanation')]
+    public function test_the_inbox_says_which_video_is_blocked_and_why(string $form, string $explanation): void
+    {
+        [$deal] = $this->makeDealWithAvisToReview($form);
+        $this->makeDispute($deal);
+
+        $video = $this->inbox()->assertJsonCount(1, 'data')->json('data.0');
+
+        $this->assertSame([
+            'reason' => 'reception_contested',
+            'title' => 'Validation en attente du litige',
+            'message' => $explanation,
+        ], $video['validation_block']);
+        $this->assertSame($deal->uuid, $video['owner_id']);
+        $this->assertSame($deal instanceof Candidature ? $deal->mission->uuid : null, $video['mission_id']);
+    }
+
+    public function test_the_inbox_does_not_block_the_other_videos(): void
+    {
+        $this->makeDealWithAvisToReview('paid_booking');
+
+        [$withdrawn] = $this->makeDealWithAvisToReview('paid_mission');
+        $this->makeDispute($withdrawn, attributes: ['status' => UgcDisputeStatus::Withdrawn, 'withdrawn_at' => now()]);
+
+        $unboxing = $this->makeReceivedDeal('product_booking', ['tunnel_status' => UgcTunnelStatus::UnboxingInReview]);
+        $this->makeVideo($unboxing, DeliverableKind::Unboxing);
+        $this->makeDispute($unboxing);
+
+        $this->assertSame([null, null, null], $this->inbox()->json('data.*.validation_block'));
+    }
+
+    public function test_the_inbox_costs_the_same_number_of_queries_for_one_or_several_blocked_videos(): void
+    {
+        $add = function (): void {
+            foreach (['paid_booking', 'paid_mission'] as $form) {
+                $this->makeDispute($this->makeDealWithAvisToReview($form)[0]);
+            }
+        };
+        $add();
+        $this->inbox();
+        $before = $this->countQueries(fn () => $this->inbox());
+        $add();
+        $after = $this->countQueries(fn () => $this->inbox());
+
+        $this->assertSame($before, $after);
+    }
+
+    private function countQueries(\Closure $callback): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $callback();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    }
+
+    private function inbox(): TestResponse
+    {
+        return $this->actingAs($this->producerUser)->getJson('/api/v1/producer/deliverables')->assertOk();
+    }
+
     // --- Commandes automatiques ---
 
     #[DataProvider('ugcDealForms')]
@@ -257,6 +322,33 @@ class UgcAvisValidationDuringDisputeTest extends TestCase
             'mission produit seul' => ['product_mission'],
             'mission payante' => ['paid_mission'],
         ];
+    }
+
+    /**
+     * Supprimer la mission rendrait le séquestre au Producteur et effacerait le deal avant la
+     * décision de l'admin.
+     */
+    #[DataProvider('missionForms')]
+    public function test_the_mission_is_not_deleted_while_one_of_its_deals_is_disputed(string $form): void
+    {
+        [$deal, $avis] = $this->makeDealWithAvisToReview($form);
+        $dispute = $this->makeDispute($deal);
+
+        $this->deleteMission($deal)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['mission' => 'Un litige UGC est en cours sur cette mission : elle ne peut pas être supprimée avant sa fin.']);
+        $this->assertNothingMoved($deal, $avis);
+
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/disputes/{$dispute->uuid}/withdraw")
+            ->assertOk();
+        $this->deleteMission($deal)->assertSuccessful();
+        $this->assertDatabaseMissing('missions', ['id' => $deal->mission_id]);
+    }
+
+    private function deleteMission(Candidature $deal): TestResponse
+    {
+        return $this->actingAs($this->producerUser)->deleteJson("/api/v1/producer/missions/{$deal->mission->uuid}");
     }
 
     private function uploadVideo(Booking|Candidature $deal): TestResponse

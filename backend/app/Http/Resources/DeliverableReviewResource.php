@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Services\Ugc\UgcAvisValidationBlock;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\URL;
@@ -57,6 +58,10 @@ class DeliverableReviewResource extends JsonResource
             'owner_type' => $owner instanceof Booking ? 'booking'
                 : ($owner instanceof Candidature ? 'candidature' : null),
             'owner_id' => $owner?->uuid,
+            // Page du deal d'une candidature : la mission, pas la candidature.
+            'mission_id' => $owner instanceof Candidature ? $owner->mission?->uuid : null,
+            // Null quand la vidéo peut être validée ; rejet et retouche restent toujours possibles.
+            'validation_block' => app(UgcAvisValidationBlock::class)->for($this->resource),
             'face_name' => $faceName !== '' ? $faceName : null,
             'product_name' => $productName,
             'video_url' => URL::temporarySignedRoute(

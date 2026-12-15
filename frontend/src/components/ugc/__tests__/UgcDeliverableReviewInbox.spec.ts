@@ -47,6 +47,8 @@ function makeItem(overrides: Partial<DeliverableReviewItem> = {}): DeliverableRe
     duree_seconds: 42,
     owner_type: 'candidature',
     owner_id: 'cand-uuid-1',
+    mission_id: 'mission-uuid-1',
+    validation_block: null,
     face_name: 'Aïcha Bello',
     product_name: 'Tenue Shade Fit',
     video_url: 'http://localhost/video?signature=abc',
