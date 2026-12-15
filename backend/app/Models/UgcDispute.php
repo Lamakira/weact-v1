@@ -104,6 +104,16 @@ class UgcDispute extends Model
         return $this->belongsTo(Admin::class, 'resolved_by_admin_id');
     }
 
+    /**
+     * Seul l'auteur d'une contestation la retire. Un « produit non reçu » n'a pas de retrait
+     * manuel : la Face confirme la réception.
+     */
+    public function canBeWithdrawnBy(User $user): bool
+    {
+        return $this->type === UgcDisputeType::ReceptionContested
+            && $this->opened_by_user_id === $user->id;
+    }
+
     /** Motif affiché : celui du Producteur, ou le libellé du type pour un produit non reçu. */
     public function reasonLabel(): string
     {

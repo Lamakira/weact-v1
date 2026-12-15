@@ -157,6 +157,9 @@ Route::prefix('v1/producer')->middleware(['auth:sanctum', 'api.token'])->group(f
     Route::post('/candidatures/{candidature}/disputes', [UgcDisputeController::class, 'storeForCandidature'])
         ->middleware('throttle:60,1')
         ->name('producer.candidatures.disputes.store');
+    Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
+        ->middleware('throttle:60,1')
+        ->name('producer.disputes.withdraw');
 
     // UGC deliverable validation inbox (épic 4 — écran 5A, story 4.4) :
     // liste agrégée des livrables in_review du Producteur (booking + candidature).

@@ -7,6 +7,7 @@ namespace App\Policies;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Producer;
+use App\Models\UgcDispute;
 use App\Models\User;
 
 class UgcDisputePolicy
@@ -26,5 +27,10 @@ class UgcDisputePolicy
         return $user->userable_type === Producer::class
             && $deal->mission !== null
             && $user->userable_id === $deal->mission->producer_id;
+    }
+
+    public function withdraw(User $user, UgcDispute $dispute): bool
+    {
+        return $dispute->canBeWithdrawnBy($user);
     }
 }

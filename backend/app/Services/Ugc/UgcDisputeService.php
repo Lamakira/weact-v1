@@ -10,6 +10,7 @@ use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Events\UgcDisputeOpened;
 use App\Events\UgcDisputeResolved;
+use App\Events\UgcDisputeWithdrawn;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Seul endroit qui ouvre ou tranche un litige UGC.
+ * Seul endroit qui ouvre, retire ou tranche un litige UGC.
  *
  * Verrous : Shipment, puis UgcDispute, puis le deal. Le verrou du Shipment est le point de
  * sérialisation du deal (validation de l'avis, réception, suspension, litige) et toujours la
@@ -87,6 +88,38 @@ class UgcDisputeService
     }
 
     /**
+     * Retire définitivement une contestation de la réception. Issues : `withdrawn` ;
+     * `already_closed` (tranchée ou retirée entre-temps : le litige renvoyé porte son état) ;
+     * `unavailable` (pas l'auteur, ou type sans retrait manuel).
+     *
+     * @return array{outcome: string, dispute: UgcDispute}
+     */
+    public function withdraw(UgcDispute $dispute, User $author): array
+    {
+        $result = DB::transaction(function () use ($dispute, $author): array {
+            $this->lockShipment($dispute->owner_type, $dispute->owner_id);
+            $locked = UgcDispute::query()->lockForUpdate()->findOrFail($dispute->id);
+
+            if (! $locked->canBeWithdrawnBy($author)) {
+                return ['outcome' => 'unavailable', 'dispute' => $locked];
+            }
+            if ($locked->status !== UgcDisputeStatus::Open) {
+                return ['outcome' => 'already_closed', 'dispute' => $locked];
+            }
+
+            $this->markWithdrawn($locked);
+
+            return ['outcome' => 'withdrawn', 'dispute' => $locked];
+        });
+
+        if ($result['outcome'] === 'withdrawn') {
+            UgcDisputeWithdrawn::dispatch($result['dispute']);
+        }
+
+        return $result;
+    }
+
+    /**
      * Tranche un litige ouvert. Issues : `resolved` ; `already_closed` (tranché ou retiré
      * entre-temps : le litige renvoyé porte la décision existante) ; `unavailable` (choix
      * absent d'UgcDisputeOptions).
@@ -136,6 +169,18 @@ class UgcDisputeService
         }
 
         return $result;
+    }
+
+    /**
+     * Ferme un litige ouvert en « retiré ». L'appelant tient les verrous du Shipment et du
+     * litige, et dispatche UgcDisputeWithdrawn après son commit.
+     */
+    private function markWithdrawn(UgcDispute $locked): void
+    {
+        $locked->update([
+            'status' => UgcDisputeStatus::Withdrawn,
+            'withdrawn_at' => now(),
+        ]);
     }
 
     /**

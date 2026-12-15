@@ -268,7 +268,10 @@ class UgcDeliverableService
      * (lot B8). Après le commit, la mission UGC est terminée si sa règle de fin est
      * remplie. Idempotent (re-valider un non-in_review → invalid_status).
      *
-     * @return array{outcome: string, deliverable?: Deliverable}
+     * Seul chemin qui verse le séquestre d'un deal UGC à la Face : c'est ici que l'Avis est
+     * refusé (blocked_by_dispute) tant que le Producteur conteste la réception.
+     *
+     * @return array{outcome: string, deliverable?: Deliverable, block?: array{reason: string, title: string, message: string}}
      */
     public function validate(Deliverable $deliverable): array
     {
@@ -278,6 +281,13 @@ class UgcDeliverableService
                 return ['outcome' => $context];
             }
             [$shipment, $fresh, $owner] = $context;
+
+            // Réception contestée : valider l'Avis verserait le séquestre avant la décision de
+            // l'admin. Lu sous le verrou de l'envoi, comme l'ouverture et le retrait du litige.
+            $block = app(UgcAvisValidationBlock::class)->for($fresh);
+            if ($block !== null) {
+                return ['outcome' => 'blocked_by_dispute', 'block' => $block];
+            }
 
             $fresh->update([
                 'validation_status' => DeliverableValidationStatus::Validated,
