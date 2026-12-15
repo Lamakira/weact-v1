@@ -37,6 +37,7 @@ import {
   isClosedByDispute,
   isNotReceivedReported,
   otherParty,
+  receiptConfirmationText,
   ugcCandidatureTunnelStep,
   UGC_UNBOXING_DAYS,
   ProductPhotoGallery,
@@ -177,13 +178,8 @@ watch(
 const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
-/** Signalement « produit non reçu » ouvert : confirmer la réception le ferme. */
-const isReportOpen = computed(() => isNotReceivedReported(currentDispute(candidature.value?.ugc_dispute)))
-const receiptModalMessage = computed(
-  () =>
-    `Joignez 1 à 2 photos du produit reçu, puis confirmez${isReportOpen.value ? '\u00A0: le litige se fermera' : ''}. `
-    + `Vous aurez ensuite ${UGC_UNBOXING_DAYS} jours pour envoyer la vidéo Unboxing. Cette action est définitive.`,
-)
+const candidatureDispute = computed(() => currentDispute(candidature.value?.ugc_dispute))
+const receiptModalMessage = computed(() => receiptConfirmationText(candidatureDispute.value))
 
 function openReceiptModal(): void {
   receiptPhotos.value = []
@@ -450,7 +446,7 @@ async function handleConfirmReceipt(): Promise<void> {
   if (!shipment || !candidature.value || receiptPhotos.value.length === 0) return
 
   const photos = receiptPhotos.value
-  const closesReport = isReportOpen.value
+  const closesReport = isNotReceivedReported(candidatureDispute.value)
   closeReceiptModal()
 
   const updated = await confirmReceipt(shipment.id, photos)

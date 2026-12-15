@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, onDeactivated, computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search, CalendarCheck, AlertCircle, Loader2, X } from 'lucide-vue-next'
-import { StatusPill } from '@/components/ugc'
+import { CLOSED_BY_DISPUTE_LABEL, StatusPill } from '@/components/ugc'
 import { useAdminBookings } from '@/features/admin/composables/useAdminBookings'
 import { useRefreshOnReturn } from '@/composables/useRefreshOnReturn'
 import { BookingStatusLabel } from '@/features/booking/types/booking'
@@ -220,7 +220,7 @@ function formatDate(dateString: string | null): string {
                 {{ b.status_label }}
               </span>
               <div v-if="b.closed_by_dispute" class="mt-1">
-                <StatusPill kind="closed">Clos par litige</StatusPill>
+                <StatusPill kind="closed">{{ CLOSED_BY_DISPUTE_LABEL }}</StatusPill>
               </div>
             </td>
             <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-900">

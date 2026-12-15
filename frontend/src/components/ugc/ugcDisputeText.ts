@@ -1,7 +1,14 @@
-import { formatBusinessDateTime } from '@/lib/dates'
+import { formatBusinessDateTime, formatBusinessDay } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
-import type { UgcDispute, UgcDisputeContest, UgcDisputeParty } from './ugcDispute'
-import { isClosedByDispute, type Shipment } from './ugc'
+import {
+  isNotReceivedReported,
+  isReceptionRecordedByAdmin,
+  type UgcDispute,
+  type UgcDisputeContest,
+  type UgcDisputedDeal,
+  type UgcDisputeParty,
+} from './ugcDispute'
+import { UGC_UNBOXING_DAYS, isClosedByDispute, type Shipment } from './ugc'
 
 /**
  * Toute la copie du litige UGC côté Face et Producteur. Les composants ne font que l'afficher.
@@ -37,8 +44,6 @@ export interface DisputeReception {
   unboxingDeadlineAt: string | null
 }
 
-export const CLOSED_BY_DISPUTE_LABEL = 'Clos par litige'
-
 const NBSP = ' '
 const NOTHING_CHANGES = `Le deal était déjà terminé${NBSP}: rien ne change.`
 
@@ -66,11 +71,6 @@ export function otherParty({ role, otherName }: Pick<DisputeReader, 'role' | 'ot
   return role === 'producer'
     ? { subject: 'La Face', inline: 'la Face', to: 'à la Face', of: 'de la Face' }
     : { subject: 'Le Producteur', inline: 'le Producteur', to: 'au Producteur', of: 'du Producteur' }
-}
-
-/** « 16 décembre 2026 », au Bénin. Accepte une date seule (AAAA-MM-JJ) ou un instant. */
-export function formatDisputeDay(iso: string): string {
-  return formatBusinessDateTime(iso, 'long').split(' à ')[0] ?? ''
 }
 
 /** Pourquoi la réception ne peut pas être contestée ; null si l'écran le montre déjà autrement. */
@@ -167,7 +167,7 @@ export function disputePlaceText(dispute: UgcDispute, reader: DisputeReader): st
   const { place } = dispute
   if (!place || reader.dealState !== 'closed') return null
   return place.reopened
-    ? `La place ${otherParty(reader).of} est rouverte${NBSP}: d'autres Faces peuvent postuler${place.apply_until ? ` jusqu'au ${formatDisputeDay(place.apply_until)}` : ''}.`
+    ? `La place ${otherParty(reader).of} est rouverte${NBSP}: d'autres Faces peuvent postuler${place.apply_until ? ` jusqu'au ${formatBusinessDay(place.apply_until)}` : ''}.`
     : `La place ${otherParty(reader).of} est libérée. La mission ne reçoit plus de candidatures.`
 }
 
@@ -176,7 +176,7 @@ function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[]
   const sentences: TextPart[][] = []
 
   if (amounts) {
-    const on = dispute.resolved_at ? ` le ${formatDisputeDay(dispute.resolved_at)}` : ''
+    const on = dispute.resolved_at ? ` le ${formatBusinessDay(dispute.resolved_at)}` : ''
     // De l'argent rendu sans rien de gardé : c'est la commission d'un produit seul.
     const isPaid = amounts.kept !== null
     if (amounts.refunded > 0) {
@@ -215,6 +215,22 @@ function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[]
 
   if (sentences.length === 0) sentences.push([`Le ${reader.dealNoun} est clos.`])
   return sentences.flatMap((sentence, index) => (index === 0 ? sentence : [' ', ...sentence]))
+}
+
+/** Réception enregistrée par décision : date limite de l'Unboxing, tant qu'il n'est pas envoyé. */
+export function recordedUploadDeadline(deal: UgcDisputedDeal): string | null {
+  return isReceptionRecordedByAdmin(deal.ugc_dispute)
+    ? (disputeReception(deal.shipment)?.unboxingDeadlineAt ?? null)
+    : null
+}
+
+/** Fenêtre « Produit reçu » : confirmer ferme aussi le signalement ouvert. */
+export function receiptConfirmationText(dispute: UgcDispute | null): string {
+  const closing = isNotReceivedReported(dispute) ? `${NBSP}: le litige se fermera` : ''
+  return (
+    `Joignez 1 à 2 photos du produit reçu, puis confirmez${closing}. `
+    + `Vous aurez ensuite ${UGC_UNBOXING_DAYS} jours pour envoyer la vidéo Unboxing. Cette action est définitive.`
+  )
 }
 
 /** Réception à donner au lecteur du litige ; null tant que le produit n'est pas reçu. */
@@ -278,7 +294,7 @@ function recordedReceptionStatement(reader: DisputeReader): DisputeStatement {
   const title = isProducer ? 'Un administrateur vous a donné raison' : 'Un administrateur a enregistré la réception'
   if (!reception) return { title, text: [NOTHING_CHANGES] }
 
-  const recorded = `La réception est enregistrée au ${formatDisputeDay(reception.at)}.`
+  const recorded = `La réception est enregistrée au ${formatBusinessDay(reception.at)}.`
   const deadline = reception.unboxingDeadlineAt
     ? { strong: formatBusinessDateTime(reception.unboxingDeadlineAt, 'long') }
     : null

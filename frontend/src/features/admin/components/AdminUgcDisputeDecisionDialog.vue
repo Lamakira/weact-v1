@@ -134,6 +134,7 @@ function onKeydown(event: KeyboardEvent): void {
               :aria-describedby="fieldError ? 'ugc-decision-error ugc-decision-hint' : 'ugc-decision-hint'"
               :readonly="isSubmitting"
               @input="onInput"
+              data-testid="ugc-decision-note"
             />
             <p v-if="fieldError" id="ugc-decision-error" class="mt-1.5 flex items-start gap-1.5 text-xs text-red-700">
               <CircleAlert class="mt-px h-3.5 w-3.5 flex-none" aria-hidden="true" />

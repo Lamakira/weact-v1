@@ -94,7 +94,7 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
       <p class="mt-1 break-words text-dash text-ink-2">
         Ouvert par {{ dispute.opened_by_name }} le {{ formatBusinessDateTime(dispute.opened_at, 'long') }}
         <template v-if="dealLink">
-          · <RouterLink :to="dealLink.to" :class="linkClass">{{ dealLink.label }}</RouterLink>
+          · <RouterLink :to="dealLink.to" :class="linkClass" data-testid="ugc-dispute-deal-link">{{ dealLink.label }}</RouterLink>
         </template>
       </p>
     </header>
@@ -138,7 +138,7 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
           <div v-for="fact in facts" :key="fact.label" class="flex min-w-0 justify-between gap-4 @md:block">
             <dt class="flex-none text-ink-2 @max-md:max-w-[60%] @md:text-xs">{{ fact.label }}</dt>
             <dd class="min-w-0 break-words text-right font-medium text-ink @md:mt-0.5 @md:text-left">
-              <RouterLink v-if="fact.to" :to="fact.to" :class="linkClass">{{ fact.value }}</RouterLink>
+              <RouterLink v-if="fact.to" :to="fact.to" :class="linkClass" data-testid="ugc-dispute-fact-link">{{ fact.value }}</RouterLink>
               <template v-else>{{ fact.value }}</template>
             </dd>
           </div>

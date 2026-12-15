@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { BadgeCheck, Check, Lock } from 'lucide-vue-next'
-import { ChronoBadge, candidatureDisputeAnchor } from '@/components/ugc'
+import { ChronoBadge, DISPUTE_ANCHOR, candidatureDisputeAnchor } from '@/components/ugc'
 import { useUgcDeliverableReview } from '@/composables/useUgcDeliverableReview'
 import { useUgcValidationCountStore } from '@/stores/ugcValidationCount'
 import { useToast } from '@/composables/useToast'
@@ -56,7 +56,7 @@ const disputeLink = computed<RouteLocationRaw | null>(() => {
     }
   }
   if (item?.owner_type === 'booking' && item.owner_id) {
-    return { name: 'producer-booking-detail', params: { id: item.owner_id }, hash: '#litige-ugc' }
+    return { name: 'producer-booking-detail', params: { id: item.owner_id }, hash: `#${DISPUTE_ANCHOR}` }
   }
   return null
 })
@@ -287,6 +287,7 @@ async function onRetouche(): Promise<void> {
                 v-if="disputeLink"
                 :to="disputeLink"
                 class="mt-1.5 inline-flex min-h-6 items-center text-xs font-semibold text-[#146c7a] underline hover:text-[#0e5565]"
+                data-testid="review-open-dispute"
               >
                 Voir le litige
               </RouterLink>

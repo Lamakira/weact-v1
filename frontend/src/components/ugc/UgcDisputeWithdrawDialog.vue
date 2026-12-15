@@ -40,7 +40,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
+    <div class="fixed inset-0 z-[200] flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
       <div
         ref="dialogRef"
         role="dialog"
@@ -62,6 +62,7 @@ function onKeydown(event: KeyboardEvent): void {
             aria-label="Fermer"
             :disabled="isSubmitting"
             @click="requestClose"
+            data-testid="ugc-withdraw-close"
           >
             <X class="h-4 w-4" aria-hidden="true" />
           </button>
@@ -85,6 +86,7 @@ function onKeydown(event: KeyboardEvent): void {
               class="min-h-10 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:text-gray-400 pointer-coarse:min-h-11"
               :disabled="isSubmitting"
               @click="requestClose"
+              data-testid="ugc-withdraw-keep"
             >
               Garder ma contestation
             </button>
@@ -93,6 +95,7 @@ function onKeydown(event: KeyboardEvent): void {
               class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-700 active:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 disabled:cursor-progress pointer-coarse:min-h-11"
               :disabled="isSubmitting"
               @click="emit('confirm')"
+              data-testid="ugc-withdraw-confirm"
             >
               <Loader2 v-if="isSubmitting" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               Retirer définitivement

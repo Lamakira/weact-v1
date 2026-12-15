@@ -162,6 +162,7 @@ function showDecision(): void {
           class="-mb-px inline-flex min-h-10 items-center rounded-t-sm border-b-2 px-0.5 text-dash font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 pointer-coarse:min-h-11"
           :class="tab.key === currentTab ? 'border-weact-600 text-weact-700' : 'border-transparent text-ink-2 hover:text-ink'"
           :aria-current="tab.key === currentTab ? 'page' : undefined"
+          :data-testid="`ugc-disputes-tab-${tab.key}`"
         >
           {{ tab.label }}
         </RouterLink>
@@ -202,6 +203,7 @@ function showDecision(): void {
           type="button"
           class="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-dash font-semibold text-ink transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
           @click="load"
+          data-testid="ugc-disputes-retry"
         >
           <RefreshCw class="h-4 w-4" aria-hidden="true" />
           Réessayer
@@ -224,6 +226,7 @@ function showDecision(): void {
           <RouterLink
             :to="{ query: {} }"
             class="mb-3 inline-flex min-h-11 items-center gap-2 rounded-sm text-dash text-ink-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 lg:hidden"
+            data-testid="ugc-disputes-back"
           >
             <ArrowLeft class="h-4 w-4" aria-hidden="true" />
             Retour
@@ -243,6 +246,7 @@ function showDecision(): void {
                 href="#decision-du-litige"
                 class="mt-1 inline-block rounded-sm font-semibold text-weact-800 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600"
                 @click.prevent="showDecision"
+                data-testid="ugc-disputes-show-decision"
               >Voir la décision</a>
             </div>
           </div>

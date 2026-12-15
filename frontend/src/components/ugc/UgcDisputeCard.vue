@@ -5,8 +5,9 @@ import { Briefcase, Check, Clock, FileText, Lock, PackageCheck, Wallet } from 'l
 import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcDisputeWithdrawDialog from './UgcDisputeWithdrawDialog.vue'
-import { isNotReceivedReported, isReceptionContested, type UgcDispute } from './ugcDispute'
-import { CLOSED_BY_DISPUTE_LABEL, disputeStatement, otherParty, type DisputeReader } from './ugcDisputeText'
+import { CLOSED_BY_DISPUTE_LABEL } from './ugc'
+import { DISPUTE_ANCHOR, isNotReceivedReported, isReceptionContested, type UgcDispute } from './ugcDispute'
+import { disputeStatement, otherParty, type DisputeReader } from './ugcDisputeText'
 
 /**
  * Litige UGC d'un deal, pour l'une de ses deux parties : ouvert, retiré ou tranché. Ne connaît
@@ -28,7 +29,7 @@ const props = withDefaults(
     /** Dans une carte qui a déjà son cadre : sans bordure ni marge, titres un rang plus bas. */
     embedded?: boolean
   }>(),
-  { anchorId: 'litige-ugc', isWithdrawing: false, withdrawFailure: null, missionTo: null, embedded: false },
+  { anchorId: DISPUTE_ANCHOR, isWithdrawing: false, withdrawFailure: null, missionTo: null, embedded: false },
 )
 
 const emit = defineEmits<{ withdraw: [] }>()
@@ -157,11 +158,11 @@ const secondaryButton =
       <button v-if="canWithdraw" type="button" :class="secondaryButton" data-testid="ugc-withdraw-btn" @click="isConfirming = true">
         Retirer ma contestation
       </button>
-      <RouterLink v-if="hasMoneyBack" :to="{ name: 'producer-wallet' }" :class="secondaryButton">
+      <RouterLink v-if="hasMoneyBack" :to="{ name: 'producer-wallet' }" :class="secondaryButton" data-testid="ugc-dispute-wallet-link">
         <Wallet class="h-4 w-4" aria-hidden="true" />
         Voir mon portefeuille
       </RouterLink>
-      <RouterLink v-if="showMissionLink" :to="missionTo!" :class="secondaryButton">
+      <RouterLink v-if="showMissionLink" :to="missionTo!" :class="secondaryButton" data-testid="ugc-dispute-mission-link">
         <Briefcase class="h-4 w-4" aria-hidden="true" />
         Voir la mission
       </RouterLink>

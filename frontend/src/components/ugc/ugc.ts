@@ -312,12 +312,15 @@ export function isClosedByDispute(shipment: Shipment | null | undefined): boolea
   return shipment?.tunnel_status === 'closed_by_dispute'
 }
 
+/** Libellé d'un deal clos par un administrateur, identique pour les deux parties et pour l'admin. */
+export const CLOSED_BY_DISPUTE_LABEL = 'Clos par litige'
+
 /**
  * « Clos par litige », à afficher à la place du statut : celui d'une candidature close dit
  * « Annulée », alors qu'aucune des deux parties ne l'a annulée. Null pour tout autre deal.
  */
 export function closedByDisputeLabel(deal: { shipment?: Shipment | null }): string | null {
-  return isClosedByDispute(deal.shipment) ? (deal.shipment?.tunnel_status_label ?? null) : null
+  return isClosedByDispute(deal.shipment) ? CLOSED_BY_DISPUTE_LABEL : null
 }
 
 /** Vidéo que la Face doit envoyer maintenant, avec son délai (dates du serveur) ; null si rien n'est attendu. */

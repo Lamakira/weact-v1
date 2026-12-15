@@ -18,16 +18,11 @@ import {
   UgcFaceTrackingCard,
   UgcFaceUploadPanel,
   UgcLateReceipt,
-  activeUpload,
   candidatureDisputeAnchor,
-  currentDispute,
-  disputeDealState,
-  disputeReception,
   isClosedByDispute,
-  isNotReceivedReported,
-  isReceptionContested,
 } from '@/components/ugc'
-import type { DisputeReader, Shipment, UgcUploadProgress } from '@/components/ugc'
+import type { Shipment, UgcUploadProgress } from '@/components/ugc'
+import { useDealDispute } from '@/composables/useDealDispute'
 import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
 import MissionAbsenceContestBlock from '@/features/candidature/components/MissionAbsenceContestBlock.vue'
@@ -38,7 +33,7 @@ import MissionImageTermsCard from '@/features/imageContract/components/MissionIm
 import ImageContractCard from '@/features/imageContract/components/ImageContractCard.vue'
 import ImageContractCodeNotice from '@/features/imageContract/components/ImageContractCodeNotice.vue'
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
-import { deriveFaceHubState, formatRemaining, formatShortDate, recordedUploadDeadline } from '@/features/candidature/utils/faceMissionHub'
+import { deriveFaceHubState, formatRemaining, formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey, HubTone } from '@/features/candidature/utils/faceMissionHub'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
@@ -103,33 +98,15 @@ const codeNoticeProps = computed(() =>
 )
 
 // Litige UGC (#273) : tout vient du bloc `ugc_dispute` de la candidature.
-const dispute = computed(() => currentDispute(props.candidature.ugc_dispute))
-const pendingUpload = computed(() => activeUpload(props.candidatureShipment, props.candidature.deliverables))
-/** Réception enregistrée par décision, Unboxing pas encore envoyé : la Face apprend ici son délai. */
-const isRecordedUploadDue = computed(() => recordedUploadDeadline(props.candidature) !== null)
-/** Litige ouvert, qui a clos le deal ou dont la décision attend une vidéo : avant le brief. Sinon, une information. */
-const isDisputeLeading = computed(
-  () =>
-    dispute.value !== null
-    && (dispute.value.status === 'open' || isClosedByDispute(props.candidatureShipment) || isRecordedUploadDue.value),
-)
-/** Signalement ouvert : « Produit reçu » passe dans la carte du litige, qu'il ferme. */
-const isReportOpen = computed(() => isNotReceivedReported(dispute.value))
-/** Contestation ouverte : l'envoi de la vidéo se fait dans la carte du litige. */
-const isUploadInDisputeCard = computed(() => isReceptionContested(dispute.value) && pendingUpload.value !== null)
-const disputeReader = computed<DisputeReader>(() => ({
-  role: 'face',
-  otherName: pushProducerName.value,
-  dealState: disputeDealState(
-    props.candidatureShipment,
-    ['confirmed', 'in_progress'].includes(props.candidature.status),
-  ),
-  dealNoun: 'deal',
-  uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,
-  expectedAmount: props.candidature.montant_face_recoit ?? null,
-  reception: disputeReception(props.candidatureShipment),
-  isSuspended: props.candidature.ugc_dispute?.is_suspended,
-}))
+const { dispute, isRecordedUploadDue, isDisputeLeading, isReportOpen, isUploadInDisputeCard, disputeReader } =
+  useDealDispute(() => ({
+    role: 'face',
+    deal: props.candidature,
+    isActive: ['confirmed', 'in_progress'].includes(props.candidature.status),
+    dealNoun: 'deal',
+    otherName: pushProducerName.value,
+    expectedAmount: props.candidature.montant_face_recoit ?? null,
+  }))
 const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.id))
 const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
 const disputeCard = ref<InstanceType<typeof UgcDisputeCard> | null>(null)
@@ -414,6 +391,7 @@ const chatTarget = computed(() =>
                 class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress max-sm:w-full pointer-coarse:min-h-11"
                 :disabled="isUploadingDeliverable"
                 @click="openUploadPicker"
+                data-testid="ugc-choose-video"
               >
                 <Loader2 v-if="isUploadingDeliverable" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 <UploadCloud v-else class="h-4 w-4" aria-hidden="true" />

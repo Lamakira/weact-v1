@@ -67,6 +67,7 @@ const status = computed(() => {
         type="button"
         class="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-dash font-semibold text-ink transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
         @click="$emit('retry')"
+        data-testid="ugc-dispute-history-retry"
       >
         <RefreshCw class="h-4 w-4" aria-hidden="true" />
         Réessayer

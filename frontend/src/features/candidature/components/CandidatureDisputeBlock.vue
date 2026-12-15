@@ -6,16 +6,13 @@ import {
   UgcReceptionContestCard,
   candidatureDisputeAnchor,
   contestBlockedText,
-  currentDispute,
-  disputeDealState,
-  disputeReception,
   isNotReceivedReported,
   otherParty,
   disputePlaceText,
   disputeStatement,
-  type DisputeReader,
   type Shipment,
 } from '@/components/ugc'
+import { useDealDispute } from '@/composables/useDealDispute'
 import type { ProducerCandidature } from '../types'
 
 /**
@@ -33,19 +30,17 @@ const emit = defineEmits<{ contest: []; withdraw: [disputeId: string] }>()
 
 const photos = computed(() => props.shipment.reception_photos ?? [])
 const contest = computed(() => props.candidature.ugc_dispute?.contest ?? null)
-const dispute = computed(() => currentDispute(props.candidature.ugc_dispute))
 const anchorId = computed(() => candidatureDisputeAnchor(props.candidature.id))
 const blockedText = computed(() => contestBlockedText(contest.value))
 
-const reader = computed<DisputeReader>(() => ({
+const { dispute, disputeReader: reader } = useDealDispute(() => ({
   role: 'producer',
+  deal: props.candidature,
+  isActive: ['confirmed', 'in_progress'].includes(props.candidature.status),
+  dealNoun: 'deal',
   // L'API donne « prénom nom » ; les phrases du litige n'emploient que le prénom.
   otherName: props.candidature.face.display_name.split(' ')[0] || null,
-  dealState: disputeDealState(props.shipment, ['confirmed', 'in_progress'].includes(props.candidature.status)),
-  dealNoun: 'deal',
-  uploadDeadlineAt: null,
   expectedAmount: null,
-  reception: disputeReception(props.shipment),
 }))
 
 const isOpen = computed(() => dispute.value?.status === 'open')
