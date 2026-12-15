@@ -26,6 +26,8 @@ use App\Services\FaceEntitlementService;
 use App\Services\FreedPlaceService;
 use App\Services\MissionPaymentService;
 use App\Services\Ugc\UgcCommissionPaymentService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -45,7 +47,8 @@ class CandidatureController extends Controller
      *
      * Returns paginated candidatures with face details.
      * Only the mission owner (Producer) can access this endpoint.
-     * Supports optional status filter via query parameter.
+     * Supports optional status filter via query parameter, and `candidature` to get the page that
+     * contains this one.
      */
     public function index(IndexMissionCandidaturesRequest $request, Mission $mission, FreedPlaceService $freedPlaces): AnonymousResourceCollection
     {
@@ -68,7 +71,9 @@ class CandidatureController extends Controller
                 // Lot C8 : seulement la note de ce Producteur (jamais celle de la Face sur le Producteur).
                 'ratings' => fn ($q) => $q->where('rater_id', $user->id),
             ])
-            ->latest();
+            ->latest()
+            // Départage les candidatures de la même seconde : sans lui, une page peut en répéter une.
+            ->orderByDesc('id');
 
         // Bilan d'un deal clos par litige : le séquestre de chaque place (1 requête pour toute la page).
         if ($mission->type_mission === MissionType::Ugc) {
@@ -86,7 +91,12 @@ class CandidatureController extends Controller
             $query->where('status', $statusFilter);
         }
 
-        $candidatures = $query->paginate(15);
+        $perPage = 15;
+        $designated = $request->validated('page') === null ? $request->validated('candidature') : null;
+        $candidatures = $query->paginate(
+            $perPage,
+            page: $designated === null ? null : $this->pageOfCandidature($query, $designated, $perPage),
+        );
 
         // Lot B4 : seules les candidatures que le serveur accepterait pour reprendre une place libérée.
         $replaceableIds = $freedPlaces->replaceableCandidatureIds($mission);
@@ -113,6 +123,29 @@ class CandidatureController extends Controller
         }
 
         return ProducerCandidatureResource::collection($candidatures);
+    }
+
+    /**
+     * Page de la liste (déjà filtrée) où se trouve cette candidature ; la première si elle n'y est pas.
+     *
+     * @param  Builder<Candidature>  $list
+     */
+    private function pageOfCandidature(Builder $list, string $uuid, int $perPage): int
+    {
+        $rows = $list->toBase()->cloneWithout(['orders']);
+        $designated = (clone $rows)->where('uuid', $uuid)->first(['id', 'created_at']);
+        if ($designated === null) {
+            return 1;
+        }
+
+        $before = $rows->where(fn (QueryBuilder $q) => $q
+            ->where('created_at', '>', $designated->created_at)
+            ->orWhere(fn (QueryBuilder $same) => $same
+                ->where('created_at', $designated->created_at)
+                ->where('id', '>', $designated->id)))
+            ->count();
+
+        return intdiv($before, $perPage) + 1;
     }
 
     /**

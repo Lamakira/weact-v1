@@ -12,7 +12,7 @@ use Illuminate\Validation\Rule;
 /**
  * Form Request for listing candidatures of a Producer's mission.
  *
- * Validates optional status filter parameter.
+ * Validates optional status filter, page and designated candidature parameters.
  */
 class IndexMissionCandidaturesRequest extends FormRequest
 {
@@ -42,6 +42,8 @@ class IndexMissionCandidaturesRequest extends FormRequest
                 Rule::in(CandidatureStatus::values()),
             ],
             'page' => ['nullable', 'integer', 'min:1'],
+            // Sans `page` : la page qui contient cette candidature (lien d'un litige).
+            'candidature' => ['nullable', 'uuid'],
         ];
     }
 

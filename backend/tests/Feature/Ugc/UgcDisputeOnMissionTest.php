@@ -1,0 +1,226 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Ugc;
+
+use App\Enums\CandidatureStatus;
+use App\Enums\EscrowStatus;
+use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcTunnelStatus;
+use App\Models\Candidature;
+use App\Models\Face;
+use App\Models\MissionPaymentCandidature;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
+use Tests\TestCase;
+
+/**
+ * Litige UGC vu depuis la page mission du Producteur (#273) : plusieurs Faces sur la même
+ * mission, et le lien d'un litige qui doit mener à sa candidature dans une liste paginée.
+ */
+class UgcDisputeOnMissionTest extends TestCase
+{
+    use BuildsUgcDisputes;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->freezeSecond();
+        $this->setUpDisputeParties();
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function missionForms(): array
+    {
+        return [
+            'mission produit seul' => ['product_mission'],
+            'mission payante' => ['paid_mission'],
+        ];
+    }
+
+    #[DataProvider('missionForms')]
+    public function test_the_dispute_of_a_face_leaves_the_other_candidature_untouched(string $form): void
+    {
+        $contested = $this->makeReceivedDeal($form);
+        $other = $this->otherPlace($contested);
+        $before = $this->candidature($contested, $other);
+
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/candidatures/{$contested->uuid}/disputes", ['reason' => 'different_product', 'message' => 'Tube en plastique.'])
+            ->assertCreated();
+
+        $this->assertSame('open', $this->candidature($contested, $contested)['ugc_dispute']['disputes'][0]['status']);
+        $this->assertSame($before, $this->candidature($contested, $other));
+        $this->assertTrue($before['ugc_dispute']['contest']['allowed']);
+
+        // L'autre réception reste contestable, puis retirable, pour elle seule.
+        $dispute = $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/candidatures/{$other->uuid}/disputes", ['reason' => 'other', 'message' => 'Bocal cassé.'])
+            ->assertCreated()
+            ->json('data.disputes.0');
+        $this->actingAs($this->producerUser)->postJson("/api/v1/producer/disputes/{$dispute['id']}/withdraw")->assertOk();
+
+        $this->assertSame('withdrawn', $this->candidature($contested, $other)['ugc_dispute']['disputes'][0]['status']);
+        $this->assertSame('open', $this->candidature($contested, $contested)['ugc_dispute']['disputes'][0]['status']);
+    }
+
+    public function test_the_list_runs_as_many_queries_for_four_places_as_for_one_whatever_their_dispute(): void
+    {
+        $contestable = $this->makeReceivedDeal('paid_mission');
+        $one = $this->countQueries($contestable);
+
+        $this->makeDispute($this->otherPlace($contestable));
+        $this->makeDispute($this->otherPlace($contestable), attributes: ['status' => UgcDisputeStatus::Withdrawn, 'withdrawn_at' => now()]);
+        $this->otherPlace($contestable);
+
+        $this->assertSame($one, $this->countQueries($contestable));
+    }
+
+    public function test_a_designated_candidature_is_found_on_its_page(): void
+    {
+        $designated = $this->makeReceivedDeal('product_mission');
+        $this->makeDispute($designated);
+        // Toutes créées à la même seconde : seul l'identifiant les départage.
+        foreach (range(1, 31) as $ignored) {
+            $this->pendingCandidature($designated);
+        }
+
+        $response = $this->list($designated, "?candidature={$designated->uuid}");
+
+        $this->assertSame(3, $response['meta']['current_page']);
+        $this->assertContains($designated->uuid, array_column($response['data'], 'id'));
+
+        $first = $this->list($designated)['data'][0]['id'];
+        $this->assertSame(1, $this->list($designated, "?candidature={$first}")['meta']['current_page']);
+    }
+
+    public function test_every_candidature_appears_once_across_the_pages(): void
+    {
+        $candidature = $this->makeReceivedDeal('product_mission');
+        foreach (range(1, 20) as $ignored) {
+            $this->pendingCandidature($candidature);
+        }
+
+        $ids = [
+            ...array_column($this->list($candidature, '?page=1')['data'], 'id'),
+            ...array_column($this->list($candidature, '?page=2')['data'], 'id'),
+        ];
+
+        $this->assertCount(21, array_unique($ids));
+    }
+
+    public function test_a_designated_candidature_hidden_by_the_filter_leads_to_the_first_page(): void
+    {
+        $designated = $this->makeReceivedDeal('product_mission');
+        foreach (range(1, 16) as $ignored) {
+            $this->pendingCandidature($designated);
+        }
+
+        $response = $this->list($designated, "?candidature={$designated->uuid}&status=pending");
+
+        $this->assertSame(1, $response['meta']['current_page']);
+        $this->assertNotContains($designated->uuid, array_column($response['data'], 'id'));
+    }
+
+    public function test_a_candidature_of_another_mission_reveals_nothing(): void
+    {
+        $mine = $this->makeReceivedDeal('product_mission');
+        $elsewhere = $this->makeReceivedDeal('product_mission');
+
+        foreach ([$elsewhere->uuid, '00000000-0000-4000-8000-000000000000'] as $uuid) {
+            $response = $this->list($mine, "?candidature={$uuid}");
+            $this->assertSame(1, $response['meta']['current_page']);
+            $this->assertSame([$mine->uuid], array_column($response['data'], 'id'));
+        }
+
+        $this->actingAs($this->producerUser)
+            ->getJson("/api/v1/producer/missions/{$mine->mission->uuid}/candidatures?candidature=abc")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('candidature');
+    }
+
+    /** Une deuxième Face dont le colis est reçu, sur la même mission. */
+    private function otherPlace(Candidature $first): Candidature
+    {
+        $face = Face::factory()->create();
+        User::factory()->create(['userable_type' => Face::class, 'userable_id' => $face->id]);
+        $candidature = Candidature::create([
+            'face_id' => $face->id,
+            'mission_id' => $first->mission_id,
+            'status' => CandidatureStatus::Confirmed,
+            'accepted_at' => now()->subDays(9),
+        ]);
+        if ($first->mission->type_compensation->value === 'hybrid') {
+            MissionPaymentCandidature::create([
+                'mission_payment_id' => null,
+                'candidature_id' => $candidature->id,
+                'face_id' => $face->id,
+                'montant_face_recoit' => 36000,
+                'escrow_status' => EscrowStatus::Locked,
+                'locked_at' => now()->subDays(9),
+                'fedapay_transaction_id' => '98'.$candidature->id,
+            ]);
+        }
+        $candidature->shipment()->create([
+            'transporteur' => 'Yango',
+            'numero_suivi' => 'YG-'.$candidature->id,
+            'tunnel_status' => UgcTunnelStatus::Received,
+            'shipped_at' => now()->subDays(7),
+            'recu_le' => now()->subDay(),
+            'destinataire_nom' => 'Mariam Koné',
+            'destinataire_ville' => 'Cotonou',
+            'destinataire_pays' => 'Bénin',
+        ]);
+
+        return $candidature;
+    }
+
+    private function pendingCandidature(Candidature $first): Candidature
+    {
+        return Candidature::create([
+            'face_id' => Face::factory()->create()->id,
+            'mission_id' => $first->mission_id,
+            'status' => CandidatureStatus::Pending,
+        ]);
+    }
+
+    /**
+     * @return array{data: list<array<string, mixed>>, meta: array<string, mixed>}
+     */
+    private function list(Candidature $candidature, string $query = ''): array
+    {
+        return $this->actingAs($this->producerUser)
+            ->getJson("/api/v1/producer/missions/{$candidature->mission->uuid}/candidatures{$query}")
+            ->assertOk()
+            ->json();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function candidature(Candidature $mission, Candidature $wanted): array
+    {
+        return collect($this->list($mission)['data'])->firstOrFail('id', $wanted->uuid);
+    }
+
+    private function countQueries(Candidature $candidature): int
+    {
+        $candidature->mission;
+        $this->actingAs($this->producerUser);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->list($candidature);
+        $count = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $count;
+    }
+}
