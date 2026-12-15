@@ -33,6 +33,7 @@ function makeDispute(overrides: Partial<AdminUgcDispute> = {}): AdminUgcDispute 
     opened_by_name: 'Nala Cosmétiques',
     reason_label: 'Le produit est différent de celui envoyé',
     message: 'Les photos montrent un tube en plastique d’une autre marque.',
+    message_erased: false,
     face: { id: 'face-1', display_name: 'Aïcha Dossou' },
     producer: { id: 'producer-1', display_name: 'Nala Cosmétiques' },
     deal: { kind: 'booking', kind_label: 'Booking', formula_label: 'UGC payant', id: 'booking-1', product_name: 'Coffret karité', product_value: 60000 },
@@ -162,6 +163,25 @@ describe('AdminUgcDisputesPage : liste et détail', () => {
       expect.stringContaining('2 h'),
     ])
     expect(detail(page).text()).toContain('Ouvert par Maison Tissée')
+  })
+
+  it('un message effacé est remplacé par une phrase, le reste du litige reste lisible', async () => {
+    serverHolds([makeDispute({ message: null, message_erased: true, opened_by: 'face', opened_by_name: 'Supprimé Utilisateur', type: 'product_not_received', type_label: 'Produit non reçu', reason_label: 'Produit non reçu' })])
+    const page = await openPage()
+    const text = detail(page).text().replace(/[\u00A0\u202F]/g, ' ')
+
+    expect(text).toContain('Motif et message de la Face')
+    expect(text).toContain('Produit non reçu')
+    expect(text).toContain('Message effacé : son auteur a supprimé son compte.')
+    expect(text).toContain('Ouvert par Supprimé Utilisateur')
+    expect(page.findAll('p').find((p) => p.text().startsWith('Message effacé'))?.classes()).toContain('text-ink-2')
+  })
+
+  it('un message présent ne montre jamais la phrase d\'effacement', async () => {
+    serverHolds([makeDispute()])
+    const page = await openPage()
+
+    expect(detail(page).text()).not.toContain('Message effacé')
   })
 
   it('montre tout ce qu\'il faut pour décider', async () => {
@@ -511,6 +531,7 @@ describe('AdminUgcDisputesPage : états', () => {
     const page = await openPage()
 
     expect(page.text()).toContain('Aucun litige à trancher')
+    expect(page.text()).toContain('Un e-mail et un push vous préviennent.')
     expect(page.text()).toContain('À trancher (0)')
   })
 
