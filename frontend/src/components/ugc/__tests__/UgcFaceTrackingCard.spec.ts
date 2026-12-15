@@ -163,7 +163,7 @@ describe('UgcFaceTrackingCard', () => {
     const wrapper = mountCard(receivedShipment(), { current: 5 })
     const section = wrapper.find('[data-testid="ugc-chrono-section"]')
     // La deadline affichée vient de unboxing_deadline_at (serveur), jamais d'un calcul front.
-    expect(section.text()).toContain('À envoyer avant le')
+    expect(section.text()).toContain('Avant le')
     expect(section.text()).toContain('19 juin 2026')
     expect(section.text()).toContain('automatiquement suspendu')
   })
@@ -175,8 +175,8 @@ describe('UgcFaceTrackingCard', () => {
     expect(section.find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(true)
     expect(section.find('[data-testid="ugc-upload-input"]').exists()).toBe(true)
     // Copy 8A réelle : « Uploade » (le placeholder « Prépare » de 3.4 est levé).
-    expect(section.text()).toContain('Uploadez votre vidéo Unboxing')
-    expect(section.text()).toContain('MP4, MOV ou AVI · max 200 Mo')
+    expect(section.text()).toContain('Envoyez votre vidéo Unboxing')
+    expect(section.text()).toContain('MP4, MOV ou AVI · 200\u00a0Mo au plus')
   })
 
   it('emits upload when a video file is selected', async () => {
@@ -257,11 +257,11 @@ describe('UgcFaceTrackingCard', () => {
     expect(wrapper.findComponent(ChronoRing).exists()).toBe(true)
     expect(section.find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(true)
     // Copy spécifique Avis (la phase Unboxing dit « Unboxing »).
-    expect(section.text()).toContain('Uploadez votre vidéo Avis')
-    expect(section.text()).not.toContain('Uploadez votre vidéo Unboxing')
+    expect(section.text()).toContain('Envoyez votre vidéo Avis')
+    expect(section.text()).not.toContain('Envoyez votre vidéo Unboxing')
     // La deadline rendue vient de avis_deadline_at (26 juin), JAMAIS d'unboxing_deadline_at
     // (19 juin) : verrouille la source de `activeDeadlineAt` en phase Avis (AC2 / D-4.6.d).
-    expect(section.text()).toContain('À envoyer avant le')
+    expect(section.text()).toContain('Avant le')
     expect(section.text()).toContain('26 juin 2026')
     expect(section.text()).not.toContain('19 juin')
     // Pas de bandeau de refus au premier dépôt Avis (AC7).

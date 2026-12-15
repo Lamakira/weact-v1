@@ -10,6 +10,7 @@ use App\Enums\MissionStatus;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Events\UgcCommissionRefunded;
+use App\Mail\UgcDisputeMail;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\FaceSubscription;
@@ -532,6 +533,23 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
             $this->assertDatabaseMissing('notifications', ['type' => $type]);
         }
         Event::assertNotDispatched(UgcCommissionRefunded::class);
+    }
+
+    /** Une seule notification et un seul e-mail par partie, avec le lien de sa mission (#272). */
+    #[DataProvider('missionForms')]
+    public function test_the_decision_tells_each_party_once(string $form): void
+    {
+        Mail::fake();
+        $deal = $this->makeReceivedDeal($form);
+
+        $this->decide($deal);
+
+        $this->assertDatabaseCount('notifications', 2);
+        foreach ([$this->producerUser, $this->faceUser] as $user) {
+            $this->assertDatabaseHas('notifications', ['user_id' => $user->id, 'type' => 'ugc_dispute_resolved']);
+            Mail::assertQueued(UgcDisputeMail::class, fn (UgcDisputeMail $mail): bool => $mail->hasTo($user->email));
+        }
+        Mail::assertOutgoingCount(2);
     }
 
     #[DataProvider('missionForms')]

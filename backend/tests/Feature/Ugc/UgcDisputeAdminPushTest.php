@@ -6,6 +6,7 @@ namespace Tests\Feature\Ugc;
 
 use App\Enums\AdminRole;
 use App\Jobs\SendAdminWebPush;
+use App\Mail\AdminUgcDisputeOpenedMail;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -119,7 +120,7 @@ class UgcDisputeAdminPushTest extends TestCase
         $this->contest($this->makeReceivedDeal('paid_booking'))->assertCreated();
 
         $this->assertDatabaseCount('ugc_disputes', 1);
-        Mail::assertQueuedCount(1);
+        Mail::assertQueued(AdminUgcDisputeOpenedMail::class, 1);
         $log->shouldHaveReceived('warning', ['Admin UGC dispute push dispatch failed', \Mockery::type('array')]);
     }
 

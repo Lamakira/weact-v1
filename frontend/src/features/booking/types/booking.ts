@@ -3,7 +3,7 @@
  */
 
 import type { Component } from 'vue'
-import type { Deliverable, ProductPhoto, Shipment } from '@/components/ugc'
+import type { Deliverable, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { ImageContract, ImageSignature, ImageTerms } from '@/features/imageContract/types'
 import type { MessageLocation } from '@/features/messaging/types'
 import type { BookingDateChange } from '@/features/dateChange/types'
@@ -202,6 +202,8 @@ export interface Booking {
   // Expédition UGC (story 3.2) — `whenLoaded` backend : la clé est OMISE quand la
   // relation n'est pas chargée ou n'existe pas (jamais `null` explicite).
   shipment?: Shipment
+  // Litige UGC : droit de contester et litiges du deal. Absent sans expédition.
+  ugc_dispute?: UgcDisputeContext
   // Livrables vidéo UGC (4.6, `whenLoaded`) — portés à la carte de suivi Face
   // pour la review_note du bandeau de refus + le start du chrono Avis (D-4.6.b).
   deliverables?: Deliverable[]
