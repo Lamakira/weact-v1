@@ -9,6 +9,7 @@ use App\Enums\DisputeResolutionOutcome;
 use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Enums\UgcTunnelStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -33,6 +34,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property string|null $admin_note
  * @property int|null $resolved_by_admin_id
  * @property int|null $refunded_amount
+ * @property \Illuminate\Support\Carbon|null $place_reopened_until
  * @property \Illuminate\Support\Carbon $opened_at
  * @property \Illuminate\Support\Carbon|null $withdrawn_at
  * @property \Illuminate\Support\Carbon|null $resolved_at
@@ -61,6 +63,7 @@ class UgcDispute extends Model
         'admin_note',
         'resolved_by_admin_id',
         'refunded_amount',
+        'place_reopened_until',
         'opened_at',
         'withdrawn_at',
         'resolved_at',
@@ -77,6 +80,7 @@ class UgcDispute extends Model
             'status' => UgcDisputeStatus::class,
             'outcome' => DisputeResolutionOutcome::class,
             'refunded_amount' => 'integer',
+            'place_reopened_until' => 'date',
             'opened_at' => 'datetime',
             'withdrawn_at' => 'datetime',
             'resolved_at' => 'datetime',
@@ -112,6 +116,13 @@ class UgcDispute extends Model
     {
         return $this->type === UgcDisputeType::ReceptionContested
             && $this->opened_by_user_id === $user->id;
+    }
+
+    /** Cette décision a clos le deal (une autre décision le laisse continuer). */
+    public function hasClosed(Booking|Candidature $deal): bool
+    {
+        return $this->status === UgcDisputeStatus::Resolved
+            && $deal->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute;
     }
 
     /** Motif affiché : celui du Producteur, ou le libellé du type pour un produit non reçu. */

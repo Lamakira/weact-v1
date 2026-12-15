@@ -433,6 +433,26 @@ class Candidature extends Model
     }
 
     /**
+     * Candidatures qui ont consommé la commission de publication d'une mission UGC : une Face engagée,
+     * ou une place close par litige. Son produit a été expédié et reçu : la candidature est annulée,
+     * mais la mission n'est pas pour autant « terminée sans participant ».
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeConsumingUgcCommission(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $any) => $any
+            ->whereIn('status', [
+                CandidatureStatus::Accepted->value,
+                CandidatureStatus::Confirmed->value,
+                CandidatureStatus::InProgress->value,
+                CandidatureStatus::Completed->value,
+            ])
+            ->orWhereHas('shipment', fn (Builder $shipment) => $shipment
+                ->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value)));
+    }
+
+    /**
      * Scope a query to only include pending candidatures.
      */
     public function scopePending(Builder $query): Builder

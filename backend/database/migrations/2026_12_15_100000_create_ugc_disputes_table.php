@@ -27,6 +27,9 @@ return new class extends Migration
             $table->foreignId('resolved_by_admin_id')->nullable()->constrained('admins')->nullOnDelete();
             // Crédité PAR la décision (0 compris) ; null tant que le litige n'est pas tranché.
             $table->unsignedInteger('refunded_amount')->nullable();
+            // Place de mission rouverte PAR la décision, jusqu'à cette date limite de candidature. Null :
+            // pas de place rouverte. Écrit à la décision, car la mission change ensuite.
+            $table->date('place_reopened_until')->nullable();
             $table->dateTime('opened_at');
             $table->dateTime('withdrawn_at')->nullable();
             $table->dateTime('resolved_at')->nullable();

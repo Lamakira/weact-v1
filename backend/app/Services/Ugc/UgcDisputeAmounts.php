@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Ugc;
 
 use App\Enums\EscrowStatus;
-use App\Enums\UgcDisputeStatus;
-use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\UgcDispute;
@@ -89,8 +87,7 @@ class UgcDisputeAmounts
      */
     public function closingBalance(Booking|Candidature $deal, UgcDispute $dispute): ?array
     {
-        if ($dispute->status !== UgcDisputeStatus::Resolved
-            || $deal->shipment?->tunnel_status !== UgcTunnelStatus::ClosedByDispute) {
+        if (! $dispute->hasClosed($deal)) {
             return null;
         }
 

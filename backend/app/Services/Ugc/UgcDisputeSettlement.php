@@ -8,15 +8,19 @@ use App\Enums\BookingStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
+use App\Models\Candidature;
 use App\Models\ImageContract;
 use App\Models\UgcDispute;
 use App\Services\EscrowService;
+use App\Services\MissionPaymentService;
 use App\Services\WalletService;
+use Carbon\CarbonInterface;
 
 /**
- * Clôture d'un booking par un litige tranché en faveur du Producteur : ce qui lui revient
- * (`plan`), puis le mouvement lui-même (`closeForProducer`). L'écran de l'admin lit `plan`, la
- * décision aussi : le montant annoncé et le montant crédité ont une seule source.
+ * Clôture d'un deal par un litige tranché en faveur du Producteur : ce qui lui revient (`plan`),
+ * la place de mission qui se rouvre (`placeOpenUntil`), puis les effets eux-mêmes
+ * (`closeForProducer`). L'écran de l'admin et la décision lisent les mêmes fonctions : ce qui est
+ * annoncé et ce qui est fait ont une seule source.
  *
  * @phpstan-type Plan array{case: self::*, refund: int}
  */
@@ -27,6 +31,9 @@ class UgcDisputeSettlement
 
     /** L'argent dû est là : il est rendu par la décision. */
     public const DUE = 'due';
+
+    /** Mission produit seul : la commission couvre toutes les places, aucune part ne revient au deal. */
+    public const NOTHING_DUE = 'nothing_due';
 
     /** L'argent dû a déjà été rendu (Face suspendue entre-temps) : 0 F, le deal est clos. */
     public const ALREADY_RETURNED = 'already_returned';
@@ -39,50 +46,94 @@ class UgcDisputeSettlement
         private readonly UgcDisputeEligibility $eligibility,
         private readonly EscrowService $escrow,
         private readonly UgcRefundService $refunds,
+        private readonly MissionPaymentService $missions,
         private readonly WalletService $wallet,
     ) {}
 
     /**
-     * Lit `shipment` et `escrowTransaction` du booking (fraîches et sous verrou pour décider).
+     * Lit `shipment` et `escrowTransaction` d'un booking, `shipment`, `mission` et `paymentEntry`
+     * d'une candidature (fraîches et sous verrou pour décider).
      *
      * @return Plan
      */
-    public function plan(Booking $deal): array
+    public function plan(Booking|Candidature $deal): array
     {
-        return match (true) {
-            $this->eligibility->dealEnded($deal) => ['case' => self::DEAL_ENDED, 'refund' => 0],
-            $this->amounts->returned($deal) > 0 => ['case' => self::ALREADY_RETURNED, 'refund' => 0],
-            $this->holdsTheMoney($deal) => [
-                'case' => self::DUE,
-                'refund' => (int) ($this->amounts->isPaidFormula($deal) ? $deal->montant_face_recoit : $deal->montant_total_producteur),
-            ],
-            default => ['case' => self::MONEY_MISSING, 'refund' => 0],
-        };
+        if ($this->eligibility->dealEnded($deal)) {
+            return ['case' => self::DEAL_ENDED, 'refund' => 0];
+        }
+        if ($this->amounts->returned($deal) > 0) {
+            return ['case' => self::ALREADY_RETURNED, 'refund' => 0];
+        }
+
+        $refund = $deal instanceof Booking ? $this->bookingRefund($deal) : $this->placeRefund($deal);
+
+        return [
+            'case' => match ($refund) {
+                null => self::MONEY_MISSING,
+                0 => self::NOTHING_DUE,
+                default => self::DUE,
+            },
+            'refund' => (int) $refund,
+        ];
     }
 
     /**
-     * Rend l'argent dû et clôt le deal. Sous les verrous Shipment, UgcDispute, Booking et
+     * Jusqu'à quand les Faces pourront postuler à la place que la clôture va libérer, ou null si
+     * elle ne se rouvre pas.
+     */
+    public function placeOpenUntil(Candidature $deal): ?CarbonInterface
+    {
+        return $deal->mission?->freePlaceOpenUntil(leaving: 1);
+    }
+
+    /**
+     * Rend l'argent dû et clôt le deal. Sous les verrous Shipment, UgcDispute, deal, mission et
      * séquestre de l'appelant, dans sa transaction : toute exception annule l'ensemble.
      *
-     * Statut posé directement, sans l'annulation par la Face (90 %, malus) ni ses événements.
-     * `cancellation_reason` et `settlement_due_at` restent null : personne n'a annulé.
+     * Renvoie ce que la décision a réellement fait, à enregistrer sur le litige.
      *
-     * @return int Montant réellement crédité par cette décision.
+     * @return array{refunded_amount: int, place_reopened_until: CarbonInterface|null}
      */
-    public function closeForProducer(Booking $deal, UgcDispute $dispute): int
+    public function closeForProducer(Booking|Candidature $deal, UgcDispute $dispute): array
     {
         $plan = $this->plan($deal);
-        if (! in_array($plan['case'], [self::DUE, self::ALREADY_RETURNED], true)) {
-            throw new \LogicException("Clôture par litige impossible (booking {$deal->id}, {$plan['case']}).");
+        if (in_array($plan['case'], [self::DEAL_ENDED, self::MONEY_MISSING], true)) {
+            throw new \LogicException("Clôture par litige impossible ({$dispute->owner_type} {$deal->id}, {$plan['case']}).");
         }
 
-        $credited = $plan['case'] === self::DUE ? $this->refund($deal, $dispute) : 0;
+        $due = $plan['case'] === self::DUE;
+        $credited = $deal instanceof Booking
+            ? $this->closeBooking($deal, $dispute, $due)
+            : $this->closePlace($deal, $dispute, $due);
         if ($credited !== $plan['refund']) {
             throw new \RuntimeException("Litige UGC {$dispute->id} : {$plan['refund']} F annoncés, {$credited} F crédités.");
         }
 
-        $deal->update(['status' => BookingStatus::CancelledByFace]);
         $deal->shipment?->update(['tunnel_status' => UgcTunnelStatus::ClosedByDispute]);
+
+        return [
+            'refunded_amount' => $credited,
+            // Relue une fois la Face partie : la place telle qu'elle est, pas telle qu'annoncée.
+            'place_reopened_until' => $deal instanceof Candidature ? $deal->mission?->freePlaceOpenUntil() : null,
+        ];
+    }
+
+    /**
+     * Statut posé directement, sans l'annulation par la Face (90 %, malus) ni ses événements.
+     * `cancellation_reason` et `settlement_due_at` restent null : personne n'a annulé.
+     *
+     * @return int Montant réellement crédité.
+     */
+    private function closeBooking(Booking $deal, UgcDispute $dispute, bool $due): int
+    {
+        $credited = match (true) {
+            ! $due => 0,
+            ! $this->amounts->isPaidFormula($deal) => $this->refunds->settleDisputeOnProductOnlyBooking($deal, $dispute->id),
+            $this->escrow->refundUgcDisputeToProducer($deal, $this->wallet, $dispute->id) => (int) $deal->montant_face_recoit,
+            default => 0,
+        };
+
+        $deal->update(['status' => BookingStatus::CancelledByFace]);
         // Le service d'argent écrit sur sa propre instance : ne pas laisser l'ancienne aux listeners.
         $deal->unsetRelation('escrowTransaction');
         ImageContract::voidForBooking($deal->id);
@@ -90,31 +141,66 @@ class UgcDisputeSettlement
         return $credited;
     }
 
-    private function refund(Booking $deal, UgcDispute $dispute): int
+    /**
+     * Même dénouement qu'une place libérée (séquestre rendu, candidature annulée, autorisation
+     * d'image, mission rouverte), sans ses notifications. Il sort en silence quand il ne peut pas
+     * créditer (Producteur introuvable) : le séquestre est relu, il dit seul si l'argent est rendu.
+     *
+     * @return int Montant réellement crédité.
+     */
+    private function closePlace(Candidature $deal, UgcDispute $dispute, bool $due): int
     {
-        if (! $this->amounts->isPaidFormula($deal)) {
-            return $this->refunds->settleDisputeOnProductOnlyBooking($deal, $dispute->id);
+        if (! $this->missions->unwindUgcCandidatureSlot($deal, 'ugc_dispute', $dispute->id)) {
+            throw new \RuntimeException("Litige UGC {$dispute->id} : la place (candidature {$deal->id}) n'a pas été libérée.");
         }
 
-        return $this->escrow->refundUgcDisputeToProducer($deal, $this->wallet, $dispute->id)
-            ? (int) $deal->montant_face_recoit
-            : 0;
+        // Le dénouement écrit sur ses propres instances : candidature, mission et séquestre sont relus.
+        $deal->refresh();
+
+        return $due ? $this->amounts->returned($deal) : 0;
     }
 
-    /** Payant : part de la Face bloquée, au montant du booking. Produit seul : commission encaissée. */
-    private function holdsTheMoney(Booking $deal): bool
+    /** Payant : part de la Face bloquée, au montant du booking. Produit seul : commission encaissée. Null : introuvable. */
+    private function bookingRefund(Booking $deal): ?int
     {
         if (! $this->amounts->isPaidFormula($deal)) {
-            return $deal->commission_paid_at !== null
+            $collected = $deal->commission_paid_at !== null
                 && (int) $deal->commission_ugc > 0
                 && (int) $deal->montant_face_recoit === 0;
+
+            return $collected ? $this->positive((int) $deal->montant_total_producteur) : null;
         }
 
         $escrow = $this->amounts->escrow($deal);
 
         return $escrow !== null
             && $escrow['status'] === EscrowStatus::Locked
-            && $escrow['amount'] > 0
-            && $escrow['amount'] === (int) $deal->montant_face_recoit;
+            && $escrow['amount'] === (int) $deal->montant_face_recoit
+                ? $this->positive($escrow['amount'])
+                : null;
+    }
+
+    /**
+     * Payant : séquestre bloqué de cette place, propre à elle (pas le paiement d'une mission cash)
+     * et au plus égal à la rémunération. Produit seul : 0, sans aucun séquestre. Null : introuvable.
+     */
+    private function placeRefund(Candidature $deal): ?int
+    {
+        $escrow = $this->amounts->escrow($deal);
+        if (! $this->amounts->isPaidFormula($deal)) {
+            return $escrow === null ? 0 : null;
+        }
+
+        return $escrow !== null
+            && $escrow['status'] === EscrowStatus::Locked
+            && $deal->paymentEntry?->mission_payment_id === null
+            && $escrow['amount'] <= (int) $deal->mission?->montant_remuneration
+                ? $this->positive($escrow['amount'])
+                : null;
+    }
+
+    private function positive(int $amount): ?int
+    {
+        return $amount > 0 ? $amount : null;
     }
 }
