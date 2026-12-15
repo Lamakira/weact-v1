@@ -333,9 +333,8 @@ class UserDataController extends Controller
      *
      * Refused (409) while money is still in play (see AccountDeletionGuard: wallet
      * balance, pending withdrawal/debit, locked or in-flight escrow and payments,
-     * booking awaiting settlement or dispute, paid UGC commission not closed) or while
-     * a UGC dispute is open (the admin still needs both parties to decide). The guard
-     * is checked early (reauth ticket ordering) and again under the user row lock.
+     * booking awaiting settlement or dispute, paid UGC commission not closed). The
+     * guard is checked early (reauth ticket ordering) and again under the user row lock.
      *
      * Personal data is erased or neutralized (profile, contact details, consent IP,
      * authored messages replaced by a placeholder, withdrawal phone numbers masked).
@@ -350,7 +349,7 @@ class UserDataController extends Controller
     {
         $user = $request->user();
 
-        // Deletion guard, BEFORE any credential check or ticket consumption: anonymizing
+        // Money guard, BEFORE any credential check or ticket consumption: anonymizing
         // an account that still holds or is owed money would strand funds the
         // platform must be able to attribute and pay out.
         $blockers = AccountDeletionGuard::blockers($user);
@@ -409,7 +408,7 @@ class UserDataController extends Controller
         // Anonymize DB first (atomic), then delete media files after success.
         // This avoids partial-failure data loss: if DB fails, media is untouched.
         $lateBlockers = DB::transaction(function () use ($user): array {
-            // Authoritative guard, under the user row lock (the early check above
+            // Authoritative money guard, under the user row lock (the early check above
             // only orders the reauth ticket): a credit or payment landing between the
             // two checks must not be anonymized away.
             $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
@@ -487,7 +486,7 @@ class UserDataController extends Controller
             }
 
             // Dispute messages are personal data of their author: the row, the decision and
-            // the money stay, only the text goes. The guard above refused every open dispute.
+            // the money stay, only the text goes. An open dispute does not block deletion.
             UgcDisputeErasure::messagesWrittenBy($user);
 
             // Messages authored by the user. Rows are kept so the counterpart's

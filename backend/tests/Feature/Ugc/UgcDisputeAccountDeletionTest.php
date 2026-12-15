@@ -10,27 +10,34 @@ use App\Enums\FinancialEventType;
 use App\Enums\MissionStatus;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Mail\UgcDisputeMail;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\FinancialEvent;
+use App\Models\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
+use Tests\Feature\Ugc\Concerns\DecidesUgcDisputes;
 use Tests\TestCase;
 
 /**
- * Supprimer un compte emporte les preuves du deal : refusé tant qu'un litige UGC y est ouvert,
- * et sans perte de fichier si la suppression échoue.
+ * Supprimer un compte pendant un litige UGC. Par l'admin, la suppression emporte les photos du
+ * deal : refusée tant que le litige est ouvert, et sans perte de fichier si elle échoue. Par
+ * l'utilisateur, elle n'efface que ses données : le litige reste à trancher.
  */
 class UgcDisputeAccountDeletionTest extends TestCase
 {
     use BuildsUgcDisputes;
+    use DecidesUgcDisputes;
     use RefreshDatabase;
 
-    private const BLOCKED = "Un litige UGC est en cours\u{00A0}: le compte ne peut pas être supprimé avant sa fin.";
+    private const BLOCKED = "Un litige UGC est ouvert sur un deal de ce compte\u{00A0}: tranchez-le avant de supprimer le profil.";
 
     private const RECEPTION_FILE = 'products/reception.webp';
 
@@ -41,15 +48,33 @@ class UgcDisputeAccountDeletionTest extends TestCase
         Storage::fake('local');
         Storage::fake('public');
         $this->setUpDisputeParties();
+        $this->setUpDisputeAdmin();
     }
 
     /**
      * @return array<string, array{0: string, 1: string, 2: UgcDisputeType}>
      */
-    public static function deletions(): array
+    public static function adminDeletionsByDeal(): array
+    {
+        return self::deletionsByDeal(['admin_face', 'admin_producer']);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: UgcDisputeType}>
+     */
+    public static function selfDeletionsByDeal(): array
+    {
+        return self::deletionsByDeal(['self_face', 'self_producer']);
+    }
+
+    /**
+     * @param  list<string>  $paths
+     * @return array<string, array{0: string, 1: string, 2: UgcDisputeType}>
+     */
+    private static function deletionsByDeal(array $paths): array
     {
         $cases = [];
-        foreach (['admin_face', 'admin_producer', 'self_face', 'self_producer'] as $path) {
+        foreach ($paths as $path) {
             foreach (['product_booking', 'product_mission'] as $form) {
                 foreach (UgcDisputeType::cases() as $type) {
                     $cases["{$path}, {$form}, {$type->value}"] = [$path, $form, $type];
@@ -60,11 +85,13 @@ class UgcDisputeAccountDeletionTest extends TestCase
         return $cases;
     }
 
+    // --- Suppression par l'admin : elle efface les photos du deal ---
+
     /**
      * Le litige vient d'une partie ou de l'autre : les deux comptes sont retenus.
      */
-    #[DataProvider('deletions')]
-    public function test_an_account_with_an_open_dispute_is_kept_with_its_proofs(string $path, string $form, UgcDisputeType $type): void
+    #[DataProvider('adminDeletionsByDeal')]
+    public function test_an_admin_cannot_delete_an_account_with_an_open_dispute(string $path, string $form, UgcDisputeType $type): void
     {
         $deal = $this->finishedDealWithReceptionPhoto($form);
         $dispute = $this->makeDispute($deal, $type);
@@ -81,7 +108,7 @@ class UgcDisputeAccountDeletionTest extends TestCase
         Storage::disk('local')->assertExists(self::RECEPTION_FILE);
     }
 
-    #[DataProvider('deletions')]
+    #[DataProvider('adminDeletionsByDeal')]
     public function test_a_closed_dispute_no_longer_holds_the_account(string $path, string $form, UgcDisputeType $type): void
     {
         $this->makeDispute($this->finishedDealWithReceptionPhoto($form), $type, [
@@ -92,15 +119,94 @@ class UgcDisputeAccountDeletionTest extends TestCase
         $this->deleteThrough($path)->assertOk();
     }
 
-    public function test_an_open_dispute_between_two_other_people_does_not_hold_the_account(): void
+    #[DataProvider('adminDeletions')]
+    public function test_an_open_dispute_between_two_other_people_does_not_hold_the_account(string $path): void
     {
         $this->makeDispute($this->finishedDealWithReceptionPhoto('product_booking'));
         $this->makeDispute($this->finishedDealWithReceptionPhoto('product_mission'));
         $this->setUpDisputeParties();
 
-        $this->deleteThrough('self_face')->assertOk();
-        $this->deleteThrough('self_producer')->assertOk();
+        $this->deleteThrough($path)->assertOk();
     }
+
+    // --- Suppression par l'utilisateur : le compte est anonymisé, le deal et ses photos restent ---
+
+    #[DataProvider('selfDeletionsByDeal')]
+    public function test_a_user_deletes_their_account_during_a_dispute_and_the_proofs_stay(string $path, string $form, UgcDisputeType $type): void
+    {
+        $deal = $this->finishedDealWithReceptionPhoto($form);
+        $dispute = $this->makeDispute($deal, $type);
+
+        $this->deleteThrough($path)->assertOk();
+
+        $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
+        $this->assertDatabaseCount('product_photos', 1);
+        Storage::disk('local')->assertExists(self::RECEPTION_FILE);
+        $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $dispute->uuid)
+            ->assertJsonCount(1, 'data.0.reception_photos')
+            ->assertJsonCount(2, 'data.0.options');
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: UgcDisputeType, 3: string}>
+     */
+    public static function decisionsAfterSelfDeletion(): array
+    {
+        $cases = [];
+        foreach (self::selfDeletionsByDeal() as $name => $case) {
+            foreach (['favor_face', 'favor_producer'] as $outcome) {
+                $cases["{$name}, {$outcome}"] = [...$case, $outcome];
+            }
+        }
+
+        return $cases;
+    }
+
+    /**
+     * Le deal court encore, sauf le booking d'un Producteur : sa commission retient le compte
+     * jusqu'à la fin du booking.
+     */
+    #[DataProvider('decisionsAfterSelfDeletion')]
+    public function test_the_admin_still_decides_and_only_the_remaining_party_is_told(string $path, string $form, UgcDisputeType $type, string $outcome): void
+    {
+        Mail::fake();
+        Log::spy();
+        $deal = $type === UgcDisputeType::ReceptionContested ? $this->makeReceivedDeal($form) : $this->makeShippedDeal($form);
+        if ($path === 'self_producer') {
+            $deal instanceof Booking
+                ? $deal->update(['status' => BookingStatus::Completed])
+                : $deal->mission->update(['status' => MissionStatus::Closed]);
+        }
+        $dispute = $this->makeDispute($deal, $type);
+        [$deleted, $remaining] = $path === 'self_face'
+            ? [$this->faceUser, $this->producerUser]
+            : [$this->producerUser, $this->faceUser];
+
+        $this->deleteThrough($path)->assertOk();
+        $refund = $this->option($outcome, $dispute)['refund_amount'];
+        $this->resolve($dispute, expectedRefund: $refund, outcome: $outcome)
+            ->assertOk()
+            ->assertJsonPath('data.outcome', $outcome);
+
+        $this->assertSame(UgcDisputeStatus::Resolved, $dispute->fresh()->status);
+        $this->assertSame(0, Notification::query()->where('user_id', $deleted->id)->count());
+        $this->assertSame(
+            ['ugc_dispute_resolved'],
+            Notification::query()->where('user_id', $remaining->id)->pluck('type')->all(),
+        );
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(UgcDisputeMail::class, fn (UgcDisputeMail $mail) => $mail->hasTo($remaining->email));
+        // Les listeners avalent leurs erreurs : un échec ne se verrait que là.
+        Log::shouldNotHaveReceived('warning');
+        Log::shouldNotHaveReceived('error');
+        $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes/history')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $dispute->uuid);
+    }
+
+    // --- Suppression annulée ---
 
     /**
      * Un événement financier interdit d'effacer son booking (restrictOnDelete) : la suppression

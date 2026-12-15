@@ -56,7 +56,7 @@ class UgcDisputeMessagePrivacyTest extends TestCase
         return [$deal, $byProducer, $byFace];
     }
 
-    /** Un litige ouvert retient les deux comptes (UgcDisputeAccountDeletionTest). */
+    /** L'admin ne supprime pas un compte dont un litige est ouvert (UgcDisputeAccountDeletionTest). */
     private function close(Booking|Candidature $deal): void
     {
         $deal->ugcDisputes()->update(['status' => UgcDisputeStatus::Withdrawn, 'withdrawn_at' => now()]);
@@ -133,8 +133,7 @@ class UgcDisputeMessagePrivacyTest extends TestCase
 
     public function test_deleting_a_face_account_erases_its_messages_and_keeps_the_trace_and_the_producers_message(): void
     {
-        [$deal, $byProducer, $byFace] = $this->dealWithBothDisputes();
-        $this->close($deal);
+        [, $byProducer, $byFace] = $this->dealWithBothDisputes();
         $byFace->update(['status' => UgcDisputeStatus::Resolved, 'outcome' => DisputeResolutionOutcome::FavorFace,
             'admin_note' => 'Colis retrouvé.', 'refunded_amount' => 0, 'resolved_at' => now()]);
 
@@ -151,18 +150,17 @@ class UgcDisputeMessagePrivacyTest extends TestCase
         $this->assertSame(self::PRODUCER_MESSAGE, $byProducer->fresh()->message);
     }
 
-    public function test_deleting_a_producer_account_erases_its_messages_and_keeps_those_of_the_face(): void
+    public function test_deleting_a_producer_account_erases_its_messages_even_with_the_dispute_still_open(): void
     {
         [$deal, $byProducer, $byFace] = $this->dealWithBothDisputes();
         $this->finish($deal);
-        $this->close($deal);
 
         $this->actingAs($this->producerUser)
             ->deleteJson('/api/v1/user/account', ['password' => 'password'])
             ->assertOk();
 
         $this->assertNull($byProducer->fresh()->message);
-        $this->assertSame(UgcDisputeStatus::Withdrawn, $byProducer->fresh()->status);
+        $this->assertSame(UgcDisputeStatus::Open, $byProducer->fresh()->status);
         $this->assertSame(self::FACE_MESSAGE, $byFace->fresh()->message);
     }
 
@@ -221,38 +219,23 @@ class UgcDisputeMessagePrivacyTest extends TestCase
 
     // --- Page admin ---
 
-    public function test_an_admin_deciding_too_late_sees_the_message_erased_and_the_deleted_author(): void
+    public function test_the_admin_list_flags_an_erased_message_and_still_names_the_deleted_author(): void
     {
-        [$deal, $byProducer, $byFace] = $this->dealWithBothDisputes();
-        $this->close($deal);
+        [, , $byFace] = $this->dealWithBothDisputes();
         $this->actingAs($this->faceUser)
             ->deleteJson('/api/v1/user/account', ['password' => 'password'])
             ->assertOk();
+        $admin = Admin::factory()->create();
 
-        $erased = $this->decideTooLate($byFace);
+        $items = collect($this->actingAs($admin)->getJson('/api/v1/admin/ugc/disputes')->assertOk()->json('data'))
+            ->keyBy('id');
+
+        $erased = $items[$byFace->uuid];
         $this->assertNull($erased['message']);
         $this->assertTrue($erased['message_erased']);
         $this->assertSame('Supprimé Utilisateur', $erased['opened_by_name']);
-
-        $kept = $this->decideTooLate($byProducer);
+        $kept = $items->first(fn (array $item) => $item['id'] !== $byFace->uuid);
         $this->assertSame(self::PRODUCER_MESSAGE, $kept['message']);
         $this->assertFalse($kept['message_erased']);
-    }
-
-    /**
-     * Le litige fermé entre-temps, tel que la page admin le reçoit.
-     *
-     * @return array<string, mixed>
-     */
-    private function decideTooLate(UgcDispute $dispute): array
-    {
-        return $this->actingAs(Admin::factory()->create())
-            ->postJson("/api/v1/admin/ugc/disputes/{$dispute->uuid}/resolve", [
-                'outcome' => 'favor_face',
-                'notes' => 'Les photos montrent bien le coffret.',
-                'expected_refund' => 0,
-            ])
-            ->assertStatus(409)
-            ->json('error.dispute');
     }
 }

@@ -21,10 +21,10 @@ use App\Models\WithdrawalRequest;
 
 /**
  * Source unique des raisons pour lesquelles un compte (User + Face/Producer)
- * ne peut pas être supprimé : argent détenu, dû ou en vol, litige UGC à trancher
- * (la suppression en emporterait les preuves). Utilisée par la
+ * ne peut pas être supprimé : argent détenu, dû ou en vol. Utilisée par la
  * suppression self-service (UserDataController) ET par les suppressions admin
  * (Face / Producer), pour que les deux chemins refusent exactement pareil.
+ * Seul écart : un litige UGC ouvert ne retient que les suppressions admin (adminBlockers).
  *
  * Lecture pure : aucun mouvement d'argent. Les séquestres `Locked` passent par
  * LockedEscrowGuard (même règle que la garde admin historique).
@@ -70,8 +70,22 @@ final class AccountDeletionGuard
             $blockers[] = 'Une commission UGC est en cours sur une mission ou un booking : attendez sa clôture ou contactez le support.';
         }
 
+        return $blockers;
+    }
+
+    /**
+     * Raisons de refuser la suppression d'un profil par l'admin. Elle efface les deals et leurs
+     * photos, donc les preuves d'un litige ouvert ; la suppression self-service anonymise le
+     * compte et les garde, le litige reste alors à trancher.
+     *
+     * @return list<string>
+     */
+    public static function adminBlockers(User $user): array
+    {
+        $blockers = self::blockers($user);
+
         if (UgcDispute::query()->open()->involving($user)->exists()) {
-            $blockers[] = "Un litige UGC est en cours\u{00A0}: le compte ne peut pas être supprimé avant sa fin.";
+            $blockers[] = "Un litige UGC est ouvert sur un deal de ce compte\u{00A0}: tranchez-le avant de supprimer le profil.";
         }
 
         return $blockers;

@@ -149,10 +149,10 @@ class FaceController extends Controller
         }
 
         // Même garde que la suppression self-service (source unique) : solde,
-        // retrait en cours, séquestre/paiement en vol, commission UGC non clôturée,
-        // litige UGC ouvert.
+        // retrait en cours, séquestre/paiement en vol, commission UGC non clôturée.
+        // S'y ajoute un litige UGC ouvert, dont les preuves partiraient avec le profil.
         $user = $face->user;
-        $blockers = $user !== null ? AccountDeletionGuard::blockers($user) : [];
+        $blockers = $user !== null ? AccountDeletionGuard::adminBlockers($user) : [];
         if ($blockers !== []) {
             return response()->json([
                 'error' => [

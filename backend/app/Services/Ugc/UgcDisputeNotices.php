@@ -14,6 +14,7 @@ use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\UgcDispute;
+use App\Models\User;
 use App\Support\Money;
 use App\ValueObjects\UgcDisputeNotice;
 use Carbon\CarbonInterface;
@@ -55,7 +56,7 @@ class UgcDisputeNotices
         return [$event->dispute->type->openedBy() === self::PRODUCER ? self::FACE : self::PRODUCER];
     }
 
-    /** Null si le deal ou sa mission a disparu entre-temps. */
+    /** Null si le deal ou sa mission a disparu entre-temps, ou si le destinataire a supprimé son compte. */
     public function for(UgcDisputeOpened|UgcDisputeWithdrawn|UgcDisputeResolved $event, string $recipient): ?UgcDisputeNotice
     {
         $dispute = $event->dispute;
@@ -65,6 +66,12 @@ class UgcDisputeNotices
             return null;
         }
         if ($deal instanceof Candidature && $deal->mission === null) {
+            return null;
+        }
+
+        $toFace = $recipient === self::FACE;
+        $email = $toFace ? $this->faceEmailFor($deal) : $this->producerEmailFor($deal);
+        if (User::isAnonymizedEmail($email)) {
             return null;
         }
 
@@ -80,11 +87,9 @@ class UgcDisputeNotices
             default => ['', ''],
         };
 
-        $toFace = $recipient === self::FACE;
-
         return new UgcDisputeNotice(
             userId: $toFace ? $this->faceUserIdFor($deal) : $this->producerUserIdFor($deal),
-            email: $toFace ? $this->faceEmailFor($deal) : $this->producerEmailFor($deal),
+            email: $email,
             recipientName: $toFace ? $this->faceNameFor($deal) : $this->producerNameFor($deal),
             subject: $subject,
             text: $text,
