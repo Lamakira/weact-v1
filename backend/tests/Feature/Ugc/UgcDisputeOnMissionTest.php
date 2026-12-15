@@ -74,6 +74,30 @@ class UgcDisputeOnMissionTest extends TestCase
         $this->assertSame('open', $this->candidature($contested, $contested)['ugc_dispute']['disputes'][0]['status']);
     }
 
+    /** Réponse que lit la page mission de la Face : le motif et sa date limite, jamais le message. */
+    #[DataProvider('missionForms')]
+    public function test_the_mission_page_of_the_face_gives_the_reason_and_her_deadline_never_the_message(string $form): void
+    {
+        $deal = $this->makeReceivedDeal($form, ['unboxing_deadline_at' => now()->addDays(6)]);
+        $message = $this->makeDispute($deal)->message;
+
+        $response = $this->actingAs($this->faceUser)
+            ->getJson("/api/v1/face/missions/{$deal->mission->uuid}")
+            ->assertOk()
+            ->assertJsonPath('candidature.id', $deal->uuid)
+            ->assertJsonPath('candidature.ugc_dispute.contest', null)
+            ->assertJsonPath('candidature.ugc_dispute.disputes.0.status', 'open')
+            ->assertJsonPath('candidature.ugc_dispute.disputes.0.is_author', false)
+            ->assertJsonPath('candidature.ugc_dispute.disputes.0.reason_label', 'Le produit est différent de celui envoyé')
+            ->assertJsonPath('candidature.shipment.tunnel_status', 'received')
+            ->assertJsonPath('candidature.shipment.unboxing_deadline_at', now()->addDays(6)->toIso8601String())
+            ->assertJsonPath('candidature.deliverables', []);
+
+        $this->assertArrayNotHasKey('message', $response->json('candidature.ugc_dispute.disputes.0'));
+        $this->assertStringNotContainsString('tube en plastique', json_encode($response->json(), JSON_UNESCAPED_UNICODE));
+        $this->assertStringContainsString('tube en plastique', $message);
+    }
+
     public function test_the_list_runs_as_many_queries_for_four_places_as_for_one_whatever_their_dispute(): void
     {
         $contestable = $this->makeReceivedDeal('paid_mission');
