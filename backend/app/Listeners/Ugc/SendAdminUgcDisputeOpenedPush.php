@@ -30,7 +30,7 @@ final class SendAdminUgcDisputeOpenedPush
 
             SendAdminWebPush::dispatch([
                 'title' => 'Litige UGC : '.$dispute->type->label(),
-                'body' => $this->producerNameFor($deal).' et '.$this->faceNameFor($deal),
+                'body' => $this->producerSubjectFor($deal).' et '.($this->faceNameFor($deal) ?: 'la Face'),
                 'url' => '/admin/ugc/disputes?litige='.$dispute->uuid,
                 // Un tag par litige : un second litige ne remplace pas la notification du premier.
                 'tag' => 'ugc-dispute:'.$dispute->uuid,

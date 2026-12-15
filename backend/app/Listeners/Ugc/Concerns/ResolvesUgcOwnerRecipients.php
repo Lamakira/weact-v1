@@ -219,4 +219,16 @@ trait ResolvesUgcOwnerRecipients
 
         return $base;
     }
+
+    /** En tête de phrase : le nom du Producteur, ou son rôle s'il n'a pas de nom affichable. */
+    protected function producerSubjectFor(Booking|Candidature|null $owner): string
+    {
+        return $this->producerNameFor($owner) ?: 'Le Producteur';
+    }
+
+    /** En tête de phrase : le nom de la Face, ou son rôle si elle n'a pas de nom affichable. */
+    protected function faceSubjectFor(Booking|Candidature|null $owner): string
+    {
+        return $this->faceNameFor($owner) ?: 'La Face';
+    }
 }

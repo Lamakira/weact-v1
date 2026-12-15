@@ -79,6 +79,17 @@ class UgcDisputeAdminPushTest extends TestCase
         });
     }
 
+    #[DataProvider('ugcDealForms')]
+    public function test_a_party_without_a_name_is_called_by_its_role(string $form): void
+    {
+        Queue::fake();
+        $this->eraseDisputePartyNames();
+
+        $this->contest($this->makeReceivedDeal($form))->assertCreated();
+
+        Queue::assertPushed(SendAdminWebPush::class, fn (SendAdminWebPush $job): bool => $job->payload['body'] === 'Le Producteur et la Face');
+    }
+
     public function test_two_disputes_get_two_distinct_tags_so_one_push_never_replaces_the_other(): void
     {
         Queue::fake();

@@ -101,7 +101,7 @@ class UgcDisputeNotices
     {
         $product = $this->product($deal);
         if ($dispute->type === UgcDisputeType::ReceptionContested) {
-            $producer = $this->producer($deal);
+            $producer = $this->producerSubjectFor($deal);
 
             return [
                 "{$producer} conteste votre réception",
@@ -110,7 +110,7 @@ class UgcDisputeNotices
             ];
         }
 
-        $face = $this->face($deal);
+        $face = $this->faceSubjectFor($deal);
 
         return [
             "{$face} signale ne pas avoir reçu le produit",
@@ -126,7 +126,7 @@ class UgcDisputeNotices
     {
         $product = $this->product($deal);
         if ($dispute->type === UgcDisputeType::ReceptionContested) {
-            $producer = $this->producer($deal);
+            $producer = $this->producerSubjectFor($deal);
 
             return [
                 "{$producer} a retiré sa contestation",
@@ -135,7 +135,7 @@ class UgcDisputeNotices
             ];
         }
 
-        $face = $this->face($deal);
+        $face = $this->faceSubjectFor($deal);
         $contest = $this->eligibility->contest($deal);
         $until = $contest['allowed'] ? $this->dateTime($contest['deadline_at']) : null;
 
@@ -211,7 +211,7 @@ class UgcDisputeNotices
 
         return [
             $subject,
-            "{$subject} et a {$recorded}".($deadline === null ? '' : " {$this->face($deal)} a jusqu'au {$deadline} pour envoyer sa vidéo Unboxing."),
+            "{$subject} et a {$recorded}".($deadline === null ? '' : " {$this->faceSubjectFor($deal)} a jusqu'au {$deadline} pour envoyer sa vidéo Unboxing."),
         ];
     }
 
@@ -268,11 +268,6 @@ class UgcDisputeNotices
         return $name === '' ? 'votre produit' : "« {$name} »";
     }
 
-    private function producer(Booking|Candidature $deal): string
-    {
-        return $this->producerNameFor($deal) ?: 'Le Producteur';
-    }
-
     /** « à Aïcha Dossou » ; sans nom connu, « au Producteur » ou « à la Face ». */
     private function toOther(Booking|Candidature $deal, bool $toFace): string
     {
@@ -283,11 +278,6 @@ class UgcDisputeNotices
             $toFace => 'au Producteur',
             default => 'à la Face',
         };
-    }
-
-    private function face(Booking|Candidature $deal): string
-    {
-        return $this->faceNameFor($deal) ?: 'La Face';
     }
 
     private function pathFor(Booking|Candidature $deal, bool $toFace): string

@@ -355,8 +355,7 @@ class AdminUgcDisputeNotReceivedForProducerTest extends TestCase
 
     public function test_a_party_without_a_name_is_called_by_its_role(): void
     {
-        $this->producer->update(['agency_name' => '', 'first_name' => '', 'last_name' => '']);
-        $this->face->update(['prenom' => '', 'nom' => '', 'username' => '']);
+        $this->eraseDisputePartyNames();
         $this->report($this->makeShippedDeal('paid_booking'));
 
         $recorded = $this->readable($this->option('favor_producer'));

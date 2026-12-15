@@ -93,6 +93,23 @@ class UgcDisputeAdminEmailTest extends TestCase
         });
     }
 
+    #[DataProvider('ugcDealForms')]
+    public function test_a_party_without_a_name_is_called_by_its_role(string $form): void
+    {
+        Mail::fake();
+        $this->eraseDisputePartyNames();
+
+        $this->contest($this->makeReceivedDeal($form))->assertCreated();
+        $this->reportNotReceived($this->makeShippedDeal($form), 'Le colis est introuvable.')->assertCreated();
+
+        foreach (['Réception contestée' => 'Le Producteur', 'Produit non reçu' => 'La Face'] as $type => $openedBy) {
+            Mail::assertQueued(AdminUgcDisputeOpenedMail::class, fn (AdminUgcDisputeOpenedMail $mail): bool => $mail->typeLabel === $type
+                && $mail->openedByName === $openedBy
+                && $mail->producerName === 'Le Producteur'
+                && $mail->faceName === 'La Face');
+        }
+    }
+
     public function test_without_alert_address_nothing_is_sent_and_the_dispute_is_opened(): void
     {
         config(['alerts.critical.recipients' => []]);
