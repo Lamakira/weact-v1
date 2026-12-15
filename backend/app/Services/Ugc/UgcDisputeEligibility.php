@@ -90,14 +90,18 @@ class UgcDisputeEligibility
             === DisputeResolutionOutcome::FavorProducer;
     }
 
-    /** Deal terminé, annulé ou tunnel achevé : plus rien à contester ni à clore. */
+    /** Deal terminé, annulé, ou tunnel achevé ou clos par litige : plus rien à contester ni à clore. */
     public function dealEnded(Booking|Candidature $deal): bool
     {
         $active = $deal instanceof Booking
             ? $deal->status === BookingStatus::Accepted
             : in_array($deal->status, [CandidatureStatus::Confirmed, CandidatureStatus::InProgress], true);
 
-        return ! $active || $deal->shipment?->tunnel_status === UgcTunnelStatus::Completed;
+        return ! $active || in_array(
+            $deal->shipment?->tunnel_status,
+            [UgcTunnelStatus::Completed, UgcTunnelStatus::ClosedByDispute],
+            true,
+        );
     }
 
     private function disputeOfType(Booking|Candidature $deal, UgcDisputeType $type): ?UgcDispute

@@ -150,9 +150,21 @@ class UgcReceptionContestTest extends TestCase
         $this->assertRefused($this->contest($deal), 'deal_ended');
     }
 
-    public function test_a_completed_tunnel_cannot_be_contested(): void
+    /**
+     * @return array<string, array{0: UgcTunnelStatus}>
+     */
+    public static function finishedTunnels(): array
     {
-        $deal = $this->makeReceivedDeal('product_mission', ['tunnel_status' => UgcTunnelStatus::Completed]);
+        return [
+            'terminé' => [UgcTunnelStatus::Completed],
+            'clos par litige' => [UgcTunnelStatus::ClosedByDispute],
+        ];
+    }
+
+    #[DataProvider('finishedTunnels')]
+    public function test_a_finished_tunnel_cannot_be_contested(UgcTunnelStatus $status): void
+    {
+        $deal = $this->makeReceivedDeal('product_mission', ['tunnel_status' => $status]);
 
         $this->assertRefused($this->contest($deal), 'deal_ended');
     }
