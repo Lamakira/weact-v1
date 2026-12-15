@@ -106,7 +106,6 @@ import {
   buildBookingView,
   nextCountdownLabel,
   otherKnownName,
-  otherShortName,
   isBookingClosed,
   formatShortDate,
   type BookingRole,
@@ -1939,7 +1938,7 @@ onUnmounted(() => {
       v-if="booking && !isFace && booking.shipment"
       :is-open="showReceptionContestDialog"
       :subtitle="[booking.nom_produit, faceName].filter(Boolean).join(' · ')"
-      :face-name="otherShortName(booking, role)"
+      :face-name="otherParty({ role: 'producer', otherName: otherKnownName(booking, role) }).inline"
       :is-submitting="isContestingReception"
       :server-errors="receptionContestErrors"
       :failure="receptionContestFailure"
@@ -1952,7 +1951,7 @@ onUnmounted(() => {
       v-if="booking && isFace && booking.shipment"
       :is-open="showReportDialog"
       :subtitle="[booking.nom_produit, producerName].filter(Boolean).join(' · ')"
-      :not-received="{ shipment: booking.shipment, producerName: otherShortName(booking, role) }"
+      :not-received="{ shipment: booking.shipment, producerName: otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline }"
       :is-submitting="isReportingNotReceived"
       :server-errors="reportErrors"
       :failure="reportFailure"

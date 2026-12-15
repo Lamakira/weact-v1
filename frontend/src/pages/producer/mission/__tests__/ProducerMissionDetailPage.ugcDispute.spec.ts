@@ -474,6 +474,15 @@ describe('produit non reçu, signalé par la Face', () => {
     await openPage([{ ...nameless, face: { ...(nameless.face as Json), display_name: '' } }])
 
     expect(cardText('mariam')).toContain('Un administrateur a donné raison à la Face. La place de la Face est libérée.')
+    wrapper.unmount()
+
+    const toCheck = candidature('mariam')
+    await openPage([{ ...toCheck, face: { ...(toCheck.face as Json), display_name: '' } }])
+    await contestButton('mariam').trigger('click')
+    await flushPromises()
+    const form = read(wrapper.get('[data-testid="ugc-contest-dialog"]').text())
+    expect(form).toContain("Seul l'administrateur lit ce message ; la Face verra le motif.")
+    expect(form).toContain('La Face peut continuer à livrer ses vidéos.')
   })
 })
 

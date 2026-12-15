@@ -67,6 +67,8 @@ onBeforeUnmount(() => {
 useDismissOnDeactivate(() => props.isOpen, () => emit('close'))
 
 /** Même comptage que le serveur : en caractères, pas en unités UTF-16. */
+/** En tête de phrase : « la Face », repli sans prénom, prend sa majuscule. */
+const faceSubject = computed(() => (props.faceName ?? '').replace(/^./u, (letter) => letter.toUpperCase()))
 const length = computed(() => [...message.value.trim()].length)
 
 function messageError(): string | null {
@@ -276,7 +278,7 @@ function onKeydown(event: KeyboardEvent): void {
               </li>
               <li class="flex items-start gap-2.5">
                 <Check class="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-                <span class="min-w-0">{{ faceName }} peut continuer à livrer ses vidéos. Ses délais ne changent pas.</span>
+                <span class="min-w-0">{{ faceSubject }} peut continuer à livrer ses vidéos. Ses délais ne changent pas.</span>
               </li>
               <li class="flex items-start gap-2.5">
                 <Lock class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />

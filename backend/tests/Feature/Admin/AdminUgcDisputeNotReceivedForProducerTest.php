@@ -353,6 +353,24 @@ class AdminUgcDisputeNotReceivedForProducerTest extends TestCase
         ], $this->readable($this->producerOption()));
     }
 
+    public function test_a_party_without_a_name_is_called_by_its_role(): void
+    {
+        $this->producer->update(['agency_name' => '', 'first_name' => '', 'last_name' => '']);
+        $this->face->update(['prenom' => '', 'nom' => '', 'username' => '']);
+        $this->report($this->makeShippedDeal('paid_booking'));
+
+        $recorded = $this->readable($this->option('favor_producer'));
+        $this->assertSame('Donner raison au Producteur ?', $recorded['confirm']['title']);
+        $this->assertContains(['clock', null, 'La Face a 7 jours pour envoyer sa vidéo Unboxing.'], $recorded['confirm']['consequences']);
+        $this->assertContains(['lock', null, 'Le Producteur ne pourra pas contester cette réception.'], $recorded['confirm']['consequences']);
+
+        $closed = $this->readable($this->option('favor_face'));
+        $this->assertSame('Donner raison à la Face ?', $closed['confirm']['title']);
+        $this->assertContains(['wallet', '36 000 F CFA', 'rendus au Producteur'], $closed['summary']);
+        $this->assertContains(['closed', null, "Le deal est clos. La Face n'a pas de vidéo à livrer et garde son accès à l'UGC."], $closed['confirm']['consequences']);
+        $this->assertContains(['wallet', '36 000 F CFA', 'sont crédités sur le portefeuille du Producteur.'], $closed['confirm']['consequences']);
+    }
+
     /** Inventaire complet, sans doublure d'événement : un message de litige par partie, rien d'autre. */
     #[DataProvider('ugcDealForms')]
     public function test_each_party_receives_the_dispute_message_and_nothing_else(string $form): void
