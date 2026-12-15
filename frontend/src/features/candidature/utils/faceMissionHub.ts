@@ -3,6 +3,7 @@
  * l'étape courante, le statut honnête, l'action principale unique et le bloc « Et ensuite ? ».
  * Fonction pure (aucun accès réseau/DOM) : testée en isolation.
  */
+import { isClosedByDispute } from '@/components/ugc/ugc'
 import { formatMoney } from '@/utils/money'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
 import { isFaceDateChange } from '@/features/dateChange/types'
@@ -99,6 +100,18 @@ export function deriveFaceHubState(
   const closed = (headline: string, text: string): HubNext => ({ headline, text, who: 'Candidature close', deadline: null })
 
   // --- États « honnêtes » hors parcours nominal -------------------------------------------------
+  if (isClosedByDispute(candidature.shipment)) {
+    return {
+      steps, currentStep: 3, stopped: true, chatOpen,
+      pill: { tone: 'mute', label: 'Clos par litige' },
+      action: browseAction,
+      next: closed(
+        'Candidature close par litige',
+        'Un administrateur a tranché le litige. Vous n’avez plus rien à faire sur cette mission.',
+      ),
+    }
+  }
+
   if (status === 'rejected') {
     return {
       steps, currentStep: 1, stopped: true, chatOpen,

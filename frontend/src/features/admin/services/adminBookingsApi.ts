@@ -28,6 +28,8 @@ export interface AdminBookingData {
   id: string
   status: string
   status_label: string
+  /** Deal UGC clos par un administrateur à l'issue d'un litige. */
+  closed_by_dispute: boolean
   face: AdminBookingParty | null
   producer: AdminBookingParty | null
   type_contenu: string | null

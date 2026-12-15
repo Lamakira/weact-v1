@@ -6,6 +6,8 @@ const props = defineProps<{
   status: BookingStatusType
   /** Libellé du point de vue de la personne qui lit (lot F4) ; sinon le libellé par défaut du statut. */
   label?: string
+  /** Deal UGC clos par litige : neutre, quel que soit le statut du booking (annulé = rouge). */
+  closedByDispute?: boolean
 }>()
 
 const statusColorClasses: Record<BookingStatusType, string> = {
@@ -30,8 +32,11 @@ const userFacingLabels: Partial<Record<BookingStatusType, string>> = {
   paid: 'Paiement sécurisé',
 }
 
-const displayLabel = computed(() => props.label ?? userFacingLabels[props.status] ?? BookingStatusLabel[props.status] ?? props.status)
-const colorClass = computed(() => statusColorClasses[props.status] || 'bg-gray-100 text-gray-800')
+const displayLabel = computed(() => props.closedByDispute ? 'Clos par litige' : props.label ?? userFacingLabels[props.status] ?? BookingStatusLabel[props.status] ?? props.status)
+const NEUTRAL_CLASSES = 'bg-gray-100 text-gray-800'
+const colorClass = computed(() =>
+  props.closedByDispute ? NEUTRAL_CLASSES : statusColorClasses[props.status] || NEUTRAL_CLASSES,
+)
 </script>
 
 <template>

@@ -4,7 +4,7 @@ import { AlertTriangle, BadgeCheck, Loader2, PackageCheck, Truck, UploadCloud } 
 import StatusPill from './StatusPill.vue'
 import ChronoRing from './ChronoRing.vue'
 import UgcBookingTimeline from './UgcBookingTimeline.vue'
-import { tunnelStatusToPillKind, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
+import { isClosedByDispute, tunnelStatusToPillKind, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
 import { useChrono } from '@/composables/useChrono'
 
 // Carte de suivi Face (écran 8A, story 3.4) — présentationnel pur : l'API,
@@ -28,6 +28,7 @@ const props = withDefaults(
 const emit = defineEmits<{ 'confirm-receipt': []; upload: [file: File] }>()
 
 const pillKind = computed(() => tunnelStatusToPillKind(props.shipment.tunnel_status))
+const isClosed = computed(() => isClosedByDispute(props.shipment))
 const isShipped = computed(() => props.shipment.tunnel_status === 'shipped')
 
 // --- Phase Unboxing (4.2) : chrono actif strict `received` (recu_le + deadline dérivée). ---
@@ -142,9 +143,9 @@ function handleDragLeave(): void {
 
     <!-- Première consommation de la variante verticale (factorisée 3.2, écran 8A).
          :overdue volontairement non bindée (defer review 3.2 — épics 4-5, D-3.4.j). -->
-    <UgcBookingTimeline :current="current" variant="vertical" class="mb-4" />
+    <UgcBookingTimeline v-if="!isClosed" :current="current" variant="vertical" class="mb-4" />
 
-    <dl class="space-y-2 border-t border-gray-100 pt-4 text-sm">
+    <dl class="space-y-2 text-sm" :class="{ 'border-t border-gray-100 pt-4': !isClosed }">
       <div class="flex justify-between">
         <dt class="text-gray-500">Transporteur</dt>
         <dd class="font-medium text-gray-900">{{ shipment.transporteur }}</dd>

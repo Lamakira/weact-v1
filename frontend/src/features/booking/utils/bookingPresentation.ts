@@ -1,3 +1,4 @@
+import { isClosedByDispute } from '@/components/ugc/ugc'
 import { formatMoney } from '@/utils/money'
 import { BookingStatus, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
@@ -449,7 +450,25 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
   }
 }
 
+/** Libellé unique d'un deal tranché par un administrateur, identique pour les deux parties. */
+const CLOSED_BY_DISPUTE_LABEL = 'Clos par litige'
+
 export function buildBookingView(booking: Booking, role: BookingRole): BookingView {
+  // Le statut du booking dit « annulé par… » : aucune des deux parties n'a annulé.
+  if (isClosedByDispute(booking.shipment)) {
+    return {
+      title: 'Booking clos par litige',
+      pill: { tone: 'mute', label: CLOSED_BY_DISPUTE_LABEL },
+      next: {
+        headline: 'Booking clos par litige',
+        text: 'Un administrateur a tranché le litige. Vous n’avez plus rien à faire sur ce booking.',
+        who: 'Booking clos',
+        deadlineAt: null,
+      },
+      steps: stepsFor(booking),
+    }
+  }
+
   return {
     title: titleFor(booking, role),
     pill: pillFor(booking, role),
@@ -460,6 +479,7 @@ export function buildBookingView(booking: Booking, role: BookingRole): BookingVi
 
 /** Sous-titre court d'une ligne de la liste des bookings (carte). */
 export function bookingListSubtitle(booking: Booking, role: BookingRole): string {
+  if (isClosedByDispute(booking.shipment)) return 'Booking clos'
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -501,6 +521,7 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole): string
  * page booking). L'administration garde BookingStatusLabel tel quel.
  */
 export function bookingListStatusLabel(booking: Booking, role: BookingRole): string {
+  if (isClosedByDispute(booking.shipment)) return CLOSED_BY_DISPUTE_LABEL
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -586,6 +607,7 @@ export interface BookingListAction {
 }
 
 export function bookingListAction(booking: Booking, role: BookingRole, now: number = Date.now()): BookingListAction | null {
+  if (isClosedByDispute(booking.shipment)) return null
   // Source unique : le serveur (Booking::toProcess) dit si une action est attendue (fenêtre encore ouverte…).
   if (booking.requires_my_action === false) return null
   const producer = role === 'producer'

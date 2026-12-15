@@ -25,7 +25,7 @@ class BackfillCancelledBookingWalletRefundsCommand extends Command
         {--chunk=200 : Number of bookings to process per chunk}
         {--dry-run : Show impacted bookings without writing changes}';
 
-    protected $description = 'Backfill missing Producer wallet refunds for already-cancelled paid bookings';
+    protected $description = 'Backfill missing Producer wallet refunds for already-cancelled paid bookings (UGC bookings excluded)';
 
     public function handle(WalletService $walletService): int
     {
@@ -39,6 +39,9 @@ class BackfillCancelledBookingWalletRefundsCommand extends Command
                 BookingStatus::CancelledByFace,
             ])
             ->whereNotNull('fedapay_transaction_id')
+            // Bookings UGC exclus, --booking-id compris : leur remboursement suit d'autres règles (suspension,
+            // litige) et le compléter à 90 % rendrait une part de ce que WeAct garde.
+            ->whereRaw("NOT (BINARY type_contenu <=> 'UGC')")
             // Annulations tardives (fenêtre de contestation 72 h) : réglées par bookings:settle-disputes
             // ou par un admin — le rattrapage ne doit jamais court-circuiter ce circuit.
             ->whereNull('settlement_due_at')

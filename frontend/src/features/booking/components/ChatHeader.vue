@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import BookingStatusBadge from './BookingStatusBadge.vue'
+import { isClosedByDispute } from '@/components/ugc/ugc'
 import type { Booking, BookingFaceUserable, BookingProducerUserable } from '../types'
 
 interface Props {
@@ -90,7 +91,7 @@ const otherPartyRole = computed((): string => (isFaceRole.value ? 'Producteur' :
 
     <!-- Status badge -->
     <div class="shrink-0">
-      <BookingStatusBadge :status="booking.status" />
+      <BookingStatusBadge :status="booking.status" :closed-by-dispute="isClosedByDispute(booking.shipment)" />
     </div>
   </div>
 </template>

@@ -5,6 +5,7 @@ import { ArrowRight, Calendar, CalendarClock, Clock, MapPin, Package, Video } fr
 import type { Booking, BookingFaceUserable, BookingProducerUserable } from '../types'
 import BookingStatusBadge from './BookingStatusBadge.vue'
 import { useAuthStore } from '@/stores/auth'
+import { isClosedByDispute } from '@/components/ugc/ugc'
 import {
   bookingListAction,
   bookingListAmount,
@@ -101,7 +102,11 @@ const formattedDateRange = computed(() => {
   >
     <!-- Status Badge + Type -->
     <div class="mb-3 flex items-center justify-between">
-      <BookingStatusBadge :status="booking.status" :label="statusLabel" />
+      <BookingStatusBadge
+        :status="booking.status"
+        :label="statusLabel"
+        :closed-by-dispute="isClosedByDispute(booking.shipment)"
+      />
       <span class="text-xs text-muted-foreground">
         {{ booking.type_contenu }}
       </span>
