@@ -257,18 +257,11 @@ class UgcDisputeOptions
      */
     private function side(DisputeResolutionOutcome $outcome): array
     {
-        return match ($outcome) {
-            DisputeResolutionOutcome::FavorProducer => [
-                'outcome' => $outcome->value,
-                'title' => 'Le Producteur a raison',
-                'action_label' => 'Donner raison au Producteur',
-            ],
-            DisputeResolutionOutcome::FavorFace => [
-                'outcome' => $outcome->value,
-                'title' => 'La Face a raison',
-                'action_label' => 'Donner raison à la Face',
-            ],
-        };
+        return [
+            'outcome' => $outcome->value,
+            'title' => $outcome->label(),
+            'action_label' => $outcome->actionLabel(),
+        ];
     }
 
     /** « WeAct garde 8 000 F CFA : 4 000 F CFA de frais et 4 000 F CFA de part de palier. » */

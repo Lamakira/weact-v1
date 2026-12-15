@@ -115,7 +115,7 @@ class ConversationContextBuilder
     private function isClosedByDispute(Candidature $candidature): bool
     {
         return $candidature->status === CandidatureStatus::Cancelled
-            && $candidature->loadMissing('shipment')->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute;
+            && $candidature->loadMissing('shipment')->shipment?->isClosedByDispute() === true;
     }
 
     private function stepKey(Candidature $candidature): ?string

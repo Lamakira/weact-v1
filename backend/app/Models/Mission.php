@@ -838,16 +838,8 @@ class Mission extends Model
      */
     public function engagedCandidaturesCount(): int
     {
-        return $this->candidatures()->whereIn('status', self::ENGAGED_CANDIDATURE_STATUSES)->count();
+        return $this->candidatures()->whereIn('status', CandidatureStatus::engaged())->count();
     }
-
-    /** @var list<string> */
-    private const ENGAGED_CANDIDATURE_STATUSES = [
-        CandidatureStatus::Accepted->value,
-        CandidatureStatus::Confirmed->value,
-        CandidatureStatus::InProgress->value,
-        CandidatureStatus::Completed->value,
-    ];
 
     /**
      * Jusqu'à quand les Faces peuvent postuler à une place libre de cette mission UGC, ou null si
@@ -881,7 +873,7 @@ class Mission extends Model
     public function scopeWithFreePlaceFacts(Builder $query): Builder
     {
         return $query->with('payment')->withCount([
-            'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', self::ENGAGED_CANDIDATURE_STATUSES),
+            'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
         ]);
     }
 }

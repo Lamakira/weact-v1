@@ -162,7 +162,7 @@ class UgcDisputeNotices
             : 'Un administrateur a donné raison '.$this->toOther($deal, $toFace);
         $verdict = "{$subject} sur {$product}.";
 
-        if ($deal->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute) {
+        if ($deal->shipment?->isClosedByDispute()) {
             $closed = $deal instanceof Booking ? 'Le booking est clos.' : 'Le deal est clos.';
 
             return [$subject, implode(' ', array_filter([

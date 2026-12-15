@@ -9,7 +9,6 @@ use App\Enums\DisputeResolutionOutcome;
 use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
-use App\Enums\UgcTunnelStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -154,7 +153,7 @@ class UgcDispute extends Model
     public function hasClosed(Booking|Candidature $deal): bool
     {
         return $this->status === UgcDisputeStatus::Resolved
-            && $deal->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute;
+            && $deal->shipment?->isClosedByDispute() === true;
     }
 
     /** Motif affiché : celui du Producteur, ou le libellé du type pour un produit non reçu. */

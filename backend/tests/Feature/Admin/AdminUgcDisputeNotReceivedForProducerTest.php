@@ -358,6 +358,10 @@ class AdminUgcDisputeNotReceivedForProducerTest extends TestCase
         $this->eraseDisputePartyNames();
         $this->report($this->makeShippedDeal('paid_booking'));
 
+        $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')
+            ->assertJsonPath('data.0.face.display_name', 'Face')
+            ->assertJsonPath('data.0.producer.display_name', 'Producteur');
+
         $recorded = $this->readable($this->option('favor_producer'));
         $this->assertSame('Donner raison au Producteur ?', $recorded['confirm']['title']);
         $this->assertContains(['clock', null, 'La Face a 7 jours pour envoyer sa vidéo Unboxing.'], $recorded['confirm']['consequences']);

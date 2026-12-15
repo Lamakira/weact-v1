@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
-use App\Enums\UgcTunnelStatus;
 use App\Models\Face;
 use App\Models\Producer;
 use App\Models\User;
@@ -34,7 +33,7 @@ class AdminBookingResource extends JsonResource
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
             // Deal UGC tranché par un litige : le statut seul dirait « annulé par… ».
-            'closed_by_dispute' => $this->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute,
+            'closed_by_dispute' => $this->shipment?->isClosedByDispute() === true,
 
             // Parties — both sides, with email (admin is a trusted oversight role).
             'face' => $this->formatParty($this->whenLoaded('face')),
