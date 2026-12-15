@@ -281,6 +281,22 @@ describe('Face : quand signaler', () => {
   })
 })
 
+// jsdom ne rend pas les styles : le bouton plein se reconnaît à sa classe de fond.
+describe('Face : une seule action principale', () => {
+  it.each([
+    ['sans litige', context([], canReport)],
+    ['produit non reçu signalé', context([report()])],
+  ])('colis en route, %s : « Produit reçu » est plein, « Ouvrir le chat » en contour', async (_, ugcDispute) => {
+    await mountPage(booking(ugcDispute))
+
+    const chats = buttonsNamed('Ouvrir le chat')
+    // En haut de la page, et dans la barre du téléphone.
+    expect(chats).toHaveLength(2)
+    for (const chat of chats) expect(chat.className).not.toMatch(/(^| )bg-weact/)
+    expect(buttonsNamed('Produit reçu')[0]!.className).toMatch(/(^| )bg-weact/)
+  })
+})
+
 describe('Face : signaler un produit non reçu', () => {
   it('rappelle l’envoi et les conséquences, puis envoie le message et affiche le litige', async () => {
     await mountPage(booking(context([], canReport)))

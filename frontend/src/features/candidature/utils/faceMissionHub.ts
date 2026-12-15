@@ -113,7 +113,8 @@ export function deriveFaceHubState(
     key: 'chat',
     label: 'Ouvrir le chat',
     sub: producerName ? `Producteur : ${producerName}` : '',
-    kind: 'primary',
+    // Colis en route : « Produit reçu » est le seul bouton plein de la page.
+    kind: candidature.shipment?.tunnel_status === 'shipped' ? 'ghost' : 'primary',
   }
   const browseAction: HubAction = { key: 'browse', label: 'Voir d’autres missions', sub: '', kind: 'ghost' }
   const cancelAction: HubAction = { key: 'cancel', label: 'Retirer ma candidature', sub: '', kind: 'ghost' }

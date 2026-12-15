@@ -214,6 +214,21 @@ beforeEach(() => {
 afterEach(() => wrapper?.unmount())
 
 describe('colis en route', () => {
+  // jsdom ne rend pas les styles : le bouton plein se reconnaît à sa classe de fond.
+  it.each([
+    ['sans litige', context([], right(true))],
+    ['produit non reçu signalé', context([report()])],
+  ])('colis en route, %s : « Produit reçu » est plein, « Ouvrir le chat » en contour', async (_, ugcDispute) => {
+    await openPage(candidature(ugcDispute))
+
+    for (const id of ['hub-action-desktop', 'hub-action-mobile']) {
+      const chat = wrapper.get(`[data-testid="${id}"]`)
+      expect(chat.text()).toContain('Ouvrir le chat')
+      expect(chat.classes()).not.toContain('bg-primary')
+    }
+    expect(buttons('Produit reçu')[0]!.classes()).toContain('bg-weact-600')
+  })
+
   it('droit ouvert : « Produit reçu » puis le signalement, avant le brief', async () => {
     await openPage(candidature(context([], right(true))))
 

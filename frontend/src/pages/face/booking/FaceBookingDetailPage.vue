@@ -609,7 +609,9 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
     }
   }
   if (canShowChat.value && current.status !== BookingStatus.COMPLETED) {
-    return { key: 'chat', label: 'Ouvrir le chat', icon: MessageSquare }
+    // Colis en route : « Produit reçu » est le seul bouton plein de la page de la Face.
+    const isReceiptExpected = isFace.value && current.shipment?.tunnel_status === 'shipped'
+    return { key: 'chat', label: 'Ouvrir le chat', icon: MessageSquare, kind: isReceiptExpected ? 'ghost' : 'primary' }
   }
   if (canCancelBooking.value) {
     return {
