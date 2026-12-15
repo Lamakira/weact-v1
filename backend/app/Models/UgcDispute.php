@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Concerns\HasRouteUuid;
+use App\Enums\DisputeResolutionOutcome;
+use App\Enums\UgcDisputeReason;
+use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcDisputeType;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+
+/**
+ * Litige UGC : désaccord sur la réception du produit, signalé par une partie du deal et
+ * tranché par l'admin. Écrit uniquement par UgcDisputeService.
+ *
+ * `message` est réservé à son auteur et à l'admin : jamais dans une réponse, une
+ * notification ou un e-mail destinés à l'autre partie.
+ *
+ * @property int $id
+ * @property string $uuid
+ * @property class-string<Booking|Candidature> $owner_type
+ * @property int $owner_id
+ * @property \App\Enums\UgcDisputeType $type
+ * @property int|null $opened_by_user_id
+ * @property \App\Enums\UgcDisputeReason|null $reason
+ * @property string|null $message
+ * @property \App\Enums\UgcDisputeStatus $status
+ * @property \App\Enums\DisputeResolutionOutcome|null $outcome
+ * @property string|null $admin_note
+ * @property int|null $resolved_by_admin_id
+ * @property int|null $refunded_amount
+ * @property \Illuminate\Support\Carbon $opened_at
+ * @property \Illuminate\Support\Carbon|null $withdrawn_at
+ * @property \Illuminate\Support\Carbon|null $resolved_at
+ * @property \Illuminate\Support\Carbon|null $created_at
+ * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property-read Booking|Candidature|null $owner
+ * @property-read User|null $openedBy
+ * @property-read Admin|null $resolvedBy
+ */
+class UgcDispute extends Model
+{
+    use HasRouteUuid;
+
+    /**
+     * Clés morph volontairement HORS fillable : posées par $deal->ugcDisputes()->create().
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'type',
+        'opened_by_user_id',
+        'reason',
+        'message',
+        'status',
+        'outcome',
+        'admin_note',
+        'resolved_by_admin_id',
+        'refunded_amount',
+        'opened_at',
+        'withdrawn_at',
+        'resolved_at',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'type' => UgcDisputeType::class,
+            'reason' => UgcDisputeReason::class,
+            'status' => UgcDisputeStatus::class,
+            'outcome' => DisputeResolutionOutcome::class,
+            'refunded_amount' => 'integer',
+            'opened_at' => 'datetime',
+            'withdrawn_at' => 'datetime',
+            'resolved_at' => 'datetime',
+        ];
+    }
+
+    public function owner(): MorphTo
+    {
+        return $this->morphTo();
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function openedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'opened_by_user_id');
+    }
+
+    /**
+     * @return BelongsTo<Admin, $this>
+     */
+    public function resolvedBy(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'resolved_by_admin_id');
+    }
+
+    /** Motif affiché : celui du Producteur, ou le libellé du type pour un produit non reçu. */
+    public function reasonLabel(): string
+    {
+        return $this->reason?->label() ?? $this->type->label();
+    }
+
+    /** Formule du deal en litige : un deal payant porte une rémunération. */
+    public function formulaLabel(): string
+    {
+        $source = $this->owner instanceof Candidature ? $this->owner->mission : $this->owner;
+
+        return $source?->montant_remuneration === null ? 'UGC produit seul' : 'UGC payant';
+    }
+}

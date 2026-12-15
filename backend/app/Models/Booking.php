@@ -75,6 +75,7 @@ use Illuminate\Support\Facades\Auth;
  * @property-read \App\Models\BookingRating|null $raterBookingRating
  * @property-read \App\Models\Shipment|null $shipment
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Deliverable> $deliverables
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\UgcDispute> $ugcDisputes
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ProductPhoto> $productPhotos
  */
 class Booking extends Model
@@ -672,6 +673,16 @@ class Booking extends Model
     public function deliverables(): MorphMany
     {
         return $this->morphMany(Deliverable::class, 'owner')->orderBy('chrono_started_at');
+    }
+
+    /**
+     * Litiges UGC du deal, du plus récent au plus ancien (au plus un par type).
+     *
+     * @return MorphMany<UgcDispute, $this>
+     */
+    public function ugcDisputes(): MorphMany
+    {
+        return $this->morphMany(UgcDispute::class, 'owner')->latest('opened_at')->latest('id');
     }
 
     /**

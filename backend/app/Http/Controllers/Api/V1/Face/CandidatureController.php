@@ -61,6 +61,7 @@ class CandidatureController extends Controller
                 'mission.producer' => fn ($q) => $q->withRatingAggregates(),
                 'conversation',
                 'shipment.receptionPhotos',
+                'ugcDisputes',
                 'deliverables',
                 'paymentEntry',
                 // Lot C8 : sa propre notation (can_rate / my_rating), 1 requête pour toute la page.

@@ -1,0 +1,139 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1\Admin;
+
+use App\Enums\DisputeResolutionOutcome;
+use App\Enums\ErrorCodes;
+use App\Enums\UgcDisputeStatus;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\ResolveUgcDisputeRequest;
+use App\Http\Resources\AdminUgcDisputeResource;
+use App\Models\Admin;
+use App\Models\Booking;
+use App\Models\Candidature;
+use App\Models\UgcDispute;
+use App\Services\Ugc\UgcDisputeService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+
+/**
+ * Litiges UGC à trancher. Accès superadmin et admin (groupe admin.role).
+ */
+class AdminUgcDisputeController extends Controller
+{
+    public function __construct(
+        private readonly UgcDisputeService $disputes,
+    ) {}
+
+    /**
+     * Litiges ouverts, du plus ancien au plus récent, avec leur détail complet. Pas de
+     * pagination : la file est courte et la page passe d'un litige à l'autre sans requête.
+     */
+    public function index(): AnonymousResourceCollection
+    {
+        $disputes = $this->openDisputes()
+            ->with($this->detailRelations())
+            ->orderBy('opened_at')
+            ->orderBy('id')
+            ->get();
+
+        return AdminUgcDisputeResource::collection($disputes);
+    }
+
+    /** Compteur du menu : appelé à chaque chargement du back-office, sans charger les litiges. */
+    public function count(): JsonResponse
+    {
+        return response()->json(['data' => ['open' => $this->openDisputes()->count()]]);
+    }
+
+    public function resolve(ResolveUgcDisputeRequest $request, UgcDispute $ugcDispute): JsonResponse
+    {
+        /** @var Admin $admin */
+        $admin = $request->user();
+
+        $result = $this->disputes->resolve(
+            $ugcDispute,
+            DisputeResolutionOutcome::from($request->string('outcome')->toString()),
+            $admin,
+            $request->string('notes')->toString(),
+        );
+        $dispute = $result['dispute']->load($this->detailRelations());
+
+        return match ($result['outcome']) {
+            'resolved' => response()->json([
+                'data' => new AdminUgcDisputeResource($dispute),
+                'message' => 'Décision enregistrée.',
+            ]),
+            'already_closed' => response()->json(
+                ErrorCodes::Conflict->envelope($this->alreadyClosedMessage($dispute, $admin), [
+                    'dispute' => (new AdminUgcDisputeResource($dispute))->resolve($request),
+                ]),
+                409
+            ),
+            default => response()->json(
+                ErrorCodes::InvalidStatus->envelope('Cette décision n\'est pas disponible pour ce litige.'),
+                422
+            ),
+        };
+    }
+
+    /**
+     * Le deal supprimé emporte son litige : plus rien à trancher.
+     *
+     * @return Builder<UgcDispute>
+     */
+    private function openDisputes(): Builder
+    {
+        return UgcDispute::query()
+            ->where('status', UgcDisputeStatus::Open)
+            ->whereHasMorph('owner', [Booking::class, Candidature::class]);
+    }
+
+    /**
+     * @return array<int|string, mixed>
+     */
+    private function detailRelations(): array
+    {
+        return [
+            'resolvedBy',
+            'owner' => function (MorphTo $owner): void {
+                $owner->morphWith([
+                    Booking::class => [
+                        'face.userable',
+                        'producer.userable',
+                        'productPhotos',
+                        'shipment.receptionPhotos',
+                        'escrowTransaction',
+                    ],
+                    Candidature::class => [
+                        'face',
+                        'mission.producer',
+                        'mission.productPhotos',
+                        'shipment.receptionPhotos',
+                        'paymentEntry',
+                    ],
+                ]);
+            },
+        ];
+    }
+
+    private function alreadyClosedMessage(UgcDispute $dispute, Admin $admin): string
+    {
+        if ($dispute->status === UgcDisputeStatus::Withdrawn) {
+            return 'Ce litige a été retiré. Votre décision n\'a pas été enregistrée.';
+        }
+
+        if ($dispute->resolved_by_admin_id === $admin->id) {
+            return 'Vous avez déjà tranché ce litige.';
+        }
+
+        return sprintf(
+            'Ce litige vient d\'être tranché par %s. Votre décision n\'a pas été enregistrée.',
+            $dispute->resolvedBy->name ?? 'un autre administrateur',
+        );
+    }
+}

@@ -1,0 +1,141 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Resources;
+
+use App\Models\Booking;
+use App\Models\Candidature;
+use App\Models\Face;
+use App\Models\Producer;
+use App\Models\UgcDispute;
+use App\Models\User;
+use App\Services\Ugc\UgcDisputeEligibility;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Http\Resources\MissingValue;
+
+/**
+ * Bloc `ugc_dispute` d'un deal UGC expédié, pour l'une de ses deux parties : le droit de
+ * contester (Producteur) et les litiges du deal, du plus récent au plus ancien.
+ *
+ * Confidentialité : `message` n'est présent que pour l'auteur du litige. L'autre partie ne
+ * reçoit pas la clé, même vide.
+ *
+ * @property Booking|Candidature $resource
+ */
+class UgcDisputeContextResource extends JsonResource
+{
+    private const PRODUCER = 'producer';
+
+    private const FACE = 'face';
+
+    private function __construct(
+        Booking|Candidature $deal,
+        private readonly User $viewer,
+        private readonly string $side,
+    ) {
+        parent::__construct($deal);
+    }
+
+    /**
+     * Le bloc, ou une clé absente : lecteur hors du deal, deal sans envoi, ou relations
+     * `shipment` et `ugcDisputes` non préchargées (jamais de chargement à la demande, une
+     * liste ne coûte aucune requête par ligne).
+     */
+    public static function forViewer(Booking|Candidature $deal, mixed $viewer): self|MissingValue
+    {
+        if (! $viewer instanceof User
+            || ! $deal->relationLoaded('shipment')
+            || ! $deal->relationLoaded('ugcDisputes')
+            || $deal->shipment === null) {
+            return new MissingValue;
+        }
+
+        $side = self::sideOf($deal, $viewer);
+
+        return $side === null ? new MissingValue : new self($deal, $viewer, $side);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'contest' => $this->side === self::PRODUCER ? $this->contest() : null,
+            'disputes' => $this->resource->ugcDisputes
+                ->map(fn (UgcDispute $dispute): array => $this->dispute($dispute))
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * @return array{allowed: bool, deadline_at: string|null, blocked_reason: string|null}
+     */
+    private function contest(): array
+    {
+        $check = app(UgcDisputeEligibility::class)->contest($this->resource);
+
+        return [
+            'allowed' => $check['allowed'],
+            'deadline_at' => $check['deadline_at']?->toIso8601String(),
+            'blocked_reason' => $check['blocked_reason'],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function dispute(UgcDispute $dispute): array
+    {
+        $isAuthor = $dispute->opened_by_user_id === $this->viewer->id;
+
+        return [
+            'id' => $dispute->uuid,
+            'type' => $dispute->type->value,
+            'type_label' => $dispute->type->label(),
+            'status' => $dispute->status->value,
+            'status_label' => $dispute->status->label(),
+            'opened_by' => $dispute->type->openedBy(),
+            'is_author' => $isAuthor,
+            'reason' => $dispute->reason?->value,
+            'reason_label' => $dispute->reasonLabel(),
+            ...($isAuthor ? ['message' => $dispute->message] : []),
+            'opened_at' => $dispute->opened_at->toIso8601String(),
+            'withdrawn_at' => $dispute->withdrawn_at?->toIso8601String(),
+            'resolved_at' => $dispute->resolved_at?->toIso8601String(),
+            'outcome' => $dispute->outcome?->value,
+            'admin_note' => $dispute->admin_note,
+            // Aucun deal n'est encore clos par litige : ces deux blocs n'ont rien à dire.
+            'amounts' => null,
+            'place' => null,
+        ];
+    }
+
+    /**
+     * Rappel FK : bookings.face_id / producer_id = users.id ; candidatures.face_id = faces.id ;
+     * missions.producer_id = producers.id.
+     */
+    private static function sideOf(Booking|Candidature $deal, User $viewer): ?string
+    {
+        if ($deal instanceof Booking) {
+            return match ($viewer->id) {
+                $deal->producer_id => self::PRODUCER,
+                $deal->face_id => self::FACE,
+                default => null,
+            };
+        }
+
+        if ($viewer->userable_type === Face::class) {
+            return $viewer->userable_id === $deal->face_id ? self::FACE : null;
+        }
+
+        return $viewer->userable_type === Producer::class
+            && $deal->relationLoaded('mission')
+            && $viewer->userable_id === $deal->mission?->producer_id
+                ? self::PRODUCER
+                : null;
+    }
+}

@@ -1,0 +1,106 @@
+import adminApiClient, { getCsrfCookie } from './adminApiClient'
+import type { ProductPhoto } from '@/components/ugc/ugc'
+
+export interface AdminUgcDisputeParty {
+  id: string | null
+  display_name: string
+}
+
+export type AdminUgcDisputeIcon = 'check' | 'closed' | 'wallet' | 'fee' | 'person'
+
+/** Une ligne « ce qui va se passer » ; `lead` est un début de phrase en gras (un montant). */
+export interface AdminUgcDisputeConsequence {
+  icon: AdminUgcDisputeIcon
+  lead: string | null
+  text: string
+}
+
+/**
+ * Choix offert à l'admin. Textes et montants viennent du serveur : la page les affiche tels
+ * quels, sans règle par type de litige.
+ */
+export interface AdminUgcDisputeOption {
+  outcome: string
+  title: string
+  action_label: string
+  /** Vrai : la décision clôt le deal (bouton de confirmation rouge). */
+  closes_deal: boolean
+  refund_amount: number
+  summary: AdminUgcDisputeConsequence[]
+  confirm: {
+    title: string
+    consequences: AdminUgcDisputeConsequence[]
+    submit_label: string
+  }
+}
+
+export interface AdminUgcDispute {
+  id: string
+  type: string
+  type_label: string
+  status: 'open' | 'resolved' | 'withdrawn'
+  status_label: string
+  opened_at: string
+  opened_by: 'producer' | 'face'
+  opened_by_name: string
+  reason_label: string
+  message: string | null
+  face: AdminUgcDisputeParty
+  producer: AdminUgcDisputeParty
+  deal: {
+    kind: 'booking' | 'mission'
+    kind_label: string
+    formula_label: string
+    /** Fiche admin à ouvrir : le booking, ou la mission d'une candidature. */
+    id: string | null
+    product_name: string | null
+    product_value: number | null
+  } | null
+  amounts: {
+    paid: number | null
+    paid_note: string | null
+    held: number | null
+    held_note: string | null
+  } | null
+  shipment: {
+    transporteur: string
+    numero_suivi: string | null
+    note_envoi: string | null
+    shipped_at: string
+    recu_le: string | null
+    step_label: string
+    face_deadline_at: string | null
+  } | null
+  product_photos: ProductPhoto[]
+  reception_photos: ProductPhoto[]
+  /** Vide dès que le litige n'est plus ouvert. */
+  options: AdminUgcDisputeOption[]
+  outcome: string | null
+  outcome_label: string | null
+  admin_note: string | null
+  resolved_by_name: string | null
+  resolved_at: string | null
+  withdrawn_at: string | null
+}
+
+export const adminUgcDisputesApi = {
+  /** Litiges ouverts, du plus ancien au plus récent. */
+  async getDisputes(): Promise<AdminUgcDispute[]> {
+    const response = await adminApiClient.get<{ data: AdminUgcDispute[] }>('/admin/ugc/disputes')
+    return response.data.data
+  },
+
+  async getOpenCount(): Promise<number> {
+    const response = await adminApiClient.get<{ data: { open: number } }>('/admin/ugc/disputes/count')
+    return response.data.data.open
+  },
+
+  async resolveDispute(id: string, outcome: string, notes: string): Promise<string> {
+    await getCsrfCookie()
+    const response = await adminApiClient.post<{ data: AdminUgcDispute; message: string }>(
+      `/admin/ugc/disputes/${id}/resolve`,
+      { outcome, notes },
+    )
+    return response.data.message
+  },
+}

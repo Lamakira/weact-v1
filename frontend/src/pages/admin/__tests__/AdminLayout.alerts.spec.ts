@@ -6,6 +6,9 @@ import AdminLayout from '../AdminLayout.vue'
 
 const getStatus = vi.hoisted(() => vi.fn())
 
+vi.mock('@/features/admin/services/adminUgcDisputesApi', () => ({
+  adminUgcDisputesApi: { getOpenCount: () => Promise.resolve(0) },
+}))
 vi.mock('@/features/admin/composables/useAdminAuth', () => ({
   useAdminAuth: () => ({ logout: vi.fn(), isLoading: { value: false } }),
 }))

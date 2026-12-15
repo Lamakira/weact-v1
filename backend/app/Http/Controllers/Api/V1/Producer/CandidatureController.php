@@ -63,6 +63,7 @@ class CandidatureController extends Controller
                 'face.activeSubscription',
                 'conversation',
                 'shipment.receptionPhotos',
+                'ugcDisputes',
                 'deliverables',
                 // Lot C8 : seulement la note de ce Producteur (jamais celle de la Face sur le Producteur).
                 'ratings' => fn ($q) => $q->where('rater_id', $user->id),
