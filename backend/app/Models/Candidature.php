@@ -442,12 +442,7 @@ class Candidature extends Model
     public function scopeConsumingUgcCommission(Builder $query): Builder
     {
         return $query->where(fn (Builder $any) => $any
-            ->whereIn('status', [
-                CandidatureStatus::Accepted->value,
-                CandidatureStatus::Confirmed->value,
-                CandidatureStatus::InProgress->value,
-                CandidatureStatus::Completed->value,
-            ])
+            ->whereIn('status', CandidatureStatus::engaged())
             ->orWhereHas('shipment', fn (Builder $shipment) => $shipment
                 ->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value)));
     }

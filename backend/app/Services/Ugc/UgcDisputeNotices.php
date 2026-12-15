@@ -14,6 +14,7 @@ use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\UgcDispute;
+use App\Models\User;
 use App\Support\Money;
 use App\ValueObjects\UgcDisputeNotice;
 use Carbon\CarbonInterface;
@@ -55,7 +56,7 @@ class UgcDisputeNotices
         return [$event->dispute->type->openedBy() === self::PRODUCER ? self::FACE : self::PRODUCER];
     }
 
-    /** Null si le deal ou sa mission a disparu entre-temps. */
+    /** Null si le deal ou sa mission a disparu entre-temps, ou si le destinataire a supprimé son compte. */
     public function for(UgcDisputeOpened|UgcDisputeWithdrawn|UgcDisputeResolved $event, string $recipient): ?UgcDisputeNotice
     {
         $dispute = $event->dispute;
@@ -65,6 +66,12 @@ class UgcDisputeNotices
             return null;
         }
         if ($deal instanceof Candidature && $deal->mission === null) {
+            return null;
+        }
+
+        $toFace = $recipient === self::FACE;
+        $email = $toFace ? $this->faceEmailFor($deal) : $this->producerEmailFor($deal);
+        if (User::isAnonymizedEmail($email)) {
             return null;
         }
 
@@ -80,11 +87,9 @@ class UgcDisputeNotices
             default => ['', ''],
         };
 
-        $toFace = $recipient === self::FACE;
-
         return new UgcDisputeNotice(
             userId: $toFace ? $this->faceUserIdFor($deal) : $this->producerUserIdFor($deal),
-            email: $toFace ? $this->faceEmailFor($deal) : $this->producerEmailFor($deal),
+            email: $email,
             recipientName: $toFace ? $this->faceNameFor($deal) : $this->producerNameFor($deal),
             subject: $subject,
             text: $text,
@@ -101,21 +106,21 @@ class UgcDisputeNotices
     {
         $product = $this->product($deal);
         if ($dispute->type === UgcDisputeType::ReceptionContested) {
-            $producer = $this->producer($deal);
+            $producer = $this->producerSubjectFor($deal);
 
             return [
                 "{$producer} conteste votre réception",
                 "{$producer} conteste la réception de {$product}. Un administrateur compare les photos et va trancher. "
-                    .'Vos délais continuent : envoyez votre vidéo à temps.',
+                    ."Vos délais continuent\u{00A0}: envoyez votre vidéo à temps.",
             ];
         }
 
-        $face = $this->face($deal);
+        $face = $this->faceSubjectFor($deal);
 
         return [
             "{$face} signale ne pas avoir reçu le produit",
             "{$face} signale ne pas avoir reçu {$product}. Un administrateur va trancher. "
-                .'Gardez votre preuve d\'envoi : il peut vous la demander.',
+                ."Gardez votre preuve d'envoi\u{00A0}: il peut vous la demander.",
         ];
     }
 
@@ -126,7 +131,7 @@ class UgcDisputeNotices
     {
         $product = $this->product($deal);
         if ($dispute->type === UgcDisputeType::ReceptionContested) {
-            $producer = $this->producer($deal);
+            $producer = $this->producerSubjectFor($deal);
 
             return [
                 "{$producer} a retiré sa contestation",
@@ -135,7 +140,7 @@ class UgcDisputeNotices
             ];
         }
 
-        $face = $this->face($deal);
+        $face = $this->faceSubjectFor($deal);
         $contest = $this->eligibility->contest($deal);
         $until = $contest['allowed'] ? $this->dateTime($contest['deadline_at']) : null;
 
@@ -143,8 +148,8 @@ class UgcDisputeNotices
         return [
             "{$face} a confirmé la réception du produit",
             $until === null
-                ? "{$face} a confirmé la réception de {$product} : le litige est fermé."
-                : "{$face} a confirmé la réception. Vérifiez les photos : vous pouvez contester jusqu'au {$until}. "
+                ? "{$face} a confirmé la réception de {$product}\u{00A0}: le litige est fermé."
+                : "{$face} a confirmé la réception. Vérifiez les photos\u{00A0}: vous pouvez contester jusqu'au {$until}. "
                     ."Le litige sur {$product} est fermé.",
         ];
     }
@@ -162,7 +167,7 @@ class UgcDisputeNotices
             : 'Un administrateur a donné raison '.$this->toOther($deal, $toFace);
         $verdict = "{$subject} sur {$product}.";
 
-        if ($deal->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute) {
+        if ($deal->shipment?->isClosedByDispute()) {
             $closed = $deal instanceof Booking ? 'Le booking est clos.' : 'Le deal est clos.';
 
             return [$subject, implode(' ', array_filter([
@@ -174,7 +179,7 @@ class UgcDisputeNotices
         }
 
         if ($this->eligibility->dealEnded($deal)) {
-            return [$subject, "{$verdict} Le deal était déjà terminé : rien ne change."];
+            return [$subject, "{$verdict} Le deal était déjà terminé\u{00A0}: rien ne change."];
         }
 
         if ($deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended) {
@@ -211,7 +216,7 @@ class UgcDisputeNotices
 
         return [
             $subject,
-            "{$subject} et a {$recorded}".($deadline === null ? '' : " {$this->face($deal)} a jusqu'au {$deadline} pour envoyer sa vidéo Unboxing."),
+            "{$subject} et a {$recorded}".($deadline === null ? '' : " {$this->faceSubjectFor($deal)} a jusqu'au {$deadline} pour envoyer sa vidéo Unboxing."),
         ];
     }
 
@@ -268,11 +273,6 @@ class UgcDisputeNotices
         return $name === '' ? 'votre produit' : "« {$name} »";
     }
 
-    private function producer(Booking|Candidature $deal): string
-    {
-        return $this->producerNameFor($deal) ?: 'Le Producteur';
-    }
-
     /** « à Aïcha Dossou » ; sans nom connu, « au Producteur » ou « à la Face ». */
     private function toOther(Booking|Candidature $deal, bool $toFace): string
     {
@@ -283,11 +283,6 @@ class UgcDisputeNotices
             $toFace => 'au Producteur',
             default => 'à la Face',
         };
-    }
-
-    private function face(Booking|Candidature $deal): string
-    {
-        return $this->faceNameFor($deal) ?: 'La Face';
     }
 
     private function pathFor(Booking|Candidature $deal, bool $toFace): string

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import RStatusDot from '@/components/regie/RStatusDot.vue'
 import { candidatureStatusDot } from '@/components/regie/statusTone'
-import { CLOSED_BY_DISPUTE_LABEL } from '@/components/ugc/ugcDisputeText'
+import { CLOSED_BY_DISPUTE_LABEL } from '@/components/ugc/ugc'
 import ParticipantAvatar from './ParticipantAvatar.vue'
 import type { ConversationListItem } from '../types'
 import { formatListTime } from '../utils/messageFormat'

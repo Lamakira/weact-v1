@@ -102,7 +102,7 @@ export interface AdminUgcDisputeHistoryRow {
   status_label: string
   decision_label: string
   admin_note: string | null
-  /** Rendu par la décision, 0 compris ; null pour un retrait. */
+  /** Rendu par la décision ; 0 si elle ne rend rien, et pour un retrait. */
   refunded_amount: number
   closed_at: string | null
   /** Qui a tranché ou retiré ; `name` est null si le compte ou le deal a disparu. */

@@ -1,12 +1,11 @@
-import { activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
+import { CLOSED_BY_DISPUTE_LABEL, activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
 import {
   currentDispute,
   isNotReceivedReported,
   isReceptionContested,
   isReceptionRecordedByAdmin,
 } from '@/components/ugc/ugcDispute'
-import { formatDisputeDay } from '@/components/ugc/ugcDisputeText'
-import { formatBusinessDateTime } from '@/lib/dates'
+import { formatBusinessDateTime, formatBusinessDay, formatBusinessShortDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { BookingStatus, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
@@ -207,13 +206,8 @@ function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
     case 'suspended':
       return 'Deal suspendu'
     default:
-      return producer ? `Produit en route vers ${other}` : 'Booking accepté : produit expédié'
+      return producer ? `Produit en route vers ${other}` : 'Booking accepté\u00A0: produit expédié'
   }
-}
-
-/** « 21 décembre à 10:20 » : l'année alourdirait la barre du téléphone. */
-function shortDeadline(iso: string): string {
-  return formatBusinessDateTime(iso, 'long').replace(/ \d{4} /, ' ')
 }
 
 const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
@@ -233,7 +227,7 @@ function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | nul
   if (role === 'face') {
     if (hasOpenContest(booking)) {
       return upload
-        ? { headline: 'Envoyez votre vidéo', text: '', who: `Avant le ${shortDeadline(upload.deadlineAt)}`, deadlineAt: null }
+        ? { headline: 'Envoyez votre vidéo', text: '', who: `Avant le ${formatBusinessShortDateTime(upload.deadlineAt)}`, deadlineAt: null }
         : { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
     }
     if (upload) {
@@ -316,7 +310,7 @@ function titleFor(booking: Booking, role: BookingRole): string {
     case BookingStatus.ACCEPTED:
       if (ugc) {
         if (booking.shipment) return ugcDeliveryTitle(booking, role)
-        return producer ? `${cap(other)} a accepté : expédiez le produit` : "Booking accepté : en attente de l'expédition"
+        return producer ? `${cap(other)} a accepté\u00A0: expédiez le produit` : "Booking accepté\u00A0: en attente de l'expédition"
       }
       if (producer) {
         const until = booking.payment_deadline
@@ -462,7 +456,7 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
           ? {
               headline: 'Confirmez la réception du produit',
               shortHeadline: 'Confirmez la réception',
-              text: `Le colis est parti le ${formatDisputeDay(booking.shipment.shipped_at)}.${
+              text: `Le colis est parti le ${formatBusinessDay(booking.shipment.shipped_at)}.${
                 booking.ugc_dispute?.report?.allowed ? " S'il n'est pas arrivé, signalez-le." : ''
               }`,
               who: "C'est à vous d'agir",
@@ -606,9 +600,6 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
       return none('Booking', '', '')
   }
 }
-
-/** Libellé unique d'un deal tranché par un administrateur, identique pour les deux parties. */
-const CLOSED_BY_DISPUTE_LABEL = 'Clos par litige'
 
 export function buildBookingView(booking: Booking, role: BookingRole): BookingView {
   // Le statut du booking dit « annulé par… » : aucune des deux parties n'a annulé.

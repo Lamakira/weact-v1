@@ -95,7 +95,7 @@ class UgcNotReceivedMessagesTest extends TestCase
             ['allowed' => true, 'deadline_at' => '2026-12-17T09:20:00+00:00', 'blocked_reason' => null],
             $this->producerBlock($deal)['contest'],
         );
-        $check = 'Vérifiez les photos : vous pouvez contester jusqu\'au 17 décembre 2026 à 10:20.';
+        $check = "Vérifiez les photos\u{00A0}: vous pouvez contester jusqu'au 17 décembre 2026 à 10:20.";
         foreach ($this->producerReads($deal, 'ugc_dispute_withdrawn') as $surface => $text) {
             $this->assertStringContainsString('Aïcha Dossou a confirmé la réception', $text, $surface);
             $this->assertStringContainsString($check, $text, $surface);
@@ -109,8 +109,7 @@ class UgcNotReceivedMessagesTest extends TestCase
     /** Un compte sans nom ne doit pas donner « raison à Le Producteur ». */
     public function test_a_party_without_a_name_is_called_by_its_role(): void
     {
-        $this->producer->update(['agency_name' => '', 'first_name' => '', 'last_name' => '']);
-        $this->face->update(['prenom' => '', 'nom' => '', 'username' => '']);
+        $this->eraseDisputePartyNames();
         $this->assertSame('', $this->producer->fresh()->display_name);
 
         $lost = $this->makeShippedDeal('product_booking');

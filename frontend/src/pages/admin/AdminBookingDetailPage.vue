@@ -2,7 +2,7 @@
 import { onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, AlertCircle, Loader2, Mail } from 'lucide-vue-next'
-import { StatusPill } from '@/components/ugc'
+import { CLOSED_BY_DISPUTE_LABEL, StatusPill } from '@/components/ugc'
 import { useAdminBookings } from '@/features/admin/composables/useAdminBookings'
 import { getBookingStatusClass, formatBookingAmount } from '@/features/admin/utils/bookingDisplay'
 
@@ -69,7 +69,7 @@ function formatDateTime(dateString: string | null): string {
           </p>
         </div>
         <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          <StatusPill v-if="booking.closed_by_dispute" kind="closed">Clos par litige</StatusPill>
+          <StatusPill v-if="booking.closed_by_dispute" kind="closed">{{ CLOSED_BY_DISPUTE_LABEL }}</StatusPill>
           <span
             class="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium"
             :class="getBookingStatusClass(booking.status)"

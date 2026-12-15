@@ -21,9 +21,10 @@ use App\Support\ImageVariantGenerator;
  * Ces 3 tables enfants sont polymorphes SANS FK : une cascade DB ne les touche
  * jamais et ne réveille aucun event Eloquent. Le nettoyage est donc appelé
  * explicitement aux 3 sites de hard-delete, DANS leur transaction et AVANT la
- * cascade, pour supprimer les fichiers (disque public/privé, résolu par-row) ET
- * les rows tant que l'owner existe encore — sinon rows et fichiers restent
- * orphelins (ce que la commande ugc:purge-orphan-media rattrape a posteriori).
+ * cascade, pour supprimer les rows tant que l'owner existe encore, puis les
+ * fichiers (disque public/privé, résolu par-row) une fois la transaction validée
+ * — sinon rows et fichiers restent orphelins (ce que la commande
+ * ugc:purge-orphan-media rattrape a posteriori).
  *
  * Idempotent et défensif (calque ProductPhotoService::detachAll /
  * ImageVariantGenerator::deleteFiles) : un fichier déjà absent est ignoré, une
@@ -36,29 +37,42 @@ class UgcMediaCleanupService
         private readonly UgcDeliverableService $deliverableService,
     ) {}
 
+    private bool $deferringFiles = false;
+
+    /** @var list<\Closure> */
+    private array $deferredFileDeletions = [];
+
     /**
-     * Nettoie les médias d'une mission supprimée : ses product_photos (disque
-     * public) ET, pour chaque candidature, son shipment (+ photos de réception)
-     * et ses deliverables. Appelé par MissionService::deleteMission.
-     */
-    /**
-     * Comme purgeForMission, mais ne supprime que les ROWS : les fichiers sont différés et rendus
-     * dans une closure à appeler APRÈS le commit de la transaction englobante (un rollback ne
-     * perd alors aucun fichier).
+     * Les variantes « DeferringFiles » ne suppriment que les ROWS : les fichiers sont différés et
+     * rendus dans une closure à appeler APRÈS le commit de la transaction englobante (un rollback
+     * ne perd alors aucun fichier).
      */
     public function purgeForMissionDeferringFiles(Mission $mission): \Closure
     {
-        $this->deferredFileDeletions = [];
+        return $this->deferringFiles(fn () => $this->purgeForMission($mission));
+    }
+
+    public function purgeForFaceUserDeferringFiles(?User $user): \Closure
+    {
+        return $this->deferringFiles(fn () => $this->purgeForFaceUser($user));
+    }
+
+    public function purgeForProducerUserDeferringFiles(?User $user): \Closure
+    {
+        return $this->deferringFiles(fn () => $this->purgeForProducerUser($user));
+    }
+
+    private function deferringFiles(\Closure $purge): \Closure
+    {
         $this->deferringFiles = true;
 
         try {
-            $this->purgeForMission($mission);
+            $purge();
+            $jobs = $this->deferredFileDeletions;
         } finally {
             $this->deferringFiles = false;
+            $this->deferredFileDeletions = [];
         }
-
-        $jobs = $this->deferredFileDeletions;
-        $this->deferredFileDeletions = [];
 
         return function () use ($jobs): void {
             foreach ($jobs as $job) {
@@ -73,11 +87,6 @@ class UgcMediaCleanupService
         };
     }
 
-    private bool $deferringFiles = false;
-
-    /** @var list<\Closure> */
-    private array $deferredFileDeletions = [];
-
     private function removeFiles(\Closure $deletion): void
     {
         if ($this->deferringFiles) {
@@ -89,6 +98,11 @@ class UgcMediaCleanupService
         $deletion();
     }
 
+    /**
+     * Nettoie les médias d'une mission supprimée : ses product_photos (disque
+     * public) ET, pour chaque candidature, son shipment (+ photos de réception)
+     * et ses deliverables.
+     */
     public function purgeForMission(Mission $mission): void
     {
         $this->purgeOwner($mission);

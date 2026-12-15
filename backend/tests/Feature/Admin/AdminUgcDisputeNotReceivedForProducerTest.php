@@ -144,7 +144,7 @@ class AdminUgcDisputeNotReceivedForProducerTest extends TestCase
             ->postJson("/api/v1/producer/{$segment}/{$deal->uuid}/disputes", ['reason' => 'other', 'message' => 'Bocal cassé.'])
             ->assertUnprocessable()
             ->assertJsonPath('error.blocked_reason', 'recorded_by_admin')
-            ->assertJsonPath('error.message', 'Un administrateur a enregistré cette réception : elle ne peut pas être contestée.');
+            ->assertJsonPath('error.message', "Un administrateur a enregistré cette réception\u{00A0}: elle ne peut pas être contestée.");
 
         $this->assertDatabaseCount('ugc_disputes', 1);
     }
@@ -355,9 +355,12 @@ class AdminUgcDisputeNotReceivedForProducerTest extends TestCase
 
     public function test_a_party_without_a_name_is_called_by_its_role(): void
     {
-        $this->producer->update(['agency_name' => '', 'first_name' => '', 'last_name' => '']);
-        $this->face->update(['prenom' => '', 'nom' => '', 'username' => '']);
+        $this->eraseDisputePartyNames();
         $this->report($this->makeShippedDeal('paid_booking'));
+
+        $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')
+            ->assertJsonPath('data.0.face.display_name', 'Face')
+            ->assertJsonPath('data.0.producer.display_name', 'Producteur');
 
         $recorded = $this->readable($this->option('favor_producer'));
         $this->assertSame('Donner raison au Producteur ?', $recorded['confirm']['title']);

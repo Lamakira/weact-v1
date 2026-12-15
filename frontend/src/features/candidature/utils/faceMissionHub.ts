@@ -3,15 +3,14 @@
  * l'étape courante, le statut honnête, l'action principale unique et le bloc « Et ensuite ? ».
  * Fonction pure (aucun accès réseau/DOM) : testée en isolation.
  */
-import { activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
+import { CLOSED_BY_DISPUTE_LABEL, activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
 import {
   currentDispute,
   isNotReceivedReported,
   isReceptionContested,
-  isReceptionRecordedByAdmin,
 } from '@/components/ugc/ugcDispute'
-import { disputeReception, formatDisputeDay } from '@/components/ugc/ugcDisputeText'
-import { formatBusinessDateTime } from '@/lib/dates'
+import { recordedUploadDeadline } from '@/components/ugc/ugcDisputeText'
+import { formatBusinessDay, formatBusinessShortDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
 import { isFaceDateChange } from '@/features/dateChange/types'
@@ -84,18 +83,6 @@ export function formatRemaining(deadlineIso: string, now: Date): string {
   return `Reste ${minutes} min`
 }
 
-/** « Avant le 21 décembre à 10:20 » : sans l'année, la barre du téléphone est étroite. */
-function beforeDeadline(iso: string): string {
-  return `Avant le ${formatBusinessDateTime(iso, 'long').replace(/ \d{4} /, ' ')}`
-}
-
-/** Réception enregistrée par décision : date limite de l'Unboxing, tant qu'il n'est pas envoyé. */
-export function recordedUploadDeadline(candidature: MissionCandidature): string | null {
-  return isReceptionRecordedByAdmin(candidature.ugc_dispute)
-    ? (disputeReception(candidature.shipment)?.unboxingDeadlineAt ?? null)
-    : null
-}
-
 export function deriveFaceHubState(
   mission: Mission,
   candidature: MissionCandidature,
@@ -113,7 +100,8 @@ export function deriveFaceHubState(
     key: 'chat',
     label: 'Ouvrir le chat',
     sub: producerName ? `Producteur : ${producerName}` : '',
-    kind: 'primary',
+    // Colis en route : « Produit reçu » est le seul bouton plein de la page.
+    kind: candidature.shipment?.tunnel_status === 'shipped' ? 'ghost' : 'primary',
   }
   const browseAction: HubAction = { key: 'browse', label: 'Voir d’autres missions', sub: '', kind: 'ghost' }
   const cancelAction: HubAction = { key: 'cancel', label: 'Retirer ma candidature', sub: '', kind: 'ghost' }
@@ -123,7 +111,7 @@ export function deriveFaceHubState(
   if (isClosedByDispute(candidature.shipment)) {
     return {
       steps, currentStep: 3, stopped: true, chatOpen,
-      pill: { tone: 'mute', label: 'Clos par litige' },
+      pill: { tone: 'mute', label: CLOSED_BY_DISPUTE_LABEL },
       action: browseAction,
       next: closed(
         'Candidature close par litige',
@@ -280,7 +268,7 @@ export function deriveFaceHubState(
             ? {
                 headline: 'Envoyez votre vidéo',
                 text: 'Choisissez-la dans la carte du litige. Vos délais ne changent pas.',
-                who: beforeDeadline(upload.deadlineAt),
+                who: `Avant le ${formatBusinessShortDateTime(upload.deadlineAt)}`,
                 deadline: null,
               }
             : {
@@ -298,8 +286,8 @@ export function deriveFaceHubState(
           action: { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' },
           next: {
             headline: 'Envoyez votre vidéo Unboxing',
-            text: 'Un administrateur a enregistré la réception du produit : votre délai a commencé.',
-            who: beforeDeadline(recordedDeadline),
+            text: 'Un administrateur a enregistré la réception du produit\u00A0: votre délai a commencé.',
+            who: `Avant le ${formatBusinessShortDateTime(recordedDeadline)}`,
             deadline: null,
           },
         }
@@ -311,7 +299,7 @@ export function deriveFaceHubState(
           action: chatOpen ? chatAction : browseAction,
           next: {
             headline: 'Confirmez la réception du produit',
-            text: `Le colis est parti le ${formatDisputeDay(candidature.shipment.shipped_at)}.${canReport ? " S'il n'est pas arrivé, signalez-le." : ''}`,
+            text: `Le colis est parti le ${formatBusinessDay(candidature.shipment.shipped_at)}.${canReport ? " S'il n'est pas arrivé, signalez-le." : ''}`,
             who: 'C’est à vous d’agir',
             deadline: null,
           },

@@ -126,14 +126,14 @@ class AdminUgcDisputeController extends Controller
     }
 
     /**
-     * Le deal supprimé emporte son litige : plus rien à trancher.
+     * Le litige survit à la suppression de son deal, mais il n'y a alors plus rien à trancher.
      *
      * @return Builder<UgcDispute>
      */
     private function openDisputes(): Builder
     {
         return UgcDispute::query()
-            ->where('status', UgcDisputeStatus::Open)
+            ->open()
             ->whereHasMorph('owner', [Booking::class, Candidature::class]);
     }
 
@@ -186,7 +186,7 @@ class AdminUgcDisputeController extends Controller
     {
         if ($dispute->status === UgcDisputeStatus::Withdrawn) {
             return $dispute->type === UgcDisputeType::ProductNotReceived
-                ? 'La Face a confirmé la réception du produit : ce litige est fermé. Votre décision n\'a pas été enregistrée.'
+                ? "La Face a confirmé la réception du produit\u{00A0}: ce litige est fermé. Votre décision n'a pas été enregistrée."
                 : 'Ce litige a été retiré. Votre décision n\'a pas été enregistrée.';
         }
 

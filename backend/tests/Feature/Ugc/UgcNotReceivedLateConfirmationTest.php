@@ -217,7 +217,7 @@ class UgcNotReceivedLateConfirmationTest extends TestCase
             $this->resolve($dispute, $expected, $outcome)
                 ->assertConflict()
                 ->assertJsonPath('error.code', 'CONFLICT')
-                ->assertJsonPath('error.message', 'La Face a confirmé la réception du produit : ce litige est fermé. Votre décision n\'a pas été enregistrée.')
+                ->assertJsonPath('error.message', "La Face a confirmé la réception du produit\u{00A0}: ce litige est fermé. Votre décision n'a pas été enregistrée.")
                 ->assertJsonPath('error.dispute.status', 'withdrawn');
         }
 
@@ -231,7 +231,7 @@ class UgcNotReceivedLateConfirmationTest extends TestCase
     public static function decisionsBeforeTheConfirmation(): array
     {
         $recorded = 'Un administrateur a déjà enregistré la réception de ce produit. Vos photos n\'ont pas été ajoutées.';
-        $closed = 'Ce deal est clos par un litige : la réception ne peut plus être confirmée.';
+        $closed = "Ce deal est clos par un litige\u{00A0}: la réception ne peut plus être confirmée.";
 
         return [
             'booking, raison au Producteur' => ['paid_booking', 'favor_producer', 'ALREADY_RECEIVED', $recorded],

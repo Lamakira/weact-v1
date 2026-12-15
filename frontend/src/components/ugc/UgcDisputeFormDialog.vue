@@ -66,9 +66,9 @@ onBeforeUnmount(() => {
 })
 useDismissOnDeactivate(() => props.isOpen, () => emit('close'))
 
-/** Même comptage que le serveur : en caractères, pas en unités UTF-16. */
 /** En tête de phrase : « la Face », repli sans prénom, prend sa majuscule. */
 const faceSubject = computed(() => (props.faceName ?? '').replace(/^./u, (letter) => letter.toUpperCase()))
+/** Même comptage que le serveur : en caractères, pas en unités UTF-16. */
 const length = computed(() => [...message.value.trim()].length)
 
 function messageError(): string | null {
@@ -134,7 +134,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 <template>
   <Teleport to="body">
-    <div v-if="isOpen" class="fixed inset-0 z-[60] bg-black/50 sm:flex sm:items-center sm:justify-center sm:p-4">
+    <div v-if="isOpen" class="fixed inset-0 z-[200] bg-black/50 sm:flex sm:items-center sm:justify-center sm:p-4">
       <div
         ref="dialogRef"
         role="dialog"
@@ -155,6 +155,7 @@ function onKeydown(event: KeyboardEvent): void {
             aria-label="Fermer"
             :disabled="isSubmitting"
             @click="requestClose"
+            data-testid="ugc-dispute-form-close"
           >
             <X class="h-4 w-4 max-sm:h-5 max-sm:w-5" aria-hidden="true" />
           </button>
@@ -206,6 +207,7 @@ function onKeydown(event: KeyboardEvent): void {
                   :value="option.value"
                   class="h-[18px] w-[18px] flex-none accent-weact-600 focus:outline-none"
                   :disabled="isSubmitting"
+                  :data-testid="`ugc-dispute-form-reason-${option.value}`"
                 />
                 <span class="min-w-0">{{ option.label }}</span>
               </label>
@@ -242,6 +244,7 @@ function onKeydown(event: KeyboardEvent): void {
               :aria-invalid="errors.message ? 'true' : undefined"
               :aria-describedby="errors.message ? `${uid}-message-error ${uid}-hint` : `${uid}-hint`"
               :readonly="isSubmitting"
+              data-testid="ugc-dispute-form-message"
             />
             <p v-if="errors.message" :id="`${uid}-message-error`" class="mt-1.5 flex items-start gap-1.5 text-[13px] leading-[18px] text-red-700">
               <CircleAlert class="mt-0.5 h-3.5 w-3.5 flex-none" aria-hidden="true" />
@@ -303,6 +306,7 @@ function onKeydown(event: KeyboardEvent): void {
               class="min-h-10 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:text-gray-400 max-sm:min-h-11"
               :disabled="isSubmitting"
               @click="requestClose"
+              data-testid="ugc-dispute-form-cancel"
             >
               Annuler
             </button>

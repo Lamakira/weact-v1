@@ -110,6 +110,7 @@ const context = (disputes: Json[], current: Json = right(false, 'already_used'))
   contest: null,
   report: current,
   disputes,
+  is_suspended: false,
 })
 
 const candidature = (ugcDispute: Json, overrides: Json = {}): Json => ({
@@ -213,6 +214,21 @@ beforeEach(() => {
 afterEach(() => wrapper?.unmount())
 
 describe('colis en route', () => {
+  // jsdom ne rend pas les styles : le bouton plein se reconnaît à sa classe de fond.
+  it.each([
+    ['sans litige', context([], right(true))],
+    ['produit non reçu signalé', context([report()])],
+  ])('colis en route, %s : « Produit reçu » est plein, « Ouvrir le chat » en contour', async (_, ugcDispute) => {
+    await openPage(candidature(ugcDispute))
+
+    for (const id of ['hub-action-desktop', 'hub-action-mobile']) {
+      const chat = wrapper.get(`[data-testid="${id}"]`)
+      expect(chat.text()).toContain('Ouvrir le chat')
+      expect(chat.classes()).not.toContain('bg-primary')
+    }
+    expect(buttons('Produit reçu')[0]!.classes()).toContain('bg-weact-600')
+  })
+
   it('droit ouvert : « Produit reçu » puis le signalement, avant le brief', async () => {
     await openPage(candidature(context([], right(true))))
 
@@ -347,6 +363,14 @@ describe('décision', () => {
     expect(text).toContain(NOTE)
     expect(text).not.toContain('F CFA')
     expect(wrapper.text()).not.toContain('Annulée')
+  })
+
+  it('raison à la Face, compte suspendu par un autre deal : rien n’est affirmé sur la suspension', async () => {
+    await openPage(closedCandidature({ ...context([resolved('favor_face')]), is_suspended: true }))
+
+    const text = read(card().text())
+    expect(text).toContain("Le deal est clos. Vous n'avez pas de vidéo à envoyer.")
+    expect(text).not.toContain('suspendu')
   })
 
   it('raison au Producteur : la date limite et le choix de la vidéo, en tête', async () => {

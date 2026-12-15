@@ -104,7 +104,7 @@ const cannotReport = (reason: string, availableAt: string | null = AVAILABLE_AT)
 /** Bloc `ugc_dispute` : la clé `report` n'est envoyée qu'à la Face, `contest` n'est rempli que pour le Producteur. */
 function context(disputes: Json[], right: Json | null = null): Json {
   return viewer.type === 'Face'
-    ? { contest: null, report: right ?? cannotReport('already_used'), disputes }
+    ? { contest: null, report: right ?? cannotReport('already_used'), disputes, is_suspended: false }
     : { contest: right ?? { allowed: false, deadline_at: null, blocked_reason: 'not_received_yet' }, disputes }
 }
 
@@ -281,6 +281,22 @@ describe('Face : quand signaler', () => {
   })
 })
 
+// jsdom ne rend pas les styles : le bouton plein se reconnaît à sa classe de fond.
+describe('Face : une seule action principale', () => {
+  it.each([
+    ['sans litige', context([], canReport)],
+    ['produit non reçu signalé', context([report()])],
+  ])('colis en route, %s : « Produit reçu » est plein, « Ouvrir le chat » en contour', async (_, ugcDispute) => {
+    await mountPage(booking(ugcDispute))
+
+    const chats = buttonsNamed('Ouvrir le chat')
+    // En haut de la page, et dans la barre du téléphone.
+    expect(chats).toHaveLength(2)
+    for (const chat of chats) expect(chat.className).not.toMatch(/(^| )bg-weact/)
+    expect(buttonsNamed('Produit reçu')[0]!.className).toMatch(/(^| )bg-weact/)
+  })
+})
+
 describe('Face : signaler un produit non reçu', () => {
   it('rappelle l’envoi et les conséquences, puis envoie le message et affiche le litige', async () => {
     await mountPage(booking(context([], canReport)))
@@ -447,6 +463,14 @@ describe('Face : décision', () => {
     expect(text).not.toContain('portefeuille')
     expect(buttonsNamed('Produit reçu')).toHaveLength(0)
     expect(pageText()).not.toMatch(/annulée? /i)
+  })
+
+  it('raison à la Face, compte suspendu par un autre deal : rien n’est affirmé sur la suspension', async () => {
+    await mountPage(closedBooking({ ...context([resolved('favor_face')]), is_suspended: true }))
+
+    const text = read(card().text())
+    expect(text).toContain("Le booking est clos. Vous n'avez pas de vidéo à envoyer.")
+    expect(text).not.toContain('suspendu')
   })
 
   it('raison au Producteur : la date limite et le choix de la vidéo', async () => {

@@ -43,8 +43,8 @@ final class SendAdminUgcDisputeOpenedEmail
     {
         $dispute = $event->dispute;
         $deal = $dispute->owner;
-        $face = $this->faceNameFor($deal);
-        $producer = $this->producerNameFor($deal);
+        $face = $this->faceSubjectFor($deal);
+        $producer = $this->producerSubjectFor($deal);
 
         return new AdminUgcDisputeOpenedMail(
             typeLabel: $dispute->type->label(),

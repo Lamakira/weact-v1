@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { CLOSED_BY_DISPUTE_LABEL } from '@/components/ugc/ugc'
 import { BookingStatusLabel, type BookingStatusType } from '../types'
 
 const props = defineProps<{
@@ -32,7 +33,7 @@ const userFacingLabels: Partial<Record<BookingStatusType, string>> = {
   paid: 'Paiement sécurisé',
 }
 
-const displayLabel = computed(() => props.closedByDispute ? 'Clos par litige' : props.label ?? userFacingLabels[props.status] ?? BookingStatusLabel[props.status] ?? props.status)
+const displayLabel = computed(() => props.closedByDispute ? CLOSED_BY_DISPUTE_LABEL : props.label ?? userFacingLabels[props.status] ?? BookingStatusLabel[props.status] ?? props.status)
 const NEUTRAL_CLASSES = 'bg-gray-100 text-gray-800'
 const colorClass = computed(() =>
   props.closedByDispute ? NEUTRAL_CLASSES : statusColorClasses[props.status] || NEUTRAL_CLASSES,

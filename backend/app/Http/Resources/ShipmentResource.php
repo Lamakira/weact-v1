@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
-use App\Enums\UgcTunnelStatus;
 use App\Services\Ugc\UgcDeadlineService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -24,7 +23,7 @@ class ShipmentResource extends JsonResource
 
         // Deal clos par litige : plus rien n'est attendu, donc aucune échéance. La règle vit ici et non
         // dans UgcDeadlineService, qui sert aussi à dater l'échéance manquée d'une suspension passée.
-        $isClosed = $shipment->tunnel_status === UgcTunnelStatus::ClosedByDispute;
+        $isClosed = $shipment->isClosedByDispute();
 
         return [
             'id' => $this->uuid,

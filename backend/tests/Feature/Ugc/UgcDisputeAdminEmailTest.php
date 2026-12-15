@@ -62,7 +62,7 @@ class UgcDisputeAdminEmailTest extends TestCase
             Mail::assertQueued(AdminUgcDisputeOpenedMail::class, fn (AdminUgcDisputeOpenedMail $mail): bool => $mail->hasTo($address));
         }
         Mail::assertQueued(AdminUgcDisputeOpenedMail::class, function (AdminUgcDisputeOpenedMail $mail) use ($formula, $id): bool {
-            $mail->assertHasSubject('Litige UGC à trancher : Réception contestée');
+            $mail->assertHasSubject("Litige UGC à trancher\u{00A0}: Réception contestée");
             $mail->assertSeeInHtml('Aïcha Dossou');
             $mail->assertSeeInHtml('Nala Cosmétiques');
             $mail->assertSeeInHtml($formula);
@@ -84,13 +84,30 @@ class UgcDisputeAdminEmailTest extends TestCase
 
         Mail::assertQueued(AdminUgcDisputeOpenedMail::class, 2);
         Mail::assertQueued(AdminUgcDisputeOpenedMail::class, function (AdminUgcDisputeOpenedMail $mail) use ($formula): bool {
-            $mail->assertHasSubject('Litige UGC à trancher : Produit non reçu');
+            $mail->assertHasSubject("Litige UGC à trancher\u{00A0}: Produit non reçu");
             $mail->assertSeeInHtml($formula);
             $mail->assertDontSeeInHtml('plastique rose');
             $this->assertSame('Aïcha Dossou', $mail->openedByName);
 
             return true;
         });
+    }
+
+    #[DataProvider('ugcDealForms')]
+    public function test_a_party_without_a_name_is_called_by_its_role(string $form): void
+    {
+        Mail::fake();
+        $this->eraseDisputePartyNames();
+
+        $this->contest($this->makeReceivedDeal($form))->assertCreated();
+        $this->reportNotReceived($this->makeShippedDeal($form), 'Le colis est introuvable.')->assertCreated();
+
+        foreach (['Réception contestée' => 'Le Producteur', 'Produit non reçu' => 'La Face'] as $type => $openedBy) {
+            Mail::assertQueued(AdminUgcDisputeOpenedMail::class, fn (AdminUgcDisputeOpenedMail $mail): bool => $mail->typeLabel === $type
+                && $mail->openedByName === $openedBy
+                && $mail->producerName === 'Le Producteur'
+                && $mail->faceName === 'La Face');
+        }
     }
 
     public function test_without_alert_address_nothing_is_sent_and_the_dispute_is_opened(): void

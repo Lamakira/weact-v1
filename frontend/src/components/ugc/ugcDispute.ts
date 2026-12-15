@@ -1,4 +1,5 @@
 import apiClient, { getCsrfCookie } from '@/services/apiClient'
+import type { Deliverable, Shipment } from './ugc'
 
 /**
  * Litige UGC vu par les deux parties d'un deal : bloc `ugc_dispute` du booking et de la
@@ -73,6 +74,15 @@ export interface UgcDisputeContext {
   report?: UgcDisputeReport | null
   /** Du plus récent au plus ancien. */
   disputes: UgcDispute[]
+  /** Compte de la Face suspendu, par ce deal ou un autre ; absent pour le Producteur. */
+  is_suspended?: boolean
+}
+
+/** Ce qu'un booking et une candidature ont en commun face à un litige. */
+export interface UgcDisputedDeal {
+  shipment?: Shipment | null
+  deliverables?: Deliverable[]
+  ugc_dispute?: UgcDisputeContext | null
 }
 
 /** Motifs d'une contestation, dans l'ordre du formulaire (miroir d'UgcDisputeReason). */
@@ -122,8 +132,10 @@ export function isReceptionContested(dispute: UgcDispute | null): boolean {
   return dispute?.type === 'reception_contested' && dispute.status === 'open'
 }
 
-/** Ancre du litige d'une candidature : une page mission en porte plusieurs (miroir d'UgcDisputeNotices). */
-const CANDIDATURE_ANCHOR_PREFIX = 'litige-ugc-'
+/** Ancre du litige sur la page d'un booking, cible des notifications (miroir d'UgcDisputeNotices). */
+export const DISPUTE_ANCHOR = 'litige-ugc'
+/** Ancre du litige d'une candidature : une page mission en porte plusieurs. */
+const CANDIDATURE_ANCHOR_PREFIX = `${DISPUTE_ANCHOR}-`
 
 export function candidatureDisputeAnchor(candidatureId: string): string {
   return `${CANDIDATURE_ANCHOR_PREFIX}${candidatureId}`

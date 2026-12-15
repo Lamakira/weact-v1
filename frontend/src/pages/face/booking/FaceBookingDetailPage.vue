@@ -66,19 +66,13 @@ import {
   UgcReceptionContestCard,
   UgcDisputeCard,
   UgcDisputeFormDialog,
-  activeUpload,
-  currentDispute,
-  isReceptionContested,
+  DISPUTE_ANCHOR,
   contestBlockedText,
-  disputeDealState,
-  type DisputeReader,
   type UgcContestPayload,
   type UgcReportPayload,
   UgcLateReceipt,
-  disputeReception,
   otherParty,
-  isNotReceivedReported,
-  isReceptionRecordedByAdmin,
+  receiptConfirmationText,
   ProductPhotoGallery,
   ProductPhotosUpload,
   ugcTunnelStep,
@@ -99,6 +93,7 @@ import { usePaymentReturn } from '@/composables/usePaymentReturn'
 import PaymentReturnBanner from '@/components/payment/PaymentReturnBanner.vue'
 import { useUgcShipment } from '@/composables/useUgcShipment'
 import { useUgcDeliverable } from '@/composables/useUgcDeliverable'
+import { useDealDispute } from '@/composables/useDealDispute'
 import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
 import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDeadline'
 import {
@@ -204,11 +199,7 @@ const showFaceTrackingCard = computed(
 )
 // Deal clos par litige : les étapes ne mènent plus nulle part, la carte de suivi suffit.
 const isDealClosedByDispute = computed(() => isClosedByDispute(booking.value?.shipment))
-const receiptModalMessage = computed(
-  () =>
-    `Joignez 1 à 2 photos du produit reçu, puis confirmez${isNotReceivedReported(ugcDispute.value) ? ' : le litige se fermera' : ''}. `
-    + `Vous aurez ensuite ${UGC_UNBOXING_DAYS} jours pour envoyer la vidéo Unboxing. Cette action est définitive.`,
-)
+const receiptModalMessage = computed(() => receiptConfirmationText(ugcDispute.value))
 
 function openReceiptModal(): void {
   receiptPhotos.value = []
@@ -306,25 +297,23 @@ const nextCountdown = computed<string | null>(() =>
 )
 
 // Litige UGC (#272) : tout vient du bloc `ugc_dispute` ; la page ne déduit aucun droit.
-const ugcDispute = computed(() => currentDispute(booking.value?.ugc_dispute))
+const {
+  dispute: ugcDispute,
+  isRecordedUploadDue,
+  isDisputeLeading,
+  isReportOpen,
+  isUploadInDisputeCard,
+  disputeReader,
+} = useDealDispute(() => ({
+  role: role.value,
+  deal: booking.value ?? {},
+  isActive: booking.value?.status === BookingStatus.ACCEPTED,
+  dealNoun: 'booking',
+  otherName: booking.value ? otherKnownName(booking.value, role.value) : null,
+  expectedAmount: booking.value?.montant_face_recoit ?? null,
+}))
 const receptionContest = computed(() => booking.value?.ugc_dispute?.contest ?? null)
 const canContestReception = computed(() => receptionContest.value?.allowed === true)
-/** Réception enregistrée par décision, Unboxing pas encore envoyé : la Face apprend ici son délai. */
-const isRecordedUploadDue = computed(
-  () =>
-    isFace.value
-    && isReceptionRecordedByAdmin(booking.value?.ugc_dispute)
-    && !!disputeReception(booking.value?.shipment)?.unboxingDeadlineAt,
-)
-/**
- * Litige ouvert, qui a clos le deal, ou dont la décision attend une vidéo : il prend la place de
- * « Et ensuite ? » en tête de page.
- */
-const isDisputeLeading = computed(
-  () =>
-    ugcDispute.value !== null
-    && (ugcDispute.value.status === 'open' || isDealClosedByDispute.value || isRecordedUploadDue.value),
-)
 /** Colis en route, rien n'est signalé : la Face confirme la réception ou signale qu'il n'est pas arrivé. */
 const isAwaitingReceipt = computed(
   () =>
@@ -334,33 +323,11 @@ const isAwaitingReceipt = computed(
     && booking.value.shipment?.tunnel_status === 'shipped'
     && !isDisputeLeading.value,
 )
-const isReportOpen = computed(() => isFace.value && isNotReceivedReported(ugcDispute.value))
 const hasLeadZone = computed(() => isDisputeLeading.value || canContestReception.value || isAwaitingReceipt.value)
 /** Colonne latérale vide : elle laisserait un blanc à côté ou au-dessus des détails. */
 const hasSideColumn = computed(
   () => !hasLeadZone.value || !isUgc.value || !!booking.value?.image_contract,
 )
-const pendingUpload = computed(() =>
-  isFace.value ? activeUpload(booking.value?.shipment, booking.value?.deliverables) : null,
-)
-/** Contestation ouverte : l'envoi de la vidéo se fait dans la carte du litige. */
-const isUploadInDisputeCard = computed(
-  () => isReceptionContested(ugcDispute.value) && pendingUpload.value !== null,
-)
-const disputeReader = computed<DisputeReader | null>(() =>
-  booking.value
-    ? {
-        role: role.value,
-        otherName: otherKnownName(booking.value, role.value),
-        dealState: disputeDealState(booking.value.shipment, booking.value.status === BookingStatus.ACCEPTED),
-        dealNoun: 'booking',
-        uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,
-        expectedAmount: booking.value.montant_face_recoit,
-        reception: disputeReception(booking.value.shipment),
-      }
-    : null,
-)
-
 // Délai d'annulation de la Face (fourni par le backend) : sans échéance connue, on laisse le backend trancher.
 const faceCancelDeadline = computed<Date | null>(() => {
   const raw = booking.value?.face_cancellation_deadline
@@ -608,7 +575,9 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
     }
   }
   if (canShowChat.value && current.status !== BookingStatus.COMPLETED) {
-    return { key: 'chat', label: 'Ouvrir le chat', icon: MessageSquare }
+    // Colis en route : « Produit reçu » est le seul bouton plein de la page de la Face.
+    const isReceiptExpected = isFace.value && current.shipment?.tunnel_status === 'shipped'
+    return { key: 'chat', label: 'Ouvrir le chat', icon: MessageSquare, kind: isReceiptExpected ? 'ghost' : 'primary' }
   }
   if (canCancelBooking.value) {
     return {
@@ -1177,7 +1146,6 @@ async function handleWithdrawDispute(): Promise<void> {
 
 // Lien d'une notification vers le litige : la carte n'existe qu'une fois le booking chargé, donc
 // après le défilement du routeur.
-const DISPUTE_ANCHOR = 'litige-ugc'
 watch(
   [() => booking.value !== null, () => route.hash],
   async ([isLoaded, hash]) => {
@@ -1416,7 +1384,7 @@ onUnmounted(() => {
 
         <!-- Réception à vérifier ou litige en cours : avant la progression sur téléphone -->
         <div
-          v-if="hasLeadZone && disputeReader"
+          v-if="hasLeadZone"
           class="mb-4 space-y-3.5"
           :class="{ 'max-sm:hidden': isAwaitingReceipt }"
           data-testid="ugc-lead-zone"
@@ -1441,6 +1409,7 @@ onUnmounted(() => {
                   class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress max-sm:w-full pointer-coarse:min-h-11"
                   :disabled="isUploadingDeliverable"
                   @click="openUploadPicker"
+                  data-testid="ugc-choose-video"
                 >
                   <Loader2 v-if="isUploadingDeliverable" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   <UploadCloud v-else class="h-4 w-4" aria-hidden="true" />
@@ -1518,7 +1487,7 @@ onUnmounted(() => {
           <div class="min-w-0 space-y-4">
             <!-- Litige retiré ou tranché, deal toujours en cours : une information, plus une action -->
             <UgcDisputeCard
-              v-if="ugcDispute && disputeReader && !isDisputeLeading"
+              v-if="ugcDispute && !isDisputeLeading"
               ref="disputeCard"
               :dispute="ugcDispute"
               :reader="disputeReader"

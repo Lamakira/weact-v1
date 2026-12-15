@@ -50,7 +50,7 @@ class UgcDisputeAdminPushTest extends TestCase
 
         Queue::assertPushed(SendAdminWebPush::class, 1);
         Queue::assertPushed(SendAdminWebPush::class, function (SendAdminWebPush $job) use ($uuid): bool {
-            $this->assertSame('Litige UGC : Réception contestée', $job->payload['title']);
+            $this->assertSame("Litige UGC\u{00A0}: Réception contestée", $job->payload['title']);
             $this->assertStringContainsString('Nala Cosmétiques', $job->payload['body']);
             $this->assertStringContainsString('Aïcha Dossou', $job->payload['body']);
             $this->assertSame("/admin/ugc/disputes?litige={$uuid}", $job->payload['url']);
@@ -71,12 +71,23 @@ class UgcDisputeAdminPushTest extends TestCase
 
         Queue::assertPushed(SendAdminWebPush::class, 1);
         Queue::assertPushed(SendAdminWebPush::class, function (SendAdminWebPush $job): bool {
-            $this->assertSame('Litige UGC : Produit non reçu', $job->payload['title']);
+            $this->assertSame("Litige UGC\u{00A0}: Produit non reçu", $job->payload['title']);
             $this->assertStringContainsString('Aïcha Dossou', $job->payload['body']);
             $this->assertStringNotContainsString('plastique rose', serialize($job->payload));
 
             return true;
         });
+    }
+
+    #[DataProvider('ugcDealForms')]
+    public function test_a_party_without_a_name_is_called_by_its_role(string $form): void
+    {
+        Queue::fake();
+        $this->eraseDisputePartyNames();
+
+        $this->contest($this->makeReceivedDeal($form))->assertCreated();
+
+        Queue::assertPushed(SendAdminWebPush::class, fn (SendAdminWebPush $job): bool => $job->payload['body'] === 'Le Producteur et la Face');
     }
 
     public function test_two_disputes_get_two_distinct_tags_so_one_push_never_replaces_the_other(): void

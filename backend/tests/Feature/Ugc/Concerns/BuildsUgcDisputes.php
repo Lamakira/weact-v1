@@ -60,6 +60,13 @@ trait BuildsUgcDisputes
         ]);
     }
 
+    /** Parties sans nom affichable : les textes doivent les appeler par leur rôle. */
+    protected function eraseDisputePartyNames(): void
+    {
+        $this->producer->update(['agency_name' => '', 'first_name' => '', 'last_name' => '']);
+        $this->face->update(['prenom' => '', 'nom' => '', 'username' => '']);
+    }
+
     /**
      * Les quatre formes de deal, à passer à makeReceivedDeal().
      *

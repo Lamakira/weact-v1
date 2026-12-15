@@ -81,6 +81,12 @@ class Shipment extends Model
         $this->update(['tunnel_status' => UgcTunnelStatus::Received, 'recu_le' => $at]);
     }
 
+    /** La décision de l'admin sur un litige a clos le deal : état final, plus rien n'est attendu. */
+    public function isClosedByDispute(): bool
+    {
+        return $this->tunnel_status === UgcTunnelStatus::ClosedByDispute;
+    }
+
     public function owner(): MorphTo
     {
         return $this->morphTo();

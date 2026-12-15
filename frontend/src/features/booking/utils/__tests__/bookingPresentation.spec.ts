@@ -477,7 +477,7 @@ describe('buildBookingView : deal UGC expédié', () => {
 
   it.each([
     ['shipped', {}, 'producer', 'Produit en route vers Adjoua'],
-    ['shipped', {}, 'face', 'Booking accepté : produit expédié'],
+    ['shipped', {}, 'face', 'Booking accepté\u00A0: produit expédié'],
     ['received', {}, 'producer', 'Adjoua a confirmé la réception'],
     ['received', recordedByAdmin, 'producer', 'Réception enregistrée par un administrateur'],
     ['received', {}, 'face', 'Réception confirmée'],

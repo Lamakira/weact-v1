@@ -287,7 +287,7 @@ class UgcSuspensionService
                 return 'deal_unavailable';
             }
             // Deal clos par litige : état final, plus rien à terminer (et non « déjà repris »).
-            if ($shipment->tunnel_status === UgcTunnelStatus::ClosedByDispute) {
+            if ($shipment->isClosedByDispute()) {
                 return 'deal_unavailable';
             }
             if ($shipment->tunnel_status !== UgcTunnelStatus::Suspended) {

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Face;
 
 use App\Enums\ErrorCodes;
-use App\Enums\UgcTunnelStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ugc\ConfirmReceiptRequest;
 use App\Http\Resources\ShipmentResource;
@@ -60,8 +59,8 @@ class UgcEngagementController extends Controller
             ),
             default => response()->json(
                 ErrorCodes::InvalidStatus->envelope(
-                    $shipment->refresh()->tunnel_status === UgcTunnelStatus::ClosedByDispute
-                        ? 'Ce deal est clos par un litige : la réception ne peut plus être confirmée.'
+                    $shipment->refresh()->isClosedByDispute()
+                        ? "Ce deal est clos par un litige\u{00A0}: la réception ne peut plus être confirmée."
                         : "La réception ne peut pas être confirmée dans l'état actuel de ce deal.",
                 ),
                 422

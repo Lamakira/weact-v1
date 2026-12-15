@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
-use App\Enums\DisputeResolutionOutcome;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Http\Resources\Concerns\DescribesUgcDealParties;
 use App\Models\Booking;
-use App\Models\Candidature;
-use App\Models\Face;
-use App\Models\Producer;
 use App\Models\UgcDispute;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -26,6 +23,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class AdminUgcDisputeHistoryResource extends JsonResource
 {
+    use DescribesUgcDealParties;
+
     /**
      * @return array<string, mixed>
      */
@@ -33,8 +32,8 @@ class AdminUgcDisputeHistoryResource extends JsonResource
     {
         $dispute = $this->resource;
         $deal = $dispute->owner;
-        $face = $this->face($deal);
-        $producer = $this->producer($deal);
+        $face = $deal === null ? null : $this->face($deal);
+        $producer = $deal === null ? null : $this->producer($deal);
         $isWithdrawn = $dispute->status === UgcDisputeStatus::Withdrawn;
 
         return [
@@ -47,52 +46,13 @@ class AdminUgcDisputeHistoryResource extends JsonResource
             'producer' => $producer,
             'status' => $dispute->status->value,
             'status_label' => $dispute->status->label(),
-            'decision_label' => $isWithdrawn ? $this->withdrawalLabel($dispute->type) : $this->outcomeLabel($dispute->outcome),
+            'decision_label' => $isWithdrawn ? $this->withdrawalLabel($dispute->type) : ($dispute->outcome?->shortLabel() ?? 'Tranché'),
             'admin_note' => $isWithdrawn ? null : $dispute->admin_note,
             // Rendu PAR la décision, 0 compris ; un retrait ne rend rien.
             'refunded_amount' => (int) $dispute->refunded_amount,
             'closed_at' => ($dispute->resolved_at ?? $dispute->withdrawn_at)?->toIso8601String(),
             'closed_by' => $this->closedBy($dispute, $face, $producer),
         ];
-    }
-
-    /**
-     * @return array{id: string|null, display_name: string}|null
-     */
-    private function face(Booking|Candidature|null $deal): ?array
-    {
-        if ($deal === null) {
-            return null;
-        }
-
-        /** @var Face|null $face */
-        $face = $deal instanceof Booking ? $deal->face?->userable : $deal->face;
-
-        return ['id' => $face?->uuid, 'display_name' => $face->display_name ?? 'Face'];
-    }
-
-    /**
-     * @return array{id: string|null, display_name: string}|null
-     */
-    private function producer(Booking|Candidature|null $deal): ?array
-    {
-        if ($deal === null) {
-            return null;
-        }
-
-        /** @var Producer|null $producer */
-        $producer = $deal instanceof Booking ? $deal->producer?->userable : $deal->mission?->producer;
-
-        return ['id' => $producer?->uuid, 'display_name' => $producer->display_name ?? 'Producteur'];
-    }
-
-    private function outcomeLabel(?DisputeResolutionOutcome $outcome): string
-    {
-        return match ($outcome) {
-            DisputeResolutionOutcome::FavorFace => 'Raison à la Face',
-            DisputeResolutionOutcome::FavorProducer => 'Raison au Producteur',
-            null => 'Tranché',
-        };
     }
 
     /** Le retrait d'une contestation est le fait du Producteur ; un signalement se ferme quand la Face confirme la réception. */

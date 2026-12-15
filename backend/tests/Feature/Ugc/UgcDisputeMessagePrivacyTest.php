@@ -56,6 +56,12 @@ class UgcDisputeMessagePrivacyTest extends TestCase
         return [$deal, $byProducer, $byFace];
     }
 
+    /** L'admin ne supprime pas un compte dont un litige est ouvert (UgcDisputeAccountDeletionTest). */
+    private function close(Booking|Candidature $deal): void
+    {
+        $deal->ugcDisputes()->update(['status' => UgcDisputeStatus::Withdrawn, 'withdrawn_at' => now()]);
+    }
+
     /** Un deal terminé : aucune garde d'argent ne bloque alors la suppression du compte. */
     private function finish(Booking|Candidature $deal): void
     {
@@ -164,6 +170,7 @@ class UgcDisputeMessagePrivacyTest extends TestCase
     {
         [$deal, $byProducer, $byFace] = $this->dealWithBothDisputes();
         $this->finish($deal);
+        $this->close($deal);
         $token = Admin::factory()->create()->createToken('admin-token', ['2fa'])->plainTextToken;
 
         $this->withToken($token)->deleteJson("/api/v1/admin/faces/{$this->face->uuid}")->assertOk();
@@ -173,7 +180,7 @@ class UgcDisputeMessagePrivacyTest extends TestCase
         $this->assertNull($byFace->fresh()->message);
         // Le deal est purgé avec la Face : la ligne orpheline ne garde aucun message.
         $this->assertNull($byProducer->fresh()->message);
-        $this->assertSame(UgcDisputeStatus::Open, $byFace->fresh()->status);
+        $this->assertSame(UgcDisputeStatus::Withdrawn, $byFace->fresh()->status);
     }
 
     public function test_an_admin_deleting_a_producer_erases_its_messages_and_those_of_the_orphaned_deal(): void
@@ -182,6 +189,8 @@ class UgcDisputeMessagePrivacyTest extends TestCase
         [$missionDeal, $missionByProducer, $missionByFace] = $this->dealWithBothDisputes('product_mission');
         $this->finish($bookingDeal);
         $this->finish($missionDeal);
+        $this->close($bookingDeal);
+        $this->close($missionDeal);
         $token = Admin::factory()->create()->createToken('admin-token', ['2fa'])->plainTextToken;
 
         $this->withToken($token)->deleteJson("/api/v1/admin/producers/{$this->producer->uuid}")->assertOk();
@@ -189,14 +198,14 @@ class UgcDisputeMessagePrivacyTest extends TestCase
         foreach ([$bookingByProducer, $bookingByFace, $missionByProducer, $missionByFace] as $dispute) {
             $this->assertNull($dispute->fresh()->message, "Message gardé : {$dispute->uuid}");
         }
-        $this->assertSame(4, UgcDispute::query()->where('status', UgcDisputeStatus::Open)->count());
+        $this->assertSame(4, UgcDispute::query()->where('status', UgcDisputeStatus::Withdrawn)->count());
     }
 
     public function test_deleting_a_mission_leaves_its_disputes_without_any_message(): void
     {
         [$deal, $byProducer, $byFace] = $this->dealWithBothDisputes('product_mission');
         // Une mission ne se supprime pas tant qu'un litige est ouvert.
-        $deal->ugcDisputes()->update(['status' => UgcDisputeStatus::Withdrawn, 'withdrawn_at' => now()]);
+        $this->close($deal);
 
         $this->actingAs($this->producerUser)
             ->deleteJson("/api/v1/producer/missions/{$deal->mission->uuid}")

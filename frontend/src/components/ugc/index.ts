@@ -14,6 +14,7 @@ export { default as UgcFaceTrackingCard } from './UgcFaceTrackingCard.vue'
 export { default as UgcFaceUploadPanel } from './UgcFaceUploadPanel.vue'
 export { default as UgcDisputeCard } from './UgcDisputeCard.vue'
 export { default as UgcDisputeFormDialog } from './UgcDisputeFormDialog.vue'
+export { default as UgcLateReceipt } from './UgcLateReceipt.vue'
 export { default as UgcReceptionContestCard } from './UgcReceptionContestCard.vue'
 export { default as UgcDiscoveryBanner } from './UgcDiscoveryBanner.vue'
 export { default as ProductPhotosUpload } from './ProductPhotosUpload.vue'
@@ -31,10 +32,9 @@ export {
   UGC_CARRIER_CHIPS,
   ugcShipmentSchema,
   tunnelStatusToPillKind,
+  CLOSED_BY_DISPUTE_LABEL,
   isClosedByDispute,
   closedByDisputeLabel,
-  activeUpload,
-  type ActiveUpload,
   ugcTunnelStep,
   ugcCandidatureTunnelStep,
   type ProductPhoto,
@@ -55,23 +55,19 @@ export {
   type UgcSuspensionActionResponse,
 } from './ugc'
 export {
+  DISPUTE_ANCHOR,
   candidatureDisputeAnchor,
   candidatureIdFromHash,
   currentDispute,
-  isReceptionContested,
-  type UgcDispute,
-  type UgcDisputeContest,
-  type UgcDisputeContext,
+  isNotReceivedReported,
   type UgcContestPayload,
+  type UgcDisputeContext,
+  type UgcReportPayload,
 } from './ugcDispute'
-export { isNotReceivedReported, isReceptionRecordedByAdmin, type UgcDisputeReport, type UgcReportPayload } from './ugcDispute'
-export { disputeReception, otherParty } from './ugcDisputeText'
-export { default as UgcLateReceipt } from './UgcLateReceipt.vue'
 export {
   contestBlockedText,
-  disputeDealState,
   disputePlaceText,
   disputeStatement,
-  type DisputeDealState,
-  type DisputeReader,
+  otherParty,
+  receiptConfirmationText,
 } from './ugcDisputeText'

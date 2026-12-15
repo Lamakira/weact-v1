@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
-use App\Enums\DisputeResolutionOutcome;
 use App\Enums\EscrowStatus;
 use App\Enums\UgcTunnelStatus;
+use App\Http\Resources\Concerns\DescribesUgcDealParties;
 use App\Models\Booking;
 use App\Models\Candidature;
-use App\Models\Face;
-use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Services\Ugc\UgcDeadlineService;
@@ -30,6 +28,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class AdminUgcDisputeResource extends JsonResource
 {
+    use DescribesUgcDealParties;
+
     /**
      * @return array<string, mixed>
      */
@@ -65,38 +65,12 @@ class AdminUgcDisputeResource extends JsonResource
             'reception_photos' => ProductPhotoResource::collection($deal?->shipment->receptionPhotos ?? []),
             'options' => app(UgcDisputeOptions::class)->for($dispute),
             'outcome' => $dispute->outcome?->value,
-            'outcome_label' => match ($dispute->outcome) {
-                DisputeResolutionOutcome::FavorFace => 'La Face a raison',
-                DisputeResolutionOutcome::FavorProducer => 'Le Producteur a raison',
-                null => null,
-            },
+            'outcome_label' => $dispute->outcome?->label(),
             'admin_note' => $dispute->admin_note,
             'resolved_by_name' => $dispute->resolvedBy?->name,
             'resolved_at' => $dispute->resolved_at?->toIso8601String(),
             'withdrawn_at' => $dispute->withdrawn_at?->toIso8601String(),
         ];
-    }
-
-    /**
-     * @return array{id: string|null, display_name: string}
-     */
-    private function face(Booking|Candidature|null $deal): array
-    {
-        /** @var Face|null $face */
-        $face = $deal instanceof Booking ? $deal->face?->userable : $deal?->face;
-
-        return ['id' => $face?->uuid, 'display_name' => $face->display_name ?? 'Face'];
-    }
-
-    /**
-     * @return array{id: string|null, display_name: string}
-     */
-    private function producer(Booking|Candidature|null $deal): array
-    {
-        /** @var Producer|null $producer */
-        $producer = $deal instanceof Booking ? $deal->producer?->userable : $deal?->mission?->producer;
-
-        return ['id' => $producer?->uuid, 'display_name' => $producer->display_name ?? 'Producteur'];
     }
 
     /**

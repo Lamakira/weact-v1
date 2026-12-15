@@ -67,6 +67,7 @@ const status = computed(() => {
         type="button"
         class="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-dash font-semibold text-ink transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
         @click="$emit('retry')"
+        data-testid="ugc-dispute-history-retry"
       >
         <RefreshCw class="h-4 w-4" aria-hidden="true" />
         Réessayer
@@ -103,8 +104,8 @@ const status = computed(() => {
               </th>
               <td class="break-words px-4 py-3.5 text-ink">
                 <template v-if="row.face && row.producer">
-                  <span class="block"><span class="sr-only">Face : </span>{{ row.face.display_name }}</span>
-                  <span class="block"><span class="sr-only">Producteur : </span>{{ row.producer.display_name }}</span>
+                  <span class="block"><span class="sr-only">Face&nbsp;: </span>{{ row.face.display_name }}</span>
+                  <span class="block"><span class="sr-only">Producteur&nbsp;: </span>{{ row.producer.display_name }}</span>
                 </template>
                 <span v-else class="text-ink-2">Parties non disponibles</span>
               </td>
@@ -133,8 +134,8 @@ const status = computed(() => {
           </div>
           <p class="break-words text-dash text-ink">
             <template v-if="row.face && row.producer">
-              <span class="block"><span class="sr-only">Face : </span>{{ row.face.display_name }}</span>
-              <span class="block"><span class="sr-only">Producteur : </span>{{ row.producer.display_name }}</span>
+              <span class="block"><span class="sr-only">Face&nbsp;: </span>{{ row.face.display_name }}</span>
+              <span class="block"><span class="sr-only">Producteur&nbsp;: </span>{{ row.producer.display_name }}</span>
             </template>
             <span v-else class="text-ink-2">Parties non disponibles</span>
           </p>

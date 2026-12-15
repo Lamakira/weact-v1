@@ -135,7 +135,7 @@ class UgcDisputeService
             ->where('owner_type', $locked->owner_type)
             ->where('owner_id', $locked->owner_id)
             ->where('type', UgcDisputeType::ProductNotReceived)
-            ->where('status', UgcDisputeStatus::Open)
+            ->open()
             ->lockForUpdate()
             ->first();
         if ($dispute === null) {

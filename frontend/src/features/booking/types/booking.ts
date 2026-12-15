@@ -224,7 +224,7 @@ export interface BookingPrimaryActionModel {
   /** Identifie l'action : un changement de clé déclenche le fondu. */
   key: string
   label: string
-  /** 'ghost' : action de repli (annuler) quand rien d'autre n'est à faire. */
+  /** 'ghost' : action de repli (annuler), ou second rôle derrière le bouton plein de la page. */
   kind?: 'primary' | 'ghost'
   icon?: Component
   disabled?: boolean

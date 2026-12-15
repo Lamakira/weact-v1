@@ -36,6 +36,7 @@ defineEmits<{ choose: [option: AdminUgcDisputeOption] }>()
             type="button"
             class="mt-3 min-h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-dash font-semibold text-ink transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
             @click="$emit('choose', option)"
+            :data-testid="`ugc-decision-choose-${option.outcome}`"
           >
             {{ option.action_label }}
           </button>
@@ -47,6 +48,7 @@ defineEmits<{ choose: [option: AdminUgcDisputeOption] }>()
         <RouterLink
           :to="{ name: 'admin-ugc-suspensions' }"
           class="rounded-sm text-weact-700 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600"
+          data-testid="ugc-decision-suspensions-link"
         >Suspensions UGC</RouterLink>.
       </p>
     </template>
