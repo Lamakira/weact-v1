@@ -202,6 +202,10 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
         Route::get('/ugc/disputes', [AdminUgcDisputeController::class, 'index'])
             ->middleware('throttle:60,1,ugc-disputes')
             ->name('admin.ugc-disputes.index');
+        // Avant toute route à paramètre du même préfixe.
+        Route::get('/ugc/disputes/history', [AdminUgcDisputeController::class, 'history'])
+            ->middleware('throttle:60,1,ugc-disputes')
+            ->name('admin.ugc-disputes.history');
         Route::get('/ugc/disputes/count', [AdminUgcDisputeController::class, 'count'])
             ->middleware('throttle:60,1,ugc-disputes')
             ->name('admin.ugc-disputes.count');
