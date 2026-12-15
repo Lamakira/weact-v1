@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Concerns\HasRouteUuid;
 use App\Enums\UgcTunnelStatus;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -69,6 +70,15 @@ class Shipment extends Model
             'recu_le' => 'datetime',
             'last_notified_threshold' => 'integer',
         ];
+    }
+
+    /**
+     * Réception du produit, confirmée par la Face ou enregistrée sur décision de l'admin : `recu_le`
+     * ancre le délai de l'Unboxing. L'appelant tient le verrou de l'envoi.
+     */
+    public function markReceivedAt(CarbonInterface $at): void
+    {
+        $this->update(['tunnel_status' => UgcTunnelStatus::Received, 'recu_le' => $at]);
     }
 
     public function owner(): MorphTo

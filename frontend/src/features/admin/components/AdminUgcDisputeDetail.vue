@@ -72,6 +72,9 @@ const shipmentFacts = computed((): Fact[] => {
   ]
 })
 
+// Un produit non reçu n'a pas de photos à comparer, sauf si la Face vient de confirmer la réception.
+const showsReception = computed(() => props.dispute.type !== 'product_not_received' || props.dispute.reception_photos.length > 0)
+
 const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:text-weact-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600'
 </script>
 
@@ -104,17 +107,18 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
             <ProductPhotoGallery v-if="dispute.product_photos.length > 0" :photos="dispute.product_photos" photo-label="Produit envoyé" large />
             <p v-else class="text-dash text-ink-2">Aucune photo</p>
           </div>
-          <div>
+          <div v-if="showsReception">
             <h3 class="mb-2 text-dash font-semibold text-ink">Photos de réception</h3>
             <ProductPhotoGallery v-if="dispute.reception_photos.length > 0" :photos="dispute.reception_photos" photo-label="Photo de réception" large />
             <p v-else class="text-dash text-ink-2">Aucune photo</p>
           </div>
-        </div>
-        <div class="mt-4 rounded-lg bg-gray-50 p-3.5 text-dash">
-          <h3 class="text-xs font-medium text-ink-2">Motif et message {{ author }}</h3>
-          <p class="mt-1.5 font-semibold text-ink">{{ dispute.reason_label }}</p>
-          <p v-if="dispute.message" class="mt-1 whitespace-pre-line break-words text-ink-2">{{ dispute.message }}</p>
-          <p v-else-if="dispute.message_erased" class="mt-1 text-ink-2">Message effacé&nbsp;: son auteur a supprimé son compte.</p>
+          <!-- Sans photos de réception, le message prend leur colonne. -->
+          <div class="min-w-0 self-start rounded-lg bg-gray-50 p-3.5 text-dash" :class="showsReception && '@md:col-span-2'">
+            <h3 class="text-xs font-medium text-ink-2">Motif et message {{ author }}</h3>
+            <p class="mt-1.5 font-semibold text-ink">{{ dispute.reason_label }}</p>
+            <p v-if="dispute.message" class="mt-1 whitespace-pre-line break-words text-ink-2">{{ dispute.message }}</p>
+            <p v-else-if="dispute.message_erased" class="mt-1 text-ink-2">Message effacé&nbsp;: son auteur a supprimé son compte.</p>
+          </div>
         </div>
       </section>
 

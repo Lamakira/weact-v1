@@ -171,6 +171,26 @@ class AdminUgcDisputeHistoryTest extends TestCase
         $this->assertSame(['role' => 'producer', 'name' => 'Nala Cosmétiques'], $row['closed_by']);
     }
 
+    /** Par le vrai chemin : la Face signale, l'admin tranche, l'historique le dit. */
+    public function test_a_not_received_report_decided_shows_the_outcome_and_the_amount(): void
+    {
+        $this->reportNotReceived($this->makeShippedDeal('paid_booking'), 'Aucun colis.')->assertCreated();
+        $dispute = UgcDispute::query()->sole();
+        $this->actingAs($this->admin)->postJson("/api/v1/admin/ugc/disputes/{$dispute->uuid}/resolve", [
+            'outcome' => 'favor_face',
+            'notes' => 'Le transporteur confirme la perte.',
+            'expected_refund' => 36000,
+        ])->assertOk();
+
+        $row = $this->getJson(self::URL)->assertOk()->json('data.0');
+
+        $this->assertSame('Produit non reçu', $row['type_label']);
+        $this->assertSame('Raison à la Face', $row['decision_label']);
+        $this->assertSame(36000, $row['refunded_amount']);
+        $this->assertSame('Le transporteur confirme la perte.', $row['admin_note']);
+        $this->assertSame('admin', $row['closed_by']['role']);
+    }
+
     public function test_a_not_received_report_withdrawn_is_closed_by_the_face_who_confirmed_reception(): void
     {
         $this->withdrawn('product_mission', type: UgcDisputeType::ProductNotReceived);

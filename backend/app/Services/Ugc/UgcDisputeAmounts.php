@@ -56,11 +56,19 @@ class UgcDisputeAmounts
 
     /**
      * Ce que WeAct garde une fois `$refund` rendu en plus : payé moins tout ce qui est revenu au
-     * Producteur. Null en produit seul (la commission est rendue, ou couvre toute la mission).
+     * Producteur. Null s'il n'y a rien à en dire : mission produit seul (la commission couvre toute
+     * la mission), ou booking produit seul dont la commission est rendue.
      */
     public function kept(Booking|Candidature $deal, int $refund = 0): ?int
     {
-        return $this->isPaidFormula($deal) ? (int) $this->paid($deal) - $this->returned($deal) - $refund : null;
+        $paid = $this->paid($deal);
+        if ($paid === null) {
+            return null;
+        }
+
+        $kept = $paid - $this->returned($deal) - $refund;
+
+        return $kept > 0 || $this->isPaidFormula($deal) ? $kept : null;
     }
 
     /**

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { Building, Check, CircleX, User, Users, Wallet } from 'lucide-vue-next'
+import { Building, Check, CircleX, Clock, Lock, User, Users, Wallet } from 'lucide-vue-next'
 import type { AdminUgcDisputeConsequence, AdminUgcDisputeIcon } from '../services/adminUgcDisputesApi'
 
 /** Ce qu'une décision va faire, ligne par ligne. Textes et montants viennent du serveur. */
@@ -13,6 +13,8 @@ const ICONS: Record<AdminUgcDisputeIcon, Component> = {
   fee: Building,
   person: User,
   place: Users,
+  clock: Clock,
+  lock: Lock,
 }
 </script>
 

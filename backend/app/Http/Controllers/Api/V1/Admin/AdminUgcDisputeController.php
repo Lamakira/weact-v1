@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Enums\DisputeResolutionOutcome;
 use App\Enums\ErrorCodes;
 use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcDisputeType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\IndexUgcDisputeHistoryRequest;
 use App\Http\Requests\Admin\ResolveUgcDisputeRequest;
@@ -184,7 +185,9 @@ class AdminUgcDisputeController extends Controller
     private function alreadyClosedMessage(UgcDispute $dispute, Admin $admin): string
     {
         if ($dispute->status === UgcDisputeStatus::Withdrawn) {
-            return 'Ce litige a été retiré. Votre décision n\'a pas été enregistrée.';
+            return $dispute->type === UgcDisputeType::ProductNotReceived
+                ? 'La Face a confirmé la réception du produit : ce litige est fermé. Votre décision n\'a pas été enregistrée.'
+                : 'Ce litige a été retiré. Votre décision n\'a pas été enregistrée.';
         }
 
         if ($dispute->resolved_by_admin_id === $admin->id) {
