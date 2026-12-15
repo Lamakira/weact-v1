@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import MessageBubble from '../components/MessageBubble.vue'
 import MessageInput from '../components/MessageInput.vue'
+import ConversationContextBar from '../components/ConversationContextBar.vue'
 import ConversationContextDetails from '../components/ConversationContextDetails.vue'
-import { makeContext, makeMessage } from './fixtures'
+import ConversationContextPanel from '../components/ConversationContextPanel.vue'
+import ConversationListItem from '../components/ConversationListItem.vue'
+import { makeContext, makeListItem, makeMessage, makeSummary } from './fixtures'
 
 describe('MessageBubble', () => {
   it('envoyé : teal 600 texte blanc ; reçu : blanc avec anneau', () => {
@@ -117,5 +120,29 @@ describe('ConversationContextDetails', () => {
       },
     })
     expect(wrapper.find('[data-testid="context-closed"]').text()).toBe('Candidature refusée')
+  })
+
+  it('candidature close par litige : jamais « annulée », dans le détail, la barre, le panneau et la liste', () => {
+    const closed = {
+      candidature_status: 'cancelled' as const,
+      closed_by_dispute: true,
+      step: null,
+    }
+    const context = makeContext('face', { ...closed, closed: true, candidature_status_label: 'Clos par litige' })
+    const participant = makeListItem().other_participant
+    const global = { stubs: { RouterLink: true } }
+
+    const details = mount(ConversationContextDetails, { props: { context, role: 'face' } })
+    expect(details.get('[data-testid="context-closed"]').text()).toBe('Candidature close par litige')
+    const item = mount(ConversationListItem, { props: { conversation: makeListItem({ context: makeSummary(closed) }) } })
+
+    for (const text of [
+      mount(ConversationContextBar, { props: { context, role: 'face' } }).text(),
+      mount(ConversationContextPanel, { props: { context, participant, role: 'face' }, global }).text(),
+      item.text(),
+    ]) {
+      expect(text).toContain('Clos par litige')
+      expect(text).not.toMatch(/annulé/i)
+    }
   })
 })
