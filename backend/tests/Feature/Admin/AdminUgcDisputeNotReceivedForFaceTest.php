@@ -13,6 +13,7 @@ use App\Enums\UgcTunnelStatus;
 use App\Events\BookingCancelled;
 use App\Events\BookingStatusChanged;
 use App\Events\UgcCommissionRefunded;
+use App\Mail\UgcDisputeMail;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\FinancialEvent;
@@ -581,6 +582,27 @@ class AdminUgcDisputeNotReceivedForFaceTest extends TestCase
         $this->assertSame($amounts, $producer['ugc_dispute']['disputes'][0]['amounts']);
         $this->assertNull($face['ugc_dispute']['disputes'][0]['amounts']);
         $this->assertSame('already_used', $face['ugc_dispute']['report']['blocked_reason']);
+    }
+
+    /** Inventaire complet, sans doublure d'événement : un message de litige par partie, rien d'autre. */
+    #[DataProvider('ugcDealForms')]
+    public function test_each_party_receives_the_dispute_message_and_nothing_else(string $form): void
+    {
+        $deal = $this->makeShippedDeal($form);
+        $dispute = $this->makeDispute($deal, UgcDisputeType::ProductNotReceived);
+        $amount = $this->option('favor_face', $dispute)['refund_amount'];
+        $before = (int) Notification::query()->max('id');
+        $sent = Mail::fake();
+
+        $this->resolve($dispute, $amount, 'favor_face')->assertOk();
+
+        $received = Notification::query()->where('id', '>', $before)->get();
+        $this->assertEqualsCanonicalizing(
+            [[$this->producerUser->id, 'ugc_dispute_resolved'], [$this->faceUser->id, 'ugc_dispute_resolved']],
+            $received->map(fn (Notification $notification): array => [$notification->user_id, $notification->type])->all(),
+        );
+        Mail::assertQueued(UgcDisputeMail::class, 2);
+        $sent->assertOutgoingCount(2);
     }
 
     // --- Aides ---

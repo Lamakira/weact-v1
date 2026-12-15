@@ -114,7 +114,7 @@ class UgcShipmentService
      * impose 1-2 photos).
      *
      * @param  list<\Illuminate\Http\UploadedFile>  $photos
-     * @return array{outcome: string, shipment?: Shipment}
+     * @return array{outcome: string, shipment?: Shipment, closed_report?: bool}
      */
     public function markReceived(Shipment $shipment, array $photos = []): array
     {

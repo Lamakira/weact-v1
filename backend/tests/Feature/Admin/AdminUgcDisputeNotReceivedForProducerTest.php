@@ -10,6 +10,7 @@ use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Events\ProductReceived;
+use App\Mail\UgcDisputeMail;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Notification;
@@ -350,6 +351,27 @@ class AdminUgcDisputeNotReceivedForProducerTest extends TestCase
                 'submit_label' => 'Enregistrer la réception',
             ],
         ], $this->readable($this->producerOption()));
+    }
+
+    /** Inventaire complet, sans doublure d'événement : un message de litige par partie, rien d'autre. */
+    #[DataProvider('ugcDealForms')]
+    public function test_each_party_receives_the_dispute_message_and_nothing_else(string $form): void
+    {
+        $deal = $this->makeShippedDeal($form);
+        $dispute = $this->makeDispute($deal, UgcDisputeType::ProductNotReceived);
+        $amount = $this->option('favor_producer', $dispute)['refund_amount'];
+        $before = (int) Notification::query()->max('id');
+        $sent = Mail::fake();
+
+        $this->resolve($dispute, $amount, 'favor_producer')->assertOk();
+
+        $received = Notification::query()->where('id', '>', $before)->get();
+        $this->assertEqualsCanonicalizing(
+            [[$this->producerUser->id, 'ugc_dispute_resolved'], [$this->faceUser->id, 'ugc_dispute_resolved']],
+            $received->map(fn (Notification $notification): array => [$notification->user_id, $notification->type])->all(),
+        );
+        Mail::assertQueued(UgcDisputeMail::class, 2);
+        $sent->assertOutgoingCount(2);
     }
 
     // --- Aides ---
