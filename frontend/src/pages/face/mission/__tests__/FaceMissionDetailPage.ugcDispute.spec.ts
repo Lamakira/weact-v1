@@ -217,6 +217,8 @@ describe('après le litige', () => {
     expect(cardText()).toContain('Le coffret envoyé est en bois.')
     expect(wrapper.get('[data-testid="hub-pill"]').text()).toBe('Clos par litige')
     expect(wrapper.text()).not.toContain('Annulée')
+    // Le deal est fini : annoncer un chat qui « s'ouvrira » serait faux.
+    expect(wrapper.find('[data-testid="hub-chat-locked"]').exists()).toBe(false)
   })
 
   it('raison au Producteur, produit seul : aucune somme annoncée', async () => {

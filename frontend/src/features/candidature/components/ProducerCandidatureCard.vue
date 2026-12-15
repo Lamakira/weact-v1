@@ -404,9 +404,9 @@ const categoryLabel = computed(() => {
         <div class="flex items-center gap-2 flex-wrap">
           <RouterLink
             :to="{ name: 'producer-candidate-profile', params: { id: candidature.face.id } }"
-            class="inline-flex items-center gap-1 text-base font-semibold text-foreground transition-colors hover:text-primary sm:text-lg"
+            class="inline-flex min-w-0 max-w-full items-center gap-1 text-base font-semibold text-foreground transition-colors hover:text-primary sm:text-lg"
           >
-            <span class="truncate">{{ candidature.face.display_name }}</span>
+            <span class="min-w-0 break-words">{{ candidature.face.display_name }}</span>
             <ArrowUpRight
               class="h-4 w-4 shrink-0 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
             />

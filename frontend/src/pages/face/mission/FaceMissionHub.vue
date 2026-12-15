@@ -435,7 +435,7 @@ const chatTarget = computed(() =>
             Discuter avec le producteur
           </router-link>
           <div
-            v-else
+            v-else-if="!isClosedByDispute(candidatureShipment)"
             class="flex items-start gap-2.5 rounded-[9px] border border-dashed border-border bg-muted p-3 text-[13px] text-muted-foreground"
             data-testid="hub-chat-locked"
           >
@@ -515,7 +515,7 @@ const chatTarget = computed(() =>
       </div>
 
       <!-- Aside : « Et ensuite ? » + producteur -->
-      <aside class="grid gap-3 lg:sticky lg:top-6">
+      <aside class="grid grid-cols-1 gap-3 lg:sticky lg:top-6">
         <section
           class="rounded-[10px] border border-primary bg-primary-50 p-4"
           aria-label="Et ensuite ?"
@@ -550,7 +550,7 @@ const chatTarget = computed(() =>
               </div>
             </div>
             <div class="min-w-0">
-              <p class="truncate text-sm font-semibold text-gray-900">{{ producerName }}</p>
+              <p class="break-words text-sm font-semibold text-gray-900">{{ producerName }}</p>
               <RatingDisplay :average-rating="producer?.average_rating ?? null" :review-count="producer?.ratings_count ?? 0" />
             </div>
           </component>
