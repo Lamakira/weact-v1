@@ -8,7 +8,9 @@ use App\Enums\DisputeResolutionOutcome;
 use App\Enums\ErrorCodes;
 use App\Enums\UgcDisputeStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\IndexUgcDisputeHistoryRequest;
 use App\Http\Requests\Admin\ResolveUgcDisputeRequest;
+use App\Http\Resources\AdminUgcDisputeHistoryResource;
 use App\Http\Resources\AdminUgcDisputeResource;
 use App\Models\Admin;
 use App\Models\Booking;
@@ -44,6 +46,32 @@ class AdminUgcDisputeController extends Controller
             ->get();
 
         return AdminUgcDisputeResource::collection($disputes);
+    }
+
+    /**
+     * Historique : litiges tranchés ou retirés, du plus récent au plus ancien (date de la décision
+     * ou du retrait). Un litige dont le deal a disparu y reste : c'est la trace d'une décision et
+     * d'un montant. Ressource légère : ni message du signalement, ni choix possibles, ni preuves.
+     */
+    public function history(IndexUgcDisputeHistoryRequest $request): JsonResponse
+    {
+        $page = UgcDispute::query()
+            ->whereIn('status', [UgcDisputeStatus::Resolved, UgcDisputeStatus::Withdrawn])
+            ->with($this->historyRelations())
+            ->orderByRaw('COALESCE(resolved_at, withdrawn_at) DESC')
+            ->orderByDesc('id')
+            ->paginate(20);
+
+        return response()->json([
+            'data' => AdminUgcDisputeHistoryResource::collection($page->items())->resolve($request),
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'per_page' => $page->perPage(),
+                'total' => $page->total(),
+            ],
+            'message' => 'Historique récupéré avec succès',
+        ]);
     }
 
     /** Compteur du menu : appelé à chaque chargement du back-office, sans charger les litiges. */
@@ -130,6 +158,24 @@ class AdminUgcDisputeController extends Controller
                         'shipment.receptionPhotos',
                         'paymentEntry',
                     ],
+                ]);
+            },
+        ];
+    }
+
+    /**
+     * Parties seulement : l'historique n'affiche ni preuves, ni séquestre.
+     *
+     * @return array<int|string, mixed>
+     */
+    private function historyRelations(): array
+    {
+        return [
+            'resolvedBy',
+            'owner' => function (MorphTo $owner): void {
+                $owner->morphWith([
+                    Booking::class => ['face.userable', 'producer.userable'],
+                    Candidature::class => ['face', 'mission.producer'],
                 ]);
             },
         ];
