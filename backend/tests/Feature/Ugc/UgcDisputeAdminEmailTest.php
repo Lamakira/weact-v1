@@ -82,7 +82,7 @@ class UgcDisputeAdminEmailTest extends TestCase
 
         $this->reportNotReceived($this->makeShippedDeal($form), 'Le colis en plastique rose est introuvable.')->assertCreated();
 
-        Mail::assertQueuedCount(2);
+        Mail::assertQueued(AdminUgcDisputeOpenedMail::class, 2);
         Mail::assertQueued(AdminUgcDisputeOpenedMail::class, function (AdminUgcDisputeOpenedMail $mail) use ($formula): bool {
             $mail->assertHasSubject('Litige UGC à trancher : Produit non reçu');
             $mail->assertSeeInHtml($formula);

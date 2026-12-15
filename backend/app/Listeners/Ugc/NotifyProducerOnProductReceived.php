@@ -22,6 +22,10 @@ class NotifyProducerOnProductReceived
      */
     public function handle(ProductReceived $event): void
     {
+        if ($event->closedReport) {
+            return; // UgcDisputeWithdrawn dit déjà au Producteur que la réception est confirmée.
+        }
+
         try {
             $shipment = $event->shipment;
             $owner = $shipment->owner;

@@ -11,8 +11,12 @@ use App\Enums\UgcTunnelStatus;
 use App\Events\ProductReceived;
 use App\Events\UgcDisputeResolved;
 use App\Events\UgcDisputeWithdrawn;
+use App\Mail\UgcDisputeMail;
+use App\Mail\UgcProductReceivedFaceMail;
+use App\Mail\UgcProductReceivedMail;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Notification;
 use App\Models\ProductPhoto;
 use App\Models\UgcDispute;
 use App\Models\UgcSuspension;
@@ -22,6 +26,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -113,6 +118,25 @@ class UgcNotReceivedLateConfirmationTest extends TestCase
 
         $this->travel(-1)->seconds();
         $contest()->assertCreated();
+    }
+
+    /** « A confirmé la réception, le litige est fermé » suffit : pas de second message « produit reçu ». */
+    #[DataProvider('ugcDealForms')]
+    public function test_the_producer_is_told_once_that_the_product_arrived(string $form): void
+    {
+        Mail::fake();
+        $reported = $this->makeShippedDeal($form);
+        $this->report($reported);
+        $this->confirm($reported)->assertOk();
+
+        $this->assertSame(['ugc_dispute_withdrawn'], $this->producerNotifications());
+        Mail::assertQueued(UgcDisputeMail::class, 1);
+        Mail::assertNotQueued(UgcProductReceivedMail::class);
+        Mail::assertQueued(UgcProductReceivedFaceMail::class, 1);
+
+        $this->confirm($this->makeShippedDeal($form))->assertOk();
+        $this->assertSame(['ugc_dispute_withdrawn', 'ugc_product_received'], $this->producerNotifications());
+        Mail::assertQueued(UgcProductReceivedMail::class, 1);
     }
 
     public function test_another_open_dispute_is_not_withdrawn(): void
@@ -339,6 +363,14 @@ class UgcNotReceivedLateConfirmationTest extends TestCase
 
         $this->assertSame($before, $this->moneyAndStates($deal));
         $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function producerNotifications(): array
+    {
+        return Notification::query()->where('user_id', $this->producerUser->id)->orderBy('id')->pluck('type')->all();
     }
 
     private function report(Booking|Candidature $deal): UgcDispute

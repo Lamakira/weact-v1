@@ -144,7 +144,7 @@ class UgcShipmentService
                 return ['outcome' => $guard];
             }
 
-            $this->disputes->withdrawReportOnReceipt($locked);
+            $closedReport = $this->disputes->withdrawReportOnReceipt($locked);
             $locked->markReceivedAt(now());
 
             // Preuve « produit reçu » : disque privé, kind='reception'. attach()
@@ -158,12 +158,12 @@ class UgcShipmentService
                 'reception',
             );
 
-            return ['outcome' => 'received', 'shipment' => $locked];
+            return ['outcome' => 'received', 'shipment' => $locked, 'closed_report' => $closedReport];
         });
 
         // Post-commit : un rollback ne doit pas notifier (D-2.4.f reconduite).
         if ($result['outcome'] === 'received') {
-            ProductReceived::dispatch($result['shipment']);
+            ProductReceived::dispatch($result['shipment'], $result['closed_report']);
         }
 
         return $result;

@@ -17,6 +17,7 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
+use App\Models\Notification;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Models\UgcSuspension;
@@ -423,6 +424,33 @@ class AdminUgcDisputeNotReceivedForFaceTest extends TestCase
             ['person', null, "Aïcha Dossou n'est pas suspendue."],
         ], $option['confirm']['consequences']);
         $this->assertSame('Clore sans remboursement', $option['confirm']['submit_label']);
+    }
+
+    // --- Ce que les parties apprennent de la vraie décision ---
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function producerMessages(): array
+    {
+        return [
+            'booking produit seul : commission gardée' => ['product_booking', 'WeAct garde 3 000 F CFA sur les 3 000 F CFA payés.'],
+            'booking payant' => ['paid_booking', '36 000 F CFA ont été crédités sur votre portefeuille. WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.'],
+            'mission produit seul' => ['product_mission', 'La commission de la mission couvre toutes les places, elle n\'est donc pas rendue.'],
+            'mission payante' => ['paid_mission', '36 000 F CFA ont été crédités sur votre portefeuille. WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.'],
+        ];
+    }
+
+    #[DataProvider('producerMessages')]
+    public function test_the_producer_is_told_what_was_really_returned(string $form, string $money): void
+    {
+        $this->decideForFace($this->makeShippedDeal($form));
+
+        $message = fn (int $userId): string => str_replace(["\u{00A0}", "\u{202F}"], ' ', Notification::query()
+            ->where('user_id', $userId)->where('type', 'ugc_dispute_resolved')->sole()->data['message']);
+        $this->assertStringContainsString($money, $message($this->producerUser->id));
+        $this->assertStringContainsString('Vous n\'avez pas de vidéo à envoyer.', $message($this->faceUser->id));
+        $this->assertStringNotContainsString('F CFA', $message($this->faceUser->id));
     }
 
     // --- Rien d'autre ne bouge ---

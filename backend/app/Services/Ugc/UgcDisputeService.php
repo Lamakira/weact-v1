@@ -126,8 +126,10 @@ class UgcDisputeService
      * La Face confirme la réception d'un produit qu'elle avait signalé non reçu : son signalement
      * se ferme en « retiré ». À appeler dans la transaction de la réception, qui tient le verrou de
      * l'envoi : un échec ensuite laisse le signalement ouvert. Sans signalement ouvert, rien.
+     *
+     * @return bool Un signalement était ouvert et vient d'être fermé.
      */
-    public function withdrawReportOnReceipt(Shipment $locked): void
+    public function withdrawReportOnReceipt(Shipment $locked): bool
     {
         $dispute = UgcDispute::query()
             ->where('owner_type', $locked->owner_type)
@@ -137,11 +139,13 @@ class UgcDisputeService
             ->lockForUpdate()
             ->first();
         if ($dispute === null) {
-            return;
+            return false;
         }
 
         $this->markWithdrawn($dispute);
         DB::afterCommit(fn () => $this->announce(new UgcDisputeWithdrawn($dispute)));
+
+        return true;
     }
 
     /**

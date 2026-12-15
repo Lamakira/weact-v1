@@ -12,6 +12,7 @@ use App\Enums\UgcTunnelStatus;
 use App\Events\ProductReceived;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Notification;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Models\UgcSuspension;
@@ -95,6 +96,11 @@ class AdminUgcDisputeNotReceivedForProducerTest extends TestCase
         $this->decideForProducer($deal);
 
         $this->assertSame('2026-12-22T09:00:00+00:00', $this->seenByFace($deal)['shipment']['unboxing_deadline_at']);
+        // Les deux parties lisent la même date (heure du Bénin).
+        foreach ([$this->faceUser, $this->producerUser] as $user) {
+            $this->assertStringContainsString('22 décembre 2026 à 10:00', Notification::query()
+                ->where('user_id', $user->id)->where('type', 'ugc_dispute_resolved')->sole()->data['message']);
+        }
 
         $this->travelTo('2026-12-22 08:59:59');
         $this->artisan('ugc:process-deadlines')->assertSuccessful();
