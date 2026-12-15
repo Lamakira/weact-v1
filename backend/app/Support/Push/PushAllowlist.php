@@ -112,6 +112,9 @@ final class PushAllowlist
         'ugc_account_suspended' => self::UGC,
         'ugc_account_reactivated' => self::UGC,
         'ugc_face_suspended' => self::UGC,
+        'ugc_dispute_opened' => self::UGC,
+        'ugc_dispute_withdrawn' => self::UGC,
+        'ugc_dispute_resolved' => self::UGC,
 
         // Face subscription
         'face_subscription_activated' => self::SUBSCRIPTION,
