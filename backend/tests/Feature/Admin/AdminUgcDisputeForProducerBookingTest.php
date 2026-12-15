@@ -14,6 +14,7 @@ use App\Events\UgcCommissionRefunded;
 use App\Events\UgcDisputeOpened;
 use App\Events\UgcDisputeResolved;
 use App\Events\UgcDisputeWithdrawn;
+use App\Mail\UgcDisputeMail;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\EscrowTransaction;
@@ -174,16 +175,21 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $this->assertSame($before, $this->moneyAndStates($deal));
     }
 
+    /** Une seule notification et un seul e-mail par partie : ceux de la décision (#272). */
     #[DataProvider('bookingForms')]
-    public function test_the_decision_sends_no_notification_to_the_parties_yet(string $form): void
+    public function test_the_decision_tells_each_party_once(string $form): void
     {
         Mail::fake();
         $deal = $this->makeReceivedDeal($form);
 
         $this->decide($deal);
 
-        $this->assertDatabaseCount('notifications', 0);
-        Mail::assertNothingOutgoing();
+        $this->assertDatabaseCount('notifications', 2);
+        foreach ([$this->producerUser, $this->faceUser] as $user) {
+            $this->assertDatabaseHas('notifications', ['user_id' => $user->id, 'type' => 'ugc_dispute_resolved']);
+            Mail::assertQueued(UgcDisputeMail::class, fn (UgcDisputeMail $mail): bool => $mail->hasTo($user->email));
+        }
+        Mail::assertOutgoingCount(2);
     }
 
     public function test_a_commission_already_returned_outside_the_dispute_is_not_returned_twice(): void
@@ -533,7 +539,8 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
 
         Event::assertNotDispatched(UgcCommissionRefunded::class);
         Event::assertNotDispatched(BookingCancelled::class);
-        Mail::assertNothingOutgoing();
+        Mail::assertOutgoingCount(2);
+        Mail::assertQueued(UgcDisputeMail::class, 2);
         $this->assertDatabaseMissing('notifications', ['type' => 'ugc_commission_refunded']);
         // Les pages booking ouvertes se rafraîchissent.
         Event::assertDispatchedTimes(BookingStatusChanged::class, 1);

@@ -7,6 +7,7 @@ import {
   buildBookingView,
   formatDeadlineLong,
   formatRemaining,
+  nextCountdownLabel,
   type BookingRole,
 } from '../bookingPresentation'
 
@@ -455,5 +456,64 @@ describe('bookingAmountLabels : libellés du montant selon le statut et le rôle
       labels({ status: 'paid', dispute_resolved_at: '2026-10-25T10:00:00Z', dispute_outcome: 'favor_face' }, 'face')
         .total,
     ).toBe('Vous recevrez')
+  })
+})
+
+describe('buildBookingView : deal UGC expédié', () => {
+  const ugc = (tunnel: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    status: 'accepted',
+    type_contenu: 'UGC',
+    shipment: {
+      tunnel_status: tunnel,
+      recu_le: '2026-12-14T09:20:00+00:00',
+      unboxing_deadline_at: '2026-12-21T09:20:00+00:00',
+      avis_deadline_at: '2026-12-28T09:20:00+00:00',
+    },
+    ...extra,
+  })
+  const contestable = { ugc_dispute: { contest: { allowed: true, deadline_at: '2026-12-17T09:20:00+00:00', blocked_reason: null }, disputes: [] } }
+  const recordedByAdmin = { ugc_dispute: { contest: { allowed: false, deadline_at: null, blocked_reason: 'recorded_by_admin' }, disputes: [] } }
+
+  it.each([
+    ['shipped', {}, 'producer', 'Produit en route vers Adjoua'],
+    ['shipped', {}, 'face', 'Booking accepté : produit expédié'],
+    ['received', {}, 'producer', 'Adjoua a confirmé la réception'],
+    ['received', recordedByAdmin, 'producer', 'Réception enregistrée par un administrateur'],
+    ['received', {}, 'face', 'Réception confirmée'],
+    ['unboxing_in_review', {}, 'producer', 'Adjoua a envoyé sa vidéo Unboxing'],
+    ['avis_pending', {}, 'face', 'Vidéo Unboxing validée'],
+    ['avis_in_review', {}, 'face', 'Vidéo Avis envoyée'],
+    ['suspended', {}, 'producer', 'Deal suspendu'],
+  ] as const)('%s vu par le rôle : %#', (tunnel, extra, role, expected) => {
+    expect(title(ugc(tunnel, extra), role)).toBe(expected)
+  })
+
+  it('vidéo à valider pendant que la contestation est possible : valider d’abord, le délai reste affiché', () => {
+    const { next } = buildBookingView(makeBooking(ugc('unboxing_in_review', contestable)), 'producer')
+
+    expect(next.headline).toBe('Validez la vidéo Unboxing')
+    expect(nextCountdownLabel(next, Date.parse('2026-12-15T10:20:00Z'))).toBe('1 j 23 h pour contester')
+    expect(nextCountdownLabel(next, Date.parse('2026-12-17T10:20:00Z'))).toBeNull()
+  })
+
+  it('deal suspendu : le Producteur lit un texte neutre, sans la raison', () => {
+    const { next } = buildBookingView(makeBooking(ugc('suspended', contestable)), 'producer')
+
+    expect(next.headline).toBe('Deal suspendu')
+    expect(next.text).toBe("Aucune vidéo n'est attendue pour le moment.")
+  })
+
+  it('sans contestation possible, le Producteur attend la vidéo', () => {
+    const { next } = buildBookingView(makeBooking(ugc('received')), 'producer')
+
+    expect(next.headline).toBe('Adjoua prépare sa vidéo Unboxing')
+    expect(next.deadlineAt).toBeNull()
+  })
+
+  it('la Face voit sa vidéo à envoyer et son délai', () => {
+    const { next } = buildBookingView(makeBooking(ugc('received')), 'face')
+
+    expect(next.headline).toBe('Envoyez votre vidéo Unboxing')
+    expect(next.deadlineAt).toBe('2026-12-21T09:20:00+00:00')
   })
 })

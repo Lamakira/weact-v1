@@ -149,7 +149,7 @@ const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCo
       <!-- Produit seul + mission (comportement strictement inchangé) -->
       <template v-else>
         <!-- Commission WeAct -->
-        <div class="flex items-center justify-between text-xs">
+        <div class="flex items-center justify-between gap-x-3 text-xs max-[359px]:flex-wrap">
           <span class="flex items-center gap-1.5 font-medium text-weact">
             Commission WeAct
             <!-- Le taux n'est pas affiché dans le récap de PUBLICATION d'une mission ;

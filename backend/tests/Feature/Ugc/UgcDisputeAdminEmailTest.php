@@ -57,7 +57,7 @@ class UgcDisputeAdminEmailTest extends TestCase
         $this->contest($deal)->assertCreated();
         $id = $deal->ugcDisputes()->sole()->uuid;
 
-        Mail::assertQueuedCount(2);
+        Mail::assertQueued(AdminUgcDisputeOpenedMail::class, 2);
         foreach (['afi@weact.test', 'yao@weact.test'] as $address) {
             Mail::assertQueued(AdminUgcDisputeOpenedMail::class, fn (AdminUgcDisputeOpenedMail $mail): bool => $mail->hasTo($address));
         }
@@ -82,13 +82,14 @@ class UgcDisputeAdminEmailTest extends TestCase
 
         $this->contest($this->makeReceivedDeal('paid_booking'))->assertCreated();
 
-        Mail::assertNothingQueued();
+        Mail::assertNotQueued(AdminUgcDisputeOpenedMail::class);
         $this->assertDatabaseCount('ugc_disputes', 1);
     }
 
     public function test_a_mail_failure_does_not_cancel_the_dispute(): void
     {
-        Mail::shouldReceive('to')->twice()->andThrow(new \RuntimeException('file indisponible'));
+        // Deux adresses d'alerte, puis la Face : chaque envoi est tenté malgré l'échec des autres.
+        Mail::shouldReceive('to')->times(3)->andThrow(new \RuntimeException('file indisponible'));
 
         $this->contest($this->makeReceivedDeal('paid_booking'))->assertCreated();
 

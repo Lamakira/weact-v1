@@ -5,7 +5,13 @@ import StatusPill from './StatusPill.vue'
 import ProductPhotoGallery from './ProductPhotoGallery.vue'
 import { tunnelStatusToPillKind, type Shipment } from './ugc'
 
-const props = defineProps<{ shipment: Shipment }>()
+const props = defineProps<{
+  shipment: Shipment
+  /** Les photos de réception sont déjà montrées ailleurs sur la page. */
+  hidePhotos?: boolean
+  /** Phrase sous l'envoi : pourquoi la réception ne peut pas être contestée. */
+  note?: string | null
+}>()
 
 const pillKind = computed(() => tunnelStatusToPillKind(props.shipment.tunnel_status))
 
@@ -58,11 +64,19 @@ function formatDateTime(iso: string): string {
     <!-- Preuve « produit reçu » (spec réception) : photos jointes par la Face, URLs
          signées. Tolère l'absence (shipments pré-deploy : aucune section). -->
     <ProductPhotoGallery
-      v-if="shipment.reception_photos?.length"
+      v-if="!hidePhotos && shipment.reception_photos?.length"
       class="mt-4 border-t border-gray-100 pt-4"
       title="Photos du produit reçu"
       :photos="shipment.reception_photos"
     />
+
+    <p
+      v-if="note"
+      class="mt-4 border-t border-gray-100 pt-4 text-[13px] leading-5 text-gray-700"
+      data-testid="ugc-contest-note"
+    >
+      {{ note }}
+    </p>
 
     <p
       v-if="shipment.tunnel_status === 'shipped'"

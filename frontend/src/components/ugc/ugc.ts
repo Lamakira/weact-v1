@@ -52,6 +52,7 @@ export type StatusPillKind =
   | 'overdue'
   | 'suspended'
   | 'closed'
+  | 'dispute'
 
 // ---------- Shipment (tunnel UGC étape 3+, story 3.2) ----------
 
@@ -304,10 +305,6 @@ export function tunnelStatusToPillKind(status: string): StatusPillKind {
 }
 
 /**
- * Branche shipment commune aux deux helpers de step (une seule table de
- * mapping). Inconnu → 4 (post-expédition, jamais < 4) — cases réservés 4-5.
- */
-/**
  * Deal clos par un administrateur à l'issue d'un litige : état final, sans étape, délai ni action.
  * Le statut du booking ou de la candidature dit alors « annulé » : c'est cet état qui prime à l'écran.
  */
@@ -315,6 +312,29 @@ export function isClosedByDispute(shipment: Shipment | null | undefined): boolea
   return shipment?.tunnel_status === 'closed_by_dispute'
 }
 
+/** Vidéo que la Face doit envoyer maintenant, avec son délai (dates du serveur) ; null si rien n'est attendu. */
+export interface ActiveUpload {
+  kind: 'unboxing' | 'avis'
+  startedAt: string
+  deadlineAt: string
+}
+
+export function activeUpload(shipment: Shipment | null | undefined, deliverables: Deliverable[] = []): ActiveUpload | null {
+  if (shipment?.tunnel_status === 'received' && shipment.recu_le && shipment.unboxing_deadline_at) {
+    return { kind: 'unboxing', startedAt: shipment.recu_le, deadlineAt: shipment.unboxing_deadline_at }
+  }
+  if (shipment?.tunnel_status === 'avis_pending' && shipment.avis_deadline_at) {
+    // Le délai de l'Avis part de la validation de l'Unboxing.
+    const startedAt = deliverables.find((d) => d.kind === 'unboxing' && d.validation_status === 'validated')?.validated_at
+    if (startedAt) return { kind: 'avis', startedAt, deadlineAt: shipment.avis_deadline_at }
+  }
+  return null
+}
+
+/**
+ * Branche shipment commune aux deux helpers de step (une seule table de
+ * mapping). Inconnu → 4 (post-expédition, jamais < 4) — cases réservés 4-5.
+ */
 function shipmentTunnelStep(shipment: Shipment): number {
   switch (shipment.tunnel_status) {
     case 'closed_by_dispute':
