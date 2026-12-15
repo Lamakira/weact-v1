@@ -136,8 +136,17 @@ function faceClosing(reader: DisputeReader): TextPart[] {
     : [`${closed}Vous n'avez plus de vidéo à envoyer.`]
 }
 
+/** Ce que devient la place d'une mission après la décision ; null hors mission ou sans clôture. */
+export function disputePlaceText(dispute: UgcDispute, reader: DisputeReader): string | null {
+  const { place } = dispute
+  if (!place || reader.dealState !== 'closed') return null
+  return place.reopened
+    ? `La place ${ofName(reader.otherName)} est rouverte${NBSP}: d'autres Faces peuvent postuler${place.apply_until ? ` jusqu'au ${formatDisputeDay(place.apply_until)}` : ''}.`
+    : `La place ${ofName(reader.otherName)} est libérée. La mission ne reçoit plus de candidatures.`
+}
+
 function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[] {
-  const { amounts, place } = dispute
+  const { amounts } = dispute
   const sentences: TextPart[][] = []
 
   if (amounts) {
@@ -165,13 +174,8 @@ function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[]
     }
   }
 
-  if (place) {
-    sentences.push([
-      place.reopened
-        ? `La place ${ofName(reader.otherName)} est rouverte${NBSP}: d'autres Faces peuvent postuler${place.apply_until ? ` jusqu'au ${formatDisputeDay(place.apply_until)}` : ''}.`
-        : `La place ${ofName(reader.otherName)} est libérée. La mission ne reçoit plus de candidatures.`,
-    ])
-  }
+  const placeText = disputePlaceText(dispute, reader)
+  if (placeText) sentences.push([placeText])
 
   if (amounts && amounts.paid === null) {
     sentences.push(["La commission de la mission couvre toutes les places, elle n'est donc pas rendue."])

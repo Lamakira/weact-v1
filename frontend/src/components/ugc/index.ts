@@ -32,6 +32,7 @@ export {
   ugcShipmentSchema,
   tunnelStatusToPillKind,
   isClosedByDispute,
+  closedByDisputeLabel,
   activeUpload,
   type ActiveUpload,
   ugcTunnelStep,
@@ -54,6 +55,8 @@ export {
   type UgcSuspensionActionResponse,
 } from './ugc'
 export {
+  candidatureDisputeAnchor,
+  candidatureIdFromHash,
   currentDispute,
   isReceptionContested,
   type UgcDispute,
@@ -64,6 +67,8 @@ export {
 export {
   contestBlockedText,
   disputeDealState,
+  disputePlaceText,
+  disputeStatement,
   type DisputeDealState,
   type DisputeReader,
 } from './ugcDisputeText'
