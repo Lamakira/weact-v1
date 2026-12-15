@@ -109,4 +109,12 @@ class UgcDispute extends Model
     {
         return $this->reason?->label() ?? $this->type->label();
     }
+
+    /** Formule du deal en litige : un deal payant porte une rémunération. */
+    public function formulaLabel(): string
+    {
+        $source = $this->owner instanceof Candidature ? $this->owner->mission : $this->owner;
+
+        return $source?->montant_remuneration === null ? 'UGC produit seul' : 'UGC payant';
+    }
 }

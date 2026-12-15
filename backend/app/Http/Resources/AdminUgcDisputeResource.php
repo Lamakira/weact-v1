@@ -110,7 +110,7 @@ class AdminUgcDisputeResource extends JsonResource
         return [
             'kind' => $isBooking ? 'booking' : 'mission',
             'kind_label' => $isBooking ? 'Booking' : 'Mission',
-            'formula_label' => $source?->montant_remuneration === null ? 'UGC produit seul' : 'UGC payant',
+            'formula_label' => $this->resource->formulaLabel(),
             'id' => $source?->uuid,
             'product_name' => $source?->nom_produit,
             'product_value' => $source?->valeur_produit,
