@@ -515,6 +515,163 @@ describe('AdminUgcDisputesPage : décision', () => {
   })
 })
 
+describe('AdminUgcDisputesPage : produit non reçu', () => {
+  const producerRight: AdminUgcDisputeOption = {
+    outcome: 'favor_producer',
+    title: 'Le Producteur a raison',
+    action_label: 'Donner raison au Producteur',
+    closes_deal: false,
+    refund_amount: 0,
+    blocked_reason: null,
+    summary: [
+      { icon: 'check', lead: null, text: 'Réception enregistrée, sans photo' },
+      { icon: 'clock', lead: null, text: '7 jours pour envoyer la vidéo Unboxing' },
+      { icon: 'wallet', lead: null, text: 'Aucun mouvement d\'argent' },
+    ],
+    confirm: {
+      title: 'Donner raison à Nala Cosmétiques ?',
+      consequences: [
+        { icon: 'check', lead: null, text: 'La réception est enregistrée à la date de votre décision, sans photo.' },
+        { icon: 'clock', lead: null, text: 'Aïcha Dossou a 7 jours pour envoyer sa vidéo Unboxing.' },
+        { icon: 'wallet', lead: null, text: 'Aucun mouvement d\'argent.' },
+        { icon: 'lock', lead: null, text: 'Nala Cosmétiques ne pourra pas contester cette réception.' },
+      ],
+      submit_label: 'Enregistrer la réception',
+    },
+  }
+  const faceRight: AdminUgcDisputeOption = {
+    outcome: 'favor_face',
+    title: 'La Face a raison',
+    action_label: 'Donner raison à la Face',
+    closes_deal: true,
+    refund_amount: 36000,
+    blocked_reason: null,
+    summary: [
+      { icon: 'closed', lead: null, text: 'Deal clos par litige' },
+      { icon: 'wallet', lead: '36 000 F CFA', text: 'rendus à Nala Cosmétiques' },
+      { icon: 'fee', lead: null, text: 'WeAct garde 8 000 F CFA' },
+    ],
+    confirm: {
+      title: 'Donner raison à Aïcha Dossou ?',
+      consequences: [
+        { icon: 'closed', lead: null, text: 'Le deal est clos. Aïcha Dossou n\'a pas de vidéo à livrer et garde son accès à l\'UGC.' },
+        { icon: 'wallet', lead: '36 000 F CFA', text: 'sont crédités sur le portefeuille de Nala Cosmétiques.' },
+      ],
+      submit_label: 'Clore et rendre 36 000 F CFA',
+    },
+  }
+  const notReceived = (overrides: Partial<AdminUgcDispute> = {}) => makeDispute({
+    type: 'product_not_received',
+    type_label: 'Produit non reçu',
+    opened_by: 'face',
+    opened_by_name: 'Aïcha Dossou',
+    reason_label: 'Produit non reçu',
+    message: 'Le point relais n\'a aucun colis à mon nom.',
+    shipment: { ...makeDispute().shipment!, recu_le: null, step_label: 'Produit expédié', face_deadline_at: null },
+    reception_photos: [],
+    options: [producerRight, faceRight],
+    ...overrides,
+  })
+  const receptionTitle = (page: VueWrapper) => detail(page).findAll('h3').filter((h) => h.text() === 'Photos de réception')
+
+  it('montre le message de la Face et l\'envoi, sans rubrique de photos de réception', async () => {
+    serverHolds([notReceived()])
+    const page = await openPage()
+    const text = detail(page).text().replace(/[\u00A0\u202F]/g, ' ')
+
+    expect(detail(page).get('h2').text()).toBe('Produit non reçu')
+    expect(text).toContain('Ouvert par Aïcha Dossou')
+    expect(text).toContain('Motif et message de la Face')
+    expect(text).toContain('Le point relais n\'a aucun colis à mon nom.')
+    expect(text).toMatch(/Reçu le\s*Pas encore/)
+    expect(receptionTitle(page)).toHaveLength(0)
+    expect(page.findAll('img').map((img) => img.attributes('alt'))).toEqual(['Produit envoyé 1', 'Produit envoyé 2'])
+  })
+
+  it('une réception contestée sans photo garde sa rubrique', async () => {
+    serverHolds([makeDispute({ reception_photos: [] })])
+    const page = await openPage()
+
+    expect(receptionTitle(page)).toHaveLength(1)
+    expect(detail(page).text()).toContain('Aucune photo')
+  })
+
+  it('raison au Producteur : enregistre la réception, sans bouton rouge ni argent', async () => {
+    serverHolds([notReceived()])
+    const page = await openPage()
+    const panel = page.get('[data-testid="ugc-dispute-decision"]')
+    expect(panel.findAll('button').map((b) => b.text())).toEqual(['Donner raison au Producteur', 'Donner raison à la Face'])
+
+    await click(button('Donner raison au Producteur'))
+    const lines = [...dialog()!.querySelectorAll('li')]
+    expect(lines.map((line) => line.textContent!.trim())).toEqual(producerRight.confirm.consequences.map((line) => line.text))
+    expect(lines.map((line) => /lucide-(check|clock|wallet|lock)\b/.exec(line.querySelector('svg')!.getAttribute('class')!)?.[1]))
+      .toEqual(['check', 'clock', 'wallet', 'lock'])
+    const submit = button('Enregistrer la réception')
+    expect(submit.className).not.toContain('bg-red-600')
+
+    http.post.mockResolvedValue({ data: { data: {}, message: 'Décision enregistrée.' } })
+    serverHolds([])
+    await writeNote('Le transporteur fournit un bon de livraison signé.')
+    await click(submit)
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/admin/ugc/disputes/litige-aicha/resolve', {
+      outcome: 'favor_producer',
+      notes: 'Le transporteur fournit un bon de livraison signé.',
+      expected_refund: 0,
+    })
+    expect(page.text()).toContain('Aucun litige à trancher')
+  })
+
+  it('raison à la Face : clôture en rouge, avec le montant affiché', async () => {
+    serverHolds([notReceived()])
+    await openPage()
+    await click(button('Donner raison à la Face'))
+    expect(dialog()!.textContent).toContain('n\'a pas de vidéo à livrer et garde son accès à l\'UGC.')
+    const submit = button('Clore et rendre 36 000 F CFA')
+    expect(submit.className).toContain('bg-red-600')
+
+    http.post.mockResolvedValue({ data: { data: {}, message: 'Décision enregistrée.' } })
+    serverHolds([])
+    await writeNote('Le transporteur confirme la perte.')
+    await click(submit)
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/admin/ugc/disputes/litige-aicha/resolve', {
+      outcome: 'favor_face',
+      notes: 'Le transporteur confirme la perte.',
+      expected_refund: 36000,
+    })
+  })
+
+  it('la Face a confirmé entre-temps : le dit, et montre ses photos', async () => {
+    const CONFIRMED = 'La Face a confirmé la réception du produit : ce litige est fermé. Votre décision n\'a pas été enregistrée.'
+    serverHolds([notReceived()])
+    const page = await openPage()
+    await click(button('Donner raison à la Face'))
+    await writeNote('Le transporteur confirme la perte.')
+    http.post.mockRejectedValue(apiError(409, {
+      error: {
+        code: 'CONFLICT',
+        message: CONFIRMED,
+        dispute: notReceived({
+          status: 'withdrawn',
+          status_label: 'Litige retiré',
+          withdrawn_at: '2026-12-16T10:58:00+00:00',
+          options: [],
+          reception_photos: [photo('recu-1')],
+        }),
+      },
+    }))
+    await click(button('Clore et rendre 36 000 F CFA'))
+
+    expect(dialog()).toBeNull()
+    expect(page.text()).toContain(CONFIRMED)
+    expect(receptionTitle(page)).toHaveLength(1)
+    expect(page.findAll('img').map((img) => img.attributes('alt'))).toContain('Photo de réception 1')
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+})
+
 describe('AdminUgcDisputesPage : litige déjà tranché', () => {
   const decided = makeDispute({
     status: 'resolved',

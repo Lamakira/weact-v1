@@ -84,7 +84,7 @@ class UgcDisputeEligibility
     }
 
     /** Réception enregistrée par décision de l'admin : un fait dérivé, aucune colonne ne le marque. */
-    private function receptionRecordedByAdmin(Booking|Candidature $deal): bool
+    public function receptionRecordedByAdmin(Booking|Candidature $deal): bool
     {
         return $this->disputeOfType($deal, UgcDisputeType::ProductNotReceived)?->outcome
             === DisputeResolutionOutcome::FavorProducer;

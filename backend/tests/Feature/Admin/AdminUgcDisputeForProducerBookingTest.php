@@ -405,8 +405,8 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
             ->assertJsonPath('error.message', $message);
 
         $log->shouldHaveReceived('critical', [
-            'Litige UGC : argent introuvable, décision refusée, vérification requise',
-            \Mockery::on(fn (array $context): bool => $context['ugc_dispute_id'] === $dispute->id && $context['owner_id'] === $deal->id),
+            'Litige UGC : décision refusée, vérification du deal requise',
+            \Mockery::on(fn (array $context): bool => $context['ugc_dispute_id'] === $dispute->id && $context['owner_id'] === $deal->id && $context['reason'] === $message),
         ]);
         $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
         $this->assertSame($before, $this->moneyAndStates($deal));

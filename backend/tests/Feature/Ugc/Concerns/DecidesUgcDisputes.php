@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Ugc\Concerns;
 
 use App\Enums\AdminRole;
+use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Admin;
 use App\Models\Booking;
@@ -40,11 +41,14 @@ trait DecidesUgcDisputes
         ]);
     }
 
-    /** Conteste et tranche en faveur du Producteur, au montant affiché. */
-    protected function decide(Booking|Candidature $deal): UgcDispute
-    {
-        $dispute = $this->makeDispute($deal);
-        $this->resolve($dispute, expectedRefund: $this->producerOption($dispute)['refund_amount'])->assertOk();
+    /** Ouvre un litige et le tranche, au montant affiché. Par défaut : réception contestée, raison au Producteur. */
+    protected function decide(
+        Booking|Candidature $deal,
+        UgcDisputeType $type = UgcDisputeType::ReceptionContested,
+        string $outcome = 'favor_producer',
+    ): UgcDispute {
+        $dispute = $this->makeDispute($deal, $type);
+        $this->resolve($dispute, expectedRefund: $this->option($outcome, $dispute)['refund_amount'], outcome: $outcome)->assertOk();
 
         return $dispute;
     }
@@ -56,10 +60,20 @@ trait DecidesUgcDisputes
      */
     protected function producerOption(?UgcDispute $dispute = null): array
     {
+        return $this->option('favor_producer', $dispute);
+    }
+
+    /**
+     * Un choix tel que la page admin le reçoit.
+     *
+     * @return array<string, mixed>
+     */
+    protected function option(string $outcome, ?UgcDispute $dispute = null): array
+    {
         $listed = collect($this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')->assertOk()->json('data'));
         $item = $dispute === null ? $listed->sole() : $listed->firstWhere('id', $dispute->uuid);
 
-        return collect($item['options'])->firstWhere('outcome', 'favor_producer');
+        return collect($item['options'])->firstWhere('outcome', $outcome);
     }
 
     /** Vraie suspension pour délai dépassé, et sa reprise en retard le cas échéant. */
@@ -111,12 +125,12 @@ trait DecidesUgcDisputes
         return $option;
     }
 
-    protected function assertDecided(UgcDispute $dispute, int $refunded): void
+    protected function assertDecided(UgcDispute $dispute, int $refunded, string $outcome = 'favor_producer'): void
     {
         $this->assertDatabaseHas('ugc_disputes', [
             'id' => $dispute->id,
             'status' => 'resolved',
-            'outcome' => 'favor_producer',
+            'outcome' => $outcome,
             'admin_note' => self::NOTE,
             'resolved_by_admin_id' => $this->admin->id,
             'resolved_at' => now(),

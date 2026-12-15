@@ -18,7 +18,7 @@ use Illuminate\Http\Resources\MissingValue;
 
 /**
  * Bloc `ugc_dispute` d'un deal UGC expédié, pour l'une de ses deux parties : le droit de
- * contester (Producteur) et les litiges du deal, du plus récent au plus ancien.
+ * contester (Producteur) ou de signaler un produit non reçu (Face), et les litiges du deal, du plus récent au plus ancien.
  *
  * Confidentialité : `message` n'est présent que pour l'auteur du litige. L'autre partie ne
  * reçoit pas la clé, même vide.
@@ -65,6 +65,7 @@ class UgcDisputeContextResource extends JsonResource
     {
         return [
             'contest' => $this->side === self::PRODUCER ? $this->contest() : null,
+            'report' => $this->side === self::FACE ? $this->report() : null,
             'disputes' => $this->resource->ugcDisputes
                 ->map(fn (UgcDispute $dispute): array => $this->dispute($dispute))
                 ->values()
@@ -82,6 +83,20 @@ class UgcDisputeContextResource extends JsonResource
         return [
             'allowed' => $check['allowed'],
             'deadline_at' => $check['deadline_at']?->toIso8601String(),
+            'blocked_reason' => $check['blocked_reason'],
+        ];
+    }
+
+    /**
+     * @return array{allowed: bool, available_at: string|null, blocked_reason: string|null}
+     */
+    private function report(): array
+    {
+        $check = app(UgcDisputeEligibility::class)->report($this->resource);
+
+        return [
+            'allowed' => $check['allowed'],
+            'available_at' => $check['available_at']?->toIso8601String(),
             'blocked_reason' => $check['blocked_reason'],
         ];
     }

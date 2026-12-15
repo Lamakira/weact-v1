@@ -351,21 +351,22 @@ class AdminUgcDisputeTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: string, 1: UgcDisputeType, 2: string}>
+     * Anomalie : la réception aurait dû fermer ce signalement. La page n'offre aucun choix et le
+     * serveur refuse les deux, sans tomber en erreur.
+     *
+     * @return array<string, array{0: string}>
      */
-    public static function decisionsNotAvailableYet(): array
+    public static function bothOutcomes(): array
     {
-        return [
-            'produit non reçu, raison à la Face' => ['paid_booking', UgcDisputeType::ProductNotReceived, 'favor_face'],
-            'produit non reçu, raison au Producteur' => ['paid_booking', UgcDisputeType::ProductNotReceived, 'favor_producer'],
-        ];
+        return ['raison à la Face' => ['favor_face'], 'raison au Producteur' => ['favor_producer']];
     }
 
-    #[DataProvider('decisionsNotAvailableYet')]
-    public function test_a_decision_not_offered_is_refused(string $form, UgcDisputeType $type, string $outcome): void
+    #[DataProvider('bothOutcomes')]
+    public function test_a_report_still_open_on_a_received_product_offers_no_decision(string $outcome): void
     {
-        $deal = $this->makeReceivedDeal($form);
-        $dispute = $this->makeDispute($deal, $type);
+        $deal = $this->makeReceivedDeal('paid_booking');
+        $dispute = $this->makeDispute($deal, UgcDisputeType::ProductNotReceived);
+        $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')->assertOk()->assertJsonPath('data.0.options', []);
         $before = $this->dealSnapshot($deal);
 
         $this->resolve($dispute, $outcome)

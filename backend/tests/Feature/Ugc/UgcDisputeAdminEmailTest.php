@@ -75,6 +75,24 @@ class UgcDisputeAdminEmailTest extends TestCase
         });
     }
 
+    #[DataProvider('formulas')]
+    public function test_a_product_not_received_is_sent_the_same_way(string $form, string $formula): void
+    {
+        Mail::fake();
+
+        $this->reportNotReceived($this->makeShippedDeal($form), 'Le colis en plastique rose est introuvable.')->assertCreated();
+
+        Mail::assertQueued(AdminUgcDisputeOpenedMail::class, 2);
+        Mail::assertQueued(AdminUgcDisputeOpenedMail::class, function (AdminUgcDisputeOpenedMail $mail) use ($formula): bool {
+            $mail->assertHasSubject('Litige UGC à trancher : Produit non reçu');
+            $mail->assertSeeInHtml($formula);
+            $mail->assertDontSeeInHtml('plastique rose');
+            $this->assertSame('Aïcha Dossou', $mail->openedByName);
+
+            return true;
+        });
+    }
+
     public function test_without_alert_address_nothing_is_sent_and_the_dispute_is_opened(): void
     {
         config(['alerts.critical.recipients' => []]);

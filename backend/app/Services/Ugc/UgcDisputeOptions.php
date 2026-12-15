@@ -24,10 +24,10 @@ use Carbon\CarbonInterface;
  * ces blocs tels quels, et UgcDisputeService::resolve refuse tout choix absent d'ici : pour
  * ouvrir une décision, ajouter son bloc ici et son effet dans resolve.
  *
- * `blocked_reason` non nul : le choix existe mais le serveur le refusera (argent introuvable) ;
+ * `blocked_reason` non nul : le choix existe mais le serveur le refusera (argent introuvable, réception que la Face ne pourrait pas suivre) ;
  * la page affiche la raison à la place du bouton.
  *
- * Icônes connues de la page : check, closed, wallet, fee, person, place. `lead` est un début de
+ * Icônes connues de la page : check, closed, wallet, fee, person, place, clock, lock. `lead` est un début de
  * phrase en gras (un montant).
  *
  * @phpstan-type Consequence array{icon: string, lead: string|null, text: string}
@@ -50,6 +50,7 @@ class UgcDisputeOptions
         private readonly UgcDisputeEligibility $eligibility,
         private readonly UgcDisputeSettlement $settlement,
         private readonly UgcDisputeAmounts $amounts,
+        private readonly UgcTunnelGuard $tunnel,
         private readonly FaceEntitlementService $entitlements,
     ) {}
 
@@ -65,10 +66,10 @@ class UgcDisputeOptions
 
         return match ($dispute->type) {
             UgcDisputeType::ReceptionContested => [
-                $this->receptionRejected($deal),
+                $this->closure($deal, UgcDisputeType::ReceptionContested),
                 $this->receptionConfirmed($deal),
             ],
-            UgcDisputeType::ProductNotReceived => [],
+            UgcDisputeType::ProductNotReceived => $this->notReceived($deal),
         };
     }
 
@@ -89,17 +90,90 @@ class UgcDisputeOptions
     }
 
     /**
-     * Réception contestée, le Producteur a raison : le deal est clos, l'argent dû lui revient et
-     * la place de mission se rouvre si elle le peut.
+     * Produit non reçu. Un envoi déjà reçu avec ce litige ouvert est une anomalie (la réception
+     * ferme le signalement) : aucun choix, la page le dit et le serveur refuse.
+     *
+     * @return list<Option>
+     */
+    private function notReceived(Booking|Candidature $deal): array
+    {
+        $undecidable = ! $this->eligibility->dealEnded($deal)
+            && $deal->shipment?->tunnel_status !== UgcTunnelStatus::Shipped;
+
+        return $undecidable ? [] : [
+            $this->receptionRecorded($deal),
+            $this->closure($deal, UgcDisputeType::ProductNotReceived),
+        ];
+    }
+
+    /**
+     * Produit non reçu, le Producteur a raison : la réception est enregistrée et le deal continue.
      *
      * @return Option
      */
-    private function receptionRejected(Booking|Candidature $deal): array
+    private function receptionRecorded(Booking|Candidature $deal): array
     {
-        $plan = $this->settlement->plan($deal);
+        $producer = $this->producerName($deal);
+        $face = $this->faceName($deal);
+        $days = (int) config('ugc.deliverable_days.unboxing', 7);
+        $ended = $this->eligibility->dealEnded($deal);
+
+        return [
+            ...$this->side(DisputeResolutionOutcome::FavorProducer),
+            'closes_deal' => false,
+            'refund_amount' => 0,
+            'blocked_reason' => ! $ended && $this->tunnel->blocker($deal) !== null
+                ? 'La réception ne peut pas être enregistrée'.self::NBSP.": dans l'état actuel du deal, {$face} ne pourrait pas envoyer sa vidéo. Faites vérifier "
+                    .($deal instanceof Booking ? 'le booking' : 'la mission')." par l'équipe technique avant de donner raison au Producteur."
+                : null,
+            'summary' => $ended
+                ? [
+                    $this->line('check', 'Le deal est déjà terminé'),
+                    $this->line('wallet', 'Aucun mouvement d\'argent'),
+                ]
+                : [
+                    $this->line('check', 'Réception enregistrée, sans photo'),
+                    $this->line('clock', "{$days} jours pour envoyer la vidéo Unboxing"),
+                    $this->line('wallet', 'Aucun mouvement d\'argent'),
+                ],
+            'confirm' => [
+                'title' => "Donner raison à {$producer}".self::NBSP.'?',
+                'consequences' => $ended
+                    ? [
+                        $this->line('check', 'Le deal est déjà terminé'.self::NBSP.': il ne change pas.'),
+                        $this->line('wallet', 'Aucun mouvement d\'argent.'),
+                    ]
+                    : [
+                        $this->line('check', 'La réception est enregistrée à la date de votre décision, sans photo.'),
+                        $this->line('clock', "{$face} a {$days} jours pour envoyer sa vidéo Unboxing."),
+                        $this->line('wallet', 'Aucun mouvement d\'argent.'),
+                        $this->line('lock', "{$producer} ne pourra pas contester cette réception."),
+                    ],
+                'submit_label' => $ended ? 'Enregistrer la décision' : 'Enregistrer la réception',
+            ],
+        ];
+    }
+
+    /**
+     * Le choix qui clôt le deal : réception contestée et raison au Producteur, ou produit non reçu
+     * et raison à la Face. L'argent dû revient au Producteur et la place de mission se rouvre si
+     * elle le peut.
+     *
+     * @return Option
+     */
+    private function closure(Booking|Candidature $deal, UgcDisputeType $type): array
+    {
+        $forFace = $type === UgcDisputeType::ProductNotReceived;
+        $plan = $this->settlement->plan($deal, $type);
         $refund = Money::format($plan['refund']);
         $producer = $this->producerName($deal);
         $paid = $this->amounts->isPaidFormula($deal);
+
+        $closed = $this->line('closed', 'Le deal est clos. '.$this->faceName($deal).match (true) {
+            ! $forFace => ' ne livre plus de vidéo.',
+            $this->isSuspended($deal) => ' n\'a pas de vidéo à livrer.',
+            default => ' n\'a pas de vidéo à livrer et garde son accès à l\'UGC.',
+        });
 
         [$summary, $consequences] = match ($plan['case']) {
             UgcDisputeSettlement::DUE => [
@@ -109,7 +183,7 @@ class UgcDisputeOptions
                     ...($paid ? [$this->line('fee', 'WeAct garde '.Money::format($this->amounts->kept($deal, $plan['refund'])))] : []),
                 ],
                 [
-                    $this->line('closed', "Le deal est clos. {$this->faceName($deal)} ne livre plus de vidéo."),
+                    $closed,
                     $this->line('wallet', ($paid ? '' : 'de commission ').'sont crédités sur le portefeuille '.$this->of($producer).'.', $refund),
                     ...($paid ? [$this->line('fee', $this->keptDetail($deal, $plan['refund']))] : []),
                 ],
@@ -117,11 +191,13 @@ class UgcDisputeOptions
             UgcDisputeSettlement::NOTHING_DUE => [
                 [
                     $this->line('closed', 'Deal clos par litige'),
-                    $this->line('wallet', 'à rendre'.self::NBSP.': la commission couvre toutes les places', $refund),
+                    $this->line('wallet', 'à rendre'.self::NBSP.': '.($deal instanceof Booking ? 'commission non rendue' : 'la commission couvre toutes les places'), $refund),
                 ],
                 [
-                    $this->line('closed', "Le deal est clos. {$this->faceName($deal)} ne livre plus de vidéo."),
-                    $this->line('wallet', 'à rendre'.self::NBSP.': la commission couvre toutes les places de la mission.', $refund),
+                    $closed,
+                    $this->line('wallet', 'à rendre'.self::NBSP.': '.($deal instanceof Booking
+                        ? 'WeAct garde la commission de '.Money::format($this->amounts->kept($deal)).'.'
+                        : 'la commission couvre toutes les places de la mission.'), $refund),
                 ],
             ],
             UgcDisputeSettlement::ALREADY_RETURNED => [
@@ -154,17 +230,18 @@ class UgcDisputeOptions
             $consequences[] = $this->line('place', $long);
         }
 
+        // « garde son accès à l'UGC » le dit déjà.
+        $accessStated = $forFace && in_array($closed, $consequences, true) && ! $this->isSuspended($deal);
+
         return [
-            'outcome' => DisputeResolutionOutcome::FavorProducer->value,
-            'title' => 'Le Producteur a raison',
-            'action_label' => 'Donner raison au Producteur',
+            ...$this->side($forFace ? DisputeResolutionOutcome::FavorFace : DisputeResolutionOutcome::FavorProducer),
             'closes_deal' => $closes,
             'refund_amount' => $plan['refund'],
-            'blocked_reason' => $plan['case'] === UgcDisputeSettlement::MONEY_MISSING ? $this->moneyMissing($deal) : null,
+            'blocked_reason' => $plan['case'] === UgcDisputeSettlement::MONEY_MISSING ? $this->moneyMissing($deal, $forFace) : null,
             'summary' => $summary,
             'confirm' => [
-                'title' => "Donner raison à {$producer}".self::NBSP.'?',
-                'consequences' => [...$consequences, $this->suspensionLine($deal)],
+                'title' => 'Donner raison à '.($forFace ? $this->faceName($deal) : $producer).self::NBSP.'?',
+                'consequences' => $accessStated ? $consequences : [...$consequences, $this->suspensionLine($deal)],
                 'submit_label' => match (true) {
                     ! $closes => 'Enregistrer la décision',
                     $plan['refund'] > 0 => "Clore et rendre {$refund}",
@@ -172,6 +249,25 @@ class UgcDisputeOptions
                 },
             ],
         ];
+    }
+
+    /**
+     * @return array{outcome: string, title: string, action_label: string}
+     */
+    private function side(DisputeResolutionOutcome $outcome): array
+    {
+        return match ($outcome) {
+            DisputeResolutionOutcome::FavorProducer => [
+                'outcome' => $outcome->value,
+                'title' => 'Le Producteur a raison',
+                'action_label' => 'Donner raison au Producteur',
+            ],
+            DisputeResolutionOutcome::FavorFace => [
+                'outcome' => $outcome->value,
+                'title' => 'La Face a raison',
+                'action_label' => 'Donner raison à la Face',
+            ],
+        };
     }
 
     /** « WeAct garde 8 000 F CFA : 4 000 F CFA de frais et 4 000 F CFA de part de palier. » */
@@ -218,7 +314,8 @@ class UgcDisputeOptions
             'les %s ont déjà été rendus%s%s.',
             Money::format($this->amounts->returned($deal)),
             $this->onDay($settlement ?? ($this->amounts->escrow($deal)['settled_at'] ?? null)),
-            $settlement === null ? ', à la suspension '.$this->of($this->faceName($deal)) : '',
+            // Un envoi jamais reçu ne suspend pas la Face.
+            $settlement === null && $deal->shipment?->recu_le !== null ? ', à la suspension '.$this->of($this->faceName($deal)) : '',
         );
     }
 
@@ -241,7 +338,7 @@ class UgcDisputeOptions
         return 'une décision sur un deal terminé ne rend pas d\'argent.';
     }
 
-    private function moneyMissing(Booking|Candidature $deal): string
+    private function moneyMissing(Booking|Candidature $deal, bool $forFace): string
     {
         [$problem, $toCheck] = match (true) {
             $deal instanceof Candidature => ['Le séquestre de cette place est introuvable ou ne correspond pas à la mission.', 'la mission'],
@@ -249,7 +346,7 @@ class UgcDisputeOptions
             default => ['La commission de ce booking n\'est pas enregistrée comme payée.', 'le booking'],
         };
 
-        return "{$problem} Faites vérifier {$toCheck} par l'équipe technique avant de donner raison au Producteur.";
+        return "{$problem} Faites vérifier {$toCheck} par l'équipe technique avant de donner raison ".($forFace ? 'à la Face.' : 'au Producteur.');
     }
 
     /**
@@ -259,14 +356,27 @@ class UgcDisputeOptions
      */
     private function suspensionLine(Booking|Candidature $deal): array
     {
-        $face = $deal instanceof Booking ? $deal->face?->userable : $deal->face;
-        if ($face instanceof Face && $this->entitlements->isUgcSuspended($face)) {
+        if ($this->isSuspended($deal)) {
             return $this->line('person', 'La suspension en cours n\'est pas levée.');
         }
 
-        $suspended = $face instanceof Face && $face->sexe === FaceGender::HOMME ? 'suspendu' : 'suspendue';
+        $suspended = $this->face($deal)?->sexe === FaceGender::HOMME ? 'suspendu' : 'suspendue';
 
         return $this->line('person', "{$this->faceName($deal)} n'est pas {$suspended}.");
+    }
+
+    private function isSuspended(Booking|Candidature $deal): bool
+    {
+        $face = $this->face($deal);
+
+        return $face !== null && $this->entitlements->isUgcSuspended($face);
+    }
+
+    private function face(Booking|Candidature $deal): ?Face
+    {
+        $face = $deal instanceof Booking ? $deal->face?->userable : $deal->face;
+
+        return $face instanceof Face ? $face : null;
     }
 
     /**
@@ -294,9 +404,7 @@ class UgcDisputeOptions
         }
 
         return [
-            'outcome' => DisputeResolutionOutcome::FavorFace->value,
-            'title' => 'La Face a raison',
-            'action_label' => 'Donner raison à la Face',
+            ...$this->side(DisputeResolutionOutcome::FavorFace),
             'closes_deal' => false,
             'refund_amount' => 0,
             'blocked_reason' => null,

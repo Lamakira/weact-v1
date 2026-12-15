@@ -14,9 +14,11 @@ use App\Events\UgcDisputeWithdrawn;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\ImageContract;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -121,10 +123,36 @@ class UgcDisputeService
     }
 
     /**
+     * La Face confirme la réception d'un produit qu'elle avait signalé non reçu : son signalement
+     * se ferme en « retiré ». À appeler dans la transaction de la réception, qui tient le verrou de
+     * l'envoi : un échec ensuite laisse le signalement ouvert. Sans signalement ouvert, rien.
+     *
+     * @return bool Un signalement était ouvert et vient d'être fermé.
+     */
+    public function withdrawReportOnReceipt(Shipment $locked): bool
+    {
+        $dispute = UgcDispute::query()
+            ->where('owner_type', $locked->owner_type)
+            ->where('owner_id', $locked->owner_id)
+            ->where('type', UgcDisputeType::ProductNotReceived)
+            ->where('status', UgcDisputeStatus::Open)
+            ->lockForUpdate()
+            ->first();
+        if ($dispute === null) {
+            return false;
+        }
+
+        $this->markWithdrawn($dispute);
+        DB::afterCommit(fn () => $this->announce(new UgcDisputeWithdrawn($dispute)));
+
+        return true;
+    }
+
+    /**
      * Tranche un litige ouvert : décision, argent et état du deal dans une seule transaction.
      * Issues : `resolved` ; `already_closed` (tranché ou retiré entre-temps : le litige renvoyé
      * porte la décision existante) ; `unavailable` (choix absent d'UgcDisputeOptions) ;
-     * `blocked` (choix offert mais argent introuvable, `reason` dit pourquoi) ;
+     * `blocked` (choix offert mais deal à vérifier, argent introuvable par exemple : `reason` dit pourquoi) ;
      * `amount_changed` (le montant à rendre n'est plus `$expectedRefund`, celui qu'a lu
      * l'admin). Hors `resolved`, rien n'est enregistré.
      *
@@ -148,7 +176,7 @@ class UgcDisputeService
 
             $deal = $this->lockDeal($locked, $shipment);
             $option = $this->options->find($locked, $outcome);
-            if ($option === null) {
+            if ($option === null || $deal === null) {
                 return ['outcome' => 'unavailable', 'dispute' => $locked];
             }
             if ($option['blocked_reason'] !== null) {
@@ -158,18 +186,20 @@ class UgcDisputeService
                 return ['outcome' => 'amount_changed', 'dispute' => $locked];
             }
 
-            $effects = match (true) {
-                ! $option['closes_deal'] => ['refunded_amount' => 0],
-                $deal !== null && $outcome === DisputeResolutionOutcome::FavorProducer => $this->settlement->closeForProducer($deal, $locked),
-                default => throw new \LogicException("Aucune clôture écrite pour le litige {$locked->id}."),
-            };
+            $decidedAt = now();
+            $effects = $option['closes_deal'] ? $this->settlement->close($deal, $locked) : ['refunded_amount' => 0];
+            if ($locked->type === UgcDisputeType::ProductNotReceived
+                && $outcome === DisputeResolutionOutcome::FavorProducer
+                && ! $this->eligibility->dealEnded($deal)) {
+                $this->recordReception($deal, $decidedAt);
+            }
 
             $locked->update([
                 'status' => UgcDisputeStatus::Resolved,
                 'outcome' => $outcome,
                 'admin_note' => $note,
                 'resolved_by_admin_id' => $admin->id,
-                'resolved_at' => now(),
+                'resolved_at' => $decidedAt,
                 ...$effects,
             ]);
 
@@ -188,16 +218,27 @@ class UgcDisputeService
         }
 
         if ($result['outcome'] === 'blocked') {
-            Log::critical('Litige UGC : argent introuvable, décision refusée, vérification requise', [
+            Log::critical('Litige UGC : décision refusée, vérification du deal requise', [
                 'admin_id' => $admin->id,
                 'ugc_dispute_id' => $result['dispute']->id,
                 'owner_type' => $result['dispute']->owner_type,
                 'owner_id' => $result['dispute']->owner_id,
                 'outcome' => $outcome->value,
+                'reason' => $result['reason'],
             ]);
         }
 
         return $result;
+    }
+
+    /**
+     * Réception enregistrée sans la Face ni photo : le délai de l'Unboxing part de la décision.
+     * N'émet pas ProductReceived, dont les messages disent que la Face a confirmé.
+     */
+    private function recordReception(Booking|Candidature $deal, CarbonInterface $at): void
+    {
+        $deal->shipment?->markReceivedAt($at);
+        ImageContract::markEffectiveOnReception($deal);
     }
 
     /** Après le commit : l'ouverture, le retrait ou la décision est acquis, quoi que fasse un listener. */

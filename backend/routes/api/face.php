@@ -30,6 +30,7 @@ use App\Http\Controllers\Api\V1\Face\SubscriptionPaymentController;
 use App\Http\Controllers\Api\V1\Face\SubscriptionStatusController;
 use App\Http\Controllers\Api\V1\Face\TarifsController;
 use App\Http\Controllers\Api\V1\Face\UgcDeliverableUploadController;
+use App\Http\Controllers\Api\V1\Face\UgcDisputeController;
 use App\Http\Controllers\Api\V1\Face\UgcEngagementController;
 use App\Http\Controllers\Api\V1\Face\UgcMissionDiscoveryController;
 use App\Http\Controllers\Api\V1\Face\UgcPreferenceController;
@@ -211,6 +212,14 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     // UGC product receipt — la Face confirme la réception, le chrono Unboxing démarre (FR6 étape 4, UGC 3.3)
     Route::post('/shipments/{shipment}/confirm-receipt', [UgcEngagementController::class, 'confirmReceipt'])
         ->middleware(['face', 'throttle:30,1']);
+
+    // Litige UGC : la Face signale un produit non reçu
+    Route::post('/bookings/{booking}/disputes', [UgcDisputeController::class, 'storeForBooking'])
+        ->middleware(['face', 'throttle:60,1'])
+        ->name('face.bookings.disputes.store');
+    Route::post('/candidatures/{candidature}/disputes', [UgcDisputeController::class, 'storeForCandidature'])
+        ->middleware(['face', 'throttle:60,1'])
+        ->name('face.candidatures.disputes.store');
 
     // UGC deliverable upload — la Face dépose sa vidéo Unboxing sous chrono (FR6 étape 5, UGC 4.1)
     Route::post('/shipments/{shipment}/deliverables', [UgcDeliverableUploadController::class, 'store'])
