@@ -218,7 +218,7 @@ async function openPage(candidatures: Json[], path = '/producer/missions/mission
   await flushPromises()
 }
 
-const read = (text: string): string => text.replace(/[\s  ]+/g, ' ').trim()
+const read = (text: string): string => text.replace(/\s+/g, ' ').trim()
 const card = (id: string): DOMWrapper<Element> => wrapper.get(`[data-candidature-id="${id}"]`)
 const cardText = (id: string): string => read(card(id).text())
 const contestButton = (id: string): DOMWrapper<Element> => card(id).find('[data-testid="ugc-contest-btn"]')

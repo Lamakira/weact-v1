@@ -3,7 +3,9 @@
  * l'étape courante, le statut honnête, l'action principale unique et le bloc « Et ensuite ? ».
  * Fonction pure (aucun accès réseau/DOM) : testée en isolation.
  */
-import { isClosedByDispute } from '@/components/ugc/ugc'
+import { activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
+import { currentDispute, isReceptionContested } from '@/components/ugc/ugcDispute'
+import { formatBusinessDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
 import { isFaceDateChange } from '@/features/dateChange/types'
@@ -14,7 +16,7 @@ export const FACE_UGC_STEPS = ['Candidature', 'Acceptée', 'Reconfirmée', 'Livr
 
 export type HubTone = 'info' | 'warn' | 'ok' | 'mute'
 
-export type HubActionKey = 'confirm' | 'reconfirm' | 'chat' | 'cancel' | 'browse' | 'rate'
+export type HubActionKey = 'confirm' | 'reconfirm' | 'chat' | 'cancel' | 'browse' | 'rate' | 'upload'
 
 export interface HubAction {
   key: HubActionKey
@@ -245,6 +247,31 @@ export function deriveFaceHubState(
   if (status === 'confirmed' || status === 'in_progress') {
     const pill = { tone: 'ok' as const, label: status === 'confirmed' ? 'Confirmée' : 'En cours' }
     if (isUgc) {
+      const contested = isReceptionContested(currentDispute(candidature.ugc_dispute))
+      const upload = contested ? activeUpload(candidature.shipment, candidature.deliverables) : null
+      if (contested) {
+        return {
+          steps, currentStep: 3, stopped: false, chatOpen,
+          pill: { tone: 'warn', label: 'Réception contestée' },
+          action: upload
+            ? { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' }
+            : chatOpen ? chatAction : browseAction,
+          next: upload
+            ? {
+                headline: 'Envoyez votre vidéo',
+                text: 'Choisissez-la dans la carte du litige. Vos délais ne changent pas.',
+                // Sans l'année : la barre du téléphone est étroite.
+                who: `Avant le ${formatBusinessDateTime(upload.deadlineAt, 'long').replace(/ \d{4} /, ' ')}`,
+                deadline: null,
+              }
+            : {
+                headline: 'Décision en attente',
+                text: 'Un administrateur examine le litige. Vous recevrez sa décision par notification et par e-mail.',
+                who: 'C’est à l’administrateur d’agir',
+                deadline: null,
+              },
+        }
+      }
       const shipped = !!candidature.shipment
       return {
         steps, currentStep: 3, stopped: false, chatOpen, pill,
