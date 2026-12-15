@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Check, CircleAlert, Gavel, Info, Loader2, Lock, X } from 'lucide-vue-next'
+import { Check, CircleAlert, Gavel, Info, Loader2, Lock, PackageCheck, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import type { UgcContestErrors } from '@/composables/useUgcDispute'
+import { formatBusinessDateTime } from '@/lib/dates'
 import { formatNumber } from '@/utils/money'
-import { UGC_DISPUTE_REASONS, type UgcContestPayload, type UgcDisputeReasonCode } from './ugcDispute'
+import type { Shipment } from './ugc'
+import {
+  UGC_DISPUTE_REASONS,
+  type UgcContestPayload,
+  type UgcDisputeReasonCode,
+  type UgcReportPayload,
+} from './ugcDispute'
 
 /**
- * Contestation de la réception par le Producteur. Plein écran au téléphone, fenêtre sur
- * ordinateur. Reste monté : fermer la fenêtre garde le brouillon jusqu'à l'envoi.
+ * Ouverture d'un litige UGC : contestation de la réception par le Producteur ou, avec
+ * `notReceived`, signalement d'un produit non reçu par la Face (un message, pas de motif).
+ * Plein écran au téléphone, fenêtre sur ordinateur. Reste monté : fermer la fenêtre garde le
+ * brouillon jusqu'à l'envoi.
  */
 const MAX_LENGTH = 1000
 
@@ -17,8 +26,10 @@ const props = defineProps<{
   isOpen: boolean
   /** Rappel du deal : « Coffret karité · Aïcha Dossou ». */
   subtitle: string
-  /** Prénom de la Face. */
-  faceName: string
+  /** Prénom de la Face, pour la contestation. */
+  faceName?: string
+  /** Fait du formulaire un signalement : l'envoi rappelé, et le Producteur à nommer. */
+  notReceived?: { shipment: Shipment; producerName: string } | null
   isSubmitting: boolean
   /** Saisie refusée par le serveur, champ par champ. */
   serverErrors: UgcContestErrors
@@ -26,7 +37,14 @@ const props = defineProps<{
   failure: string | null
 }>()
 
-const emit = defineEmits<{ close: []; submit: [payload: UgcContestPayload] }>()
+const emit = defineEmits<{
+  close: []
+  submit: [payload: UgcContestPayload]
+  'submit-report': [payload: UgcReportPayload]
+}>()
+
+/** Préfixe des identifiants : les deux formulaires peuvent vivre sur la même page. */
+const uid = computed(() => (props.notReceived ? 'ugc-report' : 'ugc-contest'))
 
 const reason = ref<UgcDisputeReasonCode | null>(null)
 const message = ref('')
@@ -82,8 +100,13 @@ watch(message, () => {
 
 function submit(): void {
   if (props.isSubmitting) return
-  errors.reason = reason.value === null ? 'Choisissez un motif.' : null
   errors.message = messageError()
+  if (props.notReceived) {
+    if (errors.message !== null) void focusFirstError()
+    else emit('submit-report', { message: message.value.trim() })
+    return
+  }
+  errors.reason = reason.value === null ? 'Choisissez un motif.' : null
   if (reason.value === null || errors.message !== null) {
     void focusFirstError()
     return
@@ -114,14 +137,16 @@ function onKeydown(event: KeyboardEvent): void {
         ref="dialogRef"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="ugc-contest-form-title"
+        :aria-labelledby="`${uid}-form-title`"
         tabindex="-1"
         class="flex h-dvh w-full flex-col bg-white shadow-2xl focus:outline-none sm:h-auto sm:max-h-[92dvh] sm:max-w-[560px] sm:overflow-hidden sm:rounded-2xl"
-        data-testid="ugc-contest-dialog"
+        :data-testid="`${uid}-dialog`"
         @keydown="onKeydown"
       >
         <header class="flex items-center gap-3 border-b border-gray-200 px-4 py-3 sm:items-start sm:justify-between sm:border-b-0 sm:px-6 sm:pt-5 sm:pb-0">
-          <h2 id="ugc-contest-form-title" class="min-w-0 text-lg font-bold leading-6 text-gray-900">Contester la réception</h2>
+          <h2 :id="`${uid}-form-title`" class="min-w-0 text-lg font-bold leading-6 text-gray-900">
+            {{ notReceived ? 'Signaler un produit non reçu' : 'Contester la réception' }}
+          </h2>
           <button
             type="button"
             class="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 max-sm:order-first max-sm:-ml-2 pointer-coarse:h-11 pointer-coarse:w-11"
@@ -134,14 +159,30 @@ function onKeydown(event: KeyboardEvent): void {
         </header>
 
         <form
-          id="ugc-contest-form"
+          :id="`${uid}-form`"
           class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:pt-0.5 sm:pb-5"
           novalidate
           @submit.prevent="submit"
         >
           <p class="text-sm leading-5 break-words text-gray-500">{{ subtitle }}</p>
 
+          <dl v-if="notReceived" class="space-y-1.5 rounded-lg bg-gray-50 px-3.5 py-3 text-sm leading-5">
+            <div class="flex justify-between gap-4">
+              <dt class="shrink-0 text-gray-500">Transporteur</dt>
+              <dd class="min-w-0 text-right font-medium break-words text-gray-900">{{ notReceived.shipment.transporteur }}</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="shrink-0 text-gray-500">Numéro de suivi</dt>
+              <dd class="min-w-0 text-right font-medium break-words text-gray-900">{{ notReceived.shipment.numero_suivi }}</dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="shrink-0 text-gray-500">Expédié le</dt>
+              <dd class="text-right font-medium text-gray-900">{{ formatBusinessDateTime(notReceived.shipment.shipped_at, 'long') }}</dd>
+            </div>
+          </dl>
+
           <fieldset
+            v-else
             role="radiogroup"
             aria-labelledby="ugc-contest-reason-legend"
             aria-required="true"
@@ -174,25 +215,33 @@ function onKeydown(event: KeyboardEvent): void {
           </fieldset>
 
           <div>
-            <label for="ugc-contest-message" class="block text-sm font-bold leading-5 text-gray-900">Expliquez le problème</label>
-            <p id="ugc-contest-hint" class="mt-1 text-[13px] leading-[18px] text-pretty text-gray-500">
-              Décrivez ce que vous avez envoyé et ce que montrent les photos. Seul l'administrateur lit ce message&nbsp;;
-              {{ faceName }} verra le motif.
+            <label :for="`${uid}-message`" class="block text-sm font-bold leading-5 text-gray-900">
+              <template v-if="notReceived">Que s'est-il passé&nbsp;?</template>
+              <template v-else>Expliquez le problème</template>
+            </label>
+            <p :id="`${uid}-hint`" class="mt-1 text-[13px] leading-[18px] text-pretty text-gray-500">
+              <template v-if="notReceived">
+                Dites si le transporteur vous a contacté et où le colis devait arriver. Seul l'administrateur lit ce message.
+              </template>
+              <template v-else>
+                Décrivez ce que vous avez envoyé et ce que montrent les photos. Seul l'administrateur lit ce message&nbsp;;
+                {{ faceName }} verra le motif.
+              </template>
             </p>
             <textarea
-              id="ugc-contest-message"
+              :id="`${uid}-message`"
               ref="messageRef"
               v-model="message"
-              name="contest-message"
+              :name="`${uid}-message`"
               rows="4"
               aria-required="true"
               class="mt-1.5 block w-full rounded-lg border bg-white px-3 py-2 text-base text-gray-900 focus-visible:outline-none focus-visible:ring-2 sm:text-sm"
               :class="errors.message ? 'border-red-600 focus-visible:ring-red-600' : 'border-gray-500 focus-visible:ring-weact-600'"
               :aria-invalid="errors.message ? 'true' : undefined"
-              :aria-describedby="errors.message ? 'ugc-contest-message-error ugc-contest-hint' : 'ugc-contest-hint'"
+              :aria-describedby="errors.message ? `${uid}-message-error ${uid}-hint` : `${uid}-hint`"
               :readonly="isSubmitting"
             />
-            <p v-if="errors.message" id="ugc-contest-message-error" class="mt-1.5 flex items-start gap-1.5 text-[13px] leading-[18px] text-red-700">
+            <p v-if="errors.message" :id="`${uid}-message-error`" class="mt-1.5 flex items-start gap-1.5 text-[13px] leading-[18px] text-red-700">
               <CircleAlert class="mt-0.5 h-3.5 w-3.5 flex-none" aria-hidden="true" />
               {{ errors.message }}
             </p>
@@ -204,9 +253,23 @@ function onKeydown(event: KeyboardEvent): void {
             </p>
           </div>
 
-          <section aria-labelledby="ugc-contest-after">
-            <h3 id="ugc-contest-after" class="mb-2 text-sm font-bold leading-5 text-gray-900">Après votre envoi</h3>
-            <ul class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
+          <section :aria-labelledby="`${uid}-after`">
+            <h3 :id="`${uid}-after`" class="mb-2 text-sm font-bold leading-5 text-gray-900">Après votre envoi</h3>
+            <ul v-if="notReceived" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
+              <li class="flex items-start gap-2.5">
+                <Gavel class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+                <span class="min-w-0">Un administrateur vérifie avec vous et {{ notReceived.producerName }}, puis tranche.</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <PackageCheck class="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                <span class="min-w-0">Si le colis arrive entre-temps, confirmez la réception&nbsp;: le litige se fermera.</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <Info class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+                <span class="min-w-0">Vous ne pouvez faire ce signalement qu'une seule fois pour ce deal.</span>
+              </li>
+            </ul>
+            <ul v-else class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
               <li class="flex items-start gap-2.5">
                 <Gavel class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
                 <span class="min-w-0">Un administrateur compare les photos et tranche.</span>
@@ -245,11 +308,11 @@ function onKeydown(event: KeyboardEvent): void {
               type="button"
               class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress max-sm:min-h-11"
               :disabled="isSubmitting"
-              data-testid="ugc-contest-submit"
+              :data-testid="`${uid}-submit`"
               @click="submit"
             >
               <Loader2 v-if="isSubmitting" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              Envoyer la contestation
+              {{ notReceived ? 'Envoyer le signalement' : 'Envoyer la contestation' }}
             </button>
           </div>
         </footer>

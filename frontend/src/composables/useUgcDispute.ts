@@ -6,6 +6,7 @@ import {
   type UgcContestPayload,
   type UgcDisputeContext,
   type UgcDisputeResponse,
+  type UgcReportPayload,
 } from '@/components/ugc/ugcDispute'
 
 /** Erreurs de saisie renvoyées par le serveur, champ par champ. */
@@ -28,48 +29,70 @@ const RETRY: UgcDisputeResult = { kind: 'retry' }
 /** Refus qui tiennent à l'état du litige ou du deal, pas à la saisie ni au réseau. */
 const STALE_STATUSES = [403, 404, 409, 422]
 
+type UgcDisputeOwnerKind = 'booking' | 'candidature'
+
+interface UgcDisputeForm<Payload> {
+  isSubmitting: Ref<boolean>
+  errors: Ref<UgcContestErrors>
+  failure: Ref<string | null>
+  submit: (kind: UgcDisputeOwnerKind, ownerId: string, payload: Payload) => Promise<UgcDisputeResult>
+}
+
 interface UseUgcDisputeReturn {
   isContesting: Ref<boolean>
   contestErrors: Ref<UgcContestErrors>
   contestFailure: Ref<string | null>
-  contest: (kind: 'booking' | 'candidature', ownerId: string, payload: UgcContestPayload) => Promise<UgcDisputeResult>
+  contest: UgcDisputeForm<UgcContestPayload>['submit']
+  isReporting: Ref<boolean>
+  reportErrors: Ref<UgcContestErrors>
+  reportFailure: Ref<string | null>
+  report: UgcDisputeForm<UgcReportPayload>['submit']
   isWithdrawing: Ref<boolean>
   withdrawFailure: Ref<string | null>
   withdraw: (disputeId: string) => Promise<UgcDisputeResult>
 }
 
-/** Actions du Producteur sur un litige UGC, pour un booking comme pour une candidature. */
-export function useUgcDispute(): UseUgcDisputeReturn {
-  const isContesting = ref(false)
-  const contestErrors = ref<UgcContestErrors>({ reason: null, message: null })
-  const contestFailure = ref<string | null>(null)
-  const isWithdrawing = ref(false)
-  const withdrawFailure = ref<string | null>(null)
+/** Ouverture d'un litige par l'une des parties : envoi unique, erreurs de saisie à part de la panne. */
+function useDisputeForm<Payload>(
+  send: (kind: UgcDisputeOwnerKind, ownerId: string, payload: Payload) => Promise<UgcDisputeResponse>,
+): UgcDisputeForm<Payload> {
+  const isSubmitting = ref(false)
+  const errors = ref<UgcContestErrors>({ reason: null, message: null })
+  const failure = ref<string | null>(null)
 
-  async function contest(
-    kind: 'booking' | 'candidature',
-    ownerId: string,
-    payload: UgcContestPayload,
-  ): Promise<UgcDisputeResult> {
-    if (isContesting.value) return RETRY
-    isContesting.value = true
-    contestErrors.value = { reason: null, message: null }
-    contestFailure.value = null
+  async function submit(kind: UgcDisputeOwnerKind, ownerId: string, payload: Payload): Promise<UgcDisputeResult> {
+    if (isSubmitting.value) return RETRY
+    isSubmitting.value = true
+    errors.value = { reason: null, message: null }
+    failure.value = null
 
     try {
-      return saved(await ugcDisputeApi.contest(kind, ownerId, payload))
+      return saved(await send(kind, ownerId, payload))
     } catch (error) {
       const details = getApiErrorDetails(error)
-      const errors = { reason: details.reason?.[0] ?? null, message: details.message?.[0] ?? null }
-      if (errors.reason !== null || errors.message !== null) {
-        contestErrors.value = errors
+      const refused = { reason: details.reason?.[0] ?? null, message: details.message?.[0] ?? null }
+      if (refused.reason !== null || refused.message !== null) {
+        errors.value = refused
         return RETRY
       }
-      return failed(error, contestFailure)
+      return failed(error, failure)
     } finally {
-      isContesting.value = false
+      isSubmitting.value = false
     }
   }
+
+  return { isSubmitting, errors, failure, submit }
+}
+
+/**
+ * Actions des deux parties sur un litige UGC, pour un booking comme pour une candidature : le
+ * Producteur conteste la réception et retire sa contestation, la Face signale un produit non reçu.
+ */
+export function useUgcDispute(): UseUgcDisputeReturn {
+  const contest = useDisputeForm<UgcContestPayload>((...args) => ugcDisputeApi.contest(...args))
+  const report = useDisputeForm<UgcReportPayload>((...args) => ugcDisputeApi.report(...args))
+  const isWithdrawing = ref(false)
+  const withdrawFailure = ref<string | null>(null)
 
   async function withdraw(disputeId: string): Promise<UgcDisputeResult> {
     if (isWithdrawing.value) return RETRY
@@ -85,7 +108,19 @@ export function useUgcDispute(): UseUgcDisputeReturn {
     }
   }
 
-  return { isContesting, contestErrors, contestFailure, contest, isWithdrawing, withdrawFailure, withdraw }
+  return {
+    isContesting: contest.isSubmitting,
+    contestErrors: contest.errors,
+    contestFailure: contest.failure,
+    contest: contest.submit,
+    isReporting: report.isSubmitting,
+    reportErrors: report.errors,
+    reportFailure: report.failure,
+    report: report.submit,
+    isWithdrawing,
+    withdrawFailure,
+    withdraw,
+  }
 }
 
 function saved(response: UgcDisputeResponse): UgcDisputeResult {

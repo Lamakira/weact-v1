@@ -61,6 +61,9 @@ export {
   type UgcDisputeContext,
   type UgcContestPayload,
 } from './ugcDispute'
+export { isNotReceivedReported, isReceptionRecordedByAdmin, type UgcDisputeReport, type UgcReportPayload } from './ugcDispute'
+export { disputeReception } from './ugcDisputeText'
+export { default as UgcLateReceipt } from './UgcLateReceipt.vue'
 export {
   contestBlockedText,
   disputeDealState,

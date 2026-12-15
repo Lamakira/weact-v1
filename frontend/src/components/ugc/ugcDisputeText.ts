@@ -25,11 +25,20 @@ export interface DisputeReader {
   uploadDeadlineAt: string | null
   /** Rémunération que la Face attendait ; 0 ou null en produit seul. */
   expectedAmount: number | null
+  /** Réception du produit, voir `disputeReception`. */
+  reception?: DisputeReception | null
+}
+
+export interface DisputeReception {
+  at: string
+  /** Date limite de la vidéo Unboxing ; null dès qu'elle est envoyée. */
+  unboxingDeadlineAt: string | null
 }
 
 export const CLOSED_BY_DISPUTE_LABEL = 'Clos par litige'
 
 const NBSP = ' '
+const NOTHING_CHANGES = `Le deal était déjà terminé${NBSP}: rien ne change.`
 
 /** `isDealActive` : le statut du booking ou de la candidature permet encore d'avancer. */
 export function disputeDealState(shipment: Shipment | null | undefined, isDealActive: boolean): DisputeDealState {
@@ -70,6 +79,7 @@ export interface DisputeStatement {
 
 /** Titre et phrase principale de la carte du litige. */
 export function disputeStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  if (dispute.type === 'product_not_received') return notReceivedStatement(dispute, reader)
   // Un type ou un état sans copie propre reste lisible par ses libellés serveur.
   if (dispute.type !== 'reception_contested') return { title: dispute.type_label, text: [] }
 
@@ -113,7 +123,7 @@ function resolvedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeS
 
   if (dispute.outcome === 'favor_producer') {
     // Une décision pour le Producteur clôt toujours un deal en cours.
-    if (reader.dealState !== 'closed') return { title, text: [`Le deal était déjà terminé${NBSP}: rien ne change.`] }
+    if (reader.dealState !== 'closed') return { title, text: [NOTHING_CHANGES] }
     return { title, text: isProducer ? producerBalance(dispute, reader) : faceClosing(reader) }
   }
 
@@ -142,7 +152,7 @@ function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[]
 
   if (amounts) {
     const on = dispute.resolved_at ? ` le ${formatDisputeDay(dispute.resolved_at)}` : ''
-    // Seul un deal payant garde un montant : sans lui, l'argent rendu est la commission.
+    // De l'argent rendu sans rien de gardé : c'est la commission d'un produit seul.
     const isPaid = amounts.kept !== null
     if (amounts.refunded > 0) {
       const sum = { strong: formatMoney(amounts.refunded) }
@@ -161,7 +171,13 @@ function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[]
       )
     }
     if (amounts.kept && amounts.paid !== null) {
-      sentences.push(['WeAct garde ', { strong: formatMoney(amounts.kept) }, ` sur les ${formatMoney(amounts.paid)} payés.`])
+      const sum = { strong: formatMoney(amounts.kept) }
+      // Tout ce qui a été payé est gardé : c'est la commission d'un produit seul.
+      sentences.push(
+        amounts.kept === amounts.paid
+          ? ['La commission de ', sum, " n'est pas rendue."]
+          : ['WeAct garde ', sum, ` sur les ${formatMoney(amounts.paid)} payés.`],
+      )
     }
   }
 
@@ -179,4 +195,79 @@ function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[]
 
   if (sentences.length === 0) sentences.push([`Le ${reader.dealNoun} est clos.`])
   return sentences.flatMap((sentence, index) => (index === 0 ? sentence : [' ', ...sentence]))
+}
+
+/** Réception à donner au lecteur du litige ; null tant que le produit n'est pas reçu. */
+export function disputeReception(shipment: Shipment | null | undefined): DisputeReception | null {
+  if (!shipment?.recu_le) return null
+  return {
+    at: shipment.recu_le,
+    unboxingDeadlineAt: shipment.tunnel_status === 'received' ? shipment.unboxing_deadline_at : null,
+  }
+}
+
+function notReceivedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  switch (dispute.status) {
+    case 'open':
+      return isProducer
+        ? {
+            title: `${reader.otherName} signale ne pas avoir reçu le produit`,
+            text: [`Signalé le ${formatBusinessDateTime(dispute.opened_at, 'long')}. Un administrateur va trancher.`],
+          }
+        : {
+            title: 'Un administrateur examine votre signalement',
+            text: ['Vous recevrez sa décision par notification et par e-mail.'],
+          }
+    case 'withdrawn':
+      return {
+        title: `${isProducer ? `${reader.otherName} a` : 'Vous avez'} confirmé la réception du produit`,
+        text: ['Le litige sur le produit non reçu est fermé.'],
+      }
+    case 'resolved':
+      return dispute.outcome === 'favor_producer'
+        ? recordedReceptionStatement(reader)
+        : notReceivedClosing(dispute, reader)
+    default:
+      return { title: dispute.type_label, text: [] }
+  }
+}
+
+/** Raison à la Face : une décision pour elle clôt toujours un deal en cours. */
+function notReceivedClosing(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const title = isProducer
+    ? `Un administrateur a donné raison à ${reader.otherName}`
+    : 'Un administrateur vous a donné raison'
+  if (reader.dealState !== 'closed') return { title, text: [NOTHING_CHANGES] }
+
+  const closed = `Le ${reader.dealNoun} est clos.`
+  if (!isProducer) {
+    // « pour ce deal » : un autre deal peut l'avoir suspendue.
+    return { title, text: [`${closed} Vous n'avez pas de vidéo à envoyer et votre compte n'est pas suspendu pour ce deal.`] }
+  }
+  const balance = producerBalance(dispute, reader)
+  return { title, text: balance[0] === closed ? balance : [`${closed} `, ...balance] }
+}
+
+/** Raison au Producteur : la réception est enregistrée, l'Unboxing est dû à partir de là. */
+function recordedReceptionStatement(reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const { reception } = reader
+  const title = isProducer ? 'Un administrateur vous a donné raison' : 'Un administrateur a enregistré la réception'
+  if (!reception) return { title, text: [NOTHING_CHANGES] }
+
+  const recorded = `La réception est enregistrée au ${formatDisputeDay(reception.at)}.`
+  const deadline = reception.unboxingDeadlineAt
+    ? { strong: formatBusinessDateTime(reception.unboxingDeadlineAt, 'long') }
+    : null
+  if (isProducer) {
+    return {
+      title,
+      text: deadline
+        ? [`${recorded} ${reader.otherName} a jusqu'au `, deadline, ' pour envoyer sa vidéo Unboxing.']
+        : [recorded],
+    }
+  }
+  return { title, text: deadline ? ['Envoyez votre vidéo Unboxing avant le ', deadline, '.'] : [recorded] }
 }

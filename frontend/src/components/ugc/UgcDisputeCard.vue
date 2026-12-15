@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
-import { Briefcase, Check, Clock, Lock, Wallet } from 'lucide-vue-next'
+import { Briefcase, Check, Clock, FileText, Lock, PackageCheck, Wallet } from 'lucide-vue-next'
 import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcDisputeWithdrawDialog from './UgcDisputeWithdrawDialog.vue'
-import { isReceptionContested, type UgcDispute } from './ugcDispute'
+import { isNotReceivedReported, isReceptionContested, type UgcDispute } from './ugcDispute'
 import { CLOSED_BY_DISPUTE_LABEL, disputeStatement, type DisputeReader } from './ugcDisputeText'
 
 /**
  * Litige UGC d'un deal, pour l'une de ses deux parties : ouvert, retiré ou tranché. Ne connaît
  * ni le booking ni la mission ; tout vient du bloc `ugc_dispute` et du lecteur.
  *
- * Emplacement `action` : ce que le lecteur doit faire pendant ou après le litige (envoi de la
- * vidéo côté Face).
+ * Emplacement `action` : ce que le lecteur doit faire pendant ou après le litige (côté Face :
+ * envoi de la vidéo, ou réception tardive du produit).
  */
 const props = withDefaults(
   defineProps<{
@@ -132,6 +132,17 @@ const secondaryButton =
           <strong class="font-bold text-gray-900">Vos délais continuent.</strong>
           <template v-if="reader.uploadDeadlineAt"> Envoyez votre vidéo à temps pour éviter la suspension.</template>
         </span>
+      </li>
+    </ul>
+
+    <ul v-if="isProducer && isNotReceivedReported(dispute)" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
+      <li class="flex items-start gap-2.5">
+        <FileText class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+        <span class="min-w-0">Gardez votre preuve d'envoi&nbsp;: l'administrateur peut vous la demander.</span>
+      </li>
+      <li class="flex items-start gap-2.5">
+        <PackageCheck class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+        <span class="min-w-0">Si le colis arrive, {{ reader.otherName }} confirmera la réception et le litige se fermera.</span>
       </li>
     </ul>
 

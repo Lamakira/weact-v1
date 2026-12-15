@@ -229,7 +229,7 @@ function expectNeutralTracking(wrapper: VueWrapper, container: string): void {
 }
 
 // C'est un administrateur qui a clos le deal : aucune des deux parties ne l'a annulé.
-const BLAMES_A_PARTY = /a annulé|avez annulé|annulé par/i
+const BLAMES_A_PARTY = /a annulé|avez annulé|annulée? par/i
 
 beforeEach(() => {
   http.responses = {
@@ -280,10 +280,16 @@ describe('booking UGC clos par litige', () => {
     expect(wrapper.text()).not.toMatch(BLAMES_A_PARTY)
   })
 
+  const faceList = { role: 'Face' as const, component: FaceBookingsListPage, path: '/face/bookings' }
+  const producerList = { role: 'Producer' as const, component: ProducerBookingsListPage, path: '/producer/bookings' }
+
   it.each([
-    { role: 'Face' as const, component: FaceBookingsListPage, path: '/face/bookings' },
-    { role: 'Producer' as const, component: ProducerBookingsListPage, path: '/producer/bookings' },
-  ])('liste des bookings, côté $role : « Clos par litige », sans action', async ({ role, component, path }) => {
+    { ...faceList, status: 'cancelled_by_face' },
+    { ...faceList, status: 'cancelled_by_producer' },
+    { ...producerList, status: 'cancelled_by_face' },
+    { ...producerList, status: 'cancelled_by_producer' },
+  ])('liste des bookings $status, côté $role : « Clos par litige », sans action', async ({ role, component, path, status }) => {
+    http.responses['/bookings'] = page([{ ...closedBooking, status, status_label: 'Annulée par une partie' }])
     const wrapper = await openPage(component, role, path)
 
     expect(wrapper.text()).toContain('Coffret Nala')
