@@ -10,6 +10,7 @@ use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Events\UgcDisputeOpened;
 use App\Events\UgcDisputeResolved;
+use App\Events\UgcDisputeWithdrawn;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -21,11 +22,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Seul endroit qui ouvre ou tranche un litige UGC.
+ * Seul endroit qui ouvre, retire ou tranche un litige UGC.
  *
- * Verrous : Shipment, puis UgcDispute, puis le deal, puis son séquestre. Le verrou du Shipment est le point de
- * sérialisation du deal (validation de l'avis, réception, suspension, litige) et toujours la
- * première requête de la transaction : les lectures suivantes sont donc fraîches.
+ * Verrous : Shipment, puis UgcDispute, puis le deal, puis son séquestre. Le verrou du Shipment
+ * est le point de sérialisation du deal (validation de l'avis, réception, suspension, litige)
+ * et toujours la première requête de la transaction : les lectures suivantes sont fraîches.
  * Événements dispatchés après le commit : un listener en échec est journalisé, il n'annule rien.
  */
 class UgcDisputeService
@@ -82,6 +83,38 @@ class UgcDisputeService
 
         if ($result['dispute'] !== null) {
             $this->announce(new UgcDisputeOpened($result['dispute']));
+        }
+
+        return $result;
+    }
+
+    /**
+     * Retire définitivement une contestation de la réception. Issues : `withdrawn` ;
+     * `already_closed` (tranchée ou retirée entre-temps : le litige renvoyé porte son état) ;
+     * `unavailable` (pas l'auteur, ou type sans retrait manuel).
+     *
+     * @return array{outcome: string, dispute: UgcDispute}
+     */
+    public function withdraw(UgcDispute $dispute, User $author): array
+    {
+        $result = DB::transaction(function () use ($dispute, $author): array {
+            $this->lockShipment($dispute->owner_type, $dispute->owner_id);
+            $locked = UgcDispute::query()->lockForUpdate()->findOrFail($dispute->id);
+
+            if (! $locked->canBeWithdrawnBy($author)) {
+                return ['outcome' => 'unavailable', 'dispute' => $locked];
+            }
+            if ($locked->status !== UgcDisputeStatus::Open) {
+                return ['outcome' => 'already_closed', 'dispute' => $locked];
+            }
+
+            $this->markWithdrawn($locked);
+
+            return ['outcome' => 'withdrawn', 'dispute' => $locked];
+        });
+
+        if ($result['outcome'] === 'withdrawn') {
+            $this->announce(new UgcDisputeWithdrawn($result['dispute']));
         }
 
         return $result;
@@ -167,8 +200,8 @@ class UgcDisputeService
         return $result;
     }
 
-    /** Après le commit : l'ouverture ou la décision est acquise, quoi que fasse un listener. */
-    private function announce(UgcDisputeOpened|UgcDisputeResolved $event): void
+    /** Après le commit : l'ouverture, le retrait ou la décision est acquis, quoi que fasse un listener. */
+    private function announce(UgcDisputeOpened|UgcDisputeWithdrawn|UgcDisputeResolved $event): void
     {
         try {
             event($event);
@@ -196,6 +229,18 @@ class UgcDisputeService
         $dispute->setRelation('owner', $deal);
 
         return $deal;
+    }
+
+    /**
+     * Ferme un litige ouvert en « retiré ». L'appelant tient les verrous du Shipment et du
+     * litige, et dispatche UgcDisputeWithdrawn après son commit.
+     */
+    private function markWithdrawn(UgcDispute $locked): void
+    {
+        $locked->update([
+            'status' => UgcDisputeStatus::Withdrawn,
+            'withdrawn_at' => now(),
+        ]);
     }
 
     /**

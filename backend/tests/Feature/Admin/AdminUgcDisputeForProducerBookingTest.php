@@ -14,6 +14,7 @@ use App\Events\BookingStatusChanged;
 use App\Events\UgcCommissionRefunded;
 use App\Events\UgcDisputeOpened;
 use App\Events\UgcDisputeResolved;
+use App\Events\UgcDisputeWithdrawn;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -636,6 +637,18 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
             ->assertCreated();
 
         $this->assertSame(UgcDisputeStatus::Open, UgcDispute::query()->sole()->status);
+    }
+
+    public function test_a_failing_listener_does_not_cancel_the_withdrawal(): void
+    {
+        $dispute = $this->makeDispute($this->makeReceivedDeal('paid_booking'));
+        Event::listen(UgcDisputeWithdrawn::class, fn () => throw new \RuntimeException('Serveur d\'envoi indisponible'));
+
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/disputes/{$dispute->uuid}/withdraw")
+            ->assertOk();
+
+        $this->assertSame(UgcDisputeStatus::Withdrawn, $dispute->fresh()->status);
     }
 
     // --- Ce que lisent les deux parties ---

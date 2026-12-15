@@ -27,6 +27,8 @@ function makeReviewItem(overrides: Partial<DeliverableReviewItem> = {}): Deliver
     duree_seconds: 42,
     owner_type: 'booking',
     owner_id: 'booking-uuid-1',
+    mission_id: null,
+    validation_block: null,
     face_name: 'Aïcha Bello',
     product_name: 'Tenue Shade Fit',
     video_url: 'http://localhost/api/v1/producer/deliverables/deliverable-uuid-1/video?signature=abc',

@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Producer;
 
 use App\Enums\ErrorCodes;
 use App\Enums\UgcDisputeReason;
+use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ugc\ContestReceptionRequest;
@@ -13,13 +14,15 @@ use App\Http\Resources\UgcDisputeContextResource;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\UgcDispute;
+use App\Models\User;
 use App\Services\Ugc\UgcDisputeEligibility;
 use App\Services\Ugc\UgcDisputeService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Litiges UGC ouverts par le Producteur du deal : contestation de la réception.
+ * Litiges UGC ouverts par le Producteur du deal : contestation de la réception, et son retrait.
  */
 class UgcDisputeController extends Controller
 {
@@ -35,6 +38,38 @@ class UgcDisputeController extends Controller
     public function storeForCandidature(ContestReceptionRequest $request, Candidature $candidature): JsonResponse
     {
         return $this->contest($request, $candidature);
+    }
+
+    /** Retrait définitif, tant que le litige est ouvert. */
+    public function withdraw(Request $request, UgcDispute $ugcDispute): JsonResponse
+    {
+        Gate::authorize('withdraw', $ugcDispute);
+
+        /** @var User $user */
+        $user = $request->user();
+        $result = $this->disputes->withdraw($ugcDispute, $user);
+        $deal = $result['dispute']->owner;
+        // Deal supprimé entre-temps : son litige n'existe plus pour personne.
+        abort_if($deal === null, 404);
+        $deal->load($deal instanceof Candidature ? ['shipment', 'ugcDisputes', 'mission'] : ['shipment', 'ugcDisputes']);
+        $context = UgcDisputeContextResource::forViewer($deal, $user);
+
+        return match ($result['outcome']) {
+            'withdrawn' => response()->json([
+                'data' => $context,
+                'message' => 'Votre contestation est retirée.',
+            ]),
+            'already_closed' => response()->json(
+                ErrorCodes::Conflict->envelope(
+                    $result['dispute']->status === UgcDisputeStatus::Withdrawn
+                        ? 'Vous avez déjà retiré cette contestation.'
+                        : 'Un administrateur a déjà tranché ce litige : votre contestation ne peut plus être retirée.',
+                    ['ugc_dispute' => $context],
+                ),
+                409
+            ),
+            default => abort(403),
+        };
     }
 
     private function contest(ContestReceptionRequest $request, Booking|Candidature $deal): JsonResponse

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { BadgeCheck, Check } from 'lucide-vue-next'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { BadgeCheck, Check, Lock } from 'lucide-vue-next'
 import { ChronoBadge } from '@/components/ugc'
 import { useUgcDeliverableReview } from '@/composables/useUgcDeliverableReview'
 import { useUgcValidationCountStore } from '@/stores/ugcValidationCount'
@@ -40,6 +41,26 @@ const noteError = ref<string | null>(null)
 
 const selected = computed(() => items.value.find((d) => d.id === selectedId.value) ?? null)
 
+// Litige UGC : c'est l'API qui dit si la vidéo est bloquée, et pourquoi.
+const validationBlock = computed(() => selected.value?.validation_block ?? null)
+
+/** Page du deal, à l'emplacement du litige. */
+const disputeLink = computed<RouteLocationRaw | null>(() => {
+  const item = selected.value
+  if (item?.mission_id) {
+    return {
+      name: 'producer-mission-detail',
+      params: { id: item.mission_id },
+      query: { tab: 'candidatures' },
+      hash: '#litige-ugc',
+    }
+  }
+  if (item?.owner_type === 'booking' && item.owner_id) {
+    return { name: 'producer-booking-detail', params: { id: item.owner_id }, hash: '#litige-ugc' }
+  }
+  return null
+})
+
 // Checklist de conformité STATIQUE (D-4.4.h) : aide-mémoire visuel neutre, non
 // interactive/persistée. Le Producteur fait un jugement holistique.
 const CHECKLIST = ['Format vertical 9:16', 'Durée ≤ 60s', 'Hashtags présents', 'Mention WeAct visible']
@@ -71,8 +92,10 @@ async function afterAction(deliverable: unknown, okMessage: string): Promise<voi
   }
   if (errorCode.value === 'INVALID_STATUS') {
     toast.error(error.value || 'Ce livrable n’est plus en attente de validation.')
-    await fetchPending()
-    selectFirst()
+    // Vidéo toujours dans la file (un litige vient de s'ouvrir) : rester dessus, note et
+    // focus gardés, pour que la raison s'affiche à côté du bouton.
+    await fetchPending({ silent: true })
+    if (!selected.value) selectFirst()
     emit('changed')
     return
   }
@@ -80,7 +103,7 @@ async function afterAction(deliverable: unknown, okMessage: string): Promise<voi
 }
 
 async function onValidate(): Promise<void> {
-  if (!selected.value || isSubmitting.value) return
+  if (!selected.value || isSubmitting.value || validationBlock.value) return
   await afterAction(await validate(selected.value.id), 'Livrable validé')
 }
 
@@ -125,7 +148,7 @@ async function onRetouche(): Promise<void> {
       <button
         type="button"
         class="text-xs font-medium text-[#198496] hover:underline"
-        @click="fetchPending"
+        @click="fetchPending()"
       >
         Réessayer
       </button>
@@ -248,53 +271,84 @@ async function onRetouche(): Promise<void> {
               </li>
             </ul>
 
+            <div
+              v-if="validationBlock"
+              class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-3.5"
+              data-testid="ugc-review-validation-block"
+            >
+              <div id="ugc-validation-block-reason">
+                <p class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <Lock class="h-4 w-4 shrink-0 text-amber-800" aria-hidden="true" />
+                  {{ validationBlock.title }}
+                </p>
+                <p class="mt-2 text-xs leading-relaxed text-amber-900">{{ validationBlock.message }}</p>
+              </div>
+              <RouterLink
+                v-if="disputeLink"
+                :to="disputeLink"
+                class="mt-1.5 inline-flex min-h-6 items-center text-xs font-semibold text-[#146c7a] underline hover:text-[#0e5565]"
+              >
+                Voir le litige
+              </RouterLink>
+            </div>
+
+            <!-- aria-disabled plutôt que disabled : le bouton reste atteignable au clavier, avec sa raison -->
+            <button
+              type="button"
+              class="w-full rounded-md border px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+              :class="[
+                validationBlock
+                  ? 'mt-3 cursor-not-allowed border-gray-200 bg-gray-100 text-gray-500'
+                  : 'mt-5 border-transparent bg-[#198496] text-white hover:bg-[#147486]',
+              ]"
+              :disabled="isSubmitting"
+              :aria-disabled="validationBlock ? 'true' : undefined"
+              :aria-describedby="validationBlock ? 'ugc-validation-block-reason' : undefined"
+              data-testid="ugc-review-validate"
+              @click="onValidate"
+            >
+              Valider
+            </button>
+
             <div class="mt-5">
               <label class="mb-1.5 block text-xs font-medium text-gray-700" for="ugc-review-note">
-                Note / demande de retouche
+                Note pour {{ selected.face_name ?? 'la Face' }}
               </label>
               <textarea
                 id="ugc-review-note"
                 v-model="reviewNote"
                 rows="3"
-                placeholder="Optionnel pour valider · requis pour rejeter/retoucher"
                 class="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-xs focus:border-[#198496] focus:outline-none focus:ring-2 focus:ring-[#198496]/20"
+                aria-describedby="ugc-review-note-hint"
                 data-testid="ugc-review-note"
               />
+              <p id="ugc-review-note-hint" class="mt-1 text-[11px] text-gray-500">
+                Obligatoire pour demander une retouche ou rejeter
+              </p>
               <p v-if="noteError" class="mt-1 text-[11px] text-red-600" data-testid="ugc-review-note-error">
                 {{ noteError }}
               </p>
             </div>
 
-            <div class="mt-5 space-y-2">
+            <div class="mt-3 grid grid-cols-2 gap-2">
               <button
                 type="button"
-                class="w-full rounded-md bg-[#198496] px-3 py-2 text-xs font-semibold text-white hover:bg-[#147486] disabled:cursor-not-allowed disabled:opacity-50"
+                class="w-full rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                 :disabled="isSubmitting"
-                data-testid="ugc-review-validate"
-                @click="onValidate"
+                data-testid="ugc-review-retouche"
+                @click="onRetouche"
               >
-                Valider
+                Demander retouche
               </button>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  :disabled="isSubmitting"
-                  data-testid="ugc-review-retouche"
-                  @click="onRetouche"
-                >
-                  Demander retouche
-                </button>
-                <button
-                  type="button"
-                  class="w-full rounded-md border border-red-300 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  :disabled="isSubmitting"
-                  data-testid="ugc-review-reject"
-                  @click="onReject"
-                >
-                  Rejeter
-                </button>
-              </div>
+              <button
+                type="button"
+                class="w-full rounded-md border border-red-300 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="isSubmitting"
+                data-testid="ugc-review-reject"
+                @click="onReject"
+              >
+                Rejeter
+              </button>
             </div>
           </div>
         </div>

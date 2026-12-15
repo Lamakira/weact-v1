@@ -95,6 +95,8 @@ function deliverable(overrides: Partial<DeliverableReviewItem> = {}): Deliverabl
     duree_seconds: 30,
     owner_type: 'candidature',
     owner_id: 'c-1',
+    mission_id: 'mission-uuid-1',
+    validation_block: null,
     face_name: 'Sènami A.',
     product_name: 'Crème Karité Doux',
     video_url: 'https://example.test/v',
