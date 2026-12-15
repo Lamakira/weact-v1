@@ -12,7 +12,7 @@ import { formatMoney } from '@/utils/money'
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star } from 'lucide-vue-next'
-import { UgcFaceTrackingCard, ProductPhotoGallery } from '@/components/ugc'
+import { UgcFaceTrackingCard, ProductPhotoGallery, isClosedByDispute } from '@/components/ugc'
 import type { Shipment, UgcUploadProgress } from '@/components/ugc'
 import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
@@ -259,8 +259,8 @@ const chatTarget = computed(() =>
       @respond="emit('date-change-respond', $event)"
     />
 
-    <!-- Barre d'étapes -->
-    <nav class="mb-4 rounded-[10px] border border-border bg-card px-4 py-3.5 max-sm:pb-9" aria-label="Étapes" data-testid="hub-steps">
+    <!-- Barre d'étapes : sans objet sur un deal clos par litige -->
+    <nav v-if="!isClosedByDispute(candidatureShipment)" class="mb-4 rounded-[10px] border border-border bg-card px-4 py-3.5 max-sm:pb-9" aria-label="Étapes" data-testid="hub-steps">
       <ol class="relative grid" :style="{ gridTemplateColumns: `repeat(${hub.steps.length}, 1fr)` }">
         <span
           class="absolute top-[11px] h-0.5 rounded-sm bg-border"

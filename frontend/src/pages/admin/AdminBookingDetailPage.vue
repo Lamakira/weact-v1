@@ -2,6 +2,7 @@
 import { onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, AlertCircle, Loader2, Mail } from 'lucide-vue-next'
+import { StatusPill } from '@/components/ugc'
 import { useAdminBookings } from '@/features/admin/composables/useAdminBookings'
 import { getBookingStatusClass, formatBookingAmount } from '@/features/admin/utils/bookingDisplay'
 
@@ -67,12 +68,15 @@ function formatDateTime(dateString: string | null): string {
             #{{ booking.id }} — Créée le {{ formatDateTime(booking.created_at) }}
           </p>
         </div>
-        <span
-          class="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium shrink-0"
-          :class="getBookingStatusClass(booking.status)"
-        >
-          {{ booking.status_label }}
-        </span>
+        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <StatusPill v-if="booking.closed_by_dispute" kind="closed">Clos par litige</StatusPill>
+          <span
+            class="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium"
+            :class="getBookingStatusClass(booking.status)"
+          >
+            {{ booking.status_label }}
+          </span>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">

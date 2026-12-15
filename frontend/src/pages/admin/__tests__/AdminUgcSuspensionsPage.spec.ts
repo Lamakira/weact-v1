@@ -51,7 +51,7 @@ function makeSuspension(overrides: Partial<AdminUgcSuspension> = {}): AdminUgcSu
     appeal_status: 'pending',
     appeal_status_label: 'En attente',
     face: { id: 1, prenom: 'Aïcha', nom: 'Bello' },
-    deal: { owner_kind: 'booking', product_name: 'Tenue Shade Fit' },
+    deal: { owner_kind: 'booking', product_name: 'Tenue Shade Fit', closed_by_dispute: false },
     ...overrides,
   }
 }
@@ -79,6 +79,23 @@ describe('AdminUgcSuspensionsPage', () => {
     await flushPromises()
 
     expect(mockFetchSuspensions).toHaveBeenCalledTimes(1)
+  })
+
+  it('affiche_clos_par_litige_sur_la_ligne_du_seul_deal_clos', async () => {
+    suspensionsRef.value = [
+      makeSuspension({
+        uuid: 'susp-close',
+        deal: { owner_kind: 'booking', product_name: 'Coffret Nala', closed_by_dispute: true },
+      }),
+      makeSuspension({ uuid: 'susp-ouverte' }),
+    ]
+    const wrapper = mount(AdminUgcSuspensionsPage)
+    wrappers.push(wrapper)
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="ugc-suspension-row"]')
+    expect(rows[0]!.get('[data-testid="status-pill"]').text()).toBe('Clos par litige')
+    expect(rows[1]!.find('[data-testid="status-pill"]').exists()).toBe(false)
   })
 
   it('displays_empty_state_when_no_suspensions', async () => {

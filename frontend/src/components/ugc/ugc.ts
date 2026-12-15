@@ -51,6 +51,7 @@ export type StatusPillKind =
   | 'completed'
   | 'overdue'
   | 'suspended'
+  | 'closed'
 
 // ---------- Shipment (tunnel UGC étape 3+, story 3.2) ----------
 
@@ -215,6 +216,8 @@ export interface UgcSuspensionDeal {
   owner_uuid: string | null
   product_name: string
   missed_deadline_at: string | null
+  /** Deal clos par litige : la reprise en retard n'est plus possible. */
+  closed_by_dispute: boolean
 }
 
 /** Bloc suspension active (data.suspension de GET /face/ugc/suspension). */
@@ -282,6 +285,8 @@ export function tunnelStatusToPillKind(status: string): StatusPillKind {
       return 'overdue'
     case 'suspended':
       return 'suspended'
+    case 'closed_by_dispute':
+      return 'closed'
     default:
       return 'pending'
   }
@@ -291,8 +296,18 @@ export function tunnelStatusToPillKind(status: string): StatusPillKind {
  * Branche shipment commune aux deux helpers de step (une seule table de
  * mapping). Inconnu → 4 (post-expédition, jamais < 4) — cases réservés 4-5.
  */
+/**
+ * Deal clos par un administrateur à l'issue d'un litige : état final, sans étape, délai ni action.
+ * Le statut du booking ou de la candidature dit alors « annulé » : c'est cet état qui prime à l'écran.
+ */
+export function isClosedByDispute(shipment: Shipment | null | undefined): boolean {
+  return shipment?.tunnel_status === 'closed_by_dispute'
+}
+
 function shipmentTunnelStep(shipment: Shipment): number {
   switch (shipment.tunnel_status) {
+    case 'closed_by_dispute':
+      return 0
     case 'shipped':
       return 4
     case 'received':

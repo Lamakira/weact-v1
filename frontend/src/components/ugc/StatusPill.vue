@@ -17,13 +17,16 @@ const STYLES: Record<StatusPillKind, { color: string; background: string }> = {
   completed: { color: '#059669', background: 'rgba(5,150,105,0.10)' },
   overdue: { color: '#DC2626', background: 'rgba(220,38,38,0.10)' },
   suspended: { color: '#DC2626', background: 'rgba(220,38,38,0.10)' },
+  closed: { color: '#4B5563', background: '#F3F4F6' },
 }
 
+// Un état inconnu de l'écran reste lisible au lieu de casser le rendu.
+const style = computed(() => STYLES[props.kind] ?? STYLES.pending)
 const pillStyle = computed(() => ({
-  color: STYLES[props.kind].color,
-  backgroundColor: STYLES[props.kind].background,
+  color: style.value.color,
+  backgroundColor: style.value.background,
 }))
-const dotStyle = computed(() => ({ backgroundColor: STYLES[props.kind].color }))
+const dotStyle = computed(() => ({ backgroundColor: style.value.color }))
 </script>
 
 <template>

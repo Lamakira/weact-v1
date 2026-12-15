@@ -31,6 +31,7 @@ const suspendedResponse: UgcSuspensionStatusResponse = {
         owner_uuid: 'booking-uuid-1',
         product_name: 'Sneakers Shade Fit',
         missed_deadline_at: '2026-06-18T03:00:00+00:00',
+        closed_by_dispute: false,
       },
     },
   },

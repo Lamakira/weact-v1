@@ -31,7 +31,7 @@ import { contrepartieLines, netLine } from '@/features/imageContract/utils/contr
 import RatingDisplay from '@/components/RatingDisplay.vue'
 import MissionApplyBlock from './MissionApplyBlock.vue'
 import FaceMissionHub from './FaceMissionHub.vue'
-import { ugcCandidatureTunnelStep, UGC_UNBOXING_DAYS, ProductPhotoGallery, ProductPhotosUpload } from '@/components/ugc'
+import { isClosedByDispute, ugcCandidatureTunnelStep, UGC_UNBOXING_DAYS, ProductPhotoGallery, ProductPhotosUpload } from '@/components/ugc'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
 import { formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey } from '@/features/candidature/utils/faceMissionHub'
@@ -139,7 +139,12 @@ const ugcEngaged = computed(() =>
 
 // Carte de suivi Face (3.4) — remplace le bandeau engagé dès qu'un shipment existe (D-3.4.f).
 const candidatureShipment = computed(() => candidature.value?.shipment ?? null)
-const showFaceTrackingCard = computed(() => ugcEngaged.value && candidatureShipment.value !== null)
+// Un deal clos par litige la garde : la candidature est annulée, le suivi du colis reste consultable.
+const showFaceTrackingCard = computed(
+  () =>
+    candidatureShipment.value !== null
+    && (ugcEngaged.value || (isUgc.value && isClosedByDispute(candidatureShipment.value))),
+)
 const ugcTrackingStep = computed(() =>
   ugcCandidatureTunnelStep(candidature.value?.status ?? '', candidatureShipment.value),
 )

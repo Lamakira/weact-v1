@@ -619,6 +619,23 @@ class UgcClosedByDisputeTest extends TestCase
         $this->assertSame(UgcTunnelStatus::ClosedByDispute, $owner->shipment()->firstOrFail()->tunnel_status);
     }
 
+    public function test_the_admin_booking_pages_tell_a_closed_deal_from_a_plain_cancellation(): void
+    {
+        $closed = $this->ugcBooking();
+        $this->ship($closed, UgcTunnelStatus::Received);
+        $this->closeDeal($closed);
+        $cancelled = $this->ugcBooking();
+        $cancelled->update(['status' => BookingStatus::CancelledByFace]);
+        $this->actingAs(Admin::factory()->create(), 'admin');
+
+        $this->getJson("/api/v1/admin/bookings/{$closed->uuid}")->assertOk()->assertJsonPath('data.closed_by_dispute', true);
+        $this->getJson("/api/v1/admin/bookings/{$cancelled->uuid}")->assertOk()->assertJsonPath('data.closed_by_dispute', false);
+
+        $flags = $this->getJson('/api/v1/admin/bookings')->assertOk()->collect('data')->pluck('closed_by_dispute', 'id');
+        $this->assertTrue($flags[$closed->uuid]);
+        $this->assertFalse($flags[$cancelled->uuid]);
+    }
+
     public function test_lifting_the_suspension_leaves_the_deal_closed_and_the_admin_sees_it_is_closed(): void
     {
         $booking = $this->ugcBooking();
