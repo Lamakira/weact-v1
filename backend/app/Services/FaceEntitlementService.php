@@ -94,9 +94,14 @@ class FaceEntitlementService
      * Suspension douce UGC active (épic 5, story 5.1) : une ligne `ugc_suspensions`
      * non encore réactivée (reactivated_at IS NULL) pour cette Face. Compose
      * canAccessUgc() pour geler l'accès UGC sans toucher l'abonnement (D-5.0.d).
+     * Sans requête si une liste a préchargé `activeUgcSuspension`.
      */
     public function isUgcSuspended(Face $face): bool
     {
+        if ($face->relationLoaded('activeUgcSuspension')) {
+            return $face->activeUgcSuspension !== null;
+        }
+
         return UgcSuspension::query()
             ->where('face_id', $face->getKey())
             ->whereNull('reactivated_at')

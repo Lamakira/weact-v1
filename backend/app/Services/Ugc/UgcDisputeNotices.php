@@ -162,6 +162,7 @@ class UgcDisputeNotices
                 $verdict,
                 $closed,
                 $toFace ? 'Vous n\'avez pas de vidéo à envoyer.' : $this->money($dispute, $deal),
+                $toFace ? null : $this->reopenedPlace($dispute),
             ]))];
         }
 
@@ -236,6 +237,14 @@ class UgcDisputeNotices
             : 'WeAct garde '.Money::format($balance['kept']).' sur les '.Money::format($balance['paid']).' payés.';
 
         return trim("{$returned} {$kept}");
+    }
+
+    /** Place de mission rouverte par la décision : l'ancienne notification de place libérée n'est plus envoyée. */
+    private function reopenedPlace(UgcDispute $dispute): ?string
+    {
+        $until = $dispute->place_reopened_until?->locale('fr')->translatedFormat('j F Y');
+
+        return $until === null ? null : "La place est rouverte aux candidatures jusqu'au {$until}.";
     }
 
     private function product(Booking|Candidature $deal): string

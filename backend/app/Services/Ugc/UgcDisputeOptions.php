@@ -13,6 +13,7 @@ use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
+use App\Models\Mission;
 use App\Models\UgcDispute;
 use App\Services\FaceEntitlementService;
 use App\Support\Money;
@@ -26,7 +27,7 @@ use Carbon\CarbonInterface;
  * `blocked_reason` non nul : le choix existe mais le serveur le refusera (argent introuvable) ;
  * la page affiche la raison à la place du bouton.
  *
- * Icônes connues de la page : check, closed, wallet, fee, person. `lead` est un début de
+ * Icônes connues de la page : check, closed, wallet, fee, person, place. `lead` est un début de
  * phrase en gras (un montant).
  *
  * @phpstan-type Consequence array{icon: string, lead: string|null, text: string}
@@ -64,7 +65,7 @@ class UgcDisputeOptions
 
         return match ($dispute->type) {
             UgcDisputeType::ReceptionContested => [
-                ...($deal instanceof Booking ? [$this->receptionRejected($deal)] : []),
+                $this->receptionRejected($deal),
                 $this->receptionConfirmed($deal),
             ],
             UgcDisputeType::ProductNotReceived => [],
@@ -88,11 +89,12 @@ class UgcDisputeOptions
     }
 
     /**
-     * Réception contestée, le Producteur a raison : le deal est clos et l'argent dû lui revient.
+     * Réception contestée, le Producteur a raison : le deal est clos, l'argent dû lui revient et
+     * la place de mission se rouvre si elle le peut.
      *
      * @return Option
      */
-    private function receptionRejected(Booking $deal): array
+    private function receptionRejected(Booking|Candidature $deal): array
     {
         $plan = $this->settlement->plan($deal);
         $refund = Money::format($plan['refund']);
@@ -110,6 +112,16 @@ class UgcDisputeOptions
                     $this->line('closed', "Le deal est clos. {$this->faceName($deal)} ne livre plus de vidéo."),
                     $this->line('wallet', ($paid ? '' : 'de commission ').'sont crédités sur le portefeuille '.$this->of($producer).'.', $refund),
                     ...($paid ? [$this->line('fee', $this->keptDetail($deal, $plan['refund']))] : []),
+                ],
+            ],
+            UgcDisputeSettlement::NOTHING_DUE => [
+                [
+                    $this->line('closed', 'Deal clos par litige'),
+                    $this->line('wallet', 'à rendre'.self::NBSP.': la commission couvre toutes les places', $refund),
+                ],
+                [
+                    $this->line('closed', "Le deal est clos. {$this->faceName($deal)} ne livre plus de vidéo."),
+                    $this->line('wallet', 'à rendre'.self::NBSP.': la commission couvre toutes les places de la mission.', $refund),
                 ],
             ],
             UgcDisputeSettlement::ALREADY_RETURNED => [
@@ -136,6 +148,11 @@ class UgcDisputeOptions
         };
 
         $closes = $plan['case'] !== UgcDisputeSettlement::DEAL_ENDED;
+        if ($closes && $deal instanceof Candidature) {
+            [$short, $long] = $this->place($deal);
+            $summary[] = $this->line('place', $short);
+            $consequences[] = $this->line('place', $long);
+        }
 
         return [
             'outcome' => DisputeResolutionOutcome::FavorProducer->value,
@@ -143,7 +160,7 @@ class UgcDisputeOptions
             'action_label' => 'Donner raison au Producteur',
             'closes_deal' => $closes,
             'refund_amount' => $plan['refund'],
-            'blocked_reason' => $plan['case'] === UgcDisputeSettlement::MONEY_MISSING ? $this->moneyMissing($paid) : null,
+            'blocked_reason' => $plan['case'] === UgcDisputeSettlement::MONEY_MISSING ? $this->moneyMissing($deal) : null,
             'summary' => $summary,
             'confirm' => [
                 'title' => "Donner raison à {$producer}".self::NBSP.'?',
@@ -158,7 +175,7 @@ class UgcDisputeOptions
     }
 
     /** « WeAct garde 8 000 F CFA : 4 000 F CFA de frais et 4 000 F CFA de part de palier. » */
-    private function keptDetail(Booking $deal, int $refund): string
+    private function keptDetail(Booking|Candidature $deal, int $refund): string
     {
         $parts = $this->amounts->keptParts($deal);
 
@@ -166,10 +183,36 @@ class UgcDisputeOptions
             .Money::format($parts['fees']).' de frais et '.Money::format($parts['tier']).' de part de palier.';
     }
 
-    /** Séquestre rendu sans remboursement de la commission : seule la suspension de la Face le fait. */
-    private function alreadyReturned(Booking $deal): string
+    /**
+     * Ce que devient la place de mission libérée, en bref puis en détail.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function place(Candidature $deal): array
     {
-        $settlement = $deal->commission_refunded_at;
+        $openUntil = $this->settlement->placeOpenUntil($deal);
+        if ($openUntil !== null) {
+            return [
+                'Place rouverte jusqu\'au '.$this->day($openUntil),
+                'La place est rouverte aux candidatures jusqu\'au '.$this->day($openUntil).'.',
+            ];
+        }
+
+        $deadline = $deal->mission?->date_limite_candidature;
+        $passed = $deadline !== null && $deadline->toDateString() < Mission::businessToday();
+
+        return [
+            'Place non rouverte',
+            'La place n\'est pas rouverte'.($passed
+                ? self::NBSP.': les candidatures sont closes depuis le '.$this->day($deadline).'.'
+                : ' aux candidatures.'),
+        ];
+    }
+
+    /** Séquestre rendu sans remboursement de la commission : seule la suspension de la Face le fait. */
+    private function alreadyReturned(Booking|Candidature $deal): string
+    {
+        $settlement = $deal instanceof Booking ? $deal->commission_refunded_at : null;
 
         return sprintf(
             'les %s ont déjà été rendus%s%s.',
@@ -179,7 +222,7 @@ class UgcDisputeOptions
         );
     }
 
-    private function whyNothingIsDue(Booking $deal): string
+    private function whyNothingIsDue(Booking|Candidature $deal): string
     {
         if ($this->amounts->returned($deal) > 0) {
             return $this->alreadyReturned($deal);
@@ -198,12 +241,15 @@ class UgcDisputeOptions
         return 'une décision sur un deal terminé ne rend pas d\'argent.';
     }
 
-    private function moneyMissing(bool $paid): string
+    private function moneyMissing(Booking|Candidature $deal): string
     {
-        return ($paid
-            ? 'Le séquestre de ce booking n\'est ni bloqué ni déjà rendu.'
-            : 'La commission de ce booking n\'est pas enregistrée comme payée.')
-            .' Faites vérifier le booking par l\'équipe technique avant de donner raison au Producteur.';
+        [$problem, $toCheck] = match (true) {
+            $deal instanceof Candidature => ['Le séquestre de cette place est introuvable ou ne correspond pas à la mission.', 'la mission'],
+            $this->amounts->isPaidFormula($deal) => ['Le séquestre de ce booking n\'est ni bloqué ni déjà rendu.', 'le booking'],
+            default => ['La commission de ce booking n\'est pas enregistrée comme payée.', 'le booking'],
+        };
+
+        return "{$problem} Faites vérifier {$toCheck} par l'équipe technique avant de donner raison au Producteur.";
     }
 
     /**
@@ -211,9 +257,9 @@ class UgcDisputeOptions
      *
      * @return Consequence
      */
-    private function suspensionLine(Booking $deal): array
+    private function suspensionLine(Booking|Candidature $deal): array
     {
-        $face = $deal->face?->userable;
+        $face = $deal instanceof Booking ? $deal->face?->userable : $deal->face;
         if ($face instanceof Face && $this->entitlements->isUgcSuspended($face)) {
             return $this->line('person', 'La suspension en cours n\'est pas levée.');
         }
@@ -283,10 +329,13 @@ class UgcDisputeOptions
     /** « le 22 décembre 2026 » (fuseau métier), précédé d'une espace ; vide sans date. */
     private function onDay(?CarbonInterface $date): string
     {
-        return $date === null ? '' : ' le '.$date->copy()
-            ->setTimezone((string) config('app.business_timezone'))
-            ->locale('fr')
-            ->translatedFormat('j F Y');
+        return $date === null ? '' : ' le '.$this->day($date->copy()->setTimezone((string) config('app.business_timezone')));
+    }
+
+    /** « 22 décembre 2026 ». Une date limite est déjà un jour du fuseau métier : aucune conversion. */
+    private function day(CarbonInterface $date): string
+    {
+        return $date->copy()->locale('fr')->translatedFormat('j F Y');
     }
 
     private function faceName(Booking|Candidature $deal): string

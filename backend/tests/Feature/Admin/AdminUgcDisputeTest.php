@@ -236,7 +236,7 @@ class AdminUgcDisputeTest extends TestCase
         ], $this->faceOption());
     }
 
-    public function test_the_producer_can_be_right_on_a_booking_only_for_now(): void
+    public function test_either_party_can_be_right_about_a_contested_reception_in_every_form(): void
     {
         $offered = [];
         foreach (array_keys(self::ugcDealForms()) as $name) {
@@ -248,8 +248,8 @@ class AdminUgcDisputeTest extends TestCase
         $this->assertSame([
             'booking produit seul' => ['favor_producer', 'favor_face'],
             'booking payant' => ['favor_producer', 'favor_face'],
-            'mission produit seul' => ['favor_face'],
-            'mission payante' => ['favor_face'],
+            'mission produit seul' => ['favor_producer', 'favor_face'],
+            'mission payante' => ['favor_producer', 'favor_face'],
         ], $offered);
     }
 
@@ -356,8 +356,6 @@ class AdminUgcDisputeTest extends TestCase
     public static function decisionsNotAvailableYet(): array
     {
         return [
-            'mission payante contestée, raison au Producteur' => ['paid_mission', UgcDisputeType::ReceptionContested, 'favor_producer'],
-            'mission produit seul contestée, raison au Producteur' => ['product_mission', UgcDisputeType::ReceptionContested, 'favor_producer'],
             'produit non reçu, raison à la Face' => ['paid_booking', UgcDisputeType::ProductNotReceived, 'favor_face'],
             'produit non reçu, raison au Producteur' => ['paid_booking', UgcDisputeType::ProductNotReceived, 'favor_producer'],
         ];

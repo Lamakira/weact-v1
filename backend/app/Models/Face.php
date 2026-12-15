@@ -344,6 +344,17 @@ class Face extends Model
     }
 
     /**
+     * Suspension UGC en cours. À lire par FaceEntitlementService::isUgcSuspended ; la relation
+     * sert à la précharger dans une liste.
+     *
+     * @return HasOne<UgcSuspension, $this>
+     */
+    public function activeUgcSuspension(): HasOne
+    {
+        return $this->hasOne(UgcSuspension::class)->whereNull('reactivated_at');
+    }
+
+    /**
      * Unique shared symbol for the public-eligibility gate (active User
      * account) — same pattern as Mission::scopeWhereProducerActive.
      *

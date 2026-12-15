@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Admin;
 
-use App\Enums\AdminRole;
 use App\Enums\BookingStatus;
 use App\Enums\FaceGender;
 use App\Enums\UgcDisputeStatus;
@@ -16,7 +15,6 @@ use App\Events\UgcDisputeOpened;
 use App\Events\UgcDisputeResolved;
 use App\Events\UgcDisputeWithdrawn;
 use App\Mail\UgcDisputeMail;
-use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\EscrowTransaction;
@@ -37,11 +35,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\ImageContract\Concerns\BuildsImageContracts;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
+use Tests\Feature\Ugc\Concerns\DecidesUgcDisputes;
 use Tests\TestCase;
 
 /**
@@ -52,11 +50,8 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
 {
     use BuildsImageContracts;
     use BuildsUgcDisputes;
+    use DecidesUgcDisputes;
     use RefreshDatabase;
-
-    private const NOTE = 'Le produit visible sur les photos n\'est pas celui envoyé.';
-
-    private Admin $admin;
 
     protected function setUp(): void
     {
@@ -64,7 +59,7 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
 
         $this->freezeSecond();
         $this->setUpDisputeParties();
-        $this->admin = Admin::factory()->create(['role' => AdminRole::Admin, 'name' => 'Afi Mensah']);
+        $this->setUpDisputeAdmin();
     }
 
     // --- Mouvements d'argent ---
@@ -725,106 +720,6 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
     }
 
     // --- Aides ---
-
-    private function resolve(UgcDispute $dispute, ?int $expectedRefund = null, string $outcome = 'favor_producer'): TestResponse
-    {
-        return $this->actingAs($this->admin)->postJson("/api/v1/admin/ugc/disputes/{$dispute->uuid}/resolve", [
-            'outcome' => $outcome,
-            'notes' => self::NOTE,
-            ...($expectedRefund === null ? [] : ['expected_refund' => $expectedRefund]),
-        ]);
-    }
-
-    /** Conteste et tranche en faveur du Producteur, au montant affiché. */
-    private function decide(Booking|Candidature $deal): UgcDispute
-    {
-        $dispute = $this->makeDispute($deal);
-        $this->resolve($dispute, expectedRefund: $this->producerOption($dispute)['refund_amount'])->assertOk();
-
-        return $dispute;
-    }
-
-    /**
-     * Le choix « Le Producteur a raison » tel que la page admin le reçoit.
-     *
-     * @return array<string, mixed>
-     */
-    private function producerOption(?UgcDispute $dispute = null): array
-    {
-        $listed = collect($this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')->assertOk()->json('data'));
-        $item = $dispute === null ? $listed->sole() : $listed->firstWhere('id', $dispute->uuid);
-
-        return collect($item['options'])->firstWhere('outcome', 'favor_producer');
-    }
-
-    /** Vraie suspension pour délai dépassé, et sa reprise en retard le cas échéant. */
-    private function suspendFace(Booking|Candidature $deal, bool $resumed = false): void
-    {
-        $service = app(UgcSuspensionService::class);
-        $service->suspendForOverdueShipment($deal->shipment()->first());
-        $this->assertSame(UgcTunnelStatus::Suspended, $deal->shipment()->first()->tunnel_status);
-
-        if ($resumed) {
-            $this->assertSame('resumed', $service->resumeForLateCompletion(UgcSuspension::query()->sole()));
-            $this->assertSame(UgcTunnelStatus::Received, $deal->shipment()->first()->tunnel_status);
-        }
-    }
-
-    /**
-     * Deal, envoi, séquestre, soldes et journaux d'argent.
-     *
-     * @return array<string, mixed>
-     */
-    private function moneyAndStates(Booking|Candidature $deal): array
-    {
-        return [
-            'deal' => $deal->fresh()->getAttributes(),
-            'shipment' => $deal->shipment()->first()->getAttributes(),
-            'escrow' => $deal->escrowTransaction()->first()?->getAttributes(),
-            'balances' => [(int) $this->producerUser->fresh()->balance, (int) $this->faceUser->fresh()->balance],
-            'wallet_transactions' => DB::table('wallet_transactions')->count(),
-            'financial_events' => DB::table('financial_events')->count(),
-        ];
-    }
-
-    /**
-     * Espaces insécables rendues ordinaires, et lignes réduites à [icône, début en gras, texte].
-     *
-     * @param  array<string, mixed>  $option
-     * @return array<string, mixed>
-     */
-    private function readable(array $option): array
-    {
-        array_walk_recursive($option, function (mixed &$value): void {
-            $value = is_string($value) ? str_replace(["\u{00A0}", "\u{202F}"], ' ', $value) : $value;
-        });
-        $lines = fn (array $list): array => array_map(array_values(...), $list);
-        $option['summary'] = $lines($option['summary']);
-        $option['confirm']['consequences'] = $lines($option['confirm']['consequences']);
-
-        return $option;
-    }
-
-    private function assertDecided(UgcDispute $dispute, int $refunded): void
-    {
-        $this->assertDatabaseHas('ugc_disputes', [
-            'id' => $dispute->id,
-            'status' => 'resolved',
-            'outcome' => 'favor_producer',
-            'admin_note' => self::NOTE,
-            'resolved_by_admin_id' => $this->admin->id,
-            'resolved_at' => now(),
-            'refunded_amount' => $refunded,
-        ]);
-    }
-
-    private function assertBalances(int $producer, int $face): void
-    {
-        $this->assertSame(
-            ['producteur' => $producer, 'face' => $face],
-            ['producteur' => (int) $this->producerUser->fresh()->balance, 'face' => (int) $this->faceUser->fresh()->balance],
-        );
-    }
 
     private function assertClosedByDispute(Booking|Candidature $deal): void
     {

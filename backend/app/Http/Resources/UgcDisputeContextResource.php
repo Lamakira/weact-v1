@@ -113,8 +113,27 @@ class UgcDisputeContextResource extends JsonResource
             'amounts' => $this->side === self::PRODUCER
                 ? app(UgcDisputeAmounts::class)->closingBalance($this->resource, $dispute)
                 : null,
-            // Aucune candidature n'est encore close par litige.
-            'place' => null,
+            'place' => $this->place($dispute),
+        ];
+    }
+
+    /**
+     * Ce que la clôture a fait de la place de mission, pour le Producteur : rouverte, et jusqu'à
+     * quel jour les Faces pouvaient postuler. Null pour un booking ou un deal non clos. Lu sur la
+     * décision : la date limite et le statut de la mission changent ensuite.
+     *
+     * @return array{reopened: bool, apply_until: string|null}|null
+     */
+    private function place(UgcDispute $dispute): ?array
+    {
+        $deal = $this->resource;
+        if ($this->side !== self::PRODUCER || ! $deal instanceof Candidature || ! $dispute->hasClosed($deal)) {
+            return null;
+        }
+
+        return [
+            'reopened' => $dispute->place_reopened_until !== null,
+            'apply_until' => $dispute->place_reopened_until?->toDateString(),
         ];
     }
 

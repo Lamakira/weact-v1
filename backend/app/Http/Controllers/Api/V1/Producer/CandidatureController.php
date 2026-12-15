@@ -70,6 +70,11 @@ class CandidatureController extends Controller
             ])
             ->latest();
 
+        // Bilan d'un deal clos par litige : le séquestre de chaque place (1 requête pour toute la page).
+        if ($mission->type_mission === MissionType::Ugc) {
+            $query->with('paymentEntry');
+        }
+
         // Autorisation d'image : le contrat signé par chaque Face (1 requête pour toute la page).
         if (config('image_contracts.enabled')) {
             $query->with('imageContract');

@@ -6,7 +6,6 @@ namespace App\Services\Ugc;
 
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\BookingStatus;
-use App\Enums\CandidatureStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
@@ -352,16 +351,11 @@ class UgcRefundService
                     return false;
                 }
 
-                // Mêmes états engagés que la capacité 2.4 ; re-compté sous lock mission
-                // (sérialisé avec Producer\CandidatureController::accept qui locke aussi ;
-                // ex-UgcEngagementController::accept, supprimé en ugc-8-2).
+                // Mêmes états engagés que la capacité 2.4, plus les places closes par litige ;
+                // re-compté sous lock mission (sérialisé avec Producer\CandidatureController::accept
+                // et avec la décision d'un litige, qui lockent aussi).
                 $engaged = Candidature::where('mission_id', $locked->id)
-                    ->whereIn('status', [
-                        CandidatureStatus::Accepted->value,    // ← AJOUT (D-8.2.c), jumeau de S5a (cf. commentaire :311)
-                        CandidatureStatus::Confirmed->value,
-                        CandidatureStatus::InProgress->value,
-                        CandidatureStatus::Completed->value,
-                    ])
+                    ->consumingUgcCommission()
                     ->count();
 
                 if ($engaged > 0) {

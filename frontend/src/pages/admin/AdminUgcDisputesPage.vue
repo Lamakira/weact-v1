@@ -6,7 +6,9 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useToast } from '@/composables/useToast'
 import AdminUgcDisputeDecisionDialog from '@/features/admin/components/AdminUgcDisputeDecisionDialog.vue'
 import AdminUgcDisputeDetail from '@/features/admin/components/AdminUgcDisputeDetail.vue'
+import AdminUgcDisputeHistory from '@/features/admin/components/AdminUgcDisputeHistory.vue'
 import AdminUgcDisputeList from '@/features/admin/components/AdminUgcDisputeList.vue'
+import { useAdminUgcDisputeHistory } from '@/features/admin/composables/useAdminUgcDisputeHistory'
 import { useAdminUgcDisputes } from '@/features/admin/composables/useAdminUgcDisputes'
 import type { AdminUgcDispute, AdminUgcDisputeOption } from '@/features/admin/services/adminUgcDisputesApi'
 
@@ -20,6 +22,8 @@ const toast = useToast()
 const isWide = useMediaQuery('(min-width: 1024px)')
 const { disputes, closed, isLoaded, isLoading, hasFailed, isResolving, load, resolve } = useAdminUgcDisputes()
 
+const history = useAdminUgcDisputeHistory()
+
 const titleRef = ref<HTMLHeadingElement | null>(null)
 const bannerRef = ref<HTMLDivElement | null>(null)
 const chosen = ref<{ dispute: AdminUgcDispute; option: AdminUgcDisputeOption } | null>(null)
@@ -28,13 +32,44 @@ const submitError = ref<string | null>(null)
 
 onMounted(load)
 
-/** Un onglet par file. L'historique s'ajoutera ici, avec son propre paramètre d'adresse. */
+/** Un onglet par file ; l'onglet et la page de l'historique vivent dans l'adresse (`?onglet=historique&page=2`). */
 const tabs = computed(() => [
   { key: 'open', label: isLoaded.value ? `À trancher (${disputes.value.length})` : 'À trancher', to: { query: {} } },
+  { key: 'history', label: 'Historique', to: { query: { onglet: 'historique' } } },
 ])
-const currentTab = 'open'
+const currentTab = computed(() => (route.query.onglet === 'historique' ? 'history' : 'open'))
 
-const requestedId = computed(() => (typeof route.query.litige === 'string' ? route.query.litige : null))
+const historyPage = computed(() => {
+  const page = Number(route.query.page)
+  return Number.isInteger(page) && page >= 1 ? page : 1
+})
+
+/** L'historique se recharge à chaque ouverture : une décision prise entre-temps y figure. */
+watch(
+  [currentTab, historyPage],
+  async ([tab, page], previous) => {
+    if (tab !== 'history') {
+      history.invalidate()
+      return
+    }
+    if (previous?.[0] !== 'history') history.invalidate()
+    const arrived = await history.load(page)
+    const last = history.meta.value?.last_page ?? 1
+    // Une page au-delà de la dernière (adresse ancienne ou partagée) ramène à la dernière.
+    if (arrived && history.rows.value.length === 0 && page > last && last >= 1) {
+      await router.replace({ query: { onglet: 'historique', ...(last > 1 ? { page: String(last) } : {}) } })
+    }
+  },
+  { immediate: true },
+)
+
+function goToHistoryPage(page: number): void {
+  void router.push({ query: { onglet: 'historique', ...(page > 1 ? { page: String(page) } : {}) } })
+}
+
+const requestedId = computed(() =>
+  currentTab.value === 'open' && typeof route.query.litige === 'string' ? route.query.litige : null,
+)
 
 /** Litige affiché : celui de l'adresse, sinon le plus ancien (grand écran seulement). */
 const selected = computed((): AdminUgcDispute | null => {
@@ -48,6 +83,11 @@ const conflictMessage = computed(() =>
   selected.value !== null && selected.value.id === closed.value?.dispute.id ? closed.value.message : null,
 )
 const isEmpty = computed(() => disputes.value.length === 0 && requestedId.value === null)
+const subtitle = computed(() =>
+  currentTab.value === 'history'
+    ? 'Décisions et retraits, les plus récents en premier.'
+    : 'Réceptions contestées et produits non reçus. Les plus anciens en premier.',
+)
 
 // Téléphone : liste et détail se remplacent, le focus suit l'écran affiché.
 watch(requestedId, async () => {
@@ -112,7 +152,7 @@ function showDecision(): void {
   <div>
     <header :class="requestedId !== null ? 'max-lg:hidden' : ''">
       <h1 ref="titleRef" tabindex="-1" class="text-2xl font-bold text-ink focus:outline-none">Litiges UGC</h1>
-      <p class="mt-1 text-dash text-ink-2">Réceptions contestées et produits non reçus. Les plus anciens en premier.</p>
+      <p class="mt-1 text-dash text-ink-2">{{ subtitle }}</p>
 
       <nav class="mt-5 flex gap-5 border-b border-line" aria-label="Files de litiges">
         <RouterLink
@@ -128,7 +168,19 @@ function showDecision(): void {
       </nav>
     </header>
 
-    <div :class="requestedId !== null ? 'mt-4 max-lg:mt-0' : 'mt-4'">
+    <div v-if="currentTab === 'history'" class="mt-4">
+      <AdminUgcDisputeHistory
+        :rows="history.rows.value"
+        :meta="history.meta.value"
+        :is-loading="history.isLoading.value"
+        :is-refreshing="history.isRefreshing.value"
+        :has-failed="history.hasFailed.value"
+        @retry="history.load(historyPage)"
+        @page-change="goToHistoryPage"
+      />
+    </div>
+
+    <div v-else :class="requestedId !== null ? 'mt-4 max-lg:mt-0' : 'mt-4'">
       <div v-if="isLoading" class="max-w-sm space-y-2">
         <p role="status" class="sr-only">Chargement des litiges…</p>
         <div

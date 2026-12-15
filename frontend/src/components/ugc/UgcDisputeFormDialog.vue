@@ -198,7 +198,7 @@ function onKeydown(event: KeyboardEvent): void {
             </p>
             <p class="mt-1.5 flex justify-between gap-3 text-xs text-gray-500">
               <span>Obligatoire</span>
-              <span class="tabular-nums" :class="{ 'font-semibold text-red-700': length > MAX_LENGTH }">
+              <span :class="{ 'font-semibold text-red-700': length > MAX_LENGTH }">
                 {{ formatNumber(length) }} / {{ formatNumber(MAX_LENGTH) }}
               </span>
             </p>

@@ -235,12 +235,13 @@ class UgcDisputeNotificationsTest extends TestCase
     public function test_a_closed_product_only_mission_says_why_no_commission_is_returned(): void
     {
         $deal = $this->makeReceivedDeal('product_mission');
-        $dispute = $this->closeForProducer($deal, refunded: 0);
+        $deal->mission->update(['date_limite_candidature' => '2099-12-20']);
 
-        UgcDisputeResolved::dispatch($dispute);
+        $this->resolve($this->makeDispute($deal), 'favor_producer', 0)->assertOk();
 
         $text = $this->plain($this->soleNotification($this->producerUser, 'ugc_dispute_resolved')->data['message']);
         $this->assertStringContainsString('La commission de la mission couvre toutes les places, elle n\'est donc pas rendue.', $text);
+        $this->assertStringContainsString('La place est rouverte aux candidatures jusqu\'au 20 décembre 2099.', $text);
         $this->assertStringNotContainsString('F CFA', $text);
         $this->assertStringContainsString('Le deal est clos', $this->soleNotification($this->faceUser, 'ugc_dispute_resolved')->data['message']);
     }
@@ -248,13 +249,15 @@ class UgcDisputeNotificationsTest extends TestCase
     public function test_a_closed_paid_mission_tells_the_amount_to_the_producer(): void
     {
         $deal = $this->makeReceivedDeal('paid_mission');
-        $dispute = $this->closeForProducer($deal, refunded: 36000);
+        $deal->mission->update(['date_limite_candidature' => now()->subDay()]);
 
-        UgcDisputeResolved::dispatch($dispute);
+        $this->resolve($this->makeDispute($deal), 'favor_producer', 36000)->assertOk();
 
         $text = $this->plain($this->soleNotification($this->producerUser, 'ugc_dispute_resolved')->data['message']);
         $this->assertStringContainsString('36 000 F CFA ont été crédités sur votre portefeuille.', $text);
         $this->assertStringContainsString('WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.', $text);
+        $this->assertStringNotContainsString('rouverte', $text);
+        $this->assertStringNotContainsString('place', $this->soleNotification($this->faceUser, 'ugc_dispute_resolved')->data['message']);
     }
 
     /** La décision tombe sur un deal déjà terminé : elle s'enregistre, rien d'autre ne change. */

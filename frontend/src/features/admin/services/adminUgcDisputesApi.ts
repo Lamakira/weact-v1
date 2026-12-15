@@ -1,12 +1,13 @@
 import adminApiClient, { getCsrfCookie } from './adminApiClient'
 import type { ProductPhoto } from '@/components/ugc/ugc'
+import type { PaginationMeta } from './adminFinanceApi'
 
 export interface AdminUgcDisputeParty {
   id: string | null
   display_name: string
 }
 
-export type AdminUgcDisputeIcon = 'check' | 'closed' | 'wallet' | 'fee' | 'person'
+export type AdminUgcDisputeIcon = 'check' | 'closed' | 'wallet' | 'fee' | 'person' | 'place'
 
 /** Une ligne « ce qui va se passer » ; `lead` est un début de phrase en gras (un montant). */
 export interface AdminUgcDisputeConsequence {
@@ -88,7 +89,38 @@ export interface AdminUgcDispute {
   withdrawn_at: string | null
 }
 
+/** Ligne de l'historique : litige tranché ou retiré. Parties et formule sont null si le deal a été supprimé. */
+export interface AdminUgcDisputeHistoryRow {
+  id: string
+  type: string
+  type_label: string
+  deal_kind_label: string | null
+  formula_label: string | null
+  face: AdminUgcDisputeParty | null
+  producer: AdminUgcDisputeParty | null
+  status: 'resolved' | 'withdrawn'
+  status_label: string
+  decision_label: string
+  admin_note: string | null
+  /** Rendu par la décision, 0 compris ; null pour un retrait. */
+  refunded_amount: number
+  closed_at: string | null
+  /** Qui a tranché ou retiré ; `name` est null si le compte ou le deal a disparu. */
+  closed_by: { role: 'admin' | 'producer' | 'face'; name: string | null }
+}
+
+export interface AdminUgcDisputeHistoryPage {
+  data: AdminUgcDisputeHistoryRow[]
+  meta: PaginationMeta
+}
+
 export const adminUgcDisputesApi = {
+  /** Litiges tranchés ou retirés, du plus récent au plus ancien, 20 par page. */
+  async getHistory(page: number): Promise<AdminUgcDisputeHistoryPage> {
+    const response = await adminApiClient.get<AdminUgcDisputeHistoryPage>('/admin/ugc/disputes/history', { params: { page } })
+    return { data: response.data.data, meta: response.data.meta }
+  },
+
   /** Litiges ouverts, du plus ancien au plus récent. */
   async getDisputes(): Promise<AdminUgcDispute[]> {
     const response = await adminApiClient.get<{ data: AdminUgcDispute[] }>('/admin/ugc/disputes')
