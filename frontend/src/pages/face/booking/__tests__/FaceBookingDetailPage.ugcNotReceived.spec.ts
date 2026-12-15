@@ -104,7 +104,7 @@ const cannotReport = (reason: string, availableAt: string | null = AVAILABLE_AT)
 /** Bloc `ugc_dispute` : la clé `report` n'est envoyée qu'à la Face, `contest` n'est rempli que pour le Producteur. */
 function context(disputes: Json[], right: Json | null = null): Json {
   return viewer.type === 'Face'
-    ? { contest: null, report: right ?? cannotReport('already_used'), disputes }
+    ? { contest: null, report: right ?? cannotReport('already_used'), disputes, is_suspended: false }
     : { contest: right ?? { allowed: false, deadline_at: null, blocked_reason: 'not_received_yet' }, disputes }
 }
 
@@ -447,6 +447,14 @@ describe('Face : décision', () => {
     expect(text).not.toContain('portefeuille')
     expect(buttonsNamed('Produit reçu')).toHaveLength(0)
     expect(pageText()).not.toMatch(/annulée? /i)
+  })
+
+  it('raison à la Face, compte suspendu par un autre deal : rien n’est affirmé sur la suspension', async () => {
+    await mountPage(closedBooking({ ...context([resolved('favor_face')]), is_suspended: true }))
+
+    const text = read(card().text())
+    expect(text).toContain("Le booking est clos. Vous n'avez pas de vidéo à envoyer.")
+    expect(text).not.toContain('suspendu')
   })
 
   it('raison au Producteur : la date limite et le choix de la vidéo', async () => {

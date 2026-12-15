@@ -73,6 +73,8 @@ export interface UgcDisputeContext {
   report?: UgcDisputeReport | null
   /** Du plus récent au plus ancien. */
   disputes: UgcDispute[]
+  /** Compte de la Face suspendu, par ce deal ou un autre ; absent pour le Producteur. */
+  is_suspended?: boolean
 }
 
 /** Motifs d'une contestation, dans l'ordre du formulaire (miroir d'UgcDisputeReason). */

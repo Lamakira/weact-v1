@@ -10,6 +10,7 @@ use App\Models\Face;
 use App\Models\Producer;
 use App\Models\UgcDispute;
 use App\Models\User;
+use App\Services\FaceEntitlementService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Services\Ugc\UgcDisputeEligibility;
 use Illuminate\Http\Request;
@@ -18,7 +19,8 @@ use Illuminate\Http\Resources\MissingValue;
 
 /**
  * Bloc `ugc_dispute` d'un deal UGC expédié, pour l'une de ses deux parties : le droit de
- * contester (Producteur) ou de signaler un produit non reçu (Face), et les litiges du deal, du plus récent au plus ancien.
+ * contester (Producteur) ou de signaler un produit non reçu (Face), la suspension de la Face
+ * (pour elle seule) et les litiges du deal, du plus récent au plus ancien.
  *
  * Confidentialité : `message` n'est présent que pour l'auteur du litige. L'autre partie ne
  * reçoit pas la clé, même vide.
@@ -70,7 +72,18 @@ class UgcDisputeContextResource extends JsonResource
                 ->map(fn (UgcDispute $dispute): array => $this->dispute($dispute))
                 ->values()
                 ->all(),
+            // Par ce deal ou un autre. Clé absente pour le Producteur : la suspension ne le regarde pas.
+            ...($this->side === self::FACE ? ['is_suspended' => $this->isViewerSuspended()] : []),
         ];
+    }
+
+    /** Lu une seule fois par réponse : une liste ne coûte aucune requête par ligne. */
+    private function isViewerSuspended(): bool
+    {
+        $face = $this->viewer->userable;
+
+        return $face instanceof Face
+            && app(FaceEntitlementService::class)->isUgcSuspended($face->loadMissing('activeUgcSuspension'));
     }
 
     /**

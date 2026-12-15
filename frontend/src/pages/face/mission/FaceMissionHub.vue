@@ -128,6 +128,7 @@ const disputeReader = computed<DisputeReader>(() => ({
   uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,
   expectedAmount: props.candidature.montant_face_recoit ?? null,
   reception: disputeReception(props.candidatureShipment),
+  isSuspended: props.candidature.ugc_dispute?.is_suspended,
 }))
 const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.id))
 const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)

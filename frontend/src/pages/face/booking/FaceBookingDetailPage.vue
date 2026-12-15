@@ -357,6 +357,7 @@ const disputeReader = computed<DisputeReader | null>(() =>
         uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,
         expectedAmount: booking.value.montant_face_recoit,
         reception: disputeReception(booking.value.shipment),
+        isSuspended: booking.value.ugc_dispute?.is_suspended,
       }
     : null,
 )

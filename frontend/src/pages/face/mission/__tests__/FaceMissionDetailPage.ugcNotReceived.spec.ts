@@ -110,6 +110,7 @@ const context = (disputes: Json[], current: Json = right(false, 'already_used'))
   contest: null,
   report: current,
   disputes,
+  is_suspended: false,
 })
 
 const candidature = (ugcDispute: Json, overrides: Json = {}): Json => ({
@@ -347,6 +348,14 @@ describe('décision', () => {
     expect(text).toContain(NOTE)
     expect(text).not.toContain('F CFA')
     expect(wrapper.text()).not.toContain('Annulée')
+  })
+
+  it('raison à la Face, compte suspendu par un autre deal : rien n’est affirmé sur la suspension', async () => {
+    await openPage(closedCandidature({ ...context([resolved('favor_face')]), is_suspended: true }))
+
+    const text = read(card().text())
+    expect(text).toContain("Le deal est clos. Vous n'avez pas de vidéo à envoyer.")
+    expect(text).not.toContain('suspendu')
   })
 
   it('raison au Producteur : la date limite et le choix de la vidéo, en tête', async () => {

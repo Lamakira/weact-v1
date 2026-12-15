@@ -7,9 +7,12 @@ namespace Tests\Feature\Ugc;
 use App\Enums\DisputeResolutionOutcome;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Enums\UgcSuspensionAppealStatus;
+use App\Enums\UgcSuspensionReason;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\UgcSuspension;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -110,6 +113,36 @@ class UgcDisputeContextTest extends TestCase
         }
     }
 
+    /** Un autre deal peut avoir suspendu la Face : elle seule le sait, jamais le Producteur. */
+    #[DataProvider('ugcDealForms')]
+    public function test_only_the_face_is_told_whether_its_account_is_suspended(string $form): void
+    {
+        $deal = $this->makeReceivedDeal($form);
+
+        foreach ($this->payloads($deal, $this->faceUser) as $surface => $block) {
+            $this->assertFalse($block['is_suspended'], $surface);
+        }
+
+        $suspension = UgcSuspension::create([
+            'face_id' => $this->face->id,
+            'shipment_id' => null,
+            'reason' => UgcSuspensionReason::UnboxingDeadlineMissed,
+            'appeal_status' => UgcSuspensionAppealStatus::None,
+            'suspended_at' => now()->subDay(),
+        ]);
+        foreach ($this->payloads($deal, $this->faceUser->fresh()) as $surface => $block) {
+            $this->assertTrue($block['is_suspended'], $surface);
+        }
+        foreach ($this->payloads($deal, $this->producerUser) as $surface => $block) {
+            $this->assertArrayNotHasKey('is_suspended', $block, $surface);
+        }
+
+        $suspension->update(['reactivated_at' => now()]);
+        foreach ($this->payloads($deal, $this->faceUser->fresh()) as $surface => $block) {
+            $this->assertFalse($block['is_suspended'], $surface);
+        }
+    }
+
     public function test_the_disputes_of_a_deal_come_from_the_newest_to_the_oldest(): void
     {
         $deal = $this->makeReceivedDeal('paid_booking');
@@ -190,9 +223,11 @@ class UgcDisputeContextTest extends TestCase
             DB::enableQueryLog();
             $this->getJson($url)->assertOk()->assertJsonPath('data.0.ugc_dispute.disputes.0.status', 'open');
             $queries = array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], '`ugc_disputes`'));
+            $suspensions = count(array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], '`ugc_suspensions`')));
             DB::disableQueryLog();
 
             $this->assertCount(1, $queries, "{$user->userable_type} {$url}");
+            $this->assertLessThanOrEqual(1, $suspensions, "Suspension lue par ligne : {$user->userable_type} {$url}");
         }
     }
 

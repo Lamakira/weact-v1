@@ -27,6 +27,8 @@ export interface DisputeReader {
   expectedAmount: number | null
   /** Réception du produit, voir `disputeReception`. */
   reception?: DisputeReception | null
+  /** Face seulement : son compte est suspendu, par ce deal ou un autre. */
+  isSuspended?: boolean
 }
 
 export interface DisputeReception {
@@ -261,7 +263,9 @@ function notReceivedClosing(dispute: UgcDispute, reader: DisputeReader): Dispute
 
   const closed = `Le ${reader.dealNoun} est clos.`
   if (!isProducer) {
-    return { title, text: [`${closed} Vous n'avez pas de vidéo à envoyer et votre compte n'est pas suspendu.`] }
+    // Un autre deal a pu suspendre la Face : la phrase ne la rassure que si c'est vrai.
+    const notSuspended = reader.isSuspended === false ? " et votre compte n'est pas suspendu" : ''
+    return { title, text: [`${closed} Vous n'avez pas de vidéo à envoyer${notSuspended}.`] }
   }
   const balance = producerBalance(dispute, reader)
   return { title, text: balance[0] === closed ? balance : [`${closed} `, ...balance] }
