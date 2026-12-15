@@ -90,7 +90,8 @@ class UgcDisputeEligibility
             === DisputeResolutionOutcome::FavorProducer;
     }
 
-    private function dealEnded(Booking|Candidature $deal): bool
+    /** Deal terminé, annulé ou tunnel achevé : plus rien à contester ni à clore. */
+    public function dealEnded(Booking|Candidature $deal): bool
     {
         $active = $deal instanceof Booking
             ? $deal->status === BookingStatus::Accepted
