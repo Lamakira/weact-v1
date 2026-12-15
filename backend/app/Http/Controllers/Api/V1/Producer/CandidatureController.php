@@ -64,12 +64,16 @@ class CandidatureController extends Controller
                 'conversation',
                 'shipment.receptionPhotos',
                 'ugcDisputes',
-                'paymentEntry',
                 'deliverables',
                 // Lot C8 : seulement la note de ce Producteur (jamais celle de la Face sur le Producteur).
                 'ratings' => fn ($q) => $q->where('rater_id', $user->id),
             ])
             ->latest();
+
+        // Bilan d'un deal clos par litige : le séquestre de chaque place (1 requête pour toute la page).
+        if ($mission->type_mission === MissionType::Ugc) {
+            $query->with('paymentEntry');
+        }
 
         // Autorisation d'image : le contrat signé par chaque Face (1 requête pour toute la page).
         if (config('image_contracts.enabled')) {
