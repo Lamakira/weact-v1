@@ -496,6 +496,13 @@ describe('buildBookingView : deal UGC expédié', () => {
     expect(nextCountdownLabel(next, Date.parse('2026-12-17T10:20:00Z'))).toBeNull()
   })
 
+  it('deal suspendu : le Producteur lit un texte neutre, sans la raison', () => {
+    const { next } = buildBookingView(makeBooking(ugc('suspended', contestable)), 'producer')
+
+    expect(next.headline).toBe('Deal suspendu')
+    expect(next.text).toBe("Aucune vidéo n'est attendue pour le moment.")
+  })
+
   it('sans contestation possible, le Producteur attend la vidéo', () => {
     const { next } = buildBookingView(makeBooking(ugc('received')), 'producer')
 

@@ -277,7 +277,8 @@ function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | nul
   if (tunnel === 'suspended') {
     return {
       headline: 'Deal suspendu',
-      text: role === 'face' ? 'Votre compte UGC est suspendu.' : `${cap(other)} n'a pas livré sa vidéo dans les délais.`,
+      // Le Producteur ne lit jamais la raison d'une suspension (décision produit du 2026-11-12).
+      text: role === 'face' ? 'Votre compte UGC est suspendu.' : "Aucune vidéo n'est attendue pour le moment.",
       who: '',
       deadlineAt: null,
     }
