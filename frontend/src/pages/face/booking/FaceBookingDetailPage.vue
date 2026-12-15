@@ -1382,7 +1382,7 @@ onUnmounted(() => {
             <div
               v-if="primaryAction"
               class="hidden sm:flex sm:items-center sm:gap-2"
-              :class="{ 'booking-primary-action--chat': primaryAction.key === 'chat' }"
+              :class="{ 'booking-primary-action--chat': primaryAction.key === 'chat', 'booking-primary-action--in-card': isRecordedUploadDue }"
               data-testid="booking-primary-action"
             >
               <BookingPrimaryAction :action="primaryAction" @click="handlePrimaryAction" />
@@ -2286,9 +2286,10 @@ onUnmounted(() => {
     min-height: 28rem;
   }
 }
-/* Chat affiché dans la colonne de droite : « Ouvrir le chat » est redondant en en-tête. */
+/* Chat dans la colonne de droite, vidéo dans la carte juste dessous : le bouton d'en-tête est redondant. */
 @container page (min-width: 56rem) {
-  .booking-primary-action--chat {
+  .booking-primary-action--chat,
+  .booking-primary-action--in-card {
     display: none;
   }
 }
