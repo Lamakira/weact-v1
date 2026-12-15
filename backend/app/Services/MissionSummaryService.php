@@ -16,6 +16,7 @@ use App\Models\Deliverable;
 use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\Producer;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -194,6 +195,10 @@ class MissionSummaryService
         $rows = Deliverable::query()
             ->where('owner_type', (new Candidature)->getMorphClass())
             ->whereIn('owner_id', DB::table('candidatures')->where('mission_id', $mission->id)->select('id'))
+            // Deal clos par litige : sa vidéo n'est plus à valider, mais ses vidéos déjà validées restent comptées.
+            ->where(fn (Builder $q) => $q
+                ->where('validation_status', '!=', DeliverableValidationStatus::InReview->value)
+                ->orWhere(fn (Builder $inReview) => $inReview->notClosedByDispute()))
             ->toBase()
             ->selectRaw('validation_status, COUNT(*) as total')
             ->groupBy('validation_status')

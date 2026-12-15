@@ -16,6 +16,7 @@ use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
@@ -401,8 +402,12 @@ class Mission extends Model
                 ->orWhere(fn (Builder $b) => $b
                     ->whereIn('status', [MissionStatus::Published->value, MissionStatus::Closed->value])
                     ->where('type_mission', $ugc)
-                    ->whereHas('candidatures', fn (Builder $c) => $c->whereHas('deliverables', fn (Builder $d) => $d
-                        ->where('validation_status', DeliverableValidationStatus::InReview->value))))
+                    ->whereHas('candidatures', fn (Builder $c) => $c
+                        ->whereHas('deliverables', fn (Builder $d) => $d
+                            ->where('validation_status', DeliverableValidationStatus::InReview->value))
+                        // Même règle que Deliverable::notClosedByDispute : deal clos par litige, plus rien à valider.
+                        ->whereDoesntHave('shipment', fn (Builder $s) => $s
+                            ->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))))
                 // Envoi du produit à confirmer (to-do Producteur `ugc_shipment`) : mission UGC sans remboursement
                 // de commission, au moins une Face confirmée sans colis, paiement réglé (hybride = escrow Locked
                 // de cette Face, produit seul = commission payée).

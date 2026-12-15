@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Enums\UgcSuspensionReason;
+use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Services\Ugc\UgcDeadlineService;
 use Illuminate\Http\Request;
@@ -55,12 +56,16 @@ class UgcSuspensionStatusResource extends JsonResource
             ? app(UgcDeadlineService::class)->unboxingDeadlineFor($shipment)
             : app(UgcDeadlineService::class)->avisDeadlineFor($shipment);
 
+        // Deal clos par litige : la page ne doit plus proposer de le terminer en retard.
+        $closedByDispute = $shipment->tunnel_status === UgcTunnelStatus::ClosedByDispute;
+
         if ($owner instanceof Booking) {
             return [
                 'owner_kind' => 'booking',
                 'owner_uuid' => $owner->uuid,
                 'product_name' => (string) $owner->nom_produit,
                 'missed_deadline_at' => $deadline?->toIso8601String(),
+                'closed_by_dispute' => $closedByDispute,
             ];
         }
 
@@ -73,6 +78,7 @@ class UgcSuspensionStatusResource extends JsonResource
             'owner_uuid' => $mission?->uuid,
             'product_name' => $mission !== null ? (string) $mission->nom_produit : '',
             'missed_deadline_at' => $deadline?->toIso8601String(),
+            'closed_by_dispute' => $closedByDispute,
         ];
     }
 }

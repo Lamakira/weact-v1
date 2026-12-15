@@ -52,6 +52,7 @@ class UgcDeliverableValidationController extends Controller
 
         $deliverables = Deliverable::query()
             ->where('validation_status', DeliverableValidationStatus::InReview)
+            ->notClosedByDispute()
             ->where(function ($q) use ($user, $producer, $missionUuid): void {
                 // Filtre `mission` (page détail mission) : seuls les livrables de
                 // candidatures de CETTE mission ; la propriété reste vérifiée.
