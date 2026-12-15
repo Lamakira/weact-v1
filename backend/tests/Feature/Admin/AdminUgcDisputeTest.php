@@ -209,16 +209,17 @@ class AdminUgcDisputeTest extends TestCase
     // --- Choix proposés ---
 
     #[DataProvider('ugcDealForms')]
-    public function test_the_only_choice_offered_is_the_face_with_its_consequences(string $form): void
+    public function test_the_face_can_be_right_with_the_consequences_of_that_choice(string $form): void
     {
         $this->makeDispute($this->makeReceivedDeal($form));
 
-        $this->assertSame([[
+        $this->assertSame([
             'outcome' => 'favor_face',
             'title' => 'La Face a raison',
             'action_label' => 'Donner raison à la Face',
             'closes_deal' => false,
             'refund_amount' => 0,
+            'blocked_reason' => null,
             'summary' => [
                 ['icon' => 'check', 'lead' => null, 'text' => 'Le deal continue'],
                 ['icon' => 'wallet', 'lead' => null, 'text' => 'Aucun mouvement d\'argent'],
@@ -232,7 +233,24 @@ class AdminUgcDisputeTest extends TestCase
                 ],
                 'submit_label' => 'Confirmer la réception',
             ],
-        ]], $this->listedDispute()['options']);
+        ], $this->faceOption());
+    }
+
+    public function test_the_producer_can_be_right_on_a_booking_only_for_now(): void
+    {
+        $offered = [];
+        foreach (array_keys(self::ugcDealForms()) as $name) {
+            $dispute = $this->makeDispute($this->makeReceivedDeal(self::ugcDealForms()[$name][0]));
+            $listed = collect($this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')->json('data'));
+            $offered[$name] = array_column($listed->firstWhere('id', $dispute->uuid)['options'], 'outcome');
+        }
+
+        $this->assertSame([
+            'booking produit seul' => ['favor_producer', 'favor_face'],
+            'booking payant' => ['favor_producer', 'favor_face'],
+            'mission produit seul' => ['favor_face'],
+            'mission payante' => ['favor_face'],
+        ], $offered);
     }
 
     public function test_the_consequence_does_not_promise_that_a_suspended_deal_continues(): void
@@ -241,7 +259,7 @@ class AdminUgcDisputeTest extends TestCase
         $this->makeDispute($deal);
         app(UgcSuspensionService::class)->suspendForOverdueShipment($deal->shipment);
 
-        $option = $this->listedDispute()['options'][0];
+        $option = $this->faceOption();
 
         $this->assertSame('Le deal reste suspendu', $option['summary'][0]['text']);
         $this->assertSame(
@@ -256,7 +274,7 @@ class AdminUgcDisputeTest extends TestCase
         $deal->update(['status' => BookingStatus::Completed]);
         $this->makeDispute($deal);
 
-        $option = $this->listedDispute()['options'][0];
+        $option = $this->faceOption();
 
         $this->assertSame('Le deal est déjà terminé', $option['summary'][0]['text']);
         $this->assertSame(
@@ -333,21 +351,22 @@ class AdminUgcDisputeTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: UgcDisputeType, 1: string}>
+     * @return array<string, array{0: string, 1: UgcDisputeType, 2: string}>
      */
     public static function decisionsNotAvailableYet(): array
     {
         return [
-            'réception contestée, raison au Producteur' => [UgcDisputeType::ReceptionContested, 'favor_producer'],
-            'produit non reçu, raison à la Face' => [UgcDisputeType::ProductNotReceived, 'favor_face'],
-            'produit non reçu, raison au Producteur' => [UgcDisputeType::ProductNotReceived, 'favor_producer'],
+            'mission payante contestée, raison au Producteur' => ['paid_mission', UgcDisputeType::ReceptionContested, 'favor_producer'],
+            'mission produit seul contestée, raison au Producteur' => ['product_mission', UgcDisputeType::ReceptionContested, 'favor_producer'],
+            'produit non reçu, raison à la Face' => ['paid_booking', UgcDisputeType::ProductNotReceived, 'favor_face'],
+            'produit non reçu, raison au Producteur' => ['paid_booking', UgcDisputeType::ProductNotReceived, 'favor_producer'],
         ];
     }
 
     #[DataProvider('decisionsNotAvailableYet')]
-    public function test_a_decision_not_offered_is_refused(UgcDisputeType $type, string $outcome): void
+    public function test_a_decision_not_offered_is_refused(string $form, UgcDisputeType $type, string $outcome): void
     {
-        $deal = $this->makeReceivedDeal('paid_booking');
+        $deal = $this->makeReceivedDeal($form);
         $dispute = $this->makeDispute($deal, $type);
         $before = $this->dealSnapshot($deal);
 
@@ -436,6 +455,16 @@ class AdminUgcDisputeTest extends TestCase
     private function listedDispute(): array
     {
         return $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')->assertOk()->json('data.0');
+    }
+
+    /**
+     * Le choix « La Face a raison » du litige listé.
+     *
+     * @return array<string, mixed>
+     */
+    private function faceOption(): array
+    {
+        return collect($this->listedDispute()['options'])->firstWhere('outcome', 'favor_face');
     }
 
     /**

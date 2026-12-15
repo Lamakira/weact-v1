@@ -148,18 +148,29 @@ class ImageContract extends Model
      */
     public static function voidForCandidature(int $candidatureId): void
     {
+        self::voidNotEffective('candidature_id', $candidatureId);
+    }
+
+    /** Même règle que voidForCandidature, pour le contrat d'un booking. */
+    public static function voidForBooking(int $bookingId): void
+    {
+        self::voidNotEffective('booking_id', $bookingId);
+    }
+
+    private static function voidNotEffective(string $ownerColumn, int $ownerId): void
+    {
         // Les ids sont lus ICI (lecture seule) : une suppression de mission dans la même transaction met
         // candidature_id à null avant le commit, l'écriture différée cible donc les contrats par id.
         try {
             $ids = self::query()
-                ->where('candidature_id', $candidatureId)
+                ->where($ownerColumn, $ownerId)
                 ->whereNull('effective_at')
                 ->whereNull('voided_at')
                 ->pluck('id')
                 ->all();
         } catch (\Throwable $e) {
-            Log::warning('Image contract void failed (candidature)', [
-                'candidature_id' => $candidatureId,
+            Log::warning('Image contract void failed', [
+                $ownerColumn => $ownerId,
                 'error' => $e->getMessage(),
             ]);
 
@@ -170,7 +181,7 @@ class ImageContract extends Model
             return;
         }
 
-        DB::afterCommit(function () use ($ids, $candidatureId): void {
+        DB::afterCommit(function () use ($ids, $ownerColumn, $ownerId): void {
             try {
                 self::query()
                     ->whereKey($ids)
@@ -178,8 +189,8 @@ class ImageContract extends Model
                     ->whereNull('voided_at')
                     ->update(['voided_at' => now()]);
             } catch (\Throwable $e) {
-                Log::warning('Image contract void failed (candidature)', [
-                    'candidature_id' => $candidatureId,
+                Log::warning('Image contract void failed', [
+                    $ownerColumn => $ownerId,
                     'error' => $e->getMessage(),
                 ]);
             }

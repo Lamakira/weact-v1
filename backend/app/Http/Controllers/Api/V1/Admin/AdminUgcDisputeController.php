@@ -60,6 +60,7 @@ class AdminUgcDisputeController extends Controller
             DisputeResolutionOutcome::from($request->string('outcome')->toString()),
             $admin,
             $request->string('notes')->toString(),
+            $request->integer('expected_refund'),
         );
         $dispute = $result['dispute']->load($this->detailRelations());
 
@@ -73,6 +74,18 @@ class AdminUgcDisputeController extends Controller
                     'dispute' => (new AdminUgcDisputeResource($dispute))->resolve($request),
                 ]),
                 409
+            ),
+            // Le litige reste ouvert : la page affiche la nouvelle conséquence, à confirmer de nouveau.
+            'amount_changed' => response()->json(
+                ErrorCodes::Conflict->envelope(
+                    'Le montant à rendre a changé depuis l\'affichage de ce litige. Relisez ce qui va se passer, puis confirmez de nouveau.',
+                    ['dispute' => (new AdminUgcDisputeResource($dispute))->resolve($request)],
+                ),
+                409
+            ),
+            'blocked' => response()->json(
+                ErrorCodes::InvalidStatus->envelope($result['reason'] ?? 'Cette décision est impossible pour ce litige.'),
+                422
             ),
             default => response()->json(
                 ErrorCodes::InvalidStatus->envelope('Cette décision n\'est pas disponible pour ce litige.'),

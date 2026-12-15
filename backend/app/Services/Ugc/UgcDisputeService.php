@@ -23,16 +23,17 @@ use Illuminate\Support\Facades\Log;
 /**
  * Seul endroit qui ouvre ou tranche un litige UGC.
  *
- * Verrous : Shipment, puis UgcDispute, puis le deal. Le verrou du Shipment est le point de
+ * Verrous : Shipment, puis UgcDispute, puis le deal, puis son séquestre. Le verrou du Shipment est le point de
  * sérialisation du deal (validation de l'avis, réception, suspension, litige) et toujours la
  * première requête de la transaction : les lectures suivantes sont donc fraîches.
- * Événements dispatchés après le commit.
+ * Événements dispatchés après le commit : un listener en échec est journalisé, il n'annule rien.
  */
 class UgcDisputeService
 {
     public function __construct(
         private readonly UgcDisputeEligibility $eligibility,
         private readonly UgcDisputeOptions $options,
+        private readonly UgcDisputeSettlement $settlement,
     ) {}
 
     /**
@@ -80,45 +81,63 @@ class UgcDisputeService
         }
 
         if ($result['dispute'] !== null) {
-            UgcDisputeOpened::dispatch($result['dispute']);
+            $this->announce(new UgcDisputeOpened($result['dispute']));
         }
 
         return $result;
     }
 
     /**
-     * Tranche un litige ouvert. Issues : `resolved` ; `already_closed` (tranché ou retiré
-     * entre-temps : le litige renvoyé porte la décision existante) ; `unavailable` (choix
-     * absent d'UgcDisputeOptions).
+     * Tranche un litige ouvert : décision, argent et état du deal dans une seule transaction.
+     * Issues : `resolved` ; `already_closed` (tranché ou retiré entre-temps : le litige renvoyé
+     * porte la décision existante) ; `unavailable` (choix absent d'UgcDisputeOptions) ;
+     * `blocked` (choix offert mais argent introuvable, `reason` dit pourquoi) ;
+     * `amount_changed` (le montant à rendre n'est plus `$expectedRefund`, celui qu'a lu
+     * l'admin). Hors `resolved`, rien n'est enregistré.
      *
-     * @return array{outcome: string, dispute: UgcDispute}
+     * @param  int  $expectedRefund  Montant annoncé à l'admin ; 0 = aucun argent annoncé.
+     * @return array{outcome: string, dispute: UgcDispute, reason?: string}
      */
     public function resolve(
         UgcDispute $dispute,
         DisputeResolutionOutcome $outcome,
         Admin $admin,
         string $note,
+        int $expectedRefund = 0,
     ): array {
-        $result = DB::transaction(function () use ($dispute, $outcome, $admin, $note): array {
+        $result = DB::transaction(function () use ($dispute, $outcome, $admin, $note, $expectedRefund): array {
             $shipment = $this->lockShipment($dispute->owner_type, $dispute->owner_id);
             $locked = UgcDispute::query()->lockForUpdate()->findOrFail($dispute->id);
-            $locked->owner?->setRelation('shipment', $shipment);
 
             if ($locked->status !== UgcDisputeStatus::Open) {
                 return ['outcome' => 'already_closed', 'dispute' => $locked];
             }
-            if (! $this->options->allows($locked, $outcome)) {
+
+            $deal = $this->lockDeal($locked, $shipment);
+            $option = $this->options->find($locked, $outcome);
+            if ($option === null) {
                 return ['outcome' => 'unavailable', 'dispute' => $locked];
             }
+            if ($option['blocked_reason'] !== null) {
+                return ['outcome' => 'blocked', 'dispute' => $locked, 'reason' => $option['blocked_reason']];
+            }
+            if ($option['refund_amount'] !== $expectedRefund) {
+                return ['outcome' => 'amount_changed', 'dispute' => $locked];
+            }
 
-            // Seul choix offert à ce jour : réception confirmée, ni argent ni changement du deal.
+            $refunded = match (true) {
+                ! $option['closes_deal'] => 0,
+                $deal instanceof Booking => $this->settlement->closeForProducer($deal, $locked),
+                default => throw new \LogicException("Aucune clôture écrite pour le litige {$locked->id}."),
+            };
+
             $locked->update([
                 'status' => UgcDisputeStatus::Resolved,
                 'outcome' => $outcome,
                 'admin_note' => $note,
                 'resolved_by_admin_id' => $admin->id,
                 'resolved_at' => now(),
-                'refunded_amount' => 0,
+                'refunded_amount' => $refunded,
             ]);
 
             return ['outcome' => 'resolved', 'dispute' => $locked];
@@ -132,10 +151,51 @@ class UgcDisputeService
                 'outcome' => $outcome->value,
                 'refunded_amount' => $result['dispute']->refunded_amount,
             ]);
-            UgcDisputeResolved::dispatch($result['dispute']);
+            $this->announce(new UgcDisputeResolved($result['dispute']));
+        }
+
+        if ($result['outcome'] === 'blocked') {
+            Log::critical('Litige UGC : argent introuvable, décision refusée, vérification requise', [
+                'admin_id' => $admin->id,
+                'ugc_dispute_id' => $result['dispute']->id,
+                'owner_type' => $result['dispute']->owner_type,
+                'owner_id' => $result['dispute']->owner_id,
+                'outcome' => $outcome->value,
+            ]);
         }
 
         return $result;
+    }
+
+    /** Après le commit : l'ouverture ou la décision est acquise, quoi que fasse un listener. */
+    private function announce(UgcDisputeOpened|UgcDisputeResolved $event): void
+    {
+        try {
+            event($event);
+        } catch (\Throwable $e) {
+            Log::error('Litige UGC : un listener a échoué après l\'enregistrement', [
+                'event' => $event::class,
+                'ugc_dispute_id' => $event->dispute->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Verrouille et relit le deal, puis son séquestre : les conséquences et la décision se
+     * calculent sur ces lectures. Null si le deal a été supprimé.
+     */
+    private function lockDeal(UgcDispute $dispute, ?Shipment $shipment): Booking|Candidature|null
+    {
+        /** @var Booking|Candidature|null $deal */
+        $deal = $dispute->owner_type::query()->lockForUpdate()->find($dispute->owner_id);
+        $deal?->setRelation('shipment', $shipment);
+        if ($deal instanceof Booking) {
+            $deal->setRelation('escrowTransaction', $deal->escrowTransaction()->lockForUpdate()->first());
+        }
+        $dispute->setRelation('owner', $deal);
+
+        return $deal;
     }
 
     /**
