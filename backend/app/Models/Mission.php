@@ -838,13 +838,50 @@ class Mission extends Model
      */
     public function engagedCandidaturesCount(): int
     {
-        return $this->candidatures()
-            ->whereIn('status', [
-                CandidatureStatus::Accepted->value,
-                CandidatureStatus::Confirmed->value,
-                CandidatureStatus::InProgress->value,
-                CandidatureStatus::Completed->value,
-            ])
-            ->count();
+        return $this->candidatures()->whereIn('status', self::ENGAGED_CANDIDATURE_STATUSES)->count();
+    }
+
+    /** @var list<string> */
+    private const ENGAGED_CANDIDATURE_STATUSES = [
+        CandidatureStatus::Accepted->value,
+        CandidatureStatus::Confirmed->value,
+        CandidatureStatus::InProgress->value,
+        CandidatureStatus::Completed->value,
+    ];
+
+    /**
+     * Jusqu'à quand les Faces peuvent postuler à une place libre de cette mission UGC, ou null si
+     * aucune place ne s'ouvre. Seule règle de réouverture : lue après le départ d'une Face pour
+     * rouvrir la mission, et avant lui pour l'annoncer (`$leaving` = places encore occupées que
+     * la décision va libérer).
+     *
+     * Sans requête si la mission vient de withFreePlaceFacts.
+     */
+    public function freePlaceOpenUntil(int $leaving = 0): ?CarbonInterface
+    {
+        $deadline = $this->date_limite_candidature;
+        if (! in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
+            || $deadline === null
+            || $deadline->toDateString() < self::businessToday()) {
+            return null;
+        }
+
+        $engaged = $this->getAttributes()['engaged_candidatures_count'] ?? $this->engagedCandidaturesCount();
+        if ((int) $engaged - $leaving >= $this->nombre_faces_voulu) {
+            return null;
+        }
+
+        // Aucun MissionPayment : aucun argent de mission cash à chercher.
+        $withoutCash = $this->relationLoaded('payment') && $this->getRelation('payment') === null;
+
+        return $withoutCash || ! $this->hasCashEscrow() ? $deadline : null;
+    }
+
+    /** Précharge ce que lit freePlaceOpenUntil, pour une liste. */
+    public function scopeWithFreePlaceFacts(Builder $query): Builder
+    {
+        return $query->with('payment')->withCount([
+            'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', self::ENGAGED_CANDIDATURE_STATUSES),
+        ]);
     }
 }

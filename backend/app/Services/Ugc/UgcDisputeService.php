@@ -24,9 +24,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Seul endroit qui ouvre, retire ou tranche un litige UGC.
  *
- * Verrous : Shipment, puis UgcDispute, puis le deal, puis son séquestre. Le verrou du Shipment
- * est le point de sérialisation du deal (validation de l'avis, réception, suspension, litige)
- * et toujours la première requête de la transaction : les lectures suivantes sont fraîches.
+ * Verrous : Shipment, puis UgcDispute, puis le deal, puis sa mission, puis son séquestre. Le
+ * verrou du Shipment est le point de sérialisation du deal (validation de l'avis, réception,
+ * suspension, litige) et toujours la première requête de la transaction : les lectures suivantes sont fraîches.
  * Événements dispatchés après le commit : un listener en échec est journalisé, il n'annule rien.
  */
 class UgcDisputeService
@@ -158,9 +158,9 @@ class UgcDisputeService
                 return ['outcome' => 'amount_changed', 'dispute' => $locked];
             }
 
-            $refunded = match (true) {
-                ! $option['closes_deal'] => 0,
-                $deal instanceof Booking => $this->settlement->closeForProducer($deal, $locked),
+            $effects = match (true) {
+                ! $option['closes_deal'] => ['refunded_amount' => 0],
+                $deal !== null && $outcome === DisputeResolutionOutcome::FavorProducer => $this->settlement->closeForProducer($deal, $locked),
                 default => throw new \LogicException("Aucune clôture écrite pour le litige {$locked->id}."),
             };
 
@@ -170,11 +170,11 @@ class UgcDisputeService
                 'admin_note' => $note,
                 'resolved_by_admin_id' => $admin->id,
                 'resolved_at' => now(),
-                'refunded_amount' => $refunded,
+                ...$effects,
             ]);
 
             return ['outcome' => 'resolved', 'dispute' => $locked];
-        });
+        }, 3); // Rejoue un interblocage avec un chemin qui verrouille la mission avant ses candidatures.
 
         if ($result['outcome'] === 'resolved') {
             Log::info('admin.ugc_dispute.resolved', [
@@ -215,8 +215,8 @@ class UgcDisputeService
     }
 
     /**
-     * Verrouille et relit le deal, puis son séquestre : les conséquences et la décision se
-     * calculent sur ces lectures. Null si le deal a été supprimé.
+     * Verrouille et relit le deal, puis sa mission, puis son séquestre : les conséquences et la
+     * décision se calculent sur ces lectures. Null si le deal a été supprimé.
      */
     private function lockDeal(UgcDispute $dispute, ?Shipment $shipment): Booking|Candidature|null
     {
@@ -225,6 +225,10 @@ class UgcDisputeService
         $deal?->setRelation('shipment', $shipment);
         if ($deal instanceof Booking) {
             $deal->setRelation('escrowTransaction', $deal->escrowTransaction()->lockForUpdate()->first());
+        }
+        if ($deal instanceof Candidature) {
+            $deal->setRelation('mission', $deal->mission()->lockForUpdate()->first());
+            $deal->setRelation('paymentEntry', $deal->paymentEntry()->lockForUpdate()->first());
         }
         $dispute->setRelation('owner', $deal);
 

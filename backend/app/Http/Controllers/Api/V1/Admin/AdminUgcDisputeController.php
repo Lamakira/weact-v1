@@ -13,9 +13,11 @@ use App\Http\Resources\AdminUgcDisputeResource;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Face;
 use App\Models\UgcDispute;
 use App\Services\Ugc\UgcDisputeService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -116,16 +118,15 @@ class AdminUgcDisputeController extends Controller
             'owner' => function (MorphTo $owner): void {
                 $owner->morphWith([
                     Booking::class => [
-                        'face.userable',
+                        'face.userable' => fn (MorphTo $face) => $face->morphWith([Face::class => ['activeUgcSuspension']]),
                         'producer.userable',
                         'productPhotos',
                         'shipment.receptionPhotos',
                         'escrowTransaction',
                     ],
                     Candidature::class => [
-                        'face',
-                        'mission.producer',
-                        'mission.productPhotos',
+                        'face.activeUgcSuspension',
+                        'mission' => fn (BelongsTo $mission) => $mission->scopes('withFreePlaceFacts')->with(['producer', 'productPhotos']),
                         'shipment.receptionPhotos',
                         'paymentEntry',
                     ],

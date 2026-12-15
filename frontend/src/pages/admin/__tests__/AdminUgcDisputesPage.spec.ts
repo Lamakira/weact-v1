@@ -451,6 +451,57 @@ describe('AdminUgcDisputesPage : décision', () => {
       expect(panel.findAll('button').map((b) => b.text())).toEqual(['Donner raison à la Face'])
     })
 
+    it.each([
+      ['rouverte', 'La place est rouverte aux candidatures jusqu\'au 20 décembre 2026.'],
+      ['non rouverte', 'La place n\'est pas rouverte : les candidatures sont closes depuis le 12 décembre 2026.'],
+    ])('mission produit seul, place %s : explique les 0 F et annonce la place avant de confirmer', async (_case, place) => {
+      const missionPlace: AdminUgcDisputeOption = {
+        ...producerRight,
+        refund_amount: 0,
+        summary: [
+          { icon: 'closed', lead: null, text: 'Deal clos par litige' },
+          { icon: 'wallet', lead: '0 F CFA', text: 'à rendre : la commission couvre toutes les places' },
+          { icon: 'place', lead: null, text: 'Résumé de la place' },
+        ],
+        confirm: {
+          title: 'Donner raison à Maison Tissée ?',
+          consequences: [
+            { icon: 'closed', lead: null, text: 'Le deal est clos. Kossi Amevor ne livre plus de vidéo.' },
+            { icon: 'wallet', lead: '0 F CFA', text: 'à rendre : la commission couvre toutes les places de la mission.' },
+            { icon: 'place', lead: null, text: place },
+            { icon: 'person', lead: null, text: 'Kossi Amevor n\'est pas suspendu.' },
+          ],
+          submit_label: 'Clore sans remboursement',
+        },
+      }
+      serverHolds([{ ...OLDEST, options: [missionPlace] }])
+      const page = await openPage()
+      const panel = page.get('[data-testid="ugc-dispute-decision"]')
+      expect(panel.text()).toContain('0 F CFA à rendre : la commission couvre toutes les places')
+      const placeLine = panel.findAll('li').find((line) => line.text() === 'Résumé de la place')!
+      expect(placeLine.get('svg').classes()).toContain('lucide-users')
+
+      await click(button('Donner raison au Producteur'))
+      expect([...dialog()!.querySelectorAll('li')].map((line) => line.textContent!.trim())).toEqual([
+        'Le deal est clos. Kossi Amevor ne livre plus de vidéo.',
+        '0 F CFA à rendre : la commission couvre toutes les places de la mission.',
+        place,
+        'Kossi Amevor n\'est pas suspendu.',
+      ])
+
+      http.post.mockResolvedValue({ data: { data: {}, message: 'Décision enregistrée.' } })
+      serverHolds([])
+      await writeNote('Ce n\'est pas le pagne envoyé.')
+      await click(button('Clore sans remboursement'))
+
+      expect(http.post).toHaveBeenCalledExactlyOnceWith('/admin/ugc/disputes/litige-kossi/resolve', {
+        outcome: 'favor_producer',
+        notes: 'Ce n\'est pas le pagne envoyé.',
+        expected_refund: 0,
+      })
+      expect(page.text()).toContain('Aucun litige à trancher')
+    })
+
     it('refus du serveur : le message reste dans la fenêtre', async () => {
       serverHolds([withOption(producerRight)])
       await openPage()
