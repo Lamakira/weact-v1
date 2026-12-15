@@ -56,6 +56,18 @@ const closedShipment: Json = {
   created_at: '2026-12-01T10:00:00+00:00',
 }
 
+/** Cas courant d'un litige : la dernière vidéo attendait encore la décision du Producteur. */
+const videoInReview: Json = {
+  id: 'deliverable-1',
+  kind: 'avis',
+  kind_label: 'Avis',
+  validation_status: 'in_review',
+  validation_status_label: 'En attente de validation',
+  review_note: null,
+  validated_at: null,
+  created_at: '2026-12-08T10:00:00+00:00',
+}
+
 const closedBooking: Json = {
   id: 'booking-1',
   realtime_channel_key: 1,
@@ -85,7 +97,7 @@ const closedBooking: Json = {
   face: { id: 1, userable: { prenom: 'Aïcha', nom: 'Bello', username: 'aicha' } },
   producer: { id: 2, userable: { display_name: 'Nala Cosmétiques' } },
   shipment: closedShipment,
-  deliverables: [],
+  deliverables: [videoInReview],
 }
 
 const mission: Json = {
@@ -147,7 +159,7 @@ const closedCandidature: Json = {
   created_at: '2026-11-30T10:00:00+00:00',
   updated_at: '2026-11-30T10:00:00+00:00',
   shipment: closedShipment,
-  deliverables: [],
+  deliverables: [videoInReview],
 }
 
 const face: Json = {
@@ -243,14 +255,26 @@ beforeEach(() => {
 })
 
 describe('booking UGC clos par litige', () => {
+  const facePage = { role: 'Face' as const, path: '/face/bookings/booking-1', card: 'ugc-face-tracking-card' }
+  const producerPage = {
+    role: 'Producer' as const,
+    path: '/producer/bookings/booking-1',
+    card: 'ugc-shipment-tracking-card',
+  }
+
   it.each([
-    { role: 'Face' as const, path: '/face/bookings/booking-1', card: 'ugc-face-tracking-card' },
-    { role: 'Producer' as const, path: '/producer/bookings/booking-1', card: 'ugc-shipment-tracking-card' },
-  ])('page du booking, côté $role : état neutre, sans étapes, délai ni action', async ({ role, path, card }) => {
+    { ...facePage, status: 'cancelled_by_face' },
+    { ...facePage, status: 'cancelled_by_producer' },
+    { ...producerPage, status: 'cancelled_by_face' },
+    { ...producerPage, status: 'cancelled_by_producer' },
+  ])('page du booking $status, côté $role : état neutre, sans étapes, délai ni action', async ({ role, path, card, status }) => {
+    http.responses['/bookings/booking-1'] = { data: { ...closedBooking, status } }
     const wrapper = await openPage(FaceBookingDetailPage, role, path)
 
     expectNeutralTracking(wrapper, card)
     expectNoTunnel(wrapper)
+    expect(wrapper.find('[data-testid="booking-primary-action"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/Valider|Demander une retouche|Annuler le booking/)
     expect(wrapper.get('[data-testid="booking-title"]').text()).toBe('Booking clos par litige')
     expect(wrapper.get('[data-testid="booking-pill"]').text()).toBe('Clos par litige')
     expect(wrapper.text()).not.toMatch(BLAMES_A_PARTY)
@@ -325,7 +349,19 @@ describe('contrôles : les autres états ne changent pas', () => {
   })
 })
 
+/** Bouton d'envoi du produit, sur la carte candidature du Producteur. */
+const SHIP_BUTTON = '[data-testid="confirm-shipment-card-btn"]'
+
 describe('candidature UGC close par litige', () => {
+  it('contrôle : une candidature confirmée sans colis propose bien l’expédition au Producteur', async () => {
+    http.responses['/producer/missions/mission-1/candidatures'] = page([
+      { ...closedCandidature, face, status: 'confirmed', display_status: 'confirmed', shipment: null, deliverables: [] },
+    ])
+    const wrapper = await openPage(ProducerMissionDetailPage, 'Producer', '/producer/missions/mission-1?tab=candidatures')
+
+    expect(wrapper.find(SHIP_BUTTON).exists()).toBe(true)
+  })
+
   it('« Mes candidatures » de la Face : pastille neutre et suivi du colis', async () => {
     const wrapper = await openPage(FaceCandidaturesPage, 'Face', '/face/candidatures')
 
@@ -345,6 +381,6 @@ describe('candidature UGC close par litige', () => {
     const wrapper = await openPage(ProducerMissionDetailPage, 'Producer', '/producer/missions/mission-1?tab=candidatures')
 
     expectNeutralTracking(wrapper, 'candidature-shipment-info')
-    expect(wrapper.text()).not.toMatch(/à valider|Confirmer l.envoi|Confirmer l.expédition/i)
+    expect(wrapper.find(SHIP_BUTTON).exists()).toBe(false)
   })
 })
