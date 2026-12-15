@@ -149,6 +149,13 @@ export interface DeliverableResponse {
   message?: string
 }
 
+/** Validation bloquée par un litige UGC : textes écrits par l'API, affichés tels quels. */
+export interface DeliverableValidationBlock {
+  reason: string
+  title: string
+  message: string
+}
+
 /**
  * Livrable enrichi pour l'inbox de validation Producteur (5A, 4.4) — miroir de
  * DeliverableReviewResource. Porte le contexte owner + les URLs média signées
@@ -168,6 +175,10 @@ export interface DeliverableReviewItem {
   duree_seconds: number | null
   owner_type: string | null
   owner_id: string | null
+  /** Mission de la candidature (uuid) ; null pour un booking. */
+  mission_id: string | null
+  /** Pourquoi la vidéo ne peut pas être validée ; null si elle peut l'être. */
+  validation_block: DeliverableValidationBlock | null
   face_name: string | null
   product_name: string | null
   video_url: string
