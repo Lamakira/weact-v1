@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 import type { Component } from 'vue'
@@ -218,12 +218,26 @@ function expectNoTunnel(wrapper: VueWrapper): void {
   }
 }
 
-function expectNeutralTracking(wrapper: VueWrapper, container: string): void {
-  const block = wrapper.get(`[data-testid="${container}"]`)
-  const pill = block.get('[data-testid="status-pill"]')
+function expectNeutralPill(pill: DOMWrapper<Element>): void {
   expect(pill.text()).toBe('Clos par litige')
   expect(pill.attributes('style')).toContain('color: #4B5563')
   expect(pill.attributes('style')).toContain('background-color: #F3F4F6')
+}
+
+/** Carte d'une liste : « Clos par litige » tient lieu de statut, une seule fois (#273). */
+function expectNeutralCard(wrapper: VueWrapper): void {
+  const pills = wrapper.findAll('[data-testid="status-pill"]')
+  expect(pills).toHaveLength(1)
+  expectNeutralPill(pills[0]!)
+  const tracking = wrapper.get('[data-testid="candidature-shipment-info"]')
+  expect(tracking.text()).toBe('Gozem · GZM-COT-882194')
+  // « Annulées » reste le nom d'un filtre ; aucune carte ne dit « Annulée ».
+  expect(wrapper.text()).not.toMatch(/Annulée(?!s)/)
+}
+
+function expectNeutralTracking(wrapper: VueWrapper, container: string): void {
+  const block = wrapper.get(`[data-testid="${container}"]`)
+  expectNeutralPill(block.get('[data-testid="status-pill"]'))
   expect(block.text()).toContain('Gozem')
   expect(block.text()).toContain('GZM-COT-882194')
 }
@@ -371,7 +385,7 @@ describe('candidature UGC close par litige', () => {
   it('« Mes candidatures » de la Face : pastille neutre et suivi du colis', async () => {
     const wrapper = await openPage(FaceCandidaturesPage, 'Face', '/face/candidatures')
 
-    expectNeutralTracking(wrapper, 'candidature-shipment-info')
+    expectNeutralCard(wrapper)
   })
 
   it('page mission de la Face : carte de suivi close, sans étapes, délai ni action', async () => {
@@ -386,7 +400,7 @@ describe('candidature UGC close par litige', () => {
   it('page mission du Producteur : pastille neutre et suivi du colis, sans action de livraison', async () => {
     const wrapper = await openPage(ProducerMissionDetailPage, 'Producer', '/producer/missions/mission-1?tab=candidatures')
 
-    expectNeutralTracking(wrapper, 'candidature-shipment-info')
+    expectNeutralCard(wrapper)
     expect(wrapper.find(SHIP_BUTTON).exists()).toBe(false)
   })
 })

@@ -53,6 +53,16 @@ enum CandidatureStatus: string
     }
 
     /**
+     * Filtre « En cours » des listes : place prise, mission pas encore terminée.
+     *
+     * @return list<self>
+     */
+    public static function active(): array
+    {
+        return [self::Accepted, self::Confirmed, self::InProgress];
+    }
+
+    /**
      * Check if this status allows chat access between Face and Producer.
      *
      * Chat is unlocked after Producer accepts the candidature (Story 7.2).

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { BadgeCheck, Check, Lock } from 'lucide-vue-next'
-import { ChronoBadge } from '@/components/ugc'
+import { ChronoBadge, candidatureDisputeAnchor } from '@/components/ugc'
 import { useUgcDeliverableReview } from '@/composables/useUgcDeliverableReview'
 import { useUgcValidationCountStore } from '@/stores/ugcValidationCount'
 import { useToast } from '@/composables/useToast'
@@ -52,7 +52,7 @@ const disputeLink = computed<RouteLocationRaw | null>(() => {
       name: 'producer-mission-detail',
       params: { id: item.mission_id },
       query: { tab: 'candidatures' },
-      hash: '#litige-ugc',
+      hash: item.owner_id ? `#${candidatureDisputeAnchor(item.owner_id)}` : undefined,
     }
   }
   if (item?.owner_type === 'booking' && item.owner_id) {

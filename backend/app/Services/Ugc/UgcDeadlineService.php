@@ -9,6 +9,7 @@ use App\Enums\DeliverableValidationStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Deliverable;
 use App\Models\Shipment;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
@@ -43,13 +44,7 @@ class UgcDeadlineService
      */
     public function avisDeadlineFor(Shipment $shipment): ?Carbon
     {
-        /** @var Deliverable|null $unboxing */
-        $unboxing = Deliverable::query()
-            ->where('owner_type', $shipment->owner_type)
-            ->where('owner_id', $shipment->owner_id)
-            ->where('kind', DeliverableKind::Unboxing)
-            ->where('validation_status', DeliverableValidationStatus::Validated)
-            ->first();
+        $unboxing = $this->validatedUnboxingFor($shipment);
 
         if ($unboxing === null || $unboxing->validated_at === null) {
             return null;
@@ -58,6 +53,25 @@ class UgcDeadlineService
         return $unboxing->validated_at->copy()->addDays(
             (int) config('ugc.deliverable_days.avis', 14)
         );
+    }
+
+    /** Livrables déjà chargés avec le deal (listes) : aucune requête par ligne. Sinon, lecture en base. */
+    private function validatedUnboxingFor(Shipment $shipment): ?Deliverable
+    {
+        $owner = $shipment->relationLoaded('owner') ? $shipment->getRelation('owner') : null;
+        if ($owner instanceof Model && $owner->relationLoaded('deliverables')) {
+            return $owner->getRelation('deliverables')->first(
+                fn (Deliverable $deliverable): bool => $deliverable->kind === DeliverableKind::Unboxing
+                    && $deliverable->validation_status === DeliverableValidationStatus::Validated,
+            );
+        }
+
+        return Deliverable::query()
+            ->where('owner_type', $shipment->owner_type)
+            ->where('owner_id', $shipment->owner_id)
+            ->where('kind', DeliverableKind::Unboxing)
+            ->where('validation_status', DeliverableValidationStatus::Validated)
+            ->first();
     }
 
     /**
