@@ -16,8 +16,8 @@ export type DisputeDealState = 'active' | 'suspended' | 'ended' | 'closed'
 
 export interface DisputeReader {
   role: UgcDisputeParty
-  /** L'autre partie : prénom de la Face, ou nom du Producteur. */
-  otherName: string
+  /** L'autre partie : prénom de la Face, ou nom du Producteur ; null si l'API ne le donne pas. */
+  otherName: string | null
   dealState: DisputeDealState
   /** Nom du deal dans les phrases : « Le booking est clos. » */
   dealNoun: 'booking' | 'deal'
@@ -50,6 +50,20 @@ export function disputeDealState(shipment: Shipment | null | undefined, isDealAc
 /** « d'Aïcha », « de Nala » : élision devant une voyelle (ni h ni y, trop souvent prononcés). */
 export function ofName(name: string): string {
   return `${/^[aàâäeéèêëiîïoôöuùûüœæ]/i.test(name) ? "d'" : 'de '}${name}`
+}
+
+/** L'autre partie dans une phrase ; sans nom connu, son rôle avec l'article qui convient. */
+export function otherParty({ role, otherName }: Pick<DisputeReader, 'role' | 'otherName'>): {
+  /** En tête de phrase. */
+  subject: string
+  inline: string
+  to: string
+  of: string
+} {
+  if (otherName) return { subject: otherName, inline: otherName, to: `à ${otherName}`, of: ofName(otherName) }
+  return role === 'producer'
+    ? { subject: 'La Face', inline: 'la Face', to: 'à la Face', of: 'de la Face' }
+    : { subject: 'Le Producteur', inline: 'le Producteur', to: 'au Producteur', of: 'du Producteur' }
 }
 
 /** « 16 décembre 2026 », au Bénin. Accepte une date seule (AAAA-MM-JJ) ou un instant. */
@@ -92,7 +106,7 @@ export function disputeStatement(dispute: UgcDispute, reader: DisputeReader): Di
             text: ['Vous recevrez sa décision par notification et par e-mail.'],
           }
         : {
-            title: `${reader.otherName} conteste votre réception`,
+            title: `${otherParty(reader).subject} conteste votre réception`,
             text: [
               `Motif${NBSP}: «${NBSP}${dispute.reason_label}${NBSP}». Un administrateur compare les photos et va trancher.`,
             ],
@@ -104,7 +118,7 @@ export function disputeStatement(dispute: UgcDispute, reader: DisputeReader): Di
             text: ['Le litige est fermé. Vous ne pouvez plus contester cette réception.'],
           }
         : {
-            title: `${reader.otherName} a retiré sa contestation`,
+            title: `${otherParty(reader).subject} a retiré sa contestation`,
             text: [`Le litige est fermé.${reader.dealState === 'active' ? ' Vos délais restent les mêmes.' : ''}`],
           }
     case 'resolved':
@@ -119,7 +133,7 @@ function resolvedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeS
   const won = dispute.outcome === (isProducer ? 'favor_producer' : 'favor_face')
   const title = won
     ? 'Un administrateur vous a donné raison'
-    : `Un administrateur a donné raison à ${reader.otherName}`
+    : `Un administrateur a donné raison ${otherParty(reader).to}`
 
   if (dispute.outcome === 'favor_producer') {
     // Une décision pour le Producteur clôt toujours un deal en cours.
@@ -151,8 +165,8 @@ export function disputePlaceText(dispute: UgcDispute, reader: DisputeReader): st
   const { place } = dispute
   if (!place || reader.dealState !== 'closed') return null
   return place.reopened
-    ? `La place ${ofName(reader.otherName)} est rouverte${NBSP}: d'autres Faces peuvent postuler${place.apply_until ? ` jusqu'au ${formatDisputeDay(place.apply_until)}` : ''}.`
-    : `La place ${ofName(reader.otherName)} est libérée. La mission ne reçoit plus de candidatures.`
+    ? `La place ${otherParty(reader).of} est rouverte${NBSP}: d'autres Faces peuvent postuler${place.apply_until ? ` jusqu'au ${formatDisputeDay(place.apply_until)}` : ''}.`
+    : `La place ${otherParty(reader).of} est libérée. La mission ne reçoit plus de candidatures.`
 }
 
 function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[] {
@@ -216,7 +230,7 @@ function notReceivedStatement(dispute: UgcDispute, reader: DisputeReader): Dispu
     case 'open':
       return isProducer
         ? {
-            title: `${reader.otherName} signale ne pas avoir reçu le produit`,
+            title: `${otherParty(reader).subject} signale ne pas avoir reçu le produit`,
             text: [`Signalé le ${formatBusinessDateTime(dispute.opened_at, 'long')}. Un administrateur va trancher.`],
           }
         : {
@@ -225,7 +239,7 @@ function notReceivedStatement(dispute: UgcDispute, reader: DisputeReader): Dispu
           }
     case 'withdrawn':
       return {
-        title: `${isProducer ? `${reader.otherName} a` : 'Vous avez'} confirmé la réception du produit`,
+        title: `${isProducer ? `${otherParty(reader).subject} a` : 'Vous avez'} confirmé la réception du produit`,
         text: ['Le litige sur le produit non reçu est fermé.'],
       }
     case 'resolved':
@@ -241,7 +255,7 @@ function notReceivedStatement(dispute: UgcDispute, reader: DisputeReader): Dispu
 function notReceivedClosing(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
   const isProducer = reader.role === 'producer'
   const title = isProducer
-    ? `Un administrateur a donné raison à ${reader.otherName}`
+    ? `Un administrateur a donné raison ${otherParty(reader).to}`
     : 'Un administrateur vous a donné raison'
   if (reader.dealState !== 'closed') return { title, text: [NOTHING_CHANGES] }
 
@@ -268,7 +282,7 @@ function recordedReceptionStatement(reader: DisputeReader): DisputeStatement {
     return {
       title,
       text: deadline
-        ? [`${recorded} ${reader.otherName} a jusqu'au `, deadline, ' pour envoyer sa vidéo Unboxing.']
+        ? [`${recorded} ${otherParty(reader).subject} a jusqu'au `, deadline, ' pour envoyer sa vidéo Unboxing.']
         : [recorded],
     }
   }

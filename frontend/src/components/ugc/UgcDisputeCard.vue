@@ -6,7 +6,7 @@ import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcDisputeWithdrawDialog from './UgcDisputeWithdrawDialog.vue'
 import { isNotReceivedReported, isReceptionContested, type UgcDispute } from './ugcDispute'
-import { CLOSED_BY_DISPUTE_LABEL, disputeStatement, type DisputeReader } from './ugcDisputeText'
+import { CLOSED_BY_DISPUTE_LABEL, disputeStatement, otherParty, type DisputeReader } from './ugcDisputeText'
 
 /**
  * Litige UGC d'un deal, pour l'une de ses deux parties : ouvert, retiré ou tranché. Ne connaît
@@ -37,6 +37,7 @@ const isProducer = computed(() => props.reader.role === 'producer')
 const isOpen = computed(() => props.dispute.status === 'open')
 const isContested = computed(() => isReceptionContested(props.dispute))
 const isActive = computed(() => props.reader.dealState === 'active')
+const other = computed(() => otherParty(props.reader))
 const statement = computed(() => disputeStatement(props.dispute, props.reader))
 
 const pill = computed(() => {
@@ -123,7 +124,7 @@ const secondaryButton =
       <template v-if="isProducer">
         <li v-if="isActive" class="flex items-start gap-2.5">
           <Check class="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-          <span class="min-w-0">{{ reader.otherName }} peut continuer à livrer ses vidéos. Ses délais ne changent pas.</span>
+          <span class="min-w-0">{{ other.subject }} peut continuer à livrer ses vidéos. Ses délais ne changent pas.</span>
         </li>
         <li class="flex items-start gap-2.5">
           <Lock class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
@@ -146,7 +147,7 @@ const secondaryButton =
       </li>
       <li class="flex items-start gap-2.5">
         <PackageCheck class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
-        <span class="min-w-0">Si le colis arrive, {{ reader.otherName }} confirmera la réception et le litige se fermera.</span>
+        <span class="min-w-0">Si le colis arrive, {{ other.inline }} confirmera la réception et le litige se fermera.</span>
       </li>
     </ul>
 
@@ -168,7 +169,7 @@ const secondaryButton =
 
     <UgcDisputeWithdrawDialog
       v-if="isConfirming && canWithdraw"
-      :face-name="reader.otherName"
+      :face-name="other.inline"
       :is-submitting="isWithdrawing"
       :failure="withdrawFailure"
       @close="isConfirming = false"

@@ -785,7 +785,7 @@ watch(
       :key="contestTarget.id"
       :is-open="isContestOpen"
       :subtitle="[ugcProductName, contestTarget.faceName].filter(Boolean).join(' · ')"
-      :face-name="contestTarget.faceName.split(' ')[0] ?? ''"
+      :face-name="contestTarget.faceName.split(' ')[0] || 'La Face'"
       :is-submitting="isContesting"
       :server-errors="contestErrors"
       :failure="contestedId === contestTarget.id ? contestFailure : null"

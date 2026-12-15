@@ -4,7 +4,13 @@
  * Fonction pure (aucun accès réseau/DOM) : testée en isolation.
  */
 import { activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
-import { currentDispute, isReceptionContested } from '@/components/ugc/ugcDispute'
+import {
+  currentDispute,
+  isNotReceivedReported,
+  isReceptionContested,
+  isReceptionRecordedByAdmin,
+} from '@/components/ugc/ugcDispute'
+import { disputeReception, formatDisputeDay } from '@/components/ugc/ugcDisputeText'
 import { formatBusinessDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
@@ -76,6 +82,18 @@ export function formatRemaining(deadlineIso: string, now: Date): string {
   if (days > 0) return `Reste ${days} j ${hours} h`
   if (hours > 0) return `Reste ${hours} h ${String(minutes).padStart(2, '0')}`
   return `Reste ${minutes} min`
+}
+
+/** « Avant le 21 décembre à 10:20 » : sans l'année, la barre du téléphone est étroite. */
+function beforeDeadline(iso: string): string {
+  return `Avant le ${formatBusinessDateTime(iso, 'long').replace(/ \d{4} /, ' ')}`
+}
+
+/** Réception enregistrée par décision : date limite de l'Unboxing, tant qu'il n'est pas envoyé. */
+export function recordedUploadDeadline(candidature: MissionCandidature): string | null {
+  return isReceptionRecordedByAdmin(candidature.ugc_dispute)
+    ? (disputeReception(candidature.shipment)?.unboxingDeadlineAt ?? null)
+    : null
 }
 
 export function deriveFaceHubState(
@@ -247,12 +265,14 @@ export function deriveFaceHubState(
   if (status === 'confirmed' || status === 'in_progress') {
     const pill = { tone: 'ok' as const, label: status === 'confirmed' ? 'Confirmée' : 'En cours' }
     if (isUgc) {
-      const contested = isReceptionContested(currentDispute(candidature.ugc_dispute))
+      const dispute = currentDispute(candidature.ugc_dispute)
+      const contested = isReceptionContested(dispute)
+      const reported = isNotReceivedReported(dispute)
       const upload = contested ? activeUpload(candidature.shipment, candidature.deliverables) : null
-      if (contested) {
+      if (contested || reported) {
         return {
           steps, currentStep: 3, stopped: false, chatOpen,
-          pill: { tone: 'warn', label: 'Réception contestée' },
+          pill: { tone: 'warn', label: reported ? 'Produit non reçu signalé' : 'Réception contestée' },
           action: upload
             ? { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' }
             : chatOpen ? chatAction : browseAction,
@@ -260,8 +280,7 @@ export function deriveFaceHubState(
             ? {
                 headline: 'Envoyez votre vidéo',
                 text: 'Choisissez-la dans la carte du litige. Vos délais ne changent pas.',
-                // Sans l'année : la barre du téléphone est étroite.
-                who: `Avant le ${formatBusinessDateTime(upload.deadlineAt, 'long').replace(/ \d{4} /, ' ')}`,
+                who: beforeDeadline(upload.deadlineAt),
                 deadline: null,
               }
             : {
@@ -270,6 +289,32 @@ export function deriveFaceHubState(
                 who: 'C’est à l’administrateur d’agir',
                 deadline: null,
               },
+        }
+      }
+      const recordedDeadline = recordedUploadDeadline(candidature)
+      if (recordedDeadline) {
+        return {
+          steps, currentStep: 3, stopped: false, chatOpen, pill,
+          action: { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' },
+          next: {
+            headline: 'Envoyez votre vidéo Unboxing',
+            text: 'Un administrateur a enregistré la réception du produit : votre délai a commencé.',
+            who: beforeDeadline(recordedDeadline),
+            deadline: null,
+          },
+        }
+      }
+      if (candidature.shipment?.tunnel_status === 'shipped') {
+        const canReport = candidature.ugc_dispute?.report?.allowed === true
+        return {
+          steps, currentStep: 3, stopped: false, chatOpen, pill,
+          action: chatOpen ? chatAction : browseAction,
+          next: {
+            headline: 'Confirmez la réception du produit',
+            text: `Le colis est parti le ${formatDisputeDay(candidature.shipment.shipped_at)}.${canReport ? " S'il n'est pas arrivé, signalez-le." : ''}`,
+            who: 'C’est à vous d’agir',
+            deadline: null,
+          },
         }
       }
       const shipped = !!candidature.shipment

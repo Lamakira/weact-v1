@@ -31,7 +31,19 @@ import { contrepartieLines, netLine } from '@/features/imageContract/utils/contr
 import RatingDisplay from '@/components/RatingDisplay.vue'
 import MissionApplyBlock from './MissionApplyBlock.vue'
 import FaceMissionHub from './FaceMissionHub.vue'
-import { candidatureDisputeAnchor, isClosedByDispute, ugcCandidatureTunnelStep, UGC_UNBOXING_DAYS, ProductPhotoGallery, ProductPhotosUpload } from '@/components/ugc'
+import {
+  candidatureDisputeAnchor,
+  currentDispute,
+  isClosedByDispute,
+  isNotReceivedReported,
+  otherParty,
+  ugcCandidatureTunnelStep,
+  UGC_UNBOXING_DAYS,
+  ProductPhotoGallery,
+  ProductPhotosUpload,
+  UgcDisputeFormDialog,
+  type UgcReportPayload,
+} from '@/components/ugc'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
 import { formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey } from '@/features/candidature/utils/faceMissionHub'
@@ -44,6 +56,7 @@ import type { MissionDateDecision } from '@/features/dateChange/types'
 import { useSubscriptionStatus } from '@/features/face/composables/useSubscriptionStatus'
 import { useUgcShipment } from '@/composables/useUgcShipment'
 import { useUgcDeliverable } from '@/composables/useUgcDeliverable'
+import { useUgcDispute } from '@/composables/useUgcDispute'
 
 /**
  * LOGIC & STATE MANAGEMENT
@@ -164,7 +177,13 @@ watch(
 const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
-const receiptModalMessage = `Joins 1 à 2 photos du produit reçu, puis confirme. Le chrono Unboxing (${UGC_UNBOXING_DAYS} jours) démarre dès la confirmation — cette action est définitive.`
+/** Signalement « produit non reçu » ouvert : confirmer la réception le ferme. */
+const isReportOpen = computed(() => isNotReceivedReported(currentDispute(candidature.value?.ugc_dispute)))
+const receiptModalMessage = computed(
+  () =>
+    `Joignez 1 à 2 photos du produit reçu, puis confirmez${isReportOpen.value ? '\u00A0: le litige se fermera' : ''}. `
+    + `Vous aurez ensuite ${UGC_UNBOXING_DAYS} jours pour envoyer la vidéo Unboxing. Cette action est définitive.`,
+)
 
 function openReceiptModal(): void {
   receiptPhotos.value = []
@@ -212,6 +231,12 @@ const missionId = computed(() => {
 async function handleAbsenceContested(): Promise<void> {
   if (missionId.value) await fetchMission(missionId.value)
 }
+
+/** Relecture en place : la page reste montée, avec sa position et son focus. */
+async function refetchMission(): Promise<void> {
+  if (missionId.value) await fetchMission(missionId.value, { silent: true })
+}
+const hubRef = ref<InstanceType<typeof FaceMissionHub> | null>(null)
 
 // Notation envoyée (lot C8) : le hub affiche déjà l'évaluation ; relecture silencieuse pour resynchroniser.
 async function handleRated(): Promise<void> {
@@ -288,16 +313,17 @@ const genderMismatchMessage = computed((): string => {
 })
 
 // Computed helpers
-const producerName = computed(() => {
+/** Nom du Producteur ; null si l'API ne le donne pas. */
+const producerKnownName = computed<string | null>(() => {
   const producer = mission.value?.producer
-  if (!producer) return 'Producteur inconnu'
-  if (producer.type === 'agency' && producer.agency_name) {
+  if (producer?.type === 'agency' && producer.agency_name) {
     return producer.agency_name
   }
-  const firstName = producer.first_name || ''
-  const lastName = producer.last_name || ''
-  return `${firstName} ${lastName}`.trim() || 'Producteur'
+  return `${producer?.first_name || ''} ${producer?.last_name || ''}`.trim() || null
 })
+const producerName = computed(
+  () => producerKnownName.value ?? (mission.value?.producer ? 'Producteur' : 'Producteur inconnu'),
+)
 
 const producerInitials = computed(() => {
   return producerName.value.charAt(0).toUpperCase()
@@ -424,6 +450,7 @@ async function handleConfirmReceipt(): Promise<void> {
   if (!shipment || !candidature.value || receiptPhotos.value.length === 0) return
 
   const photos = receiptPhotos.value
+  const closesReport = isReportOpen.value
   closeReceiptModal()
 
   const updated = await confirmReceipt(shipment.id, photos)
@@ -432,18 +459,59 @@ async function handleConfirmReceipt(): Promise<void> {
     // Snapshot relu après l'await : la ref peut avoir été remplacée/vidée pendant la requête.
     const current = candidature.value
     if (current) setCandidature({ ...current, shipment: updated })
-    toast.success('Réception confirmée — le chrono Unboxing démarre')
+    if (closesReport) {
+      // La 200 ne porte pas le litige, que cette confirmation vient de fermer.
+      toast.success('Réception confirmée. Le litige est fermé.')
+      await refetchMission()
+    } else {
+      toast.success(`Réception confirmée. Vous avez ${UGC_UNBOXING_DAYS} jours pour envoyer la vidéo Unboxing.`)
+    }
+    // « Produit reçu » a disparu : le focus va au suivi, où la vidéo est à envoyer.
+    await nextTick()
+    hubRef.value?.focusTracking()
     return
   }
 
   if (receiptErrorCode.value === 'ALREADY_RECEIVED') {
     // Multi-onglets : récupérer l'état réel (parité D-3.2.e).
     toast.info(receiptError.value || 'La réception de ce produit a déjà été confirmée.')
-    if (missionId.value) await fetchMission(missionId.value)
-    return
+  } else {
+    toast.error(receiptError.value || 'Erreur lors de la confirmation de la réception')
+    // Autre refus du deal lui-même (clos par l'administrateur entre-temps) : la page est périmée.
+    if (receiptErrorCode.value !== 'INVALID_STATUS') return
   }
+  await refetchMission()
+  await nextTick()
+  hubRef.value?.focusDispute()
+}
 
-  toast.error(receiptError.value || 'Erreur lors de la confirmation de la réception')
+/**
+ * Signalement d'un produit non reçu (#274) : le droit vient de `ugc_dispute.report`.
+ */
+const {
+  isReporting,
+  reportErrors,
+  reportFailure,
+  report: reportNotReceived,
+} = useUgcDispute()
+const showReportDialog = ref(false)
+
+async function handleReportNotReceived(payload: UgcReportPayload): Promise<void> {
+  if (!candidature.value) return
+  const result = await reportNotReceived('candidature', candidature.value.id, payload)
+  if (result.kind === 'retry') return // l'erreur est dans la fenêtre, la saisie est gardée
+  showReportDialog.value = false
+  // Relue après l'attente : la candidature peut avoir été remplacée pendant la requête.
+  if (candidature.value && result.context) setCandidature({ ...candidature.value, ugc_dispute: result.context })
+  if (result.kind === 'saved') {
+    toast.success(result.message)
+  } else {
+    toast.error(result.message)
+    await refetchMission()
+  }
+  // Le bouton d'origine a disparu : le focus suit l'information qui le remplace.
+  await nextTick()
+  hubRef.value?.focusDispute()
 }
 
 /**
@@ -759,6 +827,7 @@ onMounted(() => {
     <!-- Candidature posée : la page mission devient le point central de la Face (lot C5) -->
     <FaceMissionHub
       v-else-if="mission && candidature"
+      ref="hubRef"
       :mission="mission"
       :candidature="candidature"
       :is-ugc="isUgc"
@@ -773,6 +842,7 @@ onMounted(() => {
       :upload-progress="uploadProgress"
       @action="handleHubAction"
       @confirm-receipt="openReceiptModal"
+      @report-not-received="showReportDialog = true"
       @upload="handleUploadDeliverable"
       @contested="handleAbsenceContested"
       @rated="handleRated"
@@ -1121,6 +1191,22 @@ onMounted(() => {
       variant="warning"
       @confirm="handleCancelConfirm"
       @cancel="closeCancelModal"
+    />
+
+    <!-- Signalement d'un produit non reçu : reste monté, une relecture ne perd pas le brouillon -->
+    <UgcDisputeFormDialog
+      v-if="mission && candidatureShipment"
+      :is-open="showReportDialog"
+      :subtitle="[mission.nom_produit, producerKnownName].filter(Boolean).join(' · ')"
+      :not-received="{
+        shipment: candidatureShipment,
+        producerName: otherParty({ role: 'face', otherName: producerKnownName }).inline,
+      }"
+      :is-submitting="isReporting"
+      :server-errors="reportErrors"
+      :failure="reportFailure"
+      @close="showReportDialog = false"
+      @submit-report="handleReportNotReceived"
     />
 
     <!-- Confirmation « Produit reçu » (3.4, D-3.4.c) — state dédié, chrono 7j irréversible.

@@ -76,6 +76,7 @@ import {
   type UgcReportPayload,
   UgcLateReceipt,
   disputeReception,
+  otherParty,
   isNotReceivedReported,
   isReceptionRecordedByAdmin,
   ProductPhotoGallery,
@@ -104,6 +105,7 @@ import {
   bookingAmountLabels,
   buildBookingView,
   nextCountdownLabel,
+  otherKnownName,
   otherShortName,
   isBookingClosed,
   formatShortDate,
@@ -350,7 +352,7 @@ const disputeReader = computed<DisputeReader | null>(() =>
   booking.value
     ? {
         role: role.value,
-        otherName: otherShortName(booking.value, role.value),
+        otherName: otherKnownName(booking.value, role.value),
         dealState: disputeDealState(booking.value.shipment, booking.value.status === BookingStatus.ACCEPTED),
         dealNoun: 'booking',
         uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,
@@ -1465,7 +1467,7 @@ onUnmounted(() => {
               :contest="receptionContest"
               :photos="booking.shipment?.reception_photos ?? []"
               :received-at="booking.shipment?.recu_le ?? null"
-              :face-name="disputeReader.otherName"
+              :face-name="otherParty(disputeReader).inline"
               @contest="showReceptionContestDialog = true"
             />
           </template>

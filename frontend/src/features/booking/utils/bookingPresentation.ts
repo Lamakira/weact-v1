@@ -111,9 +111,16 @@ function cap(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+/** Prénom de la Face ou nom du Producteur, pour l'autre partie ; null si l'API ne le donne pas. */
+export function otherKnownName(booking: Booking, role: BookingRole): string | null {
+  const name = role === 'producer'
+    ? (booking.face?.userable as BookingFaceUserable | undefined)?.prenom
+    : (booking.producer?.userable as BookingProducerUserable | undefined)?.display_name
+  return name?.trim() || null
+}
+
 export function faceFirstName(booking: Booking): string {
-  const userable = booking.face?.userable as BookingFaceUserable | undefined
-  return userable?.prenom?.trim() || 'cette Face'
+  return otherKnownName(booking, 'producer') ?? 'cette Face'
 }
 
 export function faceFullName(booking: Booking): string {
@@ -123,8 +130,7 @@ export function faceFullName(booking: Booking): string {
 }
 
 export function producerName(booking: Booking): string {
-  const userable = booking.producer?.userable as BookingProducerUserable | undefined
-  return userable?.display_name?.trim() || 'ce Producteur'
+  return otherKnownName(booking, 'face') ?? 'ce Producteur'
 }
 
 /** Nom court de « l'autre partie » tel qu'il apparaît dans les titres. */

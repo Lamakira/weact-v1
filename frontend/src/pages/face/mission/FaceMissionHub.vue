@@ -11,17 +11,20 @@ import { formatMoney } from '@/utils/money'
  * supprimé ou réduit sous prefers-reduced-motion. Le CSS de mouvement est scopé ici.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star } from 'lucide-vue-next'
+import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star, Loader2, UploadCloud } from 'lucide-vue-next'
 import {
   ProductPhotoGallery,
   UgcDisputeCard,
   UgcFaceTrackingCard,
   UgcFaceUploadPanel,
+  UgcLateReceipt,
   activeUpload,
   candidatureDisputeAnchor,
   currentDispute,
   disputeDealState,
+  disputeReception,
   isClosedByDispute,
+  isNotReceivedReported,
   isReceptionContested,
 } from '@/components/ugc'
 import type { DisputeReader, Shipment, UgcUploadProgress } from '@/components/ugc'
@@ -35,7 +38,7 @@ import MissionImageTermsCard from '@/features/imageContract/components/MissionIm
 import ImageContractCard from '@/features/imageContract/components/ImageContractCard.vue'
 import ImageContractCodeNotice from '@/features/imageContract/components/ImageContractCodeNotice.vue'
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
-import { deriveFaceHubState, formatRemaining, formatShortDate } from '@/features/candidature/utils/faceMissionHub'
+import { deriveFaceHubState, formatRemaining, formatShortDate, recordedUploadDeadline } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey, HubTone } from '@/features/candidature/utils/faceMissionHub'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
@@ -61,6 +64,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   action: [key: HubActionKey]
   'confirm-receipt': []
+  'report-not-received': []
   upload: [file: File]
   contested: []
   /** La Face vient de noter le producteur : la page peut relire la mission en silence. */
@@ -101,15 +105,21 @@ const codeNoticeProps = computed(() =>
 // Litige UGC (#273) : tout vient du bloc `ugc_dispute` de la candidature.
 const dispute = computed(() => currentDispute(props.candidature.ugc_dispute))
 const pendingUpload = computed(() => activeUpload(props.candidatureShipment, props.candidature.deliverables))
-/** Litige ouvert, ou qui a clos le deal : avant le brief. Sinon, une information près du suivi. */
+/** Réception enregistrée par décision, Unboxing pas encore envoyé : la Face apprend ici son délai. */
+const isRecordedUploadDue = computed(() => recordedUploadDeadline(props.candidature) !== null)
+/** Litige ouvert, qui a clos le deal ou dont la décision attend une vidéo : avant le brief. Sinon, une information. */
 const isDisputeLeading = computed(
-  () => dispute.value !== null && (dispute.value.status === 'open' || isClosedByDispute(props.candidatureShipment)),
+  () =>
+    dispute.value !== null
+    && (dispute.value.status === 'open' || isClosedByDispute(props.candidatureShipment) || isRecordedUploadDue.value),
 )
+/** Signalement ouvert : « Produit reçu » passe dans la carte du litige, qu'il ferme. */
+const isReportOpen = computed(() => isNotReceivedReported(dispute.value))
 /** Contestation ouverte : l'envoi de la vidéo se fait dans la carte du litige. */
 const isUploadInDisputeCard = computed(() => isReceptionContested(dispute.value) && pendingUpload.value !== null)
 const disputeReader = computed<DisputeReader>(() => ({
   role: 'face',
-  otherName: pushProducerName.value ?? 'Le producteur',
+  otherName: pushProducerName.value,
   dealState: disputeDealState(
     props.candidatureShipment,
     ['confirmed', 'in_progress'].includes(props.candidature.status),
@@ -117,9 +127,24 @@ const disputeReader = computed<DisputeReader>(() => ({
   dealNoun: 'deal',
   uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,
   expectedAmount: props.candidature.montant_face_recoit ?? null,
+  reception: disputeReception(props.candidatureShipment),
 }))
 const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.id))
 const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
+const disputeCard = ref<InstanceType<typeof UgcDisputeCard> | null>(null)
+const trackingCard = ref<InstanceType<typeof UgcFaceTrackingCard> | null>(null)
+
+// Après une action, le bouton utilisé disparaît : la page envoie le focus à ce qui le remplace.
+defineExpose({
+  focusDispute: () => (disputeCard.value ?? trackingCard.value)?.focus(),
+  focusTracking: () => trackingCard.value?.focus(),
+})
+
+/** Le dépôt de la vidéo n'existe qu'une fois : dans la carte du litige, ou dans le suivi. */
+function openUploadPicker(): void {
+  if (isUploadInDisputeCard.value) disputeUploadPanel.value?.openPicker()
+  else trackingCard.value?.openPicker()
+}
 /** Action principale indisponible : un appel de la page, ou la vidéo, est en cours d'envoi. */
 const isActionBusy = computed(
   () => props.busy || (hub.value.action.key === 'upload' && props.isUploadingDeliverable),
@@ -127,7 +152,7 @@ const isActionBusy = computed(
 
 function onAction(key: HubActionKey): void {
   if (key === 'upload') {
-    disputeUploadPanel.value?.openPicker()
+    openUploadPicker()
     return
   }
   if (key === 'rate') {
@@ -267,7 +292,8 @@ const chatTarget = computed(() =>
         </div>
       </div>
 
-      <div class="hidden items-start sm:flex">
+      <!-- « Choisir une vidéo » est déjà dans la carte juste dessous -->
+      <div v-if="!isRecordedUploadDue" class="hidden items-start sm:flex">
         <button
           :key="hub.action.key"
           type="button"
@@ -361,6 +387,7 @@ const chatTarget = computed(() =>
       <div class="grid min-w-0 gap-4">
         <UgcDisputeCard
           v-if="dispute && isDisputeLeading"
+          ref="disputeCard"
           :anchor-id="disputeAnchor"
           :dispute="dispute"
           :reader="disputeReader"
@@ -376,7 +403,42 @@ const chatTarget = computed(() =>
               @upload="(file: File) => emit('upload', file)"
             />
           </template>
+          <template v-else-if="isReportOpen && candidatureShipment?.tunnel_status === 'shipped'" #action>
+            <UgcLateReceipt :is-submitting="isSubmittingReceipt" @confirm-receipt="emit('confirm-receipt')" />
+          </template>
+          <template v-else-if="isRecordedUploadDue" #action>
+            <div>
+              <button
+                type="button"
+                class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress max-sm:w-full pointer-coarse:min-h-11"
+                :disabled="isUploadingDeliverable"
+                @click="openUploadPicker"
+              >
+                <Loader2 v-if="isUploadingDeliverable" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                <UploadCloud v-else class="h-4 w-4" aria-hidden="true" />
+                Choisir une vidéo
+              </button>
+            </div>
+          </template>
         </UgcDisputeCard>
+
+        <!-- Suivi du colis : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
+        <UgcFaceTrackingCard
+          v-if="showFaceTrackingCard && candidatureShipment"
+          ref="trackingCard"
+          :hide-upload="isUploadInDisputeCard"
+          :hide-receipt="isReportOpen"
+          :report="candidature.ugc_dispute?.report"
+          :shipment="candidatureShipment"
+          :current="ugcTrackingStep"
+          :is-submitting="isSubmittingReceipt"
+          :is-uploading="isUploadingDeliverable"
+          :upload-progress="uploadProgress"
+          :deliverables="candidature.deliverables ?? []"
+          @confirm-receipt="emit('confirm-receipt')"
+          @report-not-received="emit('report-not-received')"
+          @upload="(file: File) => emit('upload', file)"
+        />
 
         <section class="grid gap-3 rounded-[10px] border border-border bg-card p-4">
           <h2 class="text-[15px] font-bold text-foreground">{{ isUgc ? 'Brief' : 'Le brief' }}</h2>
@@ -461,24 +523,13 @@ const chatTarget = computed(() =>
         <!-- Litige retiré ou tranché, deal toujours en cours : une information, plus une action -->
         <UgcDisputeCard
           v-if="dispute && !isDisputeLeading"
+          ref="disputeCard"
           :anchor-id="disputeAnchor"
           :dispute="dispute"
           :reader="disputeReader"
         />
 
-        <!-- Blocs UGC existants : suivi/réception/livrables, contestation d'absence -->
-        <UgcFaceTrackingCard
-          v-if="showFaceTrackingCard && candidatureShipment"
-          :hide-upload="isUploadInDisputeCard"
-          :shipment="candidatureShipment"
-          :current="ugcTrackingStep"
-          :is-submitting="isSubmittingReceipt"
-          :is-uploading="isUploadingDeliverable"
-          :upload-progress="uploadProgress"
-          :deliverables="candidature.deliverables ?? []"
-          @confirm-receipt="emit('confirm-receipt')"
-          @upload="(file: File) => emit('upload', file)"
-        />
+        <!-- Contestation d'absence -->
         <MissionAbsenceContestBlock
           v-if="candidature.attendance_dispute"
           :dispute="candidature.attendance_dispute"
