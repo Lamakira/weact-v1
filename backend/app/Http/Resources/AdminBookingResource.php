@@ -34,11 +34,7 @@ class AdminBookingResource extends JsonResource
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
             // Deal UGC tranché par un litige : le statut seul dirait « annulé par… ».
-            'closed_by_dispute' => $this->whenLoaded(
-                'shipment',
-                fn (): bool => $this->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute,
-                false,
-            ),
+            'closed_by_dispute' => $this->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute,
 
             // Parties — both sides, with email (admin is a trusted oversight role).
             'face' => $this->formatParty($this->whenLoaded('face')),
