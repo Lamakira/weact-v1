@@ -271,7 +271,7 @@ class UgcDisputeNotificationsTest extends TestCase
 
         foreach ([$this->producerUser, $this->faceUser] as $user) {
             $text = $this->soleNotification($user, 'ugc_dispute_resolved')->data['message'];
-            $this->assertStringContainsString('Le deal était déjà terminé : rien ne change.', $text);
+            $this->assertStringContainsString("Le deal était déjà terminé\u{00A0}: rien ne change.", $text);
             $this->assertStringNotContainsString('est clos', $text);
         }
     }

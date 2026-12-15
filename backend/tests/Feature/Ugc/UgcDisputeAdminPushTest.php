@@ -50,7 +50,7 @@ class UgcDisputeAdminPushTest extends TestCase
 
         Queue::assertPushed(SendAdminWebPush::class, 1);
         Queue::assertPushed(SendAdminWebPush::class, function (SendAdminWebPush $job) use ($uuid): bool {
-            $this->assertSame('Litige UGC : Réception contestée', $job->payload['title']);
+            $this->assertSame("Litige UGC\u{00A0}: Réception contestée", $job->payload['title']);
             $this->assertStringContainsString('Nala Cosmétiques', $job->payload['body']);
             $this->assertStringContainsString('Aïcha Dossou', $job->payload['body']);
             $this->assertSame("/admin/ugc/disputes?litige={$uuid}", $job->payload['url']);
@@ -71,7 +71,7 @@ class UgcDisputeAdminPushTest extends TestCase
 
         Queue::assertPushed(SendAdminWebPush::class, 1);
         Queue::assertPushed(SendAdminWebPush::class, function (SendAdminWebPush $job): bool {
-            $this->assertSame('Litige UGC : Produit non reçu', $job->payload['title']);
+            $this->assertSame("Litige UGC\u{00A0}: Produit non reçu", $job->payload['title']);
             $this->assertStringContainsString('Aïcha Dossou', $job->payload['body']);
             $this->assertStringNotContainsString('plastique rose', serialize($job->payload));
 

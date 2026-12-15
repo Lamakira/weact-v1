@@ -95,7 +95,7 @@ class UgcNotReceivedMessagesTest extends TestCase
             ['allowed' => true, 'deadline_at' => '2026-12-17T09:20:00+00:00', 'blocked_reason' => null],
             $this->producerBlock($deal)['contest'],
         );
-        $check = 'Vérifiez les photos : vous pouvez contester jusqu\'au 17 décembre 2026 à 10:20.';
+        $check = "Vérifiez les photos\u{00A0}: vous pouvez contester jusqu'au 17 décembre 2026 à 10:20.";
         foreach ($this->producerReads($deal, 'ugc_dispute_withdrawn') as $surface => $text) {
             $this->assertStringContainsString('Aïcha Dossou a confirmé la réception', $text, $surface);
             $this->assertStringContainsString($check, $text, $surface);

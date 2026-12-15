@@ -336,7 +336,7 @@ class UgcAvisValidationDuringDisputeTest extends TestCase
 
         $this->deleteMission($deal)
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['mission' => 'Un litige UGC est en cours sur cette mission : elle ne peut pas être supprimée avant sa fin.']);
+            ->assertJsonValidationErrors(['mission' => "Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin."]);
         $this->assertNothingMoved($deal, $avis);
 
         $this->actingAs($this->producerUser)

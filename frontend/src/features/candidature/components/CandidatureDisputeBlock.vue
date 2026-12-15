@@ -52,7 +52,7 @@ const isOpen = computed(() => dispute.value?.status === 'open')
 const summary = computed(() => {
   if (!dispute.value) return ''
   if (!isOpen.value) return disputeStatement(dispute.value, reader.value).title
-  return `${isNotReceivedReported(dispute.value) ? 'Produit non reçu' : 'Litige ouvert'} : un administrateur va trancher.`
+  return `${isNotReceivedReported(dispute.value) ? 'Produit non reçu' : 'Litige ouvert'}\u00A0: un administrateur va trancher.`
 })
 const placeText = computed(() => (dispute.value ? disputePlaceText(dispute.value, reader.value) : null))
 
@@ -122,7 +122,7 @@ defineExpose({ focus, reveal })
           class="inline-flex min-h-6 items-center rounded-sm font-semibold text-weact-700 underline underline-offset-2 hover:text-weact-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
           :aria-expanded="isExpanded"
           :aria-controls="isExpanded ? anchorId : undefined"
-          :aria-label="`${toggleLabel} : ${candidature.face.display_name}`"
+          :aria-label="`${toggleLabel}\u00A0: ${candidature.face.display_name}`"
           data-testid="candidature-dispute-toggle"
           @click="isExpanded = !isExpanded"
         >

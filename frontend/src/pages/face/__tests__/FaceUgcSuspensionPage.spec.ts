@@ -235,7 +235,7 @@ describe('FaceUgcSuspensionPage', () => {
     expect(wrapper.find('[data-testid="ugc-suspension-terminer"]').exists()).toBe(false)
     expect(wrapper.text()).not.toMatch(/terminez la mission|terminer la mission/i)
     const how = wrapper.get('[data-testid="ugc-suspension-how"]').text()
-    expect(how).toContain('Un administrateur a clos ce deal après un litige : vous ne pouvez plus envoyer votre vidéo.')
+    expect(how).toContain('Un administrateur a clos ce deal après un litige\u00A0: vous ne pouvez plus envoyer votre vidéo.')
     expect(how).toContain('la suspension est levée automatiquement le 18 juillet 2026')
     expect(wrapper.get('[data-testid="ugc-suspension-appeal-rejected"]').text()).toContain('Appel rejeté')
     // Reste un recours : le support.

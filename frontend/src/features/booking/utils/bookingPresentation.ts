@@ -207,7 +207,7 @@ function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
     case 'suspended':
       return 'Deal suspendu'
     default:
-      return producer ? `Produit en route vers ${other}` : 'Booking accepté : produit expédié'
+      return producer ? `Produit en route vers ${other}` : 'Booking accepté\u00A0: produit expédié'
   }
 }
 
@@ -316,7 +316,7 @@ function titleFor(booking: Booking, role: BookingRole): string {
     case BookingStatus.ACCEPTED:
       if (ugc) {
         if (booking.shipment) return ugcDeliveryTitle(booking, role)
-        return producer ? `${cap(other)} a accepté : expédiez le produit` : "Booking accepté : en attente de l'expédition"
+        return producer ? `${cap(other)} a accepté\u00A0: expédiez le produit` : "Booking accepté\u00A0: en attente de l'expédition"
       }
       if (producer) {
         const until = booking.payment_deadline

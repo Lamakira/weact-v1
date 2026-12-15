@@ -92,7 +92,7 @@ function handleKeydown(event: KeyboardEvent): void {
         type="button"
         class="group relative overflow-hidden rounded-xl border border-gray-200 bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2"
         :class="large ? 'aspect-square w-full' : 'h-24 w-24 shrink-0'"
-        :aria-label="photoLabel ? `Agrandir : ${photoName(index)}` : `Agrandir la photo du produit ${index + 1}`"
+        :aria-label="photoLabel ? `Agrandir\u00A0: ${photoName(index)}` : `Agrandir la photo du produit ${index + 1}`"
         data-testid="product-photo-thumb"
         @click="openLightbox(index)"
       >

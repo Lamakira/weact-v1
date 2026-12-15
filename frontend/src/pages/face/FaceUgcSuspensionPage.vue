@@ -163,7 +163,7 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
         </h2>
         <div class="rounded-xl border border-[#198496]/25 bg-[#198496]/[0.03] p-4 space-y-3">
           <p v-if="isDealClosed" class="text-sm text-slate-700 leading-snug">
-            Un administrateur a clos ce deal après un litige : vous ne pouvez plus envoyer votre vidéo.
+            Un administrateur a clos ce deal après un litige&nbsp;: vous ne pouvez plus envoyer votre vidéo.
           </p>
           <div v-for="(step, index) in reactivationSteps" :key="step" class="flex items-start gap-3">
             <span

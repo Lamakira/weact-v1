@@ -23,7 +23,7 @@ final class AdminUgcDisputeOpenedMail extends BaseMail
 
     protected function subjectLine(): string
     {
-        return "Litige UGC à trancher : {$this->typeLabel}";
+        return "Litige UGC à trancher\u{00A0}: {$this->typeLabel}";
     }
 
     public function content(): Content

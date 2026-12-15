@@ -299,7 +299,7 @@ export function deriveFaceHubState(
           action: { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' },
           next: {
             headline: 'Envoyez votre vidéo Unboxing',
-            text: 'Un administrateur a enregistré la réception du produit : votre délai a commencé.',
+            text: 'Un administrateur a enregistré la réception du produit\u00A0: votre délai a commencé.',
             who: beforeDeadline(recordedDeadline),
             deadline: null,
           },

@@ -61,7 +61,7 @@ class UgcEngagementController extends Controller
             default => response()->json(
                 ErrorCodes::InvalidStatus->envelope(
                     $shipment->refresh()->tunnel_status === UgcTunnelStatus::ClosedByDispute
-                        ? 'Ce deal est clos par un litige : la réception ne peut plus être confirmée.'
+                        ? "Ce deal est clos par un litige\u{00A0}: la réception ne peut plus être confirmée."
                         : "La réception ne peut pas être confirmée dans l'état actuel de ce deal.",
                 ),
                 422

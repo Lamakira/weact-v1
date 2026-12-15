@@ -123,7 +123,7 @@ class UgcDisputeWithdrawalTest extends TestCase
         $response = $this->withdraw($dispute)
             ->assertConflict()
             ->assertJsonPath('error.code', 'CONFLICT')
-            ->assertJsonPath('error.message', 'Un administrateur a déjà tranché ce litige : votre contestation ne peut plus être retirée.')
+            ->assertJsonPath('error.message', "Un administrateur a déjà tranché ce litige\u{00A0}: votre contestation ne peut plus être retirée.")
             ->assertJsonPath('error.ugc_dispute.disputes.0.outcome', 'favor_face')
             ->assertJsonPath('error.ugc_dispute.disputes.0.admin_note', 'Les photos montrent bien le coffret.');
 

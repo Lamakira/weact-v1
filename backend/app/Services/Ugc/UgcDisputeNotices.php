@@ -106,7 +106,7 @@ class UgcDisputeNotices
             return [
                 "{$producer} conteste votre réception",
                 "{$producer} conteste la réception de {$product}. Un administrateur compare les photos et va trancher. "
-                    .'Vos délais continuent : envoyez votre vidéo à temps.',
+                    ."Vos délais continuent\u{00A0}: envoyez votre vidéo à temps.",
             ];
         }
 
@@ -115,7 +115,7 @@ class UgcDisputeNotices
         return [
             "{$face} signale ne pas avoir reçu le produit",
             "{$face} signale ne pas avoir reçu {$product}. Un administrateur va trancher. "
-                .'Gardez votre preuve d\'envoi : il peut vous la demander.',
+                ."Gardez votre preuve d'envoi\u{00A0}: il peut vous la demander.",
         ];
     }
 
@@ -143,8 +143,8 @@ class UgcDisputeNotices
         return [
             "{$face} a confirmé la réception du produit",
             $until === null
-                ? "{$face} a confirmé la réception de {$product} : le litige est fermé."
-                : "{$face} a confirmé la réception. Vérifiez les photos : vous pouvez contester jusqu'au {$until}. "
+                ? "{$face} a confirmé la réception de {$product}\u{00A0}: le litige est fermé."
+                : "{$face} a confirmé la réception. Vérifiez les photos\u{00A0}: vous pouvez contester jusqu'au {$until}. "
                     ."Le litige sur {$product} est fermé.",
         ];
     }
@@ -174,7 +174,7 @@ class UgcDisputeNotices
         }
 
         if ($this->eligibility->dealEnded($deal)) {
-            return [$subject, "{$verdict} Le deal était déjà terminé : rien ne change."];
+            return [$subject, "{$verdict} Le deal était déjà terminé\u{00A0}: rien ne change."];
         }
 
         if ($deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended) {

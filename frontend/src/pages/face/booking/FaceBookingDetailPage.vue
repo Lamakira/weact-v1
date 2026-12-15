@@ -206,7 +206,7 @@ const showFaceTrackingCard = computed(
 const isDealClosedByDispute = computed(() => isClosedByDispute(booking.value?.shipment))
 const receiptModalMessage = computed(
   () =>
-    `Joignez 1 à 2 photos du produit reçu, puis confirmez${isNotReceivedReported(ugcDispute.value) ? ' : le litige se fermera' : ''}. `
+    `Joignez 1 à 2 photos du produit reçu, puis confirmez${isNotReceivedReported(ugcDispute.value) ? '\u00A0: le litige se fermera' : ''}. `
     + `Vous aurez ensuite ${UGC_UNBOXING_DAYS} jours pour envoyer la vidéo Unboxing. Cette action est définitive.`,
 )
 

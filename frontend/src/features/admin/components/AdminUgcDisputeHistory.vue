@@ -103,8 +103,8 @@ const status = computed(() => {
               </th>
               <td class="break-words px-4 py-3.5 text-ink">
                 <template v-if="row.face && row.producer">
-                  <span class="block"><span class="sr-only">Face : </span>{{ row.face.display_name }}</span>
-                  <span class="block"><span class="sr-only">Producteur : </span>{{ row.producer.display_name }}</span>
+                  <span class="block"><span class="sr-only">Face&nbsp;: </span>{{ row.face.display_name }}</span>
+                  <span class="block"><span class="sr-only">Producteur&nbsp;: </span>{{ row.producer.display_name }}</span>
                 </template>
                 <span v-else class="text-ink-2">Parties non disponibles</span>
               </td>
@@ -133,8 +133,8 @@ const status = computed(() => {
           </div>
           <p class="break-words text-dash text-ink">
             <template v-if="row.face && row.producer">
-              <span class="block"><span class="sr-only">Face : </span>{{ row.face.display_name }}</span>
-              <span class="block"><span class="sr-only">Producteur : </span>{{ row.producer.display_name }}</span>
+              <span class="block"><span class="sr-only">Face&nbsp;: </span>{{ row.face.display_name }}</span>
+              <span class="block"><span class="sr-only">Producteur&nbsp;: </span>{{ row.producer.display_name }}</span>
             </template>
             <span v-else class="text-ink-2">Parties non disponibles</span>
           </p>

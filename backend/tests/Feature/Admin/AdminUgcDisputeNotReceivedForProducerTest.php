@@ -144,7 +144,7 @@ class AdminUgcDisputeNotReceivedForProducerTest extends TestCase
             ->postJson("/api/v1/producer/{$segment}/{$deal->uuid}/disputes", ['reason' => 'other', 'message' => 'Bocal cassé.'])
             ->assertUnprocessable()
             ->assertJsonPath('error.blocked_reason', 'recorded_by_admin')
-            ->assertJsonPath('error.message', 'Un administrateur a enregistré cette réception : elle ne peut pas être contestée.');
+            ->assertJsonPath('error.message', "Un administrateur a enregistré cette réception\u{00A0}: elle ne peut pas être contestée.");
 
         $this->assertDatabaseCount('ugc_disputes', 1);
     }

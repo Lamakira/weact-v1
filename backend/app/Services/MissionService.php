@@ -308,7 +308,7 @@ class MissionService
                 ->whereIn('owner_id', $candidatureIds)
                 ->exists()) {
                 throw ValidationException::withMessages([
-                    'mission' => ['Un litige UGC est en cours sur cette mission : elle ne peut pas être supprimée avant sa fin.'],
+                    'mission' => ["Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin."],
                 ]);
             }
 

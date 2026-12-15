@@ -62,7 +62,7 @@ class UgcDisputeAdminEmailTest extends TestCase
             Mail::assertQueued(AdminUgcDisputeOpenedMail::class, fn (AdminUgcDisputeOpenedMail $mail): bool => $mail->hasTo($address));
         }
         Mail::assertQueued(AdminUgcDisputeOpenedMail::class, function (AdminUgcDisputeOpenedMail $mail) use ($formula, $id): bool {
-            $mail->assertHasSubject('Litige UGC à trancher : Réception contestée');
+            $mail->assertHasSubject("Litige UGC à trancher\u{00A0}: Réception contestée");
             $mail->assertSeeInHtml('Aïcha Dossou');
             $mail->assertSeeInHtml('Nala Cosmétiques');
             $mail->assertSeeInHtml($formula);
@@ -84,7 +84,7 @@ class UgcDisputeAdminEmailTest extends TestCase
 
         Mail::assertQueued(AdminUgcDisputeOpenedMail::class, 2);
         Mail::assertQueued(AdminUgcDisputeOpenedMail::class, function (AdminUgcDisputeOpenedMail $mail) use ($formula): bool {
-            $mail->assertHasSubject('Litige UGC à trancher : Produit non reçu');
+            $mail->assertHasSubject("Litige UGC à trancher\u{00A0}: Produit non reçu");
             $mail->assertSeeInHtml($formula);
             $mail->assertDontSeeInHtml('plastique rose');
             $this->assertSame('Aïcha Dossou', $mail->openedByName);

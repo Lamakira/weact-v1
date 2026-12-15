@@ -66,9 +66,9 @@ onBeforeUnmount(() => {
 })
 useDismissOnDeactivate(() => props.isOpen, () => emit('close'))
 
-/** Même comptage que le serveur : en caractères, pas en unités UTF-16. */
 /** En tête de phrase : « la Face », repli sans prénom, prend sa majuscule. */
 const faceSubject = computed(() => (props.faceName ?? '').replace(/^./u, (letter) => letter.toUpperCase()))
+/** Même comptage que le serveur : en caractères, pas en unités UTF-16. */
 const length = computed(() => [...message.value.trim()].length)
 
 function messageError(): string | null {
