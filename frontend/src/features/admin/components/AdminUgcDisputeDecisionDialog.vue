@@ -85,30 +85,32 @@ function onKeydown(event: KeyboardEvent): void {
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[200] flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
+    <div class="fixed inset-0 z-[200] bg-black/50 sm:flex sm:items-center sm:justify-center sm:p-4">
       <div
         ref="dialogRef"
         role="dialog"
         aria-modal="true"
         aria-labelledby="ugc-decision-title"
         tabindex="-1"
-        class="flex max-h-[92dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-t-2xl bg-white text-dash shadow-2xl focus:outline-none sm:rounded-2xl"
+        class="flex h-dvh w-full flex-col bg-white text-dash shadow-2xl focus:outline-none sm:h-auto sm:max-h-[92dvh] sm:max-w-[540px] sm:overflow-hidden sm:rounded-2xl"
+        data-testid="ugc-decision-dialog"
         @keydown="onKeydown"
       >
-        <div class="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6">
+        <header class="flex items-center gap-3 border-b border-line px-4 py-3 sm:items-start sm:justify-between sm:border-b-0 sm:px-6 sm:pt-5 sm:pb-0">
           <h2 id="ugc-decision-title" class="min-w-0 break-words text-lg font-semibold text-ink">{{ option.confirm.title }}</h2>
           <button
             type="button"
-            class="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-gray-100 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 pointer-coarse:h-11 pointer-coarse:w-11"
+            class="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-gray-100 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 max-sm:order-first max-sm:-ml-2 pointer-coarse:h-11 pointer-coarse:w-11"
             aria-label="Fermer"
             :disabled="isSubmitting"
+            data-testid="ugc-decision-close"
             @click="requestClose"
           >
-            <X class="h-4 w-4" aria-hidden="true" />
+            <X class="h-4 w-4 max-sm:h-5 max-sm:w-5" aria-hidden="true" />
           </button>
-        </div>
+        </header>
 
-        <div class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+        <div class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
           <section v-if="option.confirm.consequences.length > 0">
             <h3 ref="consequencesRef" tabindex="-1" class="mb-2 text-dash font-semibold text-ink rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2">Ce qui va se passer</h3>
             <AdminUgcDisputeConsequences :lines="option.confirm.consequences" />
@@ -146,34 +148,36 @@ function onKeydown(event: KeyboardEvent): void {
           <p class="font-semibold text-ink">Cette décision est définitive.</p>
         </div>
 
-        <div class="border-t border-line px-5 py-4 sm:px-6">
+        <footer class="border-t border-line px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:py-4">
           <p v-if="submitError" role="alert" class="mb-3 flex items-start gap-1.5 text-dash text-red-700">
             <CircleAlert class="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
             {{ submitError }}
           </p>
-          <div class="flex flex-wrap justify-end gap-2.5">
+          <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-2.5">
             <button
               type="button"
-              class="min-h-10 rounded-lg border border-gray-300 px-4 text-dash font-semibold text-ink transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:text-gray-400 pointer-coarse:min-h-11"
+              class="min-h-10 rounded-lg border border-gray-300 px-4 text-dash font-semibold text-ink transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:text-gray-400 max-sm:min-h-11 pointer-coarse:min-h-11"
               :disabled="isSubmitting"
+              data-testid="ugc-decision-cancel"
               @click="requestClose"
             >
               Annuler
             </button>
             <button
               type="button"
-              class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-dash font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-progress pointer-coarse:min-h-11"
+              class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-dash font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-progress max-sm:min-h-11 pointer-coarse:min-h-11"
               :class="option.closes_deal
                 ? 'bg-red-600 hover:bg-red-700 focus-visible:ring-red-600'
                 : 'bg-weact-600 hover:bg-weact-700 focus-visible:ring-weact-600'"
               :disabled="isSubmitting"
+              data-testid="ugc-decision-submit"
               @click="submit"
             >
               <Loader2 v-if="isSubmitting" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               {{ option.confirm.submit_label }}
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   </Teleport>

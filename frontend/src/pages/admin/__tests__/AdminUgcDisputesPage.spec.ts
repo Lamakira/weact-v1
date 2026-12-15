@@ -332,6 +332,18 @@ describe('AdminUgcDisputesPage : décision', () => {
     expect(button('Confirmer la réception').disabled).toBe(false)
   })
 
+  // jsdom ne calcule pas la mise en page : seules les classes sont vérifiables ici.
+  it('au téléphone : plein écran, la décision au-dessus d\'« Annuler », sur toute la largeur', async () => {
+    serverHolds([makeDispute()])
+    await openPage()
+    await click(button('Donner raison à la Face'))
+
+    expect([...dialog()!.classList]).toEqual(expect.arrayContaining(['h-dvh', 'w-full']))
+    const cancel = button('Annuler')
+    expect([...cancel.parentElement!.classList]).toEqual(expect.arrayContaining(['flex-col-reverse', 'sm:flex-row']))
+    expect(cancel.nextElementSibling).toBe(button('Confirmer la réception'))
+  })
+
   it('au clavier : le focus entre dans la fenêtre, Échap ferme et le rend au bouton', async () => {
     serverHolds([makeDispute()])
     await openPage()
