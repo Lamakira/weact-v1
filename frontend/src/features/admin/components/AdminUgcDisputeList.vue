@@ -35,7 +35,7 @@ function age(openedAt: string): string {
       >
         <span class="flex items-baseline justify-between gap-3">
           <span class="text-dash font-semibold text-ink">{{ dispute.type_label }}</span>
-          <span class="flex-none text-xs tabular-nums text-ink-2">{{ age(dispute.opened_at) }}</span>
+          <span class="flex-none text-xs text-ink-2">{{ age(dispute.opened_at) }}</span>
         </span>
         <span class="mt-1 block break-words text-dash text-ink">
           {{ dispute.face.display_name }} et {{ dispute.producer.display_name }}

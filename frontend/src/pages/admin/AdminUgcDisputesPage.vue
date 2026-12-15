@@ -111,7 +111,7 @@ function showDecision(): void {
           v-for="tab in tabs"
           :key="tab.key"
           :to="tab.to"
-          class="-mb-px inline-flex min-h-10 items-center rounded-t-sm border-b-2 px-0.5 text-dash font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 pointer-coarse:min-h-11"
+          class="-mb-px inline-flex min-h-10 items-center rounded-t-sm border-b-2 px-0.5 text-dash font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 pointer-coarse:min-h-11"
           :class="tab.key === currentTab ? 'border-weact-600 text-weact-700' : 'border-transparent text-ink-2 hover:text-ink'"
           :aria-current="tab.key === currentTab ? 'page' : undefined"
         >
@@ -120,7 +120,7 @@ function showDecision(): void {
       </nav>
     </header>
 
-    <div class="mt-4">
+    <div :class="requestedId !== null ? 'mt-4 max-lg:mt-0' : 'mt-4'">
       <div v-if="isLoading" class="max-w-sm space-y-2">
         <p role="status" class="sr-only">Chargement des litiges…</p>
         <div

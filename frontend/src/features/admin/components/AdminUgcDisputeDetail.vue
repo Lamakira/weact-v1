@@ -131,7 +131,7 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
           :class="group === 1 && facts.length > 0 ? 'mt-3 border-t border-line pt-3 @md:mt-4 @md:border-t-0 @md:pt-0' : ''"
         >
           <div v-for="fact in facts" :key="fact.label" class="flex min-w-0 justify-between gap-4 @md:block">
-            <dt class="flex-none text-ink-2 @max-md:max-w-[50%] @md:text-xs">{{ fact.label }}</dt>
+            <dt class="flex-none text-ink-2 @max-md:max-w-[60%] @md:text-xs">{{ fact.label }}</dt>
             <dd class="min-w-0 break-words text-right font-medium text-ink @md:mt-0.5 @md:text-left">
               <RouterLink v-if="fact.to" :to="fact.to" :class="linkClass">{{ fact.value }}</RouterLink>
               <template v-else>{{ fact.value }}</template>

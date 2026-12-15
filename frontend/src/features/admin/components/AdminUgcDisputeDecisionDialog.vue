@@ -131,7 +131,7 @@ function onKeydown(event: KeyboardEvent): void {
             </p>
             <p class="mt-1.5 flex justify-between text-xs text-ink-2">
               <span>Obligatoire</span>
-              <span class="tabular-nums">{{ formatNumber(length) }} / {{ formatNumber(MAX_LENGTH) }}</span>
+              <span>{{ formatNumber(length) }} / {{ formatNumber(MAX_LENGTH) }}</span>
             </p>
           </div>
 
