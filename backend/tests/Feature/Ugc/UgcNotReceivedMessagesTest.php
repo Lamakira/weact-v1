@@ -106,6 +106,30 @@ class UgcNotReceivedMessagesTest extends TestCase
         );
     }
 
+    /** Un compte sans nom ne doit pas donner « raison à Le Producteur ». */
+    public function test_a_party_without_a_name_is_called_by_its_role(): void
+    {
+        $this->producer->update(['agency_name' => '', 'first_name' => '', 'last_name' => '']);
+        $this->face->update(['prenom' => '', 'nom' => '', 'username' => '']);
+        $this->assertSame('', $this->producer->fresh()->display_name);
+
+        $lost = $this->makeShippedDeal('product_booking');
+        $this->reportNotReceived($lost, self::SECRET)->assertCreated();
+        $this->resolve($lost->ugcDisputes()->sole(), $this->option('favor_face')['refund_amount'], 'favor_face')->assertOk();
+        $this->assertStringStartsWith(
+            'Un administrateur a donné raison à la Face sur « Coffret karité ».',
+            Notification::query()->where('user_id', $this->producerUser->id)->where('type', 'ugc_dispute_resolved')->sole()->data['message'],
+        );
+
+        $contested = $this->makeReceivedDeal('product_booking');
+        $dispute = $this->makeDispute($contested);
+        $this->resolve($dispute, $this->option('favor_producer', $dispute)['refund_amount'])->assertOk();
+        $this->assertStringStartsWith(
+            'Un administrateur a donné raison au Producteur sur « Coffret karité ».',
+            Notification::query()->where('user_id', $this->faceUser->id)->where('type', 'ugc_dispute_resolved')->latest('id')->firstOrFail()->data['message'],
+        );
+    }
+
     // --- Aides ---
 
     private function confirmReception(Booking|Candidature $deal): void

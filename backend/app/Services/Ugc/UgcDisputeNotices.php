@@ -159,7 +159,7 @@ class UgcDisputeNotices
         $product = $this->product($deal);
         $subject = $won
             ? 'Un administrateur vous a donné raison'
-            : 'Un administrateur a donné raison à '.($toFace ? $this->producer($deal) : $this->face($deal));
+            : 'Un administrateur a donné raison '.$this->toOther($deal, $toFace);
         $verdict = "{$subject} sur {$product}.";
 
         if ($deal->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute) {
@@ -271,6 +271,18 @@ class UgcDisputeNotices
     private function producer(Booking|Candidature $deal): string
     {
         return $this->producerNameFor($deal) ?: 'Le Producteur';
+    }
+
+    /** « à Aïcha Dossou » ; sans nom connu, « au Producteur » ou « à la Face ». */
+    private function toOther(Booking|Candidature $deal, bool $toFace): string
+    {
+        $name = $toFace ? $this->producerNameFor($deal) : $this->faceNameFor($deal);
+
+        return match (true) {
+            $name !== '' => "à {$name}",
+            $toFace => 'au Producteur',
+            default => 'à la Face',
+        };
     }
 
     private function face(Booking|Candidature $deal): string

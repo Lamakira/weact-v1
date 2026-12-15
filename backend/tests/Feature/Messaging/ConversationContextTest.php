@@ -9,6 +9,7 @@ use App\Enums\CompensationType;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcTunnelStatus;
 use App\Models\Candidature;
 use App\Models\Conversation;
 use App\Models\Face;
@@ -264,6 +265,39 @@ class ConversationContextTest extends TestCase
         $this->assertSame(['todo', 'todo', 'todo', 'todo'], array_column($context['steps'], 'state'));
     }
 
+    /** La décision annule la candidature : aucune des deux parties ne l'a fait. */
+    public function test_a_candidature_closed_by_a_dispute_is_not_shown_as_cancelled(): void
+    {
+        $conversation = $this->makeConversation(CandidatureStatus::Cancelled, ['type_mission' => MissionType::Ugc]);
+        $conversation->candidature->shipment()->create([
+            'transporteur' => 'Gozem',
+            'numero_suivi' => 'GZ-1',
+            'tunnel_status' => UgcTunnelStatus::ClosedByDispute,
+            'shipped_at' => now()->subDays(9),
+            'destinataire_nom' => 'Aïcha Dossou',
+            'destinataire_ville' => 'Cotonou',
+            'destinataire_pays' => 'Bénin',
+        ]);
+
+        foreach ([[$this->faceUser, 'face'], [$this->producerUser, 'producer']] as [$user, $prefix]) {
+            $context = $this->contextFor($user, $conversation);
+            $this->assertTrue($context['closed_by_dispute']);
+            $this->assertTrue($context['closed']);
+            $this->assertSame('Clos par litige', $context['candidature_status_label']);
+
+            $listed = $this->actingAs($user)->getJson("/api/v1/{$prefix}/conversations")->assertOk()->json('data.0.context');
+            $this->assertTrue($listed['closed_by_dispute']);
+        }
+    }
+
+    public function test_a_cancelled_candidature_without_dispute_stays_cancelled(): void
+    {
+        $context = $this->contextFor($this->faceUser, $this->makeConversation(CandidatureStatus::Cancelled, ['type_mission' => MissionType::Ugc]));
+
+        $this->assertFalse($context['closed_by_dispute']);
+        $this->assertSame(CandidatureStatus::Cancelled->label(), $context['candidature_status_label']);
+    }
+
     public function test_list_exposes_compact_context_without_amounts(): void
     {
         $conversation = $this->makeConversation(CandidatureStatus::Confirmed, ['date_tournage' => '2030-05-12']);
@@ -308,7 +342,7 @@ class ConversationContextTest extends TestCase
         $producerBefore = $count('producer', $this->producerUser);
 
         for ($i = 0; $i < 5; $i++) {
-            $conversation = $this->makeConversation(CandidatureStatus::Confirmed);
+            $conversation = $this->makeConversation($i % 2 === 0 ? CandidatureStatus::Confirmed : CandidatureStatus::Cancelled);
             $this->addPaidEntryTo($conversation);
             Message::factory()->create([
                 'conversation_id' => $conversation->id,
