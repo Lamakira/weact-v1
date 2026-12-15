@@ -64,6 +64,7 @@ function makeBooking(overrides: Partial<AdminBookingData> = {}): AdminBookingDat
     accepted_at: null,
     created_at: '2026-01-15T00:00:00.000Z',
     updated_at: '2026-01-16T00:00:00.000Z',
+    closed_by_dispute: false,
     ...overrides,
   }
 }
@@ -128,6 +129,17 @@ describe('AdminBookingsListPage', () => {
     expect(text.replace(/\s+/g, ' ')).toContain('110 000 F CFA')
     expect(text).toContain('En attente')
     expect(text).toContain('Terminée')
+  })
+
+  it('affiche « Clos par litige » sur la seule ligne du deal clos', async () => {
+    bookingsRef.value = [makeBooking({ id: 'bk-1', closed_by_dispute: true }), makeBooking({ id: 'bk-2' })]
+    paginationRef.value = { current_page: 1, last_page: 1, per_page: 15, total: 2 }
+
+    const { wrapper } = await mountPage()
+
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0]!.get('[data-testid="status-pill"]').text()).toBe('Clos par litige')
+    expect(rows[1]!.find('[data-testid="status-pill"]').exists()).toBe(false)
   })
 
   it('offers all 13 booking statuses in the filter', async () => {

@@ -90,6 +90,7 @@ describe('tunnelStatusToPillKind', () => {
     expect(tunnelStatusToPillKind('completed')).toBe('completed')
     expect(tunnelStatusToPillKind('overdue')).toBe('overdue')
     expect(tunnelStatusToPillKind('suspended')).toBe('suspended')
+    expect(tunnelStatusToPillKind('closed_by_dispute')).toBe('closed')
   })
 
   it('maps avis_pending to received (4.4 — Unboxing validé, produit reçu mi-tunnel)', () => {
@@ -133,6 +134,7 @@ describe('ugcTunnelStep', () => {
 
   it('returns 0 for terminal booking statuses without shipment', () => {
     expect(ugcTunnelStep('refused')).toBe(0)
+    expect(ugcTunnelStep('cancelled_by_face', makeShipment({ tunnel_status: 'closed_by_dispute' }))).toBe(0)
     expect(ugcTunnelStep('expired')).toBe(0)
     expect(ugcTunnelStep('cancelled_by_producer')).toBe(0)
   })

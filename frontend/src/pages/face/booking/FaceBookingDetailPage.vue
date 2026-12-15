@@ -57,6 +57,7 @@ import {
   UgcFaceRewardSummary,
   UgcEngagementModal,
   UgcBookingTimeline,
+  isClosedByDispute,
   UgcShipmentForm,
   UgcShipmentTrackingCard,
   UgcFaceTrackingCard,
@@ -181,6 +182,8 @@ const receiptPhotos = ref<File[]>([])
 const showFaceTrackingCard = computed(
   () => isFace.value && isUgc.value && !!booking.value?.shipment,
 )
+// Deal clos par litige : les étapes ne mènent plus nulle part, la carte de suivi suffit.
+const isDealClosedByDispute = computed(() => isClosedByDispute(booking.value?.shipment))
 const receiptModalMessage = `Joins 1 à 2 photos du produit reçu, puis confirme. Le chrono Unboxing (${UGC_UNBOXING_DAYS} jours) démarre dès la confirmation — cette action est définitive.`
 
 function openReceiptModal(): void {
@@ -1218,7 +1221,7 @@ onUnmounted(() => {
              (ci-dessous) la remplace ; la barre générique ne sert qu'à montrer où un
              booking UGC arrêté (refusé, annulé, expiré) s'est interrompu. -->
         <BookingStepsBar
-          v-if="!isUgc || view.steps.halted"
+          v-if="!isDealClosedByDispute && (!isUgc || view.steps.halted)"
           class="mb-4"
           :labels="view.steps.labels"
           :current="view.steps.current"
@@ -1228,7 +1231,7 @@ onUnmounted(() => {
         <!-- UGC timeline (3.2) — pleine largeur, détaille le tunnel de livraison.
              Pour la Face avec shipment, la carte de suivi (timeline V intégrée) la remplace (D-3.4.e). -->
         <div
-          v-if="isUgc && !view.steps.halted && !showFaceTrackingCard"
+          v-if="isUgc && !isDealClosedByDispute && !view.steps.halted && !showFaceTrackingCard"
           class="mb-4 overflow-x-auto rounded-[10px] border border-gray-200 bg-white p-5"
           data-testid="ugc-booking-timeline-card"
         >

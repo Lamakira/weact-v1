@@ -27,6 +27,7 @@ export {
   UGC_CARRIER_CHIPS,
   ugcShipmentSchema,
   tunnelStatusToPillKind,
+  isClosedByDispute,
   ugcTunnelStep,
   ugcCandidatureTunnelStep,
   type ProductPhoto,

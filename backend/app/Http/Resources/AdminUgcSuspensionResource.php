@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use Illuminate\Http\Request;
@@ -47,9 +48,14 @@ class AdminUgcSuspensionResource extends JsonResource
     private function buildDeal(): ?array
     {
         $owner = $this->shipment?->owner;
+        $closedByDispute = $this->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute;
 
         if ($owner instanceof Booking) {
-            return ['owner_kind' => 'booking', 'product_name' => (string) $owner->nom_produit];
+            return [
+                'owner_kind' => 'booking',
+                'product_name' => (string) $owner->nom_produit,
+                'closed_by_dispute' => $closedByDispute,
+            ];
         }
         if ($owner instanceof Candidature) {
             $owner->loadMissing('mission');
@@ -57,6 +63,7 @@ class AdminUgcSuspensionResource extends JsonResource
             return [
                 'owner_kind' => 'candidature',
                 'product_name' => $owner->mission !== null ? (string) $owner->mission->nom_produit : '',
+                'closed_by_dispute' => $closedByDispute,
             ];
         }
 
