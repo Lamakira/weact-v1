@@ -628,7 +628,7 @@ const categoryLabel = computed(() => {
       <StatusPill v-if="!closedLabel" :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
         {{ candidature.shipment.tunnel_status_label }}
       </StatusPill>
-      <span>{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
+      <span class="min-w-0 wrap-anywhere">{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
     </div>
 
     <!-- Réception à vérifier, puis litige UGC de cette Face -->

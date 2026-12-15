@@ -136,7 +136,7 @@ describe('UgcFaceTrackingCard', () => {
     expect(btn.exists()).toBe(true)
     expect(btn.text()).toContain('Produit reçu')
     // Copy statique : « 7 jours » (UGC_UNBOXING_DAYS), jamais une date calculée.
-    expect(wrapper.find('[data-testid="ugc-receipt-cta-zone"]').text()).toContain('7 jours')
+    expect(wrapper.find('[data-testid="ugc-receipt-cta-zone"]').text()).toMatch(/7\sjours/)
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(false)
   })
 

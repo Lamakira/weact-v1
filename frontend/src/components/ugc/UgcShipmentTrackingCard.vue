@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Package, Truck } from 'lucide-vue-next'
+import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import ProductPhotoGallery from './ProductPhotoGallery.vue'
 import { tunnelStatusToPillKind, type Shipment } from './ugc'
@@ -21,9 +22,6 @@ const destinataireLine = computed(() =>
     .join(' · '),
 )
 
-function formatDateTime(iso: string): string {
-  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(iso))
-}
 </script>
 
 <template>
@@ -37,25 +35,25 @@ function formatDateTime(iso: string): string {
     </div>
 
     <dl class="space-y-2 text-sm">
-      <div class="flex justify-between">
-        <dt class="text-gray-500">Transporteur</dt>
-        <dd class="font-medium text-gray-900">{{ shipment.transporteur }}</dd>
+      <div class="flex justify-between gap-4">
+        <dt class="shrink-0 text-gray-500">Transporteur</dt>
+        <dd class="min-w-0 text-right font-medium wrap-anywhere text-gray-900">{{ shipment.transporteur }}</dd>
       </div>
-      <div class="flex justify-between">
-        <dt class="text-gray-500">Numéro de suivi</dt>
-        <dd class="font-medium text-gray-900">{{ shipment.numero_suivi }}</dd>
+      <div class="flex justify-between gap-4">
+        <dt class="shrink-0 text-gray-500">Numéro de suivi</dt>
+        <dd class="min-w-0 text-right font-medium wrap-anywhere text-gray-900">{{ shipment.numero_suivi }}</dd>
       </div>
-      <div class="flex justify-between">
-        <dt class="text-gray-500">Expédié le</dt>
-        <dd class="text-gray-900">{{ formatDateTime(shipment.shipped_at) }}</dd>
+      <div class="flex justify-between gap-4">
+        <dt class="shrink-0 text-gray-500">Expédié le</dt>
+        <dd class="text-right text-gray-900">{{ formatBusinessDateTime(shipment.shipped_at, 'long') }}</dd>
       </div>
-      <div v-if="shipment.recu_le" class="flex justify-between">
-        <dt class="text-gray-500">Reçu le</dt>
-        <dd class="text-gray-900">{{ formatDateTime(shipment.recu_le) }}</dd>
+      <div v-if="shipment.recu_le" class="flex justify-between gap-4">
+        <dt class="shrink-0 text-gray-500">Reçu le</dt>
+        <dd class="text-right text-gray-900">{{ formatBusinessDateTime(shipment.recu_le, 'long') }}</dd>
       </div>
       <div class="flex justify-between gap-4">
         <dt class="shrink-0 text-gray-500">Destinataire</dt>
-        <dd class="text-right text-gray-900">{{ destinataireLine }}</dd>
+        <dd class="min-w-0 text-right wrap-anywhere text-gray-900">{{ destinataireLine }}</dd>
       </div>
     </dl>
 

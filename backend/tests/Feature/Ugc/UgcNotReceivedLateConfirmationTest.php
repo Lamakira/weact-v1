@@ -120,7 +120,7 @@ class UgcNotReceivedLateConfirmationTest extends TestCase
         $contest()->assertCreated();
     }
 
-    /** « A confirmé la réception, le litige est fermé » suffit : pas de second message « produit reçu ». */
+    /** Le message de fermeture dit aussi de vérifier les photos : pas de second message « produit reçu ». */
     #[DataProvider('ugcDealForms')]
     public function test_the_producer_is_told_once_that_the_product_arrived(string $form): void
     {

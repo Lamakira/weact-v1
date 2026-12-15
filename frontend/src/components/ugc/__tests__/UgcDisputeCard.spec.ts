@@ -83,13 +83,13 @@ describe('UgcDisputeCard', () => {
     expect(text({}, { dealState: 'ended' })).toContain('Le deal était déjà terminé : rien ne change.')
   })
 
-  it('produit non reçu : libellés du serveur, sans texte de contestation', () => {
+  it('type inconnu : libellés du serveur, sans texte de contestation', () => {
     const shown = text(
-      { type: 'product_not_received', type_label: 'Produit non reçu', status: 'open', status_label: 'Litige ouvert', is_author: false },
+      { type: 'product_damaged', type_label: 'Produit abîmé', status: 'open', status_label: 'Litige ouvert', is_author: false },
       { dealState: 'active' },
     )
 
-    expect(shown).toContain('Produit non reçu')
+    expect(shown).toContain('Produit abîmé')
     expect(shown).not.toContain('contest')
     expect(wrapper.find('[data-testid="ugc-withdraw-btn"]').exists()).toBe(false)
   })

@@ -1,5 +1,11 @@
 import { activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
-import { currentDispute, isReceptionContested } from '@/components/ugc/ugcDispute'
+import {
+  currentDispute,
+  isNotReceivedReported,
+  isReceptionContested,
+  isReceptionRecordedByAdmin,
+} from '@/components/ugc/ugcDispute'
+import { formatDisputeDay } from '@/components/ugc/ugcDisputeText'
 import { formatBusinessDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { BookingStatus, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
@@ -105,9 +111,16 @@ function cap(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+/** Prénom de la Face ou nom du Producteur, pour l'autre partie ; null si l'API ne le donne pas. */
+export function otherKnownName(booking: Booking, role: BookingRole): string | null {
+  const name = role === 'producer'
+    ? (booking.face?.userable as BookingFaceUserable | undefined)?.prenom
+    : (booking.producer?.userable as BookingProducerUserable | undefined)?.display_name
+  return name?.trim() || null
+}
+
 export function faceFirstName(booking: Booking): string {
-  const userable = booking.face?.userable as BookingFaceUserable | undefined
-  return userable?.prenom?.trim() || 'cette Face'
+  return otherKnownName(booking, 'producer') ?? 'cette Face'
 }
 
 export function faceFullName(booking: Booking): string {
@@ -117,8 +130,7 @@ export function faceFullName(booking: Booking): string {
 }
 
 export function producerName(booking: Booking): string {
-  const userable = booking.producer?.userable as BookingProducerUserable | undefined
-  return userable?.display_name?.trim() || 'ce Producteur'
+  return otherKnownName(booking, 'face') ?? 'ce Producteur'
 }
 
 /** Nom court de « l'autre partie » tel qu'il apparaît dans les titres. */
@@ -172,20 +184,20 @@ function stepsFor(booking: Booking): BookingSteps {
 }
 
 const hasOpenContest = (booking: Booking): boolean => isReceptionContested(currentDispute(booking.ugc_dispute))
+const hasOpenReport = (booking: Booking): boolean => isNotReceivedReported(currentDispute(booking.ugc_dispute))
 
 /** Titre d'un deal UGC expédié, selon l'état du tunnel ; un état inconnu garde celui de l'expédition. */
 function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
   const other = otherShortName(booking, role)
   const producer = role === 'producer'
   if (hasOpenContest(booking)) return 'Réception contestée'
+  if (hasOpenReport(booking)) return 'Produit non reçu signalé'
 
   switch (booking.shipment?.tunnel_status) {
     case 'received':
-      if (!producer) return 'Réception confirmée'
       // La Face n'a rien confirmé : c'est une décision sur un produit non reçu.
-      return booking.ugc_dispute?.contest?.blocked_reason === 'recorded_by_admin'
-        ? 'Réception enregistrée par un administrateur'
-        : `${cap(other)} a confirmé la réception`
+      if (isReceptionRecordedByAdmin(booking.ugc_dispute)) return 'Réception enregistrée par un administrateur'
+      return producer ? `${cap(other)} a confirmé la réception` : 'Réception confirmée'
     case 'unboxing_in_review':
       return producer ? `${cap(other)} a envoyé sa vidéo Unboxing` : 'Vidéo Unboxing envoyée'
     case 'avis_pending':
@@ -206,13 +218,17 @@ function shortDeadline(iso: string): string {
 
 const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
 
-/** « Et ensuite ? » d'un deal UGC dont la réception est faite. Null avant : le colis est en route. */
+/** « Et ensuite ? » d'un deal UGC en litige ou dont la réception est faite. Null avant : le colis est en route. */
 function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | null {
   const other = otherShortName(booking, role)
   const tunnel = booking.shipment?.tunnel_status
   const upload = activeUpload(booking.shipment, booking.deliverables)
   const video = upload ? VIDEO_LABELS[upload.kind] : null
   const inReview = tunnel === 'unboxing_in_review' ? 'Unboxing' : tunnel === 'avis_in_review' ? 'Avis' : null
+
+  if (hasOpenReport(booking)) {
+    return { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
+  }
 
   if (role === 'face') {
     if (hasOpenContest(booking)) {
@@ -443,11 +459,15 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
               )
         }
         return booking.shipment
-          ? none(
-              'Confirmez la réception à l\'arrivée du colis',
-              'Suivez la livraison et le dépôt de vos vidéos dans la carte de suivi ci-dessous.',
-              YOU_ACT,
-            )
+          ? {
+              headline: 'Confirmez la réception du produit',
+              shortHeadline: 'Confirmez la réception',
+              text: `Le colis est parti le ${formatDisputeDay(booking.shipment.shipped_at)}.${
+                booking.ugc_dispute?.report?.allowed ? " S'il n'est pas arrivé, signalez-le." : ''
+              }`,
+              who: "C'est à vous d'agir",
+              deadlineAt: null,
+            }
           : none('Le Producteur prépare l\'envoi', 'Vous serez notifié dès l\'expédition du produit.', PRODUCER_ACTS)
       }
       const deadlineAt = booking.payment_deadline ?? null

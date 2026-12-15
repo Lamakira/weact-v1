@@ -8,6 +8,9 @@ import {
   contestBlockedText,
   currentDispute,
   disputeDealState,
+  disputeReception,
+  isNotReceivedReported,
+  otherParty,
   disputePlaceText,
   disputeStatement,
   type DisputeReader,
@@ -37,19 +40,19 @@ const blockedText = computed(() => contestBlockedText(contest.value))
 const reader = computed<DisputeReader>(() => ({
   role: 'producer',
   // L'API donne « prénom nom » ; les phrases du litige n'emploient que le prénom.
-  otherName: props.candidature.face.display_name.split(' ')[0] || 'la Face',
+  otherName: props.candidature.face.display_name.split(' ')[0] || null,
   dealState: disputeDealState(props.shipment, ['confirmed', 'in_progress'].includes(props.candidature.status)),
   dealNoun: 'deal',
   uploadDeadlineAt: null,
   expectedAmount: null,
+  reception: disputeReception(props.shipment),
 }))
 
 const isOpen = computed(() => dispute.value?.status === 'open')
 const summary = computed(() => {
   if (!dispute.value) return ''
-  return isOpen.value
-    ? 'Litige ouvert : un administrateur va trancher.'
-    : disputeStatement(dispute.value, reader.value).title
+  if (!isOpen.value) return disputeStatement(dispute.value, reader.value).title
+  return `${isNotReceivedReported(dispute.value) ? 'Produit non reçu' : 'Litige ouvert'} : un administrateur va trancher.`
 })
 const placeText = computed(() => (dispute.value ? disputePlaceText(dispute.value, reader.value) : null))
 
@@ -85,7 +88,7 @@ defineExpose({ focus, reveal })
       :contest="contest"
       :photos="photos"
       :received-at="shipment.recu_le"
-      :face-name="reader.otherName"
+      :face-name="otherParty(reader).inline"
       @contest="emit('contest')"
     />
     <!-- Preuve « produit reçu » : photos jointes par la Face ; aucune sur les envois antérieurs. -->
@@ -100,13 +103,18 @@ defineExpose({ focus, reveal })
     </p>
 
     <template v-if="dispute">
+      <!-- Détail ouvert : il porte déjà le titre et la place, le bandeau ne les répète pas. -->
       <div
-        class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-3.5 py-2.5 text-sm leading-5"
-        :class="isOpen ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-700'"
+        class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg text-sm leading-5"
+        :class="
+          isExpanded
+            ? 'justify-end'
+            : ['justify-between px-3.5 py-2.5', isOpen ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-700']
+        "
         data-testid="candidature-dispute-summary"
       >
-        <p class="min-w-0 text-pretty break-words">
-          {{ summary }}<template v-if="placeText && !isExpanded">. {{ placeText }}</template>
+        <p v-if="!isExpanded" class="min-w-0 text-pretty break-words">
+          {{ summary }}<template v-if="placeText">. {{ placeText }}</template>
         </p>
         <button
           ref="toggleRef"

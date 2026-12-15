@@ -16,6 +16,7 @@ use App\Models\Candidature;
 use App\Models\UgcDispute;
 use App\Support\Money;
 use App\ValueObjects\UgcDisputeNotice;
+use Carbon\CarbonInterface;
 
 /**
  * Qui prévenir d'un litige UGC, et avec quels mots. Source unique de la notification dans
@@ -135,10 +136,16 @@ class UgcDisputeNotices
         }
 
         $face = $this->face($deal);
+        $contest = $this->eligibility->contest($deal);
+        $until = $contest['allowed'] ? $this->dateTime($contest['deadline_at']) : null;
 
+        // Seul message de cette réception. La date limite vient avant le produit : un push est coupé.
         return [
             "{$face} a confirmé la réception du produit",
-            "{$face} a confirmé la réception de {$product} : le litige est fermé.",
+            $until === null
+                ? "{$face} a confirmé la réception de {$product} : le litige est fermé."
+                : "{$face} a confirmé la réception. Vérifiez les photos : vous pouvez contester jusqu'au {$until}. "
+                    ."Le litige sur {$product} est fermé.",
         ];
     }
 
@@ -152,7 +159,7 @@ class UgcDisputeNotices
         $product = $this->product($deal);
         $subject = $won
             ? 'Un administrateur vous a donné raison'
-            : 'Un administrateur a donné raison à '.($toFace ? $this->producer($deal) : $this->face($deal));
+            : 'Un administrateur a donné raison '.$this->toOther($deal, $toFace);
         $verdict = "{$subject} sur {$product}.";
 
         if ($deal->shipment?->tunnel_status === UgcTunnelStatus::ClosedByDispute) {
@@ -192,10 +199,7 @@ class UgcDisputeNotices
     private function receptionRecorded(string $subject, Booking|Candidature $deal, bool $toFace): array
     {
         $shipment = $deal->shipment;
-        $deadline = $shipment === null ? null : $this->deadlines->unboxingDeadlineFor($shipment)
-            ?->setTimezone((string) config('app.business_timezone'))
-            ->locale('fr')
-            ->translatedFormat('j F Y \à H:i');
+        $deadline = $shipment === null ? null : $this->dateTime($this->deadlines->unboxingDeadlineFor($shipment));
         $recorded = "enregistré la réception de {$this->product($deal)}.";
 
         if ($toFace) {
@@ -232,9 +236,12 @@ class UgcDisputeNotices
                 : 'Votre commission de '.Money::format($balance['already_refunded']).' vous avait déjà été rendue.',
             default => '',
         };
-        $kept = (int) $balance['kept'] === 0
-            ? ''
-            : 'WeAct garde '.Money::format($balance['kept']).' sur les '.Money::format($balance['paid']).' payés.';
+        $kept = match (true) {
+            (int) $balance['kept'] === 0 => '',
+            $isPaid => 'WeAct garde '.Money::format($balance['kept']).' sur les '.Money::format($balance['paid']).' payés.',
+            // Produit seul : le Producteur n'a payé que la commission.
+            default => 'La commission de '.Money::format($balance['kept']).' n\'est pas rendue.',
+        };
 
         return trim("{$returned} {$kept}");
     }
@@ -247,6 +254,13 @@ class UgcDisputeNotices
         return $until === null ? null : "La place est rouverte aux candidatures jusqu'au {$until}.";
     }
 
+    private function dateTime(?CarbonInterface $date): ?string
+    {
+        return $date?->setTimezone((string) config('app.business_timezone'))
+            ->locale('fr')
+            ->translatedFormat('j F Y \à H:i');
+    }
+
     private function product(Booking|Candidature $deal): string
     {
         $name = $this->productNameFor($deal);
@@ -257,6 +271,18 @@ class UgcDisputeNotices
     private function producer(Booking|Candidature $deal): string
     {
         return $this->producerNameFor($deal) ?: 'Le Producteur';
+    }
+
+    /** « à Aïcha Dossou » ; sans nom connu, « au Producteur » ou « à la Face ». */
+    private function toOther(Booking|Candidature $deal, bool $toFace): string
+    {
+        $name = $toFace ? $this->producerNameFor($deal) : $this->faceNameFor($deal);
+
+        return match (true) {
+            $name !== '' => "à {$name}",
+            $toFace => 'au Producteur',
+            default => 'à la Face',
+        };
     }
 
     private function face(Booking|Candidature $deal): string

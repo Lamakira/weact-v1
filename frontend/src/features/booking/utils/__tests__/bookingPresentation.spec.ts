@@ -465,6 +465,7 @@ describe('buildBookingView : deal UGC expédié', () => {
     type_contenu: 'UGC',
     shipment: {
       tunnel_status: tunnel,
+      shipped_at: '2026-12-08T08:30:00+00:00',
       recu_le: '2026-12-14T09:20:00+00:00',
       unboxing_deadline_at: '2026-12-21T09:20:00+00:00',
       avis_deadline_at: '2026-12-28T09:20:00+00:00',

@@ -28,6 +28,7 @@ import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDisput
 import {
   UgcDisputeFormDialog,
   UgcShipmentForm,
+  otherParty,
   type ConfirmShipmentPayload,
   type UgcContestPayload,
 } from '@/components/ugc'
@@ -785,7 +786,7 @@ watch(
       :key="contestTarget.id"
       :is-open="isContestOpen"
       :subtitle="[ugcProductName, contestTarget.faceName].filter(Boolean).join(' · ')"
-      :face-name="contestTarget.faceName.split(' ')[0] ?? ''"
+      :face-name="otherParty({ role: 'producer', otherName: contestTarget.faceName.split(' ')[0] || null }).inline"
       :is-submitting="isContesting"
       :server-errors="contestErrors"
       :failure="contestedId === contestTarget.id ? contestFailure : null"

@@ -2,7 +2,7 @@ import apiClient, { getCsrfCookie } from '@/services/apiClient'
 
 /**
  * Litige UGC vu par les deux parties d'un deal : bloc `ugc_dispute` du booking et de la
- * candidature (miroir d'UgcDisputeContextResource) et appels du Producteur.
+ * candidature (miroir d'UgcDisputeContextResource) et appels des deux parties.
  *
  * Les statuts, types et raisons restent des `string` ouverts quand l'API peut en ajouter : une
  * valeur inconnue s'affiche par son libellé serveur, sans action ni phrase inventée.
@@ -18,7 +18,7 @@ export interface UgcDisputeContest {
   blocked_reason: string | null
 }
 
-/** Droit de signaler un produit non reçu. Face seulement ; absent tant que l'API ne l'expose pas. */
+/** Droit de signaler un produit non reçu. Face seulement ; clé absente pour le Producteur. */
 export interface UgcDisputeReport {
   allowed: boolean
   available_at: string | null
@@ -89,6 +89,25 @@ export interface UgcContestPayload {
   message: string
 }
 
+export interface UgcReportPayload {
+  message: string
+}
+
+/** Produit signalé non reçu par la Face, décision attendue. */
+export function isNotReceivedReported(dispute: UgcDispute | null): boolean {
+  return dispute?.type === 'product_not_received' && dispute.status === 'open'
+}
+
+/** Réception enregistrée par décision de l'administrateur : la Face n'a rien confirmé, il n'y a pas de photo. */
+export function isReceptionRecordedByAdmin(context: UgcDisputeContext | null | undefined): boolean {
+  return (
+    context?.contest?.blocked_reason === 'recorded_by_admin'
+    || !!context?.disputes.some(
+      (dispute) => dispute.type === 'product_not_received' && dispute.outcome === 'favor_producer',
+    )
+  )
+}
+
 export interface UgcDisputeResponse {
   data: UgcDisputeContext
   message: string
@@ -133,6 +152,18 @@ export const ugcDisputeApi = {
   async withdraw(disputeId: string): Promise<UgcDisputeResponse> {
     await getCsrfCookie()
     const response = await apiClient.post<UgcDisputeResponse>(`/producer/disputes/${disputeId}/withdraw`)
+    return response.data
+  },
+
+  /** La Face signale un produit non reçu sur un booking ou une candidature (uuid). */
+  async report(
+    kind: 'booking' | 'candidature',
+    ownerId: string,
+    payload: UgcReportPayload,
+  ): Promise<UgcDisputeResponse> {
+    await getCsrfCookie()
+    const path = kind === 'booking' ? 'bookings' : 'candidatures'
+    const response = await apiClient.post<UgcDisputeResponse>(`/face/${path}/${ownerId}/disputes`, payload)
     return response.data
   },
 }

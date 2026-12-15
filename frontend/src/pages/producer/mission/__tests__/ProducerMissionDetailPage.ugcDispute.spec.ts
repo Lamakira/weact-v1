@@ -377,6 +377,115 @@ describe('ce que montre la carte d’une candidature', () => {
   })
 })
 
+describe('produit non reçu, signalé par la Face', () => {
+  const NOTE = "Le transporteur confirme que le colis n'a pas été remis."
+  const report = (overrides: Json = {}): Json => {
+    const { message: _message, ...seen } = dispute({
+      type: 'product_not_received',
+      type_label: 'Produit non reçu',
+      opened_by: 'face',
+      is_author: false,
+      reason: null,
+      reason_label: 'Produit non reçu',
+      opened_at: '2026-12-12T07:40:00+00:00',
+      ...overrides,
+    })
+    return seen
+  }
+  const decided = (outcome: 'favor_face' | 'favor_producer', overrides: Json = {}): Json =>
+    report({ status: 'resolved', status_label: 'Litige tranché', outcome, admin_note: NOTE, resolved_at: '2026-12-17T08:00:00+00:00', ...overrides })
+  const onTheWay = shipment({ tunnel_status: 'shipped', tunnel_status_label: 'Produit expédié', recu_le: null, unboxing_deadline_at: null, reception_photos: [] })
+
+  it('ouvert : la carte le dit, le détail demande de garder la preuve d’envoi', async () => {
+    await openPage([
+      candidature('mariam', { shipment: onTheWay, ugc_dispute: { contest: blocked('not_received_yet'), disputes: [report()] } }),
+    ])
+    expect(cardText('mariam')).toContain('Produit non reçu : un administrateur va trancher.')
+
+    await detailToggle('mariam').trigger('click')
+    const text = read(detail('mariam').text())
+    expect(text).toContain('Mariam signale ne pas avoir reçu le produit')
+    expect(text).toContain('Signalé le 12 décembre 2026 à 08:40.')
+    expect(text).toContain("Gardez votre preuve d'envoi")
+    expect(text).toContain('Si le colis arrive, Mariam confirmera la réception et le litige se fermera.')
+    expect(detail('mariam').find('[data-testid="ugc-withdraw-btn"]').exists()).toBe(false)
+    expect(cardText('mariam').match(/un administrateur va trancher/gi)).toHaveLength(1)
+  })
+
+  it('réception confirmée entre-temps : litige fermé et droit de contester', async () => {
+    await openPage([
+      candidature('mariam', {
+        ugc_dispute: { contest: allowed, disputes: [report({ status: 'withdrawn', status_label: 'Litige retiré', withdrawn_at: '2026-12-15T13:00:00+00:00' })] },
+      }),
+    ])
+    expect(cardText('mariam')).toContain('Mariam a confirmé la réception du produit')
+    expect(cardText('mariam')).toContain("Vous pouvez contester jusqu'au 18 décembre 2026 à 14:00.")
+    expect(contestButton('mariam').exists()).toBe(true)
+  })
+
+  it.each([
+    ['payante', { refunded: 36000, already_refunded: 0, kept: 8000, paid: 44000 }, ['36 000 F CFA ont été crédités sur votre portefeuille le 17 décembre 2026.', 'WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.']],
+    ['produit seul', { refunded: 0, already_refunded: 0, kept: null, paid: null }, ["La commission de la mission couvre toutes les places, elle n'est donc pas rendue."]],
+  ])('raison à la Face, place %s : le bilan de l’argent et la place', async (_, amounts, sentences) => {
+    await openPage([
+      candidature('mariam', {
+        status: 'cancelled',
+        status_label: 'Annulée',
+        shipment: { ...closedShipment, recu_le: null, reception_photos: [] },
+        ugc_dispute: disputed(decided('favor_face', { amounts, place: { reopened: true, apply_until: '2026-12-20' } })),
+      }),
+    ])
+    expect(cardText('mariam')).toContain('Un administrateur a donné raison à Mariam')
+    expect(cardText('mariam')).not.toContain('Annulée')
+
+    await detailToggle('mariam').trigger('click')
+    const text = read(detail('mariam').text())
+    for (const sentence of ['Le deal est clos.', ...sentences, "La place de Mariam est rouverte : d'autres Faces peuvent postuler jusqu'au 20 décembre 2026.", NOTE]) {
+      expect(text).toContain(sentence)
+    }
+    expect(cardText('mariam').match(/Un administrateur a donné raison à Mariam/g)).toHaveLength(1)
+  })
+
+  it('raison au Producteur : réception enregistrée, délai de la Face, non contestable', async () => {
+    await openPage([
+      candidature('mariam', {
+        shipment: shipment({ recu_le: '2026-12-17T08:00:00+00:00', unboxing_deadline_at: '2026-12-24T08:00:00+00:00', reception_photos: [] }),
+        ugc_dispute: { contest: blocked('recorded_by_admin'), disputes: [decided('favor_producer')] },
+      }),
+    ])
+    expect(cardText('mariam')).toContain('Réception enregistrée par un administrateur après le litige. Elle ne peut pas être contestée.')
+    expect(cardText('mariam')).not.toContain('Photos du produit reçu')
+    expect(contestButton('mariam').exists()).toBe(false)
+
+    await detailToggle('mariam').trigger('click')
+    expect(read(detail('mariam').text())).toContain(
+      "La réception est enregistrée au 17 décembre 2026. Mariam a jusqu'au 24 décembre 2026 à 09:00 pour envoyer sa vidéo Unboxing.",
+    )
+    expect(cardText('mariam').match(/Un administrateur vous a donné raison/g)).toHaveLength(1)
+  })
+
+  it('Face sans nom : elle est appelée par son rôle', async () => {
+    const nameless = candidature('mariam', {
+      status: 'cancelled',
+      status_label: 'Annulée',
+      shipment: closedShipment,
+      ugc_dispute: disputed(decided('favor_face', { place: { reopened: false, apply_until: null } })),
+    })
+    await openPage([{ ...nameless, face: { ...(nameless.face as Json), display_name: '' } }])
+
+    expect(cardText('mariam')).toContain('Un administrateur a donné raison à la Face. La place de la Face est libérée.')
+    wrapper.unmount()
+
+    const toCheck = candidature('mariam')
+    await openPage([{ ...toCheck, face: { ...(toCheck.face as Json), display_name: '' } }])
+    await contestButton('mariam').trigger('click')
+    await flushPromises()
+    const form = read(wrapper.get('[data-testid="ugc-contest-dialog"]').text())
+    expect(form).toContain("Seul l'administrateur lit ce message ; la Face verra le motif.")
+    expect(form).toContain('La Face peut continuer à livrer ses vidéos.')
+  })
+})
+
 /** Remplit et envoie la contestation ouverte. */
 async function sendContest(message = MESSAGE): Promise<void> {
   await wrapper.get('[data-testid="ugc-contest-dialog"] input[value="different_product"]').setValue()

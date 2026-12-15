@@ -435,7 +435,7 @@ class AdminUgcDisputeNotReceivedForFaceTest extends TestCase
     public static function producerMessages(): array
     {
         return [
-            'booking produit seul : commission gardée' => ['product_booking', 'WeAct garde 3 000 F CFA sur les 3 000 F CFA payés.'],
+            'booking produit seul : commission gardée' => ['product_booking', 'La commission de 3 000 F CFA n\'est pas rendue.'],
             'booking payant' => ['paid_booking', '36 000 F CFA ont été crédités sur votre portefeuille. WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.'],
             'mission produit seul' => ['product_mission', 'La commission de la mission couvre toutes les places, elle n\'est donc pas rendue.'],
             'mission payante' => ['paid_mission', '36 000 F CFA ont été crédités sur votre portefeuille. WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.'],
