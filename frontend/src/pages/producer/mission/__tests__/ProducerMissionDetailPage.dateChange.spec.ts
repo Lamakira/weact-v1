@@ -25,7 +25,7 @@ const routeState = vi.hoisted(() => ({
 const toastState = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: 'mission-uuid-under-test' }, query: routeState.query }),
+  useRoute: () => ({ hash: '', params: { id: 'mission-uuid-under-test' }, query: routeState.query }),
   useRouter: () => ({ push: routeState.push, replace: routeState.replace }),
 }))
 vi.mock('@/composables/useToast', () => ({

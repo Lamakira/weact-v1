@@ -27,7 +27,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
-import { UgcPaymentOverlay } from '@/components/ugc'
+import { UgcPaymentOverlay, candidatureIdFromHash } from '@/components/ugc'
 import UgcDeliverableReviewInbox from '@/components/ugc/UgcDeliverableReviewInbox.vue'
 import { ProducerCandidaturesSection } from '@/features/candidature/components'
 import { useAuthStore } from '@/stores/auth'
@@ -224,6 +224,16 @@ function setTab(id: TabId): void {
   if (route.query.tab === id) return
   void router.replace({ query: { ...route.query, tab: id } })
 }
+
+// Lien d'un litige (notification, e-mail, onglet Livrables) : il désigne une candidature de la liste.
+const linkedCandidatureId = ref<string | null>(null)
+watch(
+  () => route.hash,
+  (hash) => {
+    linkedCandidatureId.value = candidatureIdFromHash(hash)
+  },
+  { immediate: true },
+)
 
 // Les panneaux restent montés une fois visités (v-show) : changer d'onglet ne perd ni la
 // sélection de Faces en cours ni le formulaire de présences.
@@ -751,6 +761,8 @@ function goToEdit(): void {
                   :can-replace-freed-place="mission.can_replace_freed_place === true"
                   :mission-full="missionFull"
                   :image-terms="mission.image_terms ?? null"
+                  :linked-candidature-id="linkedCandidatureId"
+                  @link-opened="linkedCandidatureId = null"
                   @request-add-place="openAddPlaces"
                   @capacity-changed="refreshMissionSilently"
                   @freed-place-replaced="fetchMission"

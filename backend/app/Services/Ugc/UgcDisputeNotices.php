@@ -269,6 +269,9 @@ class UgcDisputeNotices
         $base = rtrim((string) config('app.frontend_url'), '/');
         $url = $toFace ? $this->faceDealUrlFor($deal) : $this->producerDealUrlFor($deal);
 
-        return substr($url, strlen($base)).self::DISPUTE_ANCHOR;
+        // Une mission porte plusieurs candidatures : l'ancre désigne celle du litige.
+        $anchor = $deal instanceof Candidature ? self::DISPUTE_ANCHOR.'-'.$deal->uuid : self::DISPUTE_ANCHOR;
+
+        return substr($url, strlen($base)).$anchor;
     }
 }

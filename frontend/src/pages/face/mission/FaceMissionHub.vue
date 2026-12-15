@@ -12,8 +12,19 @@ import { formatMoney } from '@/utils/money'
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star } from 'lucide-vue-next'
-import { UgcFaceTrackingCard, ProductPhotoGallery, isClosedByDispute } from '@/components/ugc'
-import type { Shipment, UgcUploadProgress } from '@/components/ugc'
+import {
+  ProductPhotoGallery,
+  UgcDisputeCard,
+  UgcFaceTrackingCard,
+  UgcFaceUploadPanel,
+  activeUpload,
+  candidatureDisputeAnchor,
+  currentDispute,
+  disputeDealState,
+  isClosedByDispute,
+  isReceptionContested,
+} from '@/components/ugc'
+import type { DisputeReader, Shipment, UgcUploadProgress } from '@/components/ugc'
 import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
 import MissionAbsenceContestBlock from '@/features/candidature/components/MissionAbsenceContestBlock.vue'
@@ -87,7 +98,38 @@ const codeNoticeProps = computed(() =>
     : {},
 )
 
+// Litige UGC (#273) : tout vient du bloc `ugc_dispute` de la candidature.
+const dispute = computed(() => currentDispute(props.candidature.ugc_dispute))
+const pendingUpload = computed(() => activeUpload(props.candidatureShipment, props.candidature.deliverables))
+/** Litige ouvert, ou qui a clos le deal : avant le brief. Sinon, une information près du suivi. */
+const isDisputeLeading = computed(
+  () => dispute.value !== null && (dispute.value.status === 'open' || isClosedByDispute(props.candidatureShipment)),
+)
+/** Contestation ouverte : l'envoi de la vidéo se fait dans la carte du litige. */
+const isUploadInDisputeCard = computed(() => isReceptionContested(dispute.value) && pendingUpload.value !== null)
+const disputeReader = computed<DisputeReader>(() => ({
+  role: 'face',
+  otherName: pushProducerName.value ?? 'Le producteur',
+  dealState: disputeDealState(
+    props.candidatureShipment,
+    ['confirmed', 'in_progress'].includes(props.candidature.status),
+  ),
+  dealNoun: 'deal',
+  uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,
+  expectedAmount: props.candidature.montant_face_recoit ?? null,
+}))
+const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.id))
+const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
+/** Action principale indisponible : un appel de la page, ou la vidéo, est en cours d'envoi. */
+const isActionBusy = computed(
+  () => props.busy || (hub.value.action.key === 'upload' && props.isUploadingDeliverable),
+)
+
 function onAction(key: HubActionKey): void {
+  if (key === 'upload') {
+    disputeUploadPanel.value?.openPicker()
+    return
+  }
   if (key === 'rate') {
     ratingOpen.value = true
     return
@@ -236,7 +278,7 @@ const chatTarget = computed(() =>
               : 'hub-btn--ghost border-border bg-card text-muted-foreground',
             swapEnabled && 'hub-swap',
           ]"
-          :disabled="busy"
+          :disabled="isActionBusy"
           data-testid="hub-action-desktop"
           @click="onAction(hub.action.key)"
         >
@@ -317,6 +359,25 @@ const chatTarget = computed(() =>
     <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <!-- Colonne principale -->
       <div class="grid min-w-0 gap-4">
+        <UgcDisputeCard
+          v-if="dispute && isDisputeLeading"
+          :anchor-id="disputeAnchor"
+          :dispute="dispute"
+          :reader="disputeReader"
+        >
+          <template v-if="isUploadInDisputeCard && candidatureShipment" #action>
+            <UgcFaceUploadPanel
+              ref="disputeUploadPanel"
+              compact
+              :shipment="candidatureShipment"
+              :deliverables="candidature.deliverables ?? []"
+              :is-uploading="isUploadingDeliverable"
+              :upload-progress="uploadProgress"
+              @upload="(file: File) => emit('upload', file)"
+            />
+          </template>
+        </UgcDisputeCard>
+
         <section class="grid gap-3 rounded-[10px] border border-border bg-card p-4">
           <h2 class="text-[15px] font-bold text-foreground">{{ isUgc ? 'Brief' : 'Le brief' }}</h2>
           <p class="m-0 whitespace-pre-line text-sm leading-relaxed text-gray-600">{{ mission.description }}</p>
@@ -374,7 +435,7 @@ const chatTarget = computed(() =>
             Discuter avec le producteur
           </router-link>
           <div
-            v-else
+            v-else-if="!isClosedByDispute(candidatureShipment)"
             class="flex items-start gap-2.5 rounded-[9px] border border-dashed border-border bg-muted p-3 text-[13px] text-muted-foreground"
             data-testid="hub-chat-locked"
           >
@@ -397,9 +458,18 @@ const chatTarget = computed(() =>
           role="face"
         />
 
+        <!-- Litige retiré ou tranché, deal toujours en cours : une information, plus une action -->
+        <UgcDisputeCard
+          v-if="dispute && !isDisputeLeading"
+          :anchor-id="disputeAnchor"
+          :dispute="dispute"
+          :reader="disputeReader"
+        />
+
         <!-- Blocs UGC existants : suivi/réception/livrables, contestation d'absence -->
         <UgcFaceTrackingCard
           v-if="showFaceTrackingCard && candidatureShipment"
+          :hide-upload="isUploadInDisputeCard"
           :shipment="candidatureShipment"
           :current="ugcTrackingStep"
           :is-submitting="isSubmittingReceipt"
@@ -445,7 +515,7 @@ const chatTarget = computed(() =>
       </div>
 
       <!-- Aside : « Et ensuite ? » + producteur -->
-      <aside class="grid gap-3 lg:sticky lg:top-6">
+      <aside class="grid grid-cols-1 gap-3 lg:sticky lg:top-6">
         <section
           class="rounded-[10px] border border-primary bg-primary-50 p-4"
           aria-label="Et ensuite ?"
@@ -480,7 +550,7 @@ const chatTarget = computed(() =>
               </div>
             </div>
             <div class="min-w-0">
-              <p class="truncate text-sm font-semibold text-gray-900">{{ producerName }}</p>
+              <p class="break-words text-sm font-semibold text-gray-900">{{ producerName }}</p>
               <RatingDisplay :average-rating="producer?.average_rating ?? null" :review-count="producer?.ratings_count ?? 0" />
             </div>
           </component>
@@ -511,7 +581,7 @@ const chatTarget = computed(() =>
             : 'hub-btn--ghost border-border bg-card text-muted-foreground',
           swapEnabled && 'hub-swap',
         ]"
-        :disabled="busy"
+        :disabled="isActionBusy"
         data-testid="hub-action-mobile"
         @click="onAction(hub.action.key)"
       >

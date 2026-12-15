@@ -494,14 +494,14 @@ class UgcDisputeNotificationsTest extends TestCase
     {
         return $deal instanceof Booking
             ? "/face/bookings/{$deal->uuid}#litige-ugc"
-            : "/face/missions/{$deal->mission->uuid}#litige-ugc";
+            : "/face/missions/{$deal->mission->uuid}#litige-ugc-{$deal->uuid}";
     }
 
     private function producerPath(Booking|Candidature $deal): string
     {
         return $deal instanceof Booking
             ? "/producer/bookings/{$deal->uuid}#litige-ugc"
-            : "/producer/missions/{$deal->mission->uuid}?tab=candidatures#litige-ugc";
+            : "/producer/missions/{$deal->mission->uuid}?tab=candidatures#litige-ugc-{$deal->uuid}";
     }
 
     /** Espaces insécables des montants ramenés à des espaces simples. */

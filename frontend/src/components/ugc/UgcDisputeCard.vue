@@ -25,8 +25,10 @@ const props = withDefaults(
     withdrawFailure?: string | null
     /** Page de la mission, proposée au Producteur quand la place est libérée. */
     missionTo?: RouteLocationRaw | null
+    /** Dans une carte qui a déjà son cadre : sans bordure ni marge, titres un rang plus bas. */
+    embedded?: boolean
   }>(),
-  { anchorId: 'litige-ugc', isWithdrawing: false, withdrawFailure: null, missionTo: null },
+  { anchorId: 'litige-ugc', isWithdrawing: false, withdrawFailure: null, missionTo: null, embedded: false },
 )
 
 const emit = defineEmits<{ withdraw: [] }>()
@@ -75,24 +77,26 @@ const secondaryButton =
 <template>
   <section
     :id="anchorId"
-    class="flex scroll-mt-4 flex-col gap-3.5 rounded-[10px] border border-gray-200 bg-white p-5"
+    class="flex scroll-mt-4 flex-col gap-3.5"
+    :class="{ 'rounded-[10px] border border-gray-200 bg-white p-5': !embedded }"
     :aria-labelledby="`${anchorId}-heading`"
     data-testid="ugc-dispute-card"
   >
     <div class="flex items-center justify-between gap-3">
-      <h2 :id="`${anchorId}-heading`" class="text-sm font-bold text-gray-900">Litige UGC</h2>
+      <component :is="embedded ? 'h3' : 'h2'" :id="`${anchorId}-heading`" class="text-sm font-bold text-gray-900">Litige UGC</component>
       <StatusPill class="shrink-0" :kind="pill.kind">{{ pill.label }}</StatusPill>
     </div>
 
     <div class="min-w-0">
-      <h3
+      <component
+        :is="embedded ? 'h4' : 'h3'"
         ref="titleRef"
         tabindex="-1"
         class="rounded-sm text-base font-bold leading-[22px] text-balance break-words text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2"
         data-testid="ugc-dispute-title"
       >
         {{ statement.title }}
-      </h3>
+      </component>
       <p
         v-if="statement.text.length"
         class="mt-1 text-sm leading-5 text-pretty break-words text-gray-700"

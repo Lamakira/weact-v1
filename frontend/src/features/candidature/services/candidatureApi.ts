@@ -63,15 +63,18 @@ export const candidatureApi = {
    * @param missionId The mission ID to get candidatures for
    * @param page Page number (default 1)
    * @param status Optional status filter
+   * @param candidatureId Candidature to look for : the server answers with its page (page is then ignored)
    * @returns Paginated candidatures with face data
    */
   async getMissionCandidatures(
     missionId: string,
     page: number = 1,
     status?: CandidatureFilterStatus,
+    candidatureId?: string,
   ): Promise<ProducerCandidatureListResponse> {
     const params = new URLSearchParams()
-    params.append('page', String(page))
+    if (candidatureId) params.append('candidature', candidatureId)
+    else params.append('page', String(page))
     if (status) {
       params.append('status', status)
     }

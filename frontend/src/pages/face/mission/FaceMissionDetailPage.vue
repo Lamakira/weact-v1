@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -31,7 +31,7 @@ import { contrepartieLines, netLine } from '@/features/imageContract/utils/contr
 import RatingDisplay from '@/components/RatingDisplay.vue'
 import MissionApplyBlock from './MissionApplyBlock.vue'
 import FaceMissionHub from './FaceMissionHub.vue'
-import { isClosedByDispute, ugcCandidatureTunnelStep, UGC_UNBOXING_DAYS, ProductPhotoGallery, ProductPhotosUpload } from '@/components/ugc'
+import { candidatureDisputeAnchor, isClosedByDispute, ugcCandidatureTunnelStep, UGC_UNBOXING_DAYS, ProductPhotoGallery, ProductPhotosUpload } from '@/components/ugc'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
 import { formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey } from '@/features/candidature/utils/faceMissionHub'
@@ -147,6 +147,18 @@ const showFaceTrackingCard = computed(
 )
 const ugcTrackingStep = computed(() =>
   ugcCandidatureTunnelStep(candidature.value?.status ?? '', candidatureShipment.value),
+)
+
+// Lien d'une notification vers le litige : la carte n'existe qu'une fois la mission chargée, donc
+// après le défilement du routeur.
+watch(
+  [() => candidature.value?.id ?? null, () => route.hash],
+  async ([id, hash]) => {
+    if (id === null || hash !== `#${candidatureDisputeAnchor(id)}`) return
+    await nextTick()
+    document.getElementById(candidatureDisputeAnchor(id))?.scrollIntoView?.({ block: 'start' })
+  },
+  { immediate: true },
 )
 
 const showReceiptModal = ref(false)

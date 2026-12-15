@@ -103,6 +103,19 @@ export function isReceptionContested(dispute: UgcDispute | null): boolean {
   return dispute?.type === 'reception_contested' && dispute.status === 'open'
 }
 
+/** Ancre du litige d'une candidature : une page mission en porte plusieurs (miroir d'UgcDisputeNotices). */
+const CANDIDATURE_ANCHOR_PREFIX = 'litige-ugc-'
+
+export function candidatureDisputeAnchor(candidatureId: string): string {
+  return `${CANDIDATURE_ANCHOR_PREFIX}${candidatureId}`
+}
+
+/** Candidature désignée par l'ancre d'une URL ; null pour toute autre ancre. */
+export function candidatureIdFromHash(hash: string): string | null {
+  const prefix = `#${CANDIDATURE_ANCHOR_PREFIX}`
+  return hash.startsWith(prefix) && hash.length > prefix.length ? hash.slice(prefix.length) : null
+}
+
 export const ugcDisputeApi = {
   /** Conteste la réception d'un booking ou d'une candidature (uuid). */
   async contest(

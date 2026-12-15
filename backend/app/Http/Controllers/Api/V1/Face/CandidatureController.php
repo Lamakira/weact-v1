@@ -80,11 +80,7 @@ class CandidatureController extends Controller
             $query->toProcess();
         } elseif ($request->query('status') === 'active') {
             // Lot F4 : « En cours » = acceptée, confirmée ou en cours de mission.
-            $query->whereIn('status', [
-                CandidatureStatus::Accepted,
-                CandidatureStatus::Confirmed,
-                CandidatureStatus::InProgress,
-            ]);
+            $query->whereIn('status', CandidatureStatus::active());
         } elseif ($request->has('status') && $request->status !== '') {
             $status = CandidatureStatus::tryFrom($request->status);
             if ($status) {
@@ -93,6 +89,11 @@ class CandidatureController extends Controller
         }
 
         $candidatures = $query->paginate(15);
+
+        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        $candidatures->getCollection()->each(
+            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+        );
 
         return FaceCandidatureResource::collection($candidatures);
     }

@@ -113,14 +113,14 @@ describe('ProducerUgcValidationPage : réception contestée', () => {
     expect(link.attributes('href')).toBe('/producer/bookings/booking-1#litige-ugc')
   })
 
-  it('links to the dispute in the candidatures tab of the mission', async () => {
+  it('links to the dispute of this candidature in the candidatures tab of the mission', async () => {
     apiReturns([
       makeVideo({ owner_type: 'candidature', owner_id: 'cand-1', mission_id: 'mission-1', validation_block: BLOCK }),
     ])
     const wrapper = await mountPage()
 
     expect(wrapper.get(`${blockPanel} a`).attributes('href')).toBe(
-      '/producer/missions/mission-1?tab=candidatures#litige-ugc',
+      '/producer/missions/mission-1?tab=candidatures#litige-ugc-cand-1',
     )
   })
 
