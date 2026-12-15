@@ -40,6 +40,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property-read \App\Models\MissionPaymentCandidature|null $paymentEntry
  * @property-read \App\Models\Shipment|null $shipment
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Deliverable> $deliverables
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\UgcDispute> $ugcDisputes
  */
 class Candidature extends Model
 {
@@ -186,6 +187,16 @@ class Candidature extends Model
     public function deliverables(): MorphMany
     {
         return $this->morphMany(Deliverable::class, 'owner')->orderBy('chrono_started_at');
+    }
+
+    /**
+     * Litiges UGC du deal, du plus récent au plus ancien (au plus un par type).
+     *
+     * @return MorphMany<UgcDispute, $this>
+     */
+    public function ugcDisputes(): MorphMany
+    {
+        return $this->morphMany(UgcDispute::class, 'owner')->latest('opened_at')->latest('id');
     }
 
     /** Valeur d'affichage Face d'une candidature `pending` dont la mission n'accepte plus de candidatures. */

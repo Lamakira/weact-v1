@@ -112,7 +112,7 @@ class BookingController extends Controller
 
         $user = $request->user();
 
-        $query = Booking::with([...Booking::partiesEagerLoad(), 'shipment.receptionPhotos'])
+        $query = Booking::with([...Booking::partiesEagerLoad(), 'shipment.receptionPhotos', 'ugcDisputes'])
             // can_rate (policy rate) reads this flag instead of one exists() per completed booking.
             ->withExists(['bookingRatings as viewer_has_rated' => fn ($q) => $q->where('rater_id', $user->id)])
             ->where(function ($q) use ($user) {
@@ -224,6 +224,7 @@ class BookingController extends Controller
 
         $this->withDetail($booking)->load([
             'shipment.receptionPhotos',
+            'ugcDisputes',
             'deliverables',
             'productPhotos',
             'raterBookingRating' => function ($query) {

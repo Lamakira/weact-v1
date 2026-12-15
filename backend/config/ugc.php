@@ -70,4 +70,10 @@ return [
     // Fallback 48 en dur (calque ExpireUnacceptedUgcDealsCommand : une clé absente
     // donnerait subHours(0) → cutoff = now() → balayage massif de tout l'encours).
     'reconfirm_window_hours' => 48,
+    // Litige UGC (heures) : le Producteur peut contester la réception jusqu'à recu_le + N h,
+    // borne incluse. L'API envoie la date limite, les écrans ne la calculent pas.
+    'reception_contest_hours' => 72,
+    // Litige UGC (jours) : la Face peut signaler un produit non reçu à partir de
+    // shipped_at + N jours, borne incluse.
+    'not_received_report_days' => 7,
 ];
