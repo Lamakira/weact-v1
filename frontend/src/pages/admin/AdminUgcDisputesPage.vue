@@ -151,7 +151,7 @@ function showDecision(): void {
       <div v-else-if="isEmpty" class="rounded-xl border border-line bg-white px-6 py-9 text-center">
         <CircleCheck class="mx-auto h-6 w-6 text-ink-3" aria-hidden="true" />
         <h2 class="mt-2 text-base font-semibold text-ink">Aucun litige à trancher</h2>
-        <p class="mt-1 text-dash text-ink-2">Les nouveaux litiges arrivent ici. Un e-mail vous prévient.</p>
+        <p class="mt-1 text-dash text-ink-2">Les nouveaux litiges arrivent ici. Un e-mail et un push vous préviennent.</p>
       </div>
 
       <div v-else class="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[264px_minmax(0,1fr)]">

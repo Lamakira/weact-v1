@@ -175,6 +175,9 @@ class UgcMediaCleanupService
 
         // deliverables + shipment : portés par Booking | Candidature.
         if ($owner instanceof Booking || $owner instanceof Candidature) {
+            // Les litiges du deal restent (trace de décision et d'argent) mais sans aucun message.
+            UgcDisputeErasure::messagesOfDeal($owner);
+
             foreach ($owner->deliverables()->get() as $deliverable) {
                 $this->removeFiles(fn () => $this->deliverableService->deleteFiles($deliverable));
                 $deliverable->delete();

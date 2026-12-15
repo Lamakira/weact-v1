@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\UpdateAdminProducerRequest;
 use App\Http\Resources\ProducerResource;
 use App\Models\Producer;
 use App\Models\User;
+use App\Services\Ugc\UgcDisputeErasure;
 use App\Services\Ugc\UgcMediaCleanupService;
 use App\Support\AccountDeletionGuard;
 use App\Support\LockedEscrowGuard;
@@ -196,6 +197,7 @@ class ProducerController extends Controller
             $user = $producer->user;
 
             if ($user !== null) {
+                UgcDisputeErasure::messagesWrittenBy($user);
                 $user->tokens()->delete();
                 $user->pushSubscriptions()->delete();
                 $user->delete();
