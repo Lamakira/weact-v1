@@ -1,0 +1,163 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { Briefcase, Check, Clock, Lock, Wallet } from 'lucide-vue-next'
+import { formatBusinessDateTime } from '@/lib/dates'
+import StatusPill from './StatusPill.vue'
+import UgcDisputeWithdrawDialog from './UgcDisputeWithdrawDialog.vue'
+import { isReceptionContested, type UgcDispute } from './ugcDispute'
+import { CLOSED_BY_DISPUTE_LABEL, disputeStatement, type DisputeReader } from './ugcDisputeText'
+
+/**
+ * Litige UGC d'un deal, pour l'une de ses deux parties : ouvert, retiré ou tranché. Ne connaît
+ * ni le booking ni la mission ; tout vient du bloc `ugc_dispute` et du lecteur.
+ *
+ * Emplacement `action` : ce que le lecteur doit faire pendant ou après le litige (envoi de la
+ * vidéo côté Face).
+ */
+const props = withDefaults(
+  defineProps<{
+    dispute: UgcDispute
+    reader: DisputeReader
+    /** Ancre des liens de notification ; à changer si plusieurs cartes partagent une page. */
+    anchorId?: string
+    isWithdrawing?: boolean
+    withdrawFailure?: string | null
+    /** Page de la mission, proposée au Producteur quand la place est libérée. */
+    missionTo?: RouteLocationRaw | null
+  }>(),
+  { anchorId: 'litige-ugc', isWithdrawing: false, withdrawFailure: null, missionTo: null },
+)
+
+const emit = defineEmits<{ withdraw: [] }>()
+
+const isProducer = computed(() => props.reader.role === 'producer')
+const isOpen = computed(() => props.dispute.status === 'open')
+const isContested = computed(() => isReceptionContested(props.dispute))
+const isActive = computed(() => props.reader.dealState === 'active')
+const statement = computed(() => disputeStatement(props.dispute, props.reader))
+
+const pill = computed(() => {
+  if (isOpen.value) return { kind: 'dispute' as const, label: props.dispute.status_label }
+  const closed = props.reader.dealState === 'closed' && props.dispute.status === 'resolved'
+  return { kind: 'closed' as const, label: closed ? CLOSED_BY_DISPUTE_LABEL : props.dispute.status_label }
+})
+
+/** Seul l'auteur d'une contestation encore ouverte la retire. */
+const canWithdraw = computed(() => isContested.value && props.dispute.is_author)
+const hasMoneyBack = computed(
+  () => (props.dispute.amounts?.refunded ?? 0) > 0 || (props.dispute.amounts?.already_refunded ?? 0) > 0,
+)
+const showMissionLink = computed(() => props.missionTo !== null && props.dispute.place !== null)
+
+const isConfirming = ref(false)
+const titleRef = ref<HTMLHeadingElement | null>(null)
+
+function focus(): void {
+  titleRef.value?.focus()
+}
+
+// Le litige a changé pendant la confirmation (retiré ou tranché) : elle se ferme, et le focus
+// va au nouveau titre, car le bouton qui l'avait ouverte a disparu.
+watch(canWithdraw, async (can) => {
+  if (can || !isConfirming.value) return
+  isConfirming.value = false
+  await nextTick()
+  focus()
+})
+
+defineExpose({ focus })
+
+const secondaryButton =
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 max-sm:w-full pointer-coarse:min-h-11'
+</script>
+
+<template>
+  <section
+    :id="anchorId"
+    class="flex scroll-mt-20 flex-col gap-3.5 rounded-[10px] border border-gray-200 bg-white p-5"
+    :aria-labelledby="`${anchorId}-heading`"
+    data-testid="ugc-dispute-card"
+  >
+    <div class="flex items-center justify-between gap-3">
+      <h2 :id="`${anchorId}-heading`" class="text-sm font-bold text-gray-900">Litige UGC</h2>
+      <StatusPill class="shrink-0" :kind="pill.kind">{{ pill.label }}</StatusPill>
+    </div>
+
+    <div class="min-w-0">
+      <h3
+        ref="titleRef"
+        tabindex="-1"
+        class="rounded-sm text-base font-bold leading-[22px] text-balance break-words text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2"
+        data-testid="ugc-dispute-title"
+      >
+        {{ statement.title }}
+      </h3>
+      <p
+        v-if="statement.text.length"
+        class="mt-1 text-sm leading-5 text-pretty break-words text-gray-700"
+        data-testid="ugc-dispute-text"
+      >
+        <template v-for="(part, index) in statement.text" :key="index"><template v-if="typeof part === 'string'">{{ part }}</template><strong v-else class="font-bold text-gray-900">{{ part.strong }}</strong></template>
+      </p>
+    </div>
+
+    <div v-if="isOpen && dispute.is_author" class="min-w-0 rounded-lg bg-gray-50 px-3.5 py-3">
+      <p class="text-xs font-medium text-gray-500">
+        {{ isContested ? 'Votre contestation' : 'Votre signalement' }}, le {{ formatBusinessDateTime(dispute.opened_at, 'long') }}
+      </p>
+      <p class="mt-1 text-sm font-bold leading-5 text-gray-900">{{ dispute.reason_label }}</p>
+      <p v-if="dispute.message" class="mt-1 whitespace-pre-line break-words text-sm leading-5 text-gray-700">{{ dispute.message }}</p>
+    </div>
+
+    <div v-if="dispute.admin_note" class="min-w-0 rounded-lg bg-gray-50 px-3.5 py-3">
+      <p class="text-xs font-medium text-gray-500">Motif de l'administrateur</p>
+      <p class="mt-1 whitespace-pre-line break-words text-sm leading-5 text-gray-700">{{ dispute.admin_note }}</p>
+    </div>
+
+    <ul v-if="isContested && (isProducer || isActive)" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
+      <template v-if="isProducer">
+        <li v-if="isActive" class="flex items-start gap-2.5">
+          <Check class="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+          <span class="min-w-0">{{ reader.otherName }} peut continuer à livrer ses vidéos. Ses délais ne changent pas.</span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <Lock class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+          <span class="min-w-0">Vous ne pouvez pas valider sa vidéo Avis avant la décision.</span>
+        </li>
+      </template>
+      <li v-else class="flex items-start gap-2.5">
+        <Clock class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+        <span class="min-w-0">
+          <strong class="font-bold text-gray-900">Vos délais continuent.</strong>
+          <template v-if="reader.uploadDeadlineAt"> Envoyez votre vidéo à temps pour éviter la suspension.</template>
+        </span>
+      </li>
+    </ul>
+
+    <slot name="action" />
+
+    <div v-if="canWithdraw || hasMoneyBack || showMissionLink" class="flex flex-wrap gap-2.5">
+      <button v-if="canWithdraw" type="button" :class="secondaryButton" data-testid="ugc-withdraw-btn" @click="isConfirming = true">
+        Retirer ma contestation
+      </button>
+      <RouterLink v-if="hasMoneyBack" :to="{ name: 'producer-wallet' }" :class="secondaryButton">
+        <Wallet class="h-4 w-4" aria-hidden="true" />
+        Voir mon portefeuille
+      </RouterLink>
+      <RouterLink v-if="showMissionLink" :to="missionTo!" :class="secondaryButton">
+        <Briefcase class="h-4 w-4" aria-hidden="true" />
+        Voir la mission
+      </RouterLink>
+    </div>
+
+    <UgcDisputeWithdrawDialog
+      v-if="isConfirming && canWithdraw"
+      :face-name="reader.otherName"
+      :is-submitting="isWithdrawing"
+      :failure="withdrawFailure"
+      @close="isConfirming = false"
+      @confirm="emit('withdraw')"
+    />
+  </section>
+</template>

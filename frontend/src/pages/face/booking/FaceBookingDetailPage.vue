@@ -20,6 +20,7 @@ import {
   Package,
   Gift,
   CalendarDays,
+  UploadCloud,
 } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
@@ -61,6 +62,17 @@ import {
   UgcShipmentForm,
   UgcShipmentTrackingCard,
   UgcFaceTrackingCard,
+  UgcFaceUploadPanel,
+  UgcReceptionContestCard,
+  UgcDisputeCard,
+  UgcDisputeFormDialog,
+  activeUpload,
+  currentDispute,
+  isReceptionContested,
+  contestBlockedText,
+  disputeDealState,
+  type DisputeReader,
+  type UgcContestPayload,
   ProductPhotoGallery,
   ProductPhotosUpload,
   ugcTunnelStep,
@@ -81,11 +93,13 @@ import { usePaymentReturn } from '@/composables/usePaymentReturn'
 import PaymentReturnBanner from '@/components/payment/PaymentReturnBanner.vue'
 import { useUgcShipment } from '@/composables/useUgcShipment'
 import { useUgcDeliverable } from '@/composables/useUgcDeliverable'
+import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
 import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDeadline'
 import {
   bookingAmountLabels,
   buildBookingView,
-  formatRemaining,
+  nextCountdownLabel,
+  otherShortName,
   isBookingClosed,
   formatShortDate,
   type BookingRole,
@@ -277,10 +291,38 @@ const amountLabels = computed(() =>
     ? bookingAmountLabels(booking.value, role.value)
     : { title: '', total: '', tone: 'due' as const },
 )
-const nextCountdown = computed<string | null>(() => {
-  const deadline = view.value?.next.deadlineAt
-  return deadline ? formatRemaining(deadline, nowTimestamp.value) : null
-})
+const nextCountdown = computed<string | null>(() =>
+  view.value ? nextCountdownLabel(view.value.next, nowTimestamp.value) : null,
+)
+
+// Litige UGC (#272) : tout vient du bloc `ugc_dispute` ; la page ne déduit aucun droit.
+const ugcDispute = computed(() => currentDispute(booking.value?.ugc_dispute))
+const receptionContest = computed(() => booking.value?.ugc_dispute?.contest ?? null)
+const canContestReception = computed(() => receptionContest.value?.allowed === true)
+/** Litige ouvert, ou qui a clos le deal : il prend la place de « Et ensuite ? » en tête de page. */
+const isDisputeLeading = computed(
+  () => ugcDispute.value !== null && (ugcDispute.value.status === 'open' || isDealClosedByDispute.value),
+)
+const hasLeadZone = computed(() => isDisputeLeading.value || canContestReception.value)
+const pendingUpload = computed(() =>
+  isFace.value ? activeUpload(booking.value?.shipment, booking.value?.deliverables) : null,
+)
+/** Contestation ouverte : l'envoi de la vidéo se fait dans la carte du litige. */
+const isUploadInDisputeCard = computed(
+  () => isReceptionContested(ugcDispute.value) && pendingUpload.value !== null,
+)
+const disputeReader = computed<DisputeReader | null>(() =>
+  booking.value
+    ? {
+        role: role.value,
+        otherName: otherShortName(booking.value, role.value),
+        dealState: disputeDealState(booking.value.shipment, booking.value.status === BookingStatus.ACCEPTED),
+        dealNoun: 'booking',
+        uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,
+        expectedAmount: booking.value.montant_face_recoit,
+      }
+    : null,
+)
 
 // Délai d'annulation de la Face (fourni par le backend) : sans échéance connue, on laisse le backend trancher.
 const faceCancelDeadline = computed<Date | null>(() => {
@@ -520,6 +562,14 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
   if (current.status === BookingStatus.COMPLETED && current.can_rate) {
     return { key: 'rate', label: `Noter ${ratedName.value}`, icon: Star }
   }
+  if (isUploadInDisputeCard.value) {
+    return {
+      key: 'upload',
+      label: 'Choisir une vidéo',
+      icon: UploadCloud,
+      loading: isUploadingDeliverable.value,
+    }
+  }
   if (canShowChat.value && current.status !== BookingStatus.COMPLETED) {
     return { key: 'chat', label: 'Ouvrir le chat', icon: MessageSquare }
   }
@@ -552,6 +602,8 @@ const actionBarSub = computed<string>(() => nextCountdown.value ?? view.value?.n
 const chatSection = ref<HTMLElement | null>(null)
 const ratingSection = ref<HTMLElement | null>(null)
 const shipmentPanel = ref<HTMLElement | null>(null)
+const disputeCard = ref<InstanceType<typeof UgcDisputeCard> | null>(null)
+const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
 
 function scrollToSection(target: HTMLElement | null): void {
   if (!target || typeof target.scrollIntoView !== 'function') return
@@ -578,6 +630,9 @@ function handlePrimaryAction(): void {
       break
     case 'rate':
       scrollToSection(ratingSection.value)
+      break
+    case 'upload':
+      disputeUploadPanel.value?.openPicker()
       break
     case 'chat':
       // Sur grand écran le chat est déjà visible à droite : on place le curseur dans la saisie.
@@ -1014,6 +1069,57 @@ async function handleUploadDeliverable(file: File): Promise<void> {
   toast.error(deliverableError.value || "Erreur lors de l'envoi de la vidéo Unboxing")
 }
 
+// Litige UGC (#272) : contestation de la réception et retrait, par le Producteur.
+const {
+  isContesting: isContestingReception,
+  contestErrors: receptionContestErrors,
+  contestFailure: receptionContestFailure,
+  contest: contestReception,
+  isWithdrawing: isWithdrawingDispute,
+  withdrawFailure: disputeWithdrawFailure,
+  withdraw: withdrawDispute,
+} = useUgcDispute()
+const showReceptionContestDialog = ref(false)
+
+/** Applique la réponse : bloc à jour, ou raison du refus puis rechargement du booking. */
+async function applyDisputeResult(result: UgcDisputeResult): Promise<void> {
+  if (result.kind === 'retry') return // l'erreur est dans la fenêtre, la saisie est gardée
+  showReceptionContestDialog.value = false
+  if (booking.value && result.context) booking.value.ugc_dispute = result.context
+  if (result.kind === 'saved') {
+    toast.success(result.message)
+  } else {
+    toast.error(result.message)
+    await refetchBooking()
+  }
+  // Le bouton d'origine a disparu : le focus suit l'information qui le remplace.
+  await nextTick()
+  disputeCard.value?.focus()
+}
+
+async function handleContestReception(payload: UgcContestPayload): Promise<void> {
+  if (!booking.value) return
+  await applyDisputeResult(await contestReception('booking', booking.value.id, payload))
+}
+
+async function handleWithdrawDispute(): Promise<void> {
+  if (!ugcDispute.value) return
+  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id))
+}
+
+// Lien d'une notification vers le litige : la carte n'existe qu'une fois le booking chargé, donc
+// après le défilement du routeur.
+const DISPUTE_ANCHOR = 'litige-ugc'
+watch(
+  [() => booking.value !== null, () => route.hash],
+  async ([isLoaded, hash]) => {
+    if (!isLoaded || hash !== `#${DISPUTE_ANCHOR}`) return
+    await nextTick()
+    scrollToSection(document.getElementById(DISPUTE_ANCHOR))
+  },
+  { immediate: true },
+)
+
 // Lot C6 : on écoute le canal du booking tant qu'il peut encore évoluer (pas seulement
 // « accepté ») ; il se referme dès que le booking est terminal.
 const TERMINAL_STATUSES: BookingStatusType[] = [
@@ -1141,7 +1247,7 @@ onUnmounted(() => {
       data-testid="booking-layout"
     >
       <!-- Infos du booking -->
-      <div class="@container/info min-w-0">
+      <div class="@container/info flex min-w-0 flex-col">
         <PaymentReturnBanner
           :state="paymentReturn.state.value"
           :failure-reason="paymentReturn.failureReason.value"
@@ -1233,16 +1339,55 @@ onUnmounted(() => {
         <div
           v-if="isUgc && !isDealClosedByDispute && !view.steps.halted && !showFaceTrackingCard"
           class="mb-4 overflow-x-auto rounded-[10px] border border-gray-200 bg-white p-5"
+          :class="{ 'max-sm:order-1': hasLeadZone }"
           data-testid="ugc-booking-timeline-card"
         >
           <h2 class="mb-4 text-sm font-semibold text-gray-700">Progression</h2>
           <UgcBookingTimeline :current="ugcTimelineCurrent" variant="horizontal" />
         </div>
 
+        <!-- Réception à vérifier ou litige en cours : avant la progression sur téléphone -->
+        <div v-if="hasLeadZone && disputeReader" class="mb-4 space-y-4" data-testid="ugc-lead-zone">
+          <UgcDisputeCard
+            v-if="isDisputeLeading && ugcDispute"
+            ref="disputeCard"
+            :dispute="ugcDispute"
+            :reader="disputeReader"
+            :anchor-id="DISPUTE_ANCHOR"
+            :is-withdrawing="isWithdrawingDispute"
+            :withdraw-failure="disputeWithdrawFailure"
+            @withdraw="handleWithdrawDispute"
+          >
+            <template v-if="isUploadInDisputeCard && booking.shipment" #action>
+              <UgcFaceUploadPanel
+                ref="disputeUploadPanel"
+                compact
+                :shipment="booking.shipment"
+                :deliverables="booking.deliverables ?? []"
+                :is-uploading="isUploadingDeliverable"
+                :upload-progress="uploadProgress"
+                @upload="handleUploadDeliverable"
+              />
+            </template>
+          </UgcDisputeCard>
+          <template v-else-if="receptionContest">
+            <BookingNextBlock :next="view.next" :now="nowTimestamp" />
+            <UgcReceptionContestCard
+              :contest="receptionContest"
+              :photos="booking.shipment?.reception_photos ?? []"
+              :received-at="booking.shipment?.recu_le ?? null"
+              :face-name="disputeReader.otherName"
+              @contest="showReceptionContestDialog = true"
+            />
+          </template>
+        </div>
+
         <!-- Carte de suivi Face (3.4, écran 8A) — même emplacement, pleine largeur -->
         <UgcFaceTrackingCard
           v-if="showFaceTrackingCard && booking.shipment"
           class="mb-4"
+          :class="{ 'max-sm:order-2': hasLeadZone }"
+          :hide-upload="isUploadInDisputeCard"
           :shipment="booking.shipment"
           :current="ugcTimelineCurrent"
           :is-submitting="isSubmittingShipment"
@@ -1257,6 +1402,7 @@ onUnmounted(() => {
         <BookingDateChangeBlock
           v-if="booking.date_change?.latest"
           class="mb-4"
+          :class="{ 'max-sm:order-2': hasLeadZone }"
           :latest="booking.date_change.latest"
           :is-face="isFace"
           :other-party-name="otherPartyName"
@@ -1269,9 +1415,21 @@ onUnmounted(() => {
           @cancel-booking="showCancellationDialog = true"
         />
 
-        <div class="grid grid-cols-1 items-start gap-4 @3xl/info:grid-cols-[minmax(0,1fr)_300px]">
+        <div
+          class="grid grid-cols-1 items-start gap-4 @3xl/info:grid-cols-[minmax(0,1fr)_300px]"
+          :class="{ 'max-sm:order-2': hasLeadZone }"
+        >
           <!-- Colonne principale -->
           <div class="min-w-0 space-y-4">
+            <!-- Litige retiré ou tranché, deal toujours en cours : une information, plus une action -->
+            <UgcDisputeCard
+              v-if="ugcDispute && disputeReader && !isDisputeLeading"
+              ref="disputeCard"
+              :dispute="ugcDispute"
+              :reader="disputeReader"
+              :anchor-id="DISPUTE_ANCHOR"
+            />
+
             <!-- L'autre partie : le Producteur voit la Face, la Face voit le Producteur -->
             <BookingOtherPartyCard :booking="booking" :role="role" />
 
@@ -1397,6 +1555,8 @@ onUnmounted(() => {
             <UgcShipmentTrackingCard
               v-if="!isFace && isUgc && booking.shipment"
               :shipment="booking.shipment"
+              :hide-photos="canContestReception"
+              :note="contestBlockedText(receptionContest)"
             />
 
             <!-- Cancellation reason (if refused/cancelled) -->
@@ -1607,7 +1767,7 @@ onUnmounted(() => {
           <!-- Colonne latérale : « Et ensuite ? » puis l'argent -->
           <!-- Chat à droite et infos sur une colonne : « Et ensuite ? » remonte en tête. -->
         <aside class="booking-side space-y-4 @3xl/info:sticky @3xl/info:top-3">
-            <BookingNextBlock :next="view.next" :now="nowTimestamp" />
+            <BookingNextBlock v-if="!hasLeadZone" :next="view.next" :now="nowTimestamp" />
 
             <!-- Financial section (cash bookings only) -->
             <div v-if="booking.type_contenu !== 'UGC'" class="bg-white rounded-[10px] border border-gray-200 p-4">
@@ -1663,7 +1823,7 @@ onUnmounted(() => {
       <!-- Barre d'action collée en bas (téléphone) -->
       <BookingActionBar
         v-if="primaryAction"
-        :headline="view.next.headline"
+        :headline="view.next.shortHeadline ?? view.next.headline"
         :sub="actionBarSub"
         :action="primaryAction"
         @action="handlePrimaryAction"
@@ -1675,6 +1835,20 @@ onUnmounted(() => {
       v-if="booking"
       v-model="showPaymentOverlay"
       :booking="booking"
+    />
+
+    <!-- Contestation de la réception (Producteur) : reste montée, un rechargement temps réel ne perd
+         pas le brouillon -->
+    <UgcDisputeFormDialog
+      v-if="booking && !isFace && booking.shipment"
+      :is-open="showReceptionContestDialog"
+      :subtitle="[booking.nom_produit, faceName].filter(Boolean).join(' · ')"
+      :face-name="otherShortName(booking, role)"
+      :is-submitting="isContestingReception"
+      :server-errors="receptionContestErrors"
+      :failure="receptionContestFailure"
+      @close="showReceptionContestDialog = false"
+      @submit="handleContestReception"
     />
 
     <!-- UGC engagement modal (Face accept — 2.4) -->

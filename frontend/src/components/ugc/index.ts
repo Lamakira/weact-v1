@@ -11,6 +11,10 @@ export { default as UgcBookingTimeline } from './UgcBookingTimeline.vue'
 export { default as UgcShipmentForm } from './UgcShipmentForm.vue'
 export { default as UgcShipmentTrackingCard } from './UgcShipmentTrackingCard.vue'
 export { default as UgcFaceTrackingCard } from './UgcFaceTrackingCard.vue'
+export { default as UgcFaceUploadPanel } from './UgcFaceUploadPanel.vue'
+export { default as UgcDisputeCard } from './UgcDisputeCard.vue'
+export { default as UgcDisputeFormDialog } from './UgcDisputeFormDialog.vue'
+export { default as UgcReceptionContestCard } from './UgcReceptionContestCard.vue'
 export { default as UgcDiscoveryBanner } from './UgcDiscoveryBanner.vue'
 export { default as ProductPhotosUpload } from './ProductPhotosUpload.vue'
 export { default as ProductPhotoGallery } from './ProductPhotoGallery.vue'
@@ -28,6 +32,8 @@ export {
   ugcShipmentSchema,
   tunnelStatusToPillKind,
   isClosedByDispute,
+  activeUpload,
+  type ActiveUpload,
   ugcTunnelStep,
   ugcCandidatureTunnelStep,
   type ProductPhoto,
@@ -47,3 +53,17 @@ export {
   type UgcSuspensionStatusResponse,
   type UgcSuspensionActionResponse,
 } from './ugc'
+export {
+  currentDispute,
+  isReceptionContested,
+  type UgcDispute,
+  type UgcDisputeContest,
+  type UgcDisputeContext,
+  type UgcContestPayload,
+} from './ugcDispute'
+export {
+  contestBlockedText,
+  disputeDealState,
+  type DisputeDealState,
+  type DisputeReader,
+} from './ugcDisputeText'

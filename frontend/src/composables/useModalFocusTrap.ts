@@ -41,7 +41,8 @@ export function useModalFocusTrap() {
     const last = focusable[focusable.length - 1]
     if (!first || !last) return
 
-    if (event.shiftKey && document.activeElement === first) {
+    // À l'ouverture le focus est sur la racine : Shift+Tab ne doit pas sortir de la modale.
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === root)) {
       event.preventDefault()
       last.focus()
     } else if (!event.shiftKey && document.activeElement === last) {

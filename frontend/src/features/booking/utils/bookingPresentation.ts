@@ -1,4 +1,6 @@
-import { isClosedByDispute } from '@/components/ugc/ugc'
+import { activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
+import { currentDispute, isReceptionContested } from '@/components/ugc/ugcDispute'
+import { formatBusinessDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { BookingStatus, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
@@ -24,6 +26,10 @@ export interface BookingNext {
   who: string
   /** Échéance ISO à décompter dans la puce, si le backend en fournit une. */
   deadlineAt: string | null
+  /** Fin de la puce : « 1 j 23 h pour contester » au lieu de « Reste 1 j 23 h ». */
+  countdownSuffix?: string
+  /** Titre court pour la barre du téléphone, quand `headline` y serait coupé. */
+  shortHeadline?: string
 }
 
 export interface BookingSteps {
@@ -66,8 +72,8 @@ export function formatShortDate(iso: string): string {
   }).format(new Date(iso))
 }
 
-/** « Reste 1 j 2 h », « Reste 3 h 40 », « Reste 42 min » ; null une fois l'échéance passée. */
-export function formatRemaining(deadlineIso: string, now: number): string | null {
+/** « 1 j 2 h », « 3 h 40 », « 42 min » ; null une fois l'échéance passée. */
+function formatDuration(deadlineIso: string, now: number): string | null {
   const ms = new Date(deadlineIso).getTime() - now
   if (!Number.isFinite(ms) || ms <= 0) return null
 
@@ -76,9 +82,23 @@ export function formatRemaining(deadlineIso: string, now: number): string | null
   const hours = Math.floor((totalMinutes % 1440) / 60)
   const minutes = totalMinutes % 60
 
-  if (days >= 1) return `Reste ${days} j ${hours} h`
-  if (hours >= 1) return `Reste ${hours} h ${String(minutes).padStart(2, '0')}`
-  return `Reste ${Math.max(minutes, 1)} min`
+  if (days >= 1) return `${days} j ${hours} h`
+  if (hours >= 1) return `${hours} h ${String(minutes).padStart(2, '0')}`
+  return `${Math.max(minutes, 1)} min`
+}
+
+/** « Reste 1 j 2 h », « Reste 3 h 40 », « Reste 42 min » ; null une fois l'échéance passée. */
+export function formatRemaining(deadlineIso: string, now: number): string | null {
+  const duration = formatDuration(deadlineIso, now)
+  return duration === null ? null : `Reste ${duration}`
+}
+
+/** Texte de la puce « Et ensuite ? » ; null sans échéance ou une fois passée. */
+export function nextCountdownLabel(next: BookingNext, now: number): string | null {
+  if (!next.deadlineAt) return null
+  if (!next.countdownSuffix) return formatRemaining(next.deadlineAt, now)
+  const duration = formatDuration(next.deadlineAt, now)
+  return duration === null ? null : `${duration} ${next.countdownSuffix}`
 }
 
 function cap(text: string): string {
@@ -151,6 +171,120 @@ function stepsFor(booking: Booking): BookingSteps {
   return { labels, current, halted: false }
 }
 
+const hasOpenContest = (booking: Booking): boolean => isReceptionContested(currentDispute(booking.ugc_dispute))
+
+/** Titre d'un deal UGC expédié, selon l'état du tunnel ; un état inconnu garde celui de l'expédition. */
+function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
+  const other = otherShortName(booking, role)
+  const producer = role === 'producer'
+  if (hasOpenContest(booking)) return 'Réception contestée'
+
+  switch (booking.shipment?.tunnel_status) {
+    case 'received':
+      if (!producer) return 'Réception confirmée'
+      // La Face n'a rien confirmé : c'est une décision sur un produit non reçu.
+      return booking.ugc_dispute?.contest?.blocked_reason === 'recorded_by_admin'
+        ? 'Réception enregistrée par un administrateur'
+        : `${cap(other)} a confirmé la réception`
+    case 'unboxing_in_review':
+      return producer ? `${cap(other)} a envoyé sa vidéo Unboxing` : 'Vidéo Unboxing envoyée'
+    case 'avis_pending':
+      return 'Vidéo Unboxing validée'
+    case 'avis_in_review':
+      return producer ? `${cap(other)} a envoyé sa vidéo Avis` : 'Vidéo Avis envoyée'
+    case 'suspended':
+      return 'Deal suspendu'
+    default:
+      return producer ? `Produit en route vers ${other}` : 'Booking accepté : produit expédié'
+  }
+}
+
+/** « 21 décembre à 10:20 » : l'année alourdirait la barre du téléphone. */
+function shortDeadline(iso: string): string {
+  return formatBusinessDateTime(iso, 'long').replace(/ \d{4} /, ' ')
+}
+
+const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
+
+/** « Et ensuite ? » d'un deal UGC dont la réception est faite. Null avant : le colis est en route. */
+function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | null {
+  const other = otherShortName(booking, role)
+  const tunnel = booking.shipment?.tunnel_status
+  const upload = activeUpload(booking.shipment, booking.deliverables)
+  const video = upload ? VIDEO_LABELS[upload.kind] : null
+  const inReview = tunnel === 'unboxing_in_review' ? 'Unboxing' : tunnel === 'avis_in_review' ? 'Avis' : null
+
+  if (role === 'face') {
+    if (hasOpenContest(booking)) {
+      return upload
+        ? { headline: 'Envoyez votre vidéo', text: '', who: `Avant le ${shortDeadline(upload.deadlineAt)}`, deadlineAt: null }
+        : { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
+    }
+    if (upload) {
+      return {
+        headline: `Envoyez votre vidéo ${video}`,
+        text: 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.',
+        who: YOU_ACT,
+        deadlineAt: upload.deadlineAt,
+      }
+    }
+    if (inReview) {
+      return {
+        headline: `Le Producteur regarde votre vidéo ${inReview}`,
+        text: 'Vous serez prévenu de sa réponse par notification et par e-mail.',
+        who: PRODUCER_ACTS,
+        deadlineAt: null,
+      }
+    }
+  } else {
+    if (hasOpenContest(booking)) {
+      return { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
+    }
+    const coming = upload
+      ? `${cap(other)} prépare sa vidéo ${video}, attendue avant le ${formatBusinessDateTime(upload.deadlineAt, 'long')}.`
+      : ''
+    const contest = booking.ugc_dispute?.contest
+    const contestable = contest?.allowed
+      ? { deadlineAt: contest.deadline_at, countdownSuffix: 'pour contester' }
+      : { deadlineAt: null }
+    if (inReview) {
+      return {
+        headline: `Validez la vidéo ${inReview}`,
+        text: 'Regardez-la dans « Validation des livrables », puis validez-la ou demandez une retouche.',
+        who: YOU_ACT,
+        ...contestable,
+      }
+    }
+    if (contest?.allowed && tunnel !== 'suspended') {
+      return {
+        headline: 'Vérifiez les photos de réception',
+        shortHeadline: 'Vérifiez les photos',
+        text: coming,
+        who: "C'est à vous de vérifier",
+        ...contestable,
+      }
+    }
+    if (upload) {
+      return {
+        headline: `${cap(other)} prépare sa vidéo ${video}`,
+        text: `Attendue avant le ${formatBusinessDateTime(upload.deadlineAt, 'long')}. Vous serez prévenu dès son envoi.`,
+        who: FACE_ACTS,
+        deadlineAt: null,
+      }
+    }
+  }
+
+  if (tunnel === 'suspended') {
+    return {
+      headline: 'Deal suspendu',
+      text: role === 'face' ? 'Votre compte UGC est suspendu.' : `${cap(other)} n'a pas livré sa vidéo dans les délais.`,
+      who: '',
+      deadlineAt: null,
+    }
+  }
+  return null
+}
+
 function titleFor(booking: Booking, role: BookingRole): string {
   const other = otherShortName(booking, role)
   const ugc = isUgc(booking)
@@ -164,8 +298,8 @@ function titleFor(booking: Booking, role: BookingRole): string {
       return producer ? `Commission réglée : en attente de ${other}` : `Nouvelle demande de ${other}`
     case BookingStatus.ACCEPTED:
       if (ugc) {
-        if (producer) return booking.shipment ? `Produit en route vers ${other}` : `${cap(other)} a accepté : expédiez le produit`
-        return booking.shipment ? 'Booking accepté : produit expédié' : "Booking accepté : en attente de l'expédition"
+        if (booking.shipment) return ugcDeliveryTitle(booking, role)
+        return producer ? `${cap(other)} a accepté : expédiez le produit` : "Booking accepté : en attente de l'expédition"
       }
       if (producer) {
         const until = booking.payment_deadline
@@ -296,6 +430,8 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
 
     case BookingStatus.ACCEPTED: {
       if (ugc) {
+        const delivery = ugcDeliveryNext(booking, role)
+        if (delivery) return delivery
         if (producer) {
           return booking.shipment
             ? none(`Le colis est en route vers ${other}`, 'La Face confirmera la réception avec des photos, puis déposera ses vidéos.', FACE_ACTS)

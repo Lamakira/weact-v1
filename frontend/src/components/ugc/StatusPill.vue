@@ -18,6 +18,7 @@ const STYLES: Record<StatusPillKind, { color: string; background: string }> = {
   overdue: { color: '#DC2626', background: 'rgba(220,38,38,0.10)' },
   suspended: { color: '#DC2626', background: 'rgba(220,38,38,0.10)' },
   closed: { color: '#4B5563', background: '#F3F4F6' },
+  dispute: { color: '#92400E', background: '#FFFBEB' },
 }
 
 // Un état inconnu de l'écran reste lisible au lieu de casser le rendu.
