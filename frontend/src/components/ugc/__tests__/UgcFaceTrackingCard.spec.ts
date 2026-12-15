@@ -176,7 +176,7 @@ describe('UgcFaceTrackingCard', () => {
     expect(section.find('[data-testid="ugc-upload-input"]').exists()).toBe(true)
     // Copy 8A réelle : « Uploade » (le placeholder « Prépare » de 3.4 est levé).
     expect(section.text()).toContain('Envoyez votre vidéo Unboxing')
-    expect(section.text()).toContain('MP4, MOV ou AVI · max 200 Mo')
+    expect(section.text()).toContain('MP4, MOV ou AVI · 200\u00a0Mo au plus')
   })
 
   it('emits upload when a video file is selected', async () => {
