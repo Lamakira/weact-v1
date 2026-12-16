@@ -68,6 +68,25 @@ class UgcSuspensionHiddenFromProducerTest extends TestCase
         }
     }
 
+    #[DataProvider('paidDeals')]
+    public function test_the_wallet_line_gives_the_delay_as_the_reason(string $form): void
+    {
+        $this->suspendFace($this->makeReceivedDeal($form));
+
+        $this->assertContains(
+            'Remboursement : vidéo UGC non livrée dans les délais',
+            WalletTransaction::where('user_id', $this->producerUser->id)->pluck('description')->all(),
+        );
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function paidDeals(): array
+    {
+        return ['booking' => ['paid_booking'], 'mission' => ['paid_mission']];
+    }
+
     public function test_the_refund_email_hides_the_suspension(): void
     {
         $this->suspendFace($this->makeReceivedDeal('paid_booking'));

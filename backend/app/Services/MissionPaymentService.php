@@ -1893,7 +1893,12 @@ class MissionPaymentService
         }
 
         if ($ugcDisputeId === null) {
-            $this->refundToProducer($entry, $mission, $reason);
+            $this->refundToProducer(
+                $entry,
+                $mission,
+                $reason,
+                walletLabel: $reason === 'ugc_suspension' ? WalletCreditMotif::UgcSuspensionRefund->label() : null,
+            );
 
             return;
         }

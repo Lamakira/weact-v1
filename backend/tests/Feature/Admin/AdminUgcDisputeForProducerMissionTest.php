@@ -157,7 +157,7 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
         $this->assertDatabaseHas('mission_payment_candidatures', ['candidature_id' => $deal->id, 'escrow_status' => 'refunded']);
         // Le seul mouvement reste celui de la suspension, avec son libellé et son audit d'origine.
         $this->assertSame(
-            'Mission : remboursement absence Face — Appel UGC : coffret karité',
+            'Remboursement : vidéo UGC non livrée dans les délais',
             WalletTransaction::query()->sole()->description,
         );
         $this->assertSame('ugc_suspension', FinancialEvent::query()->sole()->metadata['reason']);
