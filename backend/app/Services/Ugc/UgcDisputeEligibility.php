@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Ugc;
+
+use App\Enums\BookingStatus;
+use App\Enums\CandidatureStatus;
+use App\Enums\DisputeResolutionOutcome;
+use App\Enums\UgcDisputeType;
+use App\Enums\UgcTunnelStatus;
+use App\Models\Booking;
+use App\Models\Candidature;
+use App\Models\UgcDispute;
+use Carbon\CarbonInterface;
+
+/**
+ * Peut-on ouvrir un litige UGC sur ce deal, jusqu'à ou à partir de quand, et sinon pourquoi.
+ * Source unique de la règle : UgcDisputeService::open et les ressources la lisent ici.
+ *
+ * Lit seulement les relations `shipment` et `ugcDisputes` du deal : à l'appelant de les
+ * charger (fraîches, sous verrou, pour une écriture ; préchargées pour une liste).
+ *
+ * Les gardes d'UgcShipmentService et d'UgcDeliverableService ne conviennent pas ici : elles
+ * exigent un séquestre bloqué, faux dès que la Face est suspendue, alors que la réception
+ * reste contestable.
+ */
+class UgcDisputeEligibility
+{
+    public const WINDOW_EXPIRED = 'window_expired';
+
+    public const RECORDED_BY_ADMIN = 'recorded_by_admin';
+
+    public const ALREADY_USED = 'already_used';
+
+    public const DEAL_ENDED = 'deal_ended';
+
+    public const NOT_RECEIVED_YET = 'not_received_yet';
+
+    public const TOO_EARLY = 'too_early';
+
+    public const ALREADY_RECEIVED = 'already_received';
+
+    /**
+     * Contestation de la réception par le Producteur.
+     *
+     * @return array{allowed: bool, deadline_at: CarbonInterface|null, blocked_reason: string|null}
+     */
+    public function contest(Booking|Candidature $deal): array
+    {
+        $deadline = $deal->shipment?->recu_le?->copy()->addHours((int) config('ugc.reception_contest_hours', 72));
+
+        $blocked = match (true) {
+            $this->disputeOfType($deal, UgcDisputeType::ReceptionContested) !== null => self::ALREADY_USED,
+            $this->receptionRecordedByAdmin($deal) => self::RECORDED_BY_ADMIN,
+            $this->dealEnded($deal) => self::DEAL_ENDED,
+            $deadline === null => self::NOT_RECEIVED_YET,
+            now()->greaterThan($deadline) => self::WINDOW_EXPIRED,
+            default => null,
+        };
+
+        return ['allowed' => $blocked === null, 'deadline_at' => $deadline, 'blocked_reason' => $blocked];
+    }
+
+    /**
+     * Signalement d'un produit non reçu par la Face.
+     *
+     * @return array{allowed: bool, available_at: CarbonInterface|null, blocked_reason: string|null}
+     */
+    public function report(Booking|Candidature $deal): array
+    {
+        $shipment = $deal->shipment;
+        $availableAt = $shipment?->shipped_at->copy()->addDays((int) config('ugc.not_received_report_days', 7));
+
+        $blocked = match (true) {
+            $this->disputeOfType($deal, UgcDisputeType::ProductNotReceived) !== null => self::ALREADY_USED,
+            $this->dealEnded($deal) || $shipment === null => self::DEAL_ENDED,
+            $shipment->tunnel_status !== UgcTunnelStatus::Shipped => self::ALREADY_RECEIVED,
+            now()->lessThan($availableAt) => self::TOO_EARLY,
+            default => null,
+        };
+
+        return ['allowed' => $blocked === null, 'available_at' => $availableAt, 'blocked_reason' => $blocked];
+    }
+
+    /** Réception enregistrée par décision de l'admin : un fait dérivé, aucune colonne ne le marque. */
+    public function receptionRecordedByAdmin(Booking|Candidature $deal): bool
+    {
+        return $this->disputeOfType($deal, UgcDisputeType::ProductNotReceived)?->outcome
+            === DisputeResolutionOutcome::FavorProducer;
+    }
+
+    /** Deal terminé, annulé, ou tunnel achevé ou clos par litige : plus rien à contester ni à clore. */
+    public function dealEnded(Booking|Candidature $deal): bool
+    {
+        $active = $deal instanceof Booking
+            ? $deal->status === BookingStatus::Accepted
+            : in_array($deal->status, [CandidatureStatus::Confirmed, CandidatureStatus::InProgress], true);
+
+        return ! $active || in_array(
+            $deal->shipment?->tunnel_status,
+            [UgcTunnelStatus::Completed, UgcTunnelStatus::ClosedByDispute],
+            true,
+        );
+    }
+
+    private function disputeOfType(Booking|Candidature $deal, UgcDisputeType $type): ?UgcDispute
+    {
+        return $deal->ugcDisputes->first(fn (UgcDispute $dispute): bool => $dispute->type === $type);
+    }
+}

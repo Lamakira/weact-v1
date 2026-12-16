@@ -55,6 +55,8 @@ export interface ConversationContextSummary {
   type_label: string
   title: string
   candidature_status: CandidatureStatusType
+  // Annulée par la décision d'un litige UGC : se lit « Clos par litige »
+  closed_by_dispute?: boolean
   // null quand la candidature est close (refusée / annulée)
   step: { key: ContextStepKey; label: string } | null
   date_tournage: string | null

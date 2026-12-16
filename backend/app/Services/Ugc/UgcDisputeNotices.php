@@ -1,0 +1,298 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Ugc;
+
+use App\Enums\DisputeResolutionOutcome;
+use App\Enums\UgcDisputeType;
+use App\Enums\UgcTunnelStatus;
+use App\Events\UgcDisputeOpened;
+use App\Events\UgcDisputeResolved;
+use App\Events\UgcDisputeWithdrawn;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
+use App\Models\Booking;
+use App\Models\Candidature;
+use App\Models\UgcDispute;
+use App\Models\User;
+use App\Support\Money;
+use App\ValueObjects\UgcDisputeNotice;
+use Carbon\CarbonInterface;
+
+/**
+ * Qui prévenir d'un litige UGC, et avec quels mots. Source unique de la notification dans
+ * l'app, du push et de l'e-mail, pour un booking comme pour une candidature.
+ *
+ * Deux règles de confidentialité : le message de l'auteur n'est jamais repris, et l'argent
+ * n'est dit qu'au Producteur.
+ */
+class UgcDisputeNotices
+{
+    use ResolvesUgcOwnerRecipients;
+
+    public const PRODUCER = 'producer';
+
+    public const FACE = 'face';
+
+    private const DISPUTE_ANCHOR = '#litige-ugc';
+
+    public function __construct(
+        private readonly UgcDisputeAmounts $amounts,
+        private readonly UgcDisputeEligibility $eligibility,
+        private readonly UgcDeadlineService $deadlines,
+    ) {}
+
+    /**
+     * Ouverture et retrait : l'autre partie. Décision : les deux.
+     *
+     * @return list<string>
+     */
+    public function recipients(UgcDisputeOpened|UgcDisputeWithdrawn|UgcDisputeResolved $event): array
+    {
+        if ($event instanceof UgcDisputeResolved) {
+            return [self::PRODUCER, self::FACE];
+        }
+
+        return [$event->dispute->type->openedBy() === self::PRODUCER ? self::FACE : self::PRODUCER];
+    }
+
+    /** Null si le deal ou sa mission a disparu entre-temps, ou si le destinataire a supprimé son compte. */
+    public function for(UgcDisputeOpened|UgcDisputeWithdrawn|UgcDisputeResolved $event, string $recipient): ?UgcDisputeNotice
+    {
+        $dispute = $event->dispute;
+        // Relu : le deal porté par l'événement date d'avant la décision.
+        $deal = $dispute->owner()->first();
+        if (! $deal instanceof Booking && ! $deal instanceof Candidature) {
+            return null;
+        }
+        if ($deal instanceof Candidature && $deal->mission === null) {
+            return null;
+        }
+
+        $toFace = $recipient === self::FACE;
+        $email = $toFace ? $this->faceEmailFor($deal) : $this->producerEmailFor($deal);
+        if (User::isAnonymizedEmail($email)) {
+            return null;
+        }
+
+        [$subject, $text] = match (true) {
+            $event instanceof UgcDisputeOpened => $this->opened($dispute, $deal),
+            $event instanceof UgcDisputeWithdrawn => $this->withdrawn($dispute, $deal),
+            $event instanceof UgcDisputeResolved => $this->resolved($dispute, $deal, $recipient),
+        };
+        [$reasonTitle, $reason] = match (true) {
+            $event instanceof UgcDisputeResolved => ['Motif de l\'administrateur', (string) $dispute->admin_note],
+            // Un produit non reçu n'a pas de motif : la première phrase le dit déjà.
+            $event instanceof UgcDisputeOpened && $dispute->reason !== null => ['Motif', $dispute->reasonLabel()],
+            default => ['', ''],
+        };
+
+        return new UgcDisputeNotice(
+            userId: $toFace ? $this->faceUserIdFor($deal) : $this->producerUserIdFor($deal),
+            email: $email,
+            recipientName: $toFace ? $this->faceNameFor($deal) : $this->producerNameFor($deal),
+            subject: $subject,
+            text: $text,
+            reasonTitle: $reasonTitle,
+            reason: $reason,
+            url: $this->pathFor($deal, $toFace),
+        );
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function opened(UgcDispute $dispute, Booking|Candidature $deal): array
+    {
+        $product = $this->product($deal);
+        if ($dispute->type === UgcDisputeType::ReceptionContested) {
+            $producer = $this->producerSubjectFor($deal);
+
+            return [
+                "{$producer} conteste votre réception",
+                "{$producer} conteste la réception de {$product}. Un administrateur compare les photos et va trancher. "
+                    ."Vos délais continuent\u{00A0}: envoyez votre vidéo à temps.",
+            ];
+        }
+
+        $face = $this->faceSubjectFor($deal);
+
+        return [
+            "{$face} signale ne pas avoir reçu le produit",
+            "{$face} signale ne pas avoir reçu {$product}. Un administrateur va trancher. "
+                ."Gardez votre preuve d'envoi\u{00A0}: il peut vous la demander.",
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function withdrawn(UgcDispute $dispute, Booking|Candidature $deal): array
+    {
+        $product = $this->product($deal);
+        if ($dispute->type === UgcDisputeType::ReceptionContested) {
+            $producer = $this->producerSubjectFor($deal);
+
+            return [
+                "{$producer} a retiré sa contestation",
+                "{$producer} a retiré sa contestation sur {$product}. Le litige est fermé et la réception reste confirmée. "
+                    .'Vos délais restent les mêmes.',
+            ];
+        }
+
+        $face = $this->faceSubjectFor($deal);
+        $contest = $this->eligibility->contest($deal);
+        $until = $contest['allowed'] ? $this->dateTime($contest['deadline_at']) : null;
+
+        // Seul message de cette réception. La date limite vient avant le produit : un push est coupé.
+        return [
+            "{$face} a confirmé la réception du produit",
+            $until === null
+                ? "{$face} a confirmé la réception de {$product}\u{00A0}: le litige est fermé."
+                : "{$face} a confirmé la réception. Vérifiez les photos\u{00A0}: vous pouvez contester jusqu'au {$until}. "
+                    ."Le litige sur {$product} est fermé.",
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function resolved(UgcDispute $dispute, Booking|Candidature $deal, string $recipient): array
+    {
+        $toFace = $recipient === self::FACE;
+        $won = ($dispute->outcome === DisputeResolutionOutcome::FavorFace) === $toFace;
+        $product = $this->product($deal);
+        $subject = $won
+            ? 'Un administrateur vous a donné raison'
+            : 'Un administrateur a donné raison '.$this->toOther($deal, $toFace);
+        $verdict = "{$subject} sur {$product}.";
+
+        if ($deal->shipment?->isClosedByDispute()) {
+            $closed = $deal instanceof Booking ? 'Le booking est clos.' : 'Le deal est clos.';
+
+            return [$subject, implode(' ', array_filter([
+                $verdict,
+                $closed,
+                $toFace ? 'Vous n\'avez pas de vidéo à envoyer.' : $this->money($dispute, $deal),
+                $toFace ? null : $this->reopenedPlace($dispute),
+            ]))];
+        }
+
+        if ($this->eligibility->dealEnded($deal)) {
+            return [$subject, "{$verdict} Le deal était déjà terminé\u{00A0}: rien ne change."];
+        }
+
+        if ($deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended) {
+            return [$subject, "{$verdict} La réception est confirmée. Le deal reste suspendu."];
+        }
+
+        if ($dispute->type === UgcDisputeType::ReceptionContested) {
+            return [$subject, "{$verdict} La réception est confirmée et le deal continue. ".($toFace
+                ? 'Vos délais restent les mêmes.'
+                : 'Vous pouvez de nouveau valider la vidéo Avis.')];
+        }
+
+        return $this->receptionRecorded($subject, $deal, $toFace);
+    }
+
+    /**
+     * Produit déclaré non reçu, raison au Producteur : la réception est enregistrée et le délai
+     * de l'Unboxing part de là.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function receptionRecorded(string $subject, Booking|Candidature $deal, bool $toFace): array
+    {
+        $shipment = $deal->shipment;
+        $deadline = $shipment === null ? null : $this->dateTime($this->deadlines->unboxingDeadlineFor($shipment));
+        $recorded = "enregistré la réception de {$this->product($deal)}.";
+
+        if ($toFace) {
+            return [
+                'Un administrateur a enregistré la réception du produit',
+                "Un administrateur a {$recorded}".($deadline === null ? '' : " Envoyez votre vidéo Unboxing avant le {$deadline}."),
+            ];
+        }
+
+        return [
+            $subject,
+            "{$subject} et a {$recorded}".($deadline === null ? '' : " {$this->faceSubjectFor($deal)} a jusqu'au {$deadline} pour envoyer sa vidéo Unboxing."),
+        ];
+    }
+
+    /** Ce que la clôture a rendu au Producteur, aux montants de son écran. */
+    private function money(UgcDispute $dispute, Booking|Candidature $deal): string
+    {
+        $balance = $this->amounts->closingBalance($deal, $dispute);
+        if ($balance === null) {
+            return '';
+        }
+        if ($balance['paid'] === null) {
+            return 'La commission de la mission couvre toutes les places, elle n\'est donc pas rendue.';
+        }
+
+        $isPaid = $this->amounts->isPaidFormula($deal);
+        $returned = match (true) {
+            $balance['refunded'] > 0 => $isPaid
+                ? Money::format($balance['refunded']).' ont été crédités sur votre portefeuille.'
+                : 'Votre commission de '.Money::format($balance['refunded']).' a été créditée sur votre portefeuille.',
+            $balance['already_refunded'] > 0 => $isPaid
+                ? 'Les '.Money::format($balance['already_refunded']).' vous avaient déjà été rendus.'
+                : 'Votre commission de '.Money::format($balance['already_refunded']).' vous avait déjà été rendue.',
+            default => '',
+        };
+        $kept = match (true) {
+            (int) $balance['kept'] === 0 => '',
+            $isPaid => 'WeAct garde '.Money::format($balance['kept']).' sur les '.Money::format($balance['paid']).' payés.',
+            // Produit seul : le Producteur n'a payé que la commission.
+            default => 'La commission de '.Money::format($balance['kept']).' n\'est pas rendue.',
+        };
+
+        return trim("{$returned} {$kept}");
+    }
+
+    /** Place de mission rouverte par la décision : l'ancienne notification de place libérée n'est plus envoyée. */
+    private function reopenedPlace(UgcDispute $dispute): ?string
+    {
+        $until = $dispute->place_reopened_until?->locale('fr')->translatedFormat('j F Y');
+
+        return $until === null ? null : "La place est rouverte aux candidatures jusqu'au {$until}.";
+    }
+
+    private function dateTime(?CarbonInterface $date): ?string
+    {
+        return $date?->setTimezone((string) config('app.business_timezone'))
+            ->locale('fr')
+            ->translatedFormat('j F Y \à H:i');
+    }
+
+    private function product(Booking|Candidature $deal): string
+    {
+        $name = $this->productNameFor($deal);
+
+        return $name === '' ? 'votre produit' : "« {$name} »";
+    }
+
+    /** « à Aïcha Dossou » ; sans nom connu, « au Producteur » ou « à la Face ». */
+    private function toOther(Booking|Candidature $deal, bool $toFace): string
+    {
+        $name = $toFace ? $this->producerNameFor($deal) : $this->faceNameFor($deal);
+
+        return match (true) {
+            $name !== '' => "à {$name}",
+            $toFace => 'au Producteur',
+            default => 'à la Face',
+        };
+    }
+
+    private function pathFor(Booking|Candidature $deal, bool $toFace): string
+    {
+        $base = rtrim((string) config('app.frontend_url'), '/');
+        $url = $toFace ? $this->faceDealUrlFor($deal) : $this->producerDealUrlFor($deal);
+
+        // Une mission porte plusieurs candidatures : l'ancre désigne celle du litige.
+        $anchor = $deal instanceof Candidature ? self::DISPUTE_ANCHOR.'-'.$deal->uuid : self::DISPUTE_ANCHOR;
+
+        return substr($url, strlen($base)).$anchor;
+    }
+}

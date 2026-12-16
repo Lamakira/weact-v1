@@ -49,6 +49,7 @@ function bookingSuspension(overrides: Partial<UgcSuspensionStatus> = {}): UgcSus
       owner_uuid: 'booking-uuid-1',
       product_name: 'Sneakers Shade Fit',
       missed_deadline_at: '2026-06-18T03:00:00+00:00',
+        closed_by_dispute: false,
     },
     ...overrides,
   }
@@ -127,6 +128,7 @@ describe('FaceUgcSuspensionPage', () => {
         owner_uuid: 'mission-uuid-1',
         product_name: 'Sneakers Shade Fit',
         missed_deadline_at: '2026-06-18T03:00:00+00:00',
+        closed_by_dispute: false,
       },
     })
 
@@ -220,6 +222,37 @@ describe('FaceUgcSuspensionPage', () => {
     expect(wrapper.get('[data-testid="ugc-suspension-why"]').text()).toContain(
       "Un livrable UGC n'a pas été livré dans les délais.",
     )
+  })
+
+  it('ne propose plus de terminer un deal clos par litige et dit quand la suspension prend fin', async () => {
+    mockIsSuspended.value = true
+    const suspension = bookingSuspension({ appeal_status: 'rejected' })
+    mockSuspension.value = { ...suspension, deal: { ...suspension.deal!, closed_by_dispute: true } }
+
+    const wrapper = mount(FaceUgcSuspensionPage)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-suspension-terminer"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/terminez la mission|terminer la mission/i)
+    const how = wrapper.get('[data-testid="ugc-suspension-how"]').text()
+    expect(how).toContain('Un administrateur a clos ce deal après un litige\u00A0: vous ne pouvez plus envoyer votre vidéo.')
+    expect(how).toContain('la suspension est levée automatiquement le 18 juillet 2026')
+    expect(wrapper.get('[data-testid="ugc-suspension-appeal-rejected"]').text()).toContain('Appel rejeté')
+    // Reste un recours : le support.
+    expect(wrapper.find('[data-testid="ugc-suspension-support"]').exists()).toBe(true)
+  })
+
+  it('laisse faire appel sur un deal clos par litige, étapes numérotées sans trou', async () => {
+    mockIsSuspended.value = true
+    const suspension = bookingSuspension()
+    mockSuspension.value = { ...suspension, deal: { ...suspension.deal!, closed_by_dispute: true } }
+
+    const wrapper = mount(FaceUgcSuspensionPage)
+    await flushPromises()
+
+    const numbers = wrapper.findAll('[data-testid="ugc-suspension-step-number"]').map((n) => n.text())
+    expect(numbers).toEqual(['1', '2'])
+    expect(wrapper.find('[data-testid="ugc-suspension-appeal"]').exists()).toBe(true)
   })
 
   it('renders the neutral state for a non-suspended Face with a dashboard link', async () => {

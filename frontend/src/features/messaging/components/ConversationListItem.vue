@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import RStatusDot from '@/components/regie/RStatusDot.vue'
 import { candidatureStatusDot } from '@/components/regie/statusTone'
+import { CLOSED_BY_DISPUTE_LABEL } from '@/components/ugc/ugc'
 import ParticipantAvatar from './ParticipantAvatar.vue'
 import type { ConversationListItem } from '../types'
 import { formatListTime } from '../utils/messageFormat'
@@ -21,9 +22,12 @@ const time = computed(() =>
     : '',
 )
 
-const dot = computed(() =>
-  props.conversation.context ? candidatureStatusDot(props.conversation.context.candidature_status) : null,
-)
+const dot = computed(() => {
+  const { context } = props.conversation
+  if (!context) return null
+  const status = candidatureStatusDot(context.candidature_status)
+  return context.closed_by_dispute ? { ...status, label: CLOSED_BY_DISPUTE_LABEL } : status
+})
 
 const isBooking = computed(() => props.conversation.kind === 'booking')
 

@@ -2,7 +2,7 @@
  * Mission feature types
  */
 
-import type { Deliverable, ProductPhoto, Shipment } from '@/components/ugc'
+import type { Deliverable, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { MissionRating } from '@/features/candidature/types'
 import type { ImageContract, ImageSignature, ImageTerms, MissionImageTerms } from '@/features/imageContract/types'
 import type { MissionDateChange } from '@/features/dateChange/types'
@@ -297,6 +297,8 @@ export interface MissionCandidature {
   shipment?: Shipment
   /** Livrables vidéo UGC (whenLoaded, 4.6) — review_note du bandeau de refus + start chrono Avis (D-4.6.b). */
   deliverables?: Deliverable[]
+  /** Litige UGC, vu par la Face (clé absente hors deal expédié). */
+  ugc_dispute?: UgcDisputeContext
   /** Contrat d'image de la Face pour cette mission (null/absent avant sa signature). */
   image_contract?: ImageContract | null
 }

@@ -32,6 +32,8 @@ class AdminBookingResource extends JsonResource
             'id' => $this->uuid,
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
+            // Deal UGC tranché par un litige : le statut seul dirait « annulé par… ».
+            'closed_by_dispute' => $this->shipment?->isClosedByDispute() === true,
 
             // Parties — both sides, with email (admin is a trusted oversight role).
             'face' => $this->formatParty($this->whenLoaded('face')),

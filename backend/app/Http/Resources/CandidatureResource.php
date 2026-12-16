@@ -61,6 +61,8 @@ class CandidatureResource extends JsonResource
                 fn () => $this->mustSignImageContract(),
             ),
             'shipment' => new ShipmentResource($this->whenLoaded('shipment')),
+            // Litige UGC : clé absente hors deal expédié, pour un tiers ou sans les relations préchargées.
+            'ugc_dispute' => UgcDisputeContextResource::forViewer($this->resource, $request->user()),
             'deliverables' => DeliverableResource::collection($this->whenLoaded('deliverables')),
             'mission' => new MissionResource($this->whenLoaded('mission')),
             'face' => new FaceResource($this->whenLoaded('face')),

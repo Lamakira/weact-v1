@@ -1,0 +1,172 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Concerns\HasRouteUuid;
+use App\Enums\DisputeResolutionOutcome;
+use App\Enums\UgcDisputeReason;
+use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcDisputeType;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+
+/**
+ * Litige UGC : désaccord sur la réception du produit, signalé par une partie du deal et
+ * tranché par l'admin. Écrit par UgcDisputeService ; UgcDisputeErasure en efface le message.
+ *
+ * `message` est réservé à son auteur et à l'admin : jamais dans une réponse, une
+ * notification ou un e-mail destinés à l'autre partie.
+ *
+ * @property int $id
+ * @property string $uuid
+ * @property class-string<Booking|Candidature> $owner_type
+ * @property int $owner_id
+ * @property \App\Enums\UgcDisputeType $type
+ * @property int|null $opened_by_user_id
+ * @property \App\Enums\UgcDisputeReason|null $reason
+ * @property string|null $message
+ * @property \App\Enums\UgcDisputeStatus $status
+ * @property \App\Enums\DisputeResolutionOutcome|null $outcome
+ * @property string|null $admin_note
+ * @property int|null $resolved_by_admin_id
+ * @property int|null $refunded_amount
+ * @property \Illuminate\Support\Carbon|null $place_reopened_until
+ * @property \Illuminate\Support\Carbon $opened_at
+ * @property \Illuminate\Support\Carbon|null $withdrawn_at
+ * @property \Illuminate\Support\Carbon|null $resolved_at
+ * @property \Illuminate\Support\Carbon|null $created_at
+ * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property-read Booking|Candidature|null $owner
+ * @property-read User|null $openedBy
+ * @property-read Admin|null $resolvedBy
+ */
+class UgcDispute extends Model
+{
+    use HasRouteUuid;
+
+    /**
+     * Clés morph volontairement HORS fillable : posées par $deal->ugcDisputes()->create().
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'type',
+        'opened_by_user_id',
+        'reason',
+        'message',
+        'status',
+        'outcome',
+        'admin_note',
+        'resolved_by_admin_id',
+        'refunded_amount',
+        'place_reopened_until',
+        'opened_at',
+        'withdrawn_at',
+        'resolved_at',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'type' => UgcDisputeType::class,
+            'reason' => UgcDisputeReason::class,
+            'status' => UgcDisputeStatus::class,
+            'outcome' => DisputeResolutionOutcome::class,
+            'refunded_amount' => 'integer',
+            'place_reopened_until' => 'date',
+            'opened_at' => 'datetime',
+            'withdrawn_at' => 'datetime',
+            'resolved_at' => 'datetime',
+        ];
+    }
+
+    public function owner(): MorphTo
+    {
+        return $this->morphTo();
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function openedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'opened_by_user_id');
+    }
+
+    /**
+     * @return BelongsTo<Admin, $this>
+     */
+    public function resolvedBy(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'resolved_by_admin_id');
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    public function scopeOpen(Builder $query): void
+    {
+        $query->where('status', UgcDisputeStatus::Open);
+    }
+
+    /**
+     * Litiges des deals dont la personne est partie, quel que soit leur auteur.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeInvolving(Builder $query, User $user): void
+    {
+        $query->where(function (Builder $query) use ($user): void {
+            // bookings.face_id / producer_id = users.id.
+            $query->whereHasMorph('owner', [Booking::class], fn (Builder $deal) => $deal
+                ->where(fn (Builder $parties) => $parties->where('face_id', $user->id)->orWhere('producer_id', $user->id)));
+
+            // candidatures.face_id = faces.id ; missions.producer_id = producers.id.
+            match ($user->userable_type) {
+                Face::class => $query->orWhereHasMorph('owner', [Candidature::class], fn (Builder $deal) => $deal
+                    ->where('face_id', $user->userable_id)),
+                Producer::class => $query->orWhereHasMorph('owner', [Candidature::class], fn (Builder $deal) => $deal
+                    ->whereRelation('mission', 'producer_id', $user->userable_id)),
+                default => null,
+            };
+        });
+    }
+
+    /**
+     * Seul l'auteur d'une contestation la retire. Un « produit non reçu » n'a pas de retrait
+     * manuel : la Face confirme la réception.
+     */
+    public function canBeWithdrawnBy(User $user): bool
+    {
+        return $this->type === UgcDisputeType::ReceptionContested
+            && $this->opened_by_user_id === $user->id;
+    }
+
+    /** Cette décision a clos le deal (une autre décision le laisse continuer). */
+    public function hasClosed(Booking|Candidature $deal): bool
+    {
+        return $this->status === UgcDisputeStatus::Resolved
+            && $deal->shipment?->isClosedByDispute() === true;
+    }
+
+    /** Motif affiché : celui du Producteur, ou le libellé du type pour un produit non reçu. */
+    public function reasonLabel(): string
+    {
+        return $this->reason?->label() ?? $this->type->label();
+    }
+
+    /** Formule du deal en litige : un deal payant porte une rémunération. */
+    public function formulaLabel(): string
+    {
+        $source = $this->owner instanceof Candidature ? $this->owner->mission : $this->owner;
+
+        return $source?->montant_remuneration === null ? 'UGC produit seul' : 'UGC payant';
+    }
+}

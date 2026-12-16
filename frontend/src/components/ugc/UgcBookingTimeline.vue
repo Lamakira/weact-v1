@@ -15,8 +15,8 @@ withDefaults(
 const STEPS = [
   { id: 1, short: 'Paiement', desc: 'Commission WeAct payée' },
   { id: 2, short: 'Acceptation', desc: 'La Face accepte le deal' },
-  { id: 3, short: 'Expédition', desc: 'Produit envoyé + tracking' },
-  { id: 4, short: 'Réception', desc: 'Produit reçu — chrono démarre' },
+  { id: 3, short: 'Expédition', desc: 'Produit envoyé, numéro de suivi' },
+  { id: 4, short: 'Réception', desc: 'Produit reçu, le chrono démarre' },
   { id: 5, short: 'Unboxing', desc: 'Vidéo 1 sous 7 jours' },
   { id: 6, short: 'Avis', desc: 'Vidéo 2 sous 14 jours' },
 ] as const

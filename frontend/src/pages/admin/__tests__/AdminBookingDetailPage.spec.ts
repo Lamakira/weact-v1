@@ -56,6 +56,7 @@ function makeBooking(overrides: Partial<AdminBookingData> = {}): AdminBookingDat
     accepted_at: '2026-02-01T00:00:00.000Z',
     created_at: '2026-01-15T00:00:00.000Z',
     updated_at: '2026-01-16T00:00:00.000Z',
+    closed_by_dispute: false,
     ...overrides,
   }
 }
@@ -109,6 +110,16 @@ describe('AdminBookingDetailPage', () => {
     expect(text).toContain('110 000 F CFA') // montant_total_producteur
     expect(text).toContain('90 000 F CFA') // montant_face_recoit
     expect(text).toContain('Acceptée')
+  })
+
+  it('affiche « Clos par litige » à côté du statut, seulement pour un deal clos', async () => {
+    const closed = await mountPage(
+      makeBooking({ status: 'cancelled_by_face', status_label: 'Annulée par la Face', closed_by_dispute: true }),
+    )
+    expect(closed.get('[data-testid="status-pill"]').text()).toBe('Clos par litige')
+
+    const cancelled = await mountPage(makeBooking({ status: 'cancelled_by_face', status_label: 'Annulée par la Face' }))
+    expect(cancelled.find('[data-testid="status-pill"]').exists()).toBe(false)
   })
 
   it('shows the escrow card only when escrow data is present', async () => {

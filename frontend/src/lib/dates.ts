@@ -85,3 +85,38 @@ export function formatBusinessDeadline(deadline: Date, now: Date = new Date()): 
   const [, m, d] = day.split('-')
   return `le ${d}/${m} à ${time}`
 }
+
+/** Morceaux d'une date à l'heure du Bénin, quel que soit le navigateur. */
+function businessParts(iso: string, month: 'short' | 'long'): (type: Intl.DateTimeFormatPartTypes) => string {
+  const parts = new Intl.DateTimeFormat('fr-FR', {
+    timeZone: BUSINESS_TIMEZONE,
+    day: 'numeric',
+    month,
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(new Date(iso))
+
+  return (type) => parts.find((p) => p.type === type)?.value ?? ''
+}
+
+/** « 15 déc. 2026 à 11:40 » (ou mois entier), à l'heure du Bénin quel que soit le navigateur. */
+export function formatBusinessDateTime(iso: string, month: 'short' | 'long' = 'short'): string {
+  const get = businessParts(iso, month)
+
+  return `${get('day')} ${get('month')} ${get('year')} à ${get('hour')}:${get('minute')}`
+}
+
+/** « 16 décembre 2026 », au Bénin. Accepte une date seule (AAAA-MM-JJ) ou un instant. */
+export function formatBusinessDay(iso: string): string {
+  const get = businessParts(iso, 'long')
+
+  return `${get('day')} ${get('month')} ${get('year')}`
+}
+
+/** « 21 décembre à 10:20 » : sans l'année, pour la barre étroite du téléphone. */
+export function formatBusinessShortDateTime(iso: string): string {
+  const get = businessParts(iso, 'long')
+
+  return `${get('day')} ${get('month')} à ${get('hour')}:${get('minute')}`
+}

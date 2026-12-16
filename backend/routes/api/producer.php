@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\V1\Producer\ProducerUgcLibraryController;
 use App\Http\Controllers\Api\V1\Producer\ProfileController;
 use App\Http\Controllers\Api\V1\Producer\RatingController;
 use App\Http\Controllers\Api\V1\Producer\UgcDeliverableValidationController;
+use App\Http\Controllers\Api\V1\Producer\UgcDisputeController;
 use App\Http\Controllers\Api\V1\Producer\UgcShipmentController;
 use Illuminate\Support\Facades\Route;
 
@@ -148,6 +149,17 @@ Route::prefix('v1/producer')->middleware(['auth:sanctum', 'api.token'])->group(f
     Route::post('/candidatures/{candidature}/confirm-shipment', [UgcShipmentController::class, 'confirmForCandidature'])
         ->middleware('throttle:60,1')
         ->name('producer.candidatures.confirm-shipment');
+
+    // Litige UGC : le Producteur conteste la réception confirmée par la Face
+    Route::post('/bookings/{booking}/disputes', [UgcDisputeController::class, 'storeForBooking'])
+        ->middleware('throttle:60,1')
+        ->name('producer.bookings.disputes.store');
+    Route::post('/candidatures/{candidature}/disputes', [UgcDisputeController::class, 'storeForCandidature'])
+        ->middleware('throttle:60,1')
+        ->name('producer.candidatures.disputes.store');
+    Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
+        ->middleware('throttle:60,1')
+        ->name('producer.disputes.withdraw');
 
     // UGC deliverable validation inbox (épic 4 — écran 5A, story 4.4) :
     // liste agrégée des livrables in_review du Producteur (booking + candidature).

@@ -33,8 +33,9 @@ export function useProducerCandidatures(missionId: string) {
   /**
    * Fetch candidatures with current page and filter
    * Uses request tracking to prevent race conditions when filter changes rapidly
+   * `candidatureId` : page qui contient cette candidature, au lieu de `page`
    */
-  async function fetchCandidatures(page: number = 1): Promise<void> {
+  async function fetchCandidatures(page: number = 1, candidatureId?: string): Promise<void> {
     const requestId = ++currentRequestId
     isLoading.value = true
     error.value = null
@@ -44,6 +45,7 @@ export function useProducerCandidatures(missionId: string) {
         missionId,
         page,
         statusFilter.value,
+        candidatureId,
       )
 
       // Ignore stale responses from previous requests
@@ -128,6 +130,36 @@ export function useProducerCandidatures(missionId: string) {
     await fetchCandidatures(currentPage.value)
   }
 
+  /** Affiche la page où se trouve cette candidature ; le filtre n'est levé que s'il la cache. */
+  async function showCandidature(candidatureId: string): Promise<void> {
+    const isListed = (): boolean => candidatures.value.some((c) => c.id === candidatureId)
+    if (isListed() && !isLoading.value) return
+    await fetchCandidatures(1, candidatureId)
+    if (isListed() || statusFilter.value === '') return
+    statusFilter.value = ''
+    await fetchCandidatures(1, candidatureId)
+  }
+
+  function updateCandidature(candidatureId: string, changes: Partial<ProducerCandidature>): void {
+    const candidature = candidatures.value.find((c) => c.id === candidatureId)
+    if (candidature) Object.assign(candidature, changes)
+  }
+
+  /**
+   * Relit une seule candidature, à sa place dans la liste : ni spinner, ni changement de filtre ou
+   * de page, même si son nouveau statut ne correspond plus au filtre.
+   */
+  async function reloadCandidature(candidatureId: string): Promise<void> {
+    try {
+      const response = await candidatureApi.getMissionCandidatures(missionId, 1, '', candidatureId)
+      const fresh = response.data.find((c) => c.id === candidatureId)
+      const index = candidatures.value.findIndex((c) => c.id === candidatureId)
+      if (fresh && index >= 0) candidatures.value[index] = fresh
+    } catch {
+      // Relecture silencieuse : la carte garde ce que la dernière réponse en a dit.
+    }
+  }
+
   return {
     // State
     candidatures,
@@ -151,5 +183,8 @@ export function useProducerCandidatures(missionId: string) {
     setStatusFilter,
     clearFilter,
     refresh,
+    showCandidature,
+    updateCandidature,
+    reloadCandidature,
   }
 }

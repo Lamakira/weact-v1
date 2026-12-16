@@ -23,7 +23,7 @@ const routeState = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: 'mission-uuid-under-test' }, query: routeState.query }),
+  useRoute: () => ({ hash: '', params: { id: 'mission-uuid-under-test' }, query: routeState.query }),
   useRouter: () => ({ push: routeState.push, replace: routeState.replace }),
 }))
 

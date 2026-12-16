@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Ugc\ConfirmReceiptRequest;
 use App\Http\Resources\ShipmentResource;
 use App\Models\Shipment;
+use App\Services\Ugc\UgcDisputeEligibility;
 use App\Services\Ugc\UgcShipmentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
@@ -17,6 +18,7 @@ class UgcEngagementController extends Controller
 {
     public function __construct(
         private readonly UgcShipmentService $shipmentService,
+        private readonly UgcDisputeEligibility $eligibility,
     ) {}
 
     /**
@@ -48,7 +50,7 @@ class UgcEngagementController extends Controller
                 'message' => 'Réception confirmée — le chrono Unboxing démarre',
             ]),
             'already' => response()->json(
-                ErrorCodes::AlreadyReceived->envelope('La réception de ce produit a déjà été confirmée.'),
+                ErrorCodes::AlreadyReceived->envelope($this->alreadyReceivedMessage($shipment)),
                 422
             ),
             'refund_in_progress' => response()->json(
@@ -56,9 +58,23 @@ class UgcEngagementController extends Controller
                 422
             ),
             default => response()->json(
-                ErrorCodes::InvalidStatus->envelope("La réception ne peut pas être confirmée dans l'état actuel de ce deal."),
+                ErrorCodes::InvalidStatus->envelope(
+                    $shipment->refresh()->isClosedByDispute()
+                        ? "Ce deal est clos par un litige\u{00A0}: la réception ne peut plus être confirmée."
+                        : "La réception ne peut pas être confirmée dans l'état actuel de ce deal.",
+                ),
                 422
             ),
         };
+    }
+
+    /** Réception déjà enregistrée : par elle, ou par un admin qui tranchait son signalement entre-temps. */
+    private function alreadyReceivedMessage(Shipment $shipment): string
+    {
+        $deal = $shipment->owner?->load('ugcDisputes');
+
+        return $deal !== null && $this->eligibility->receptionRecordedByAdmin($deal)
+            ? 'Un administrateur a déjà enregistré la réception de ce produit. Vos photos n\'ont pas été ajoutées.'
+            : 'La réception de ce produit a déjà été confirmée.';
     }
 }

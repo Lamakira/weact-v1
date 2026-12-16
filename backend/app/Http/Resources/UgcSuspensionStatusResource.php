@@ -55,12 +55,16 @@ class UgcSuspensionStatusResource extends JsonResource
             ? app(UgcDeadlineService::class)->unboxingDeadlineFor($shipment)
             : app(UgcDeadlineService::class)->avisDeadlineFor($shipment);
 
+        // Deal clos par litige : la page ne doit plus proposer de le terminer en retard.
+        $closedByDispute = $shipment->isClosedByDispute();
+
         if ($owner instanceof Booking) {
             return [
                 'owner_kind' => 'booking',
                 'owner_uuid' => $owner->uuid,
                 'product_name' => (string) $owner->nom_produit,
                 'missed_deadline_at' => $deadline?->toIso8601String(),
+                'closed_by_dispute' => $closedByDispute,
             ];
         }
 
@@ -73,6 +77,7 @@ class UgcSuspensionStatusResource extends JsonResource
             'owner_uuid' => $mission?->uuid,
             'product_name' => $mission !== null ? (string) $mission->nom_produit : '',
             'missed_deadline_at' => $deadline?->toIso8601String(),
+            'closed_by_dispute' => $closedByDispute,
         ];
     }
 }

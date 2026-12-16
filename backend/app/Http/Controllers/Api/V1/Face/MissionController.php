@@ -80,6 +80,7 @@ class MissionController extends Controller
         // Lot C8 : sa propre notation du producteur (can_rate / my_rating), contrainte au rater.
         $candidature?->loadMissing([
             'shipment.receptionPhotos',
+            'ugcDisputes',
             'deliverables',
             'paymentEntry',
             'conversation',

@@ -366,6 +366,7 @@ class ProducerDashboardTodoService
     {
         $deliverables = Deliverable::query()
             ->where('validation_status', DeliverableValidationStatus::InReview->value)
+            ->notClosedByDispute()
             ->where(function (Builder $q) use ($user, $producer): void {
                 $q->whereHasMorph('owner', [Booking::class], fn (Builder $b) => $b->where('producer_id', $user->id))
                     ->orWhereHasMorph('owner', [Candidature::class], fn (Builder $c) => $c

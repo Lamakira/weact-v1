@@ -51,6 +51,8 @@ export type StatusPillKind =
   | 'completed'
   | 'overdue'
   | 'suspended'
+  | 'closed'
+  | 'dispute'
 
 // ---------- Shipment (tunnel UGC étape 3+, story 3.2) ----------
 
@@ -148,6 +150,13 @@ export interface DeliverableResponse {
   message?: string
 }
 
+/** Validation bloquée par un litige UGC : textes écrits par l'API, affichés tels quels. */
+export interface DeliverableValidationBlock {
+  reason: string
+  title: string
+  message: string
+}
+
 /**
  * Livrable enrichi pour l'inbox de validation Producteur (5A, 4.4) — miroir de
  * DeliverableReviewResource. Porte le contexte owner + les URLs média signées
@@ -167,6 +176,10 @@ export interface DeliverableReviewItem {
   duree_seconds: number | null
   owner_type: string | null
   owner_id: string | null
+  /** Mission de la candidature (uuid) ; null pour un booking. */
+  mission_id: string | null
+  /** Pourquoi la vidéo ne peut pas être validée ; null si elle peut l'être. */
+  validation_block: DeliverableValidationBlock | null
   face_name: string | null
   product_name: string | null
   video_url: string
@@ -215,6 +228,8 @@ export interface UgcSuspensionDeal {
   owner_uuid: string | null
   product_name: string
   missed_deadline_at: string | null
+  /** Deal clos par litige : la reprise en retard n'est plus possible. */
+  closed_by_dispute: boolean
 }
 
 /** Bloc suspension active (data.suspension de GET /face/ugc/suspension). */
@@ -282,9 +297,49 @@ export function tunnelStatusToPillKind(status: string): StatusPillKind {
       return 'overdue'
     case 'suspended':
       return 'suspended'
+    case 'closed_by_dispute':
+      return 'closed'
     default:
       return 'pending'
   }
+}
+
+/**
+ * Deal clos par un administrateur à l'issue d'un litige : état final, sans étape, délai ni action.
+ * Le statut du booking ou de la candidature dit alors « annulé » : c'est cet état qui prime à l'écran.
+ */
+export function isClosedByDispute(shipment: Shipment | null | undefined): boolean {
+  return shipment?.tunnel_status === 'closed_by_dispute'
+}
+
+/** Libellé d'un deal clos par un administrateur, identique pour les deux parties et pour l'admin. */
+export const CLOSED_BY_DISPUTE_LABEL = 'Clos par litige'
+
+/**
+ * « Clos par litige », à afficher à la place du statut : celui d'une candidature close dit
+ * « Annulée », alors qu'aucune des deux parties ne l'a annulée. Null pour tout autre deal.
+ */
+export function closedByDisputeLabel(deal: { shipment?: Shipment | null }): string | null {
+  return isClosedByDispute(deal.shipment) ? CLOSED_BY_DISPUTE_LABEL : null
+}
+
+/** Vidéo que la Face doit envoyer maintenant, avec son délai (dates du serveur) ; null si rien n'est attendu. */
+export interface ActiveUpload {
+  kind: 'unboxing' | 'avis'
+  startedAt: string
+  deadlineAt: string
+}
+
+export function activeUpload(shipment: Shipment | null | undefined, deliverables: Deliverable[] = []): ActiveUpload | null {
+  if (shipment?.tunnel_status === 'received' && shipment.recu_le && shipment.unboxing_deadline_at) {
+    return { kind: 'unboxing', startedAt: shipment.recu_le, deadlineAt: shipment.unboxing_deadline_at }
+  }
+  if (shipment?.tunnel_status === 'avis_pending' && shipment.avis_deadline_at) {
+    // Le délai de l'Avis part de la validation de l'Unboxing.
+    const startedAt = deliverables.find((d) => d.kind === 'unboxing' && d.validation_status === 'validated')?.validated_at
+    if (startedAt) return { kind: 'avis', startedAt, deadlineAt: shipment.avis_deadline_at }
+  }
+  return null
 }
 
 /**
@@ -293,6 +348,8 @@ export function tunnelStatusToPillKind(status: string): StatusPillKind {
  */
 function shipmentTunnelStep(shipment: Shipment): number {
   switch (shipment.tunnel_status) {
+    case 'closed_by_dispute':
+      return 0
     case 'shipped':
       return 4
     case 'received':

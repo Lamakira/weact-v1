@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Concerns\HasRouteUuid;
+use App\Enums\CompensationType;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
@@ -118,23 +119,41 @@ class ImageContract extends Model
     }
 
     /**
+     * Prise d'effet à la réception du produit, confirmée par la Face ou enregistrée sur décision de
+     * l'admin : la contrepartie d'un deal « produit seul » est le produit. Sans effet sur un deal
+     * payant (la Face y est payée en argent : prise d'effet à la complétion ou au versement).
+     */
+    public static function markEffectiveOnReception(Booking|Candidature $deal): void
+    {
+        $compensation = $deal instanceof Booking ? $deal->type_compensation : $deal->mission?->type_compensation;
+        if ($compensation === CompensationType::Product) {
+            self::markEffective($deal instanceof Booking ? 'booking_id' : 'candidature_id', $deal->id);
+        }
+    }
+
+    /**
      * Prise d'effet du contrat d'une candidature : exige la signature de la Face, jamais sur un
      * contrat annulé. Écrite après le commit de la transaction appelante (un rollback l'annule avec le reste,
      * une erreur avalée ne laisse rien d'écrit hors transaction). Non fatale : l'événement métier est déjà acquis.
      */
     public static function markEffectiveForCandidature(int $candidatureId): void
     {
-        DB::afterCommit(function () use ($candidatureId): void {
+        self::markEffective('candidature_id', $candidatureId);
+    }
+
+    private static function markEffective(string $ownerColumn, int $ownerId): void
+    {
+        DB::afterCommit(function () use ($ownerColumn, $ownerId): void {
             try {
                 self::query()
-                    ->where('candidature_id', $candidatureId)
+                    ->where($ownerColumn, $ownerId)
                     ->whereNotNull('face_signed_at')
                     ->whereNull('effective_at')
                     ->whereNull('voided_at')
                     ->update(['effective_at' => now()]);
             } catch (\Throwable $e) {
-                Log::warning('Image contract effectiveness failed (candidature)', [
-                    'candidature_id' => $candidatureId,
+                Log::warning('Image contract effectiveness failed', [
+                    $ownerColumn => $ownerId,
                     'error' => $e->getMessage(),
                 ]);
             }
@@ -148,18 +167,29 @@ class ImageContract extends Model
      */
     public static function voidForCandidature(int $candidatureId): void
     {
+        self::voidNotEffective('candidature_id', $candidatureId);
+    }
+
+    /** Même règle que voidForCandidature, pour le contrat d'un booking. */
+    public static function voidForBooking(int $bookingId): void
+    {
+        self::voidNotEffective('booking_id', $bookingId);
+    }
+
+    private static function voidNotEffective(string $ownerColumn, int $ownerId): void
+    {
         // Les ids sont lus ICI (lecture seule) : une suppression de mission dans la même transaction met
         // candidature_id à null avant le commit, l'écriture différée cible donc les contrats par id.
         try {
             $ids = self::query()
-                ->where('candidature_id', $candidatureId)
+                ->where($ownerColumn, $ownerId)
                 ->whereNull('effective_at')
                 ->whereNull('voided_at')
                 ->pluck('id')
                 ->all();
         } catch (\Throwable $e) {
-            Log::warning('Image contract void failed (candidature)', [
-                'candidature_id' => $candidatureId,
+            Log::warning('Image contract void failed', [
+                $ownerColumn => $ownerId,
                 'error' => $e->getMessage(),
             ]);
 
@@ -170,7 +200,7 @@ class ImageContract extends Model
             return;
         }
 
-        DB::afterCommit(function () use ($ids, $candidatureId): void {
+        DB::afterCommit(function () use ($ids, $ownerColumn, $ownerId): void {
             try {
                 self::query()
                     ->whereKey($ids)
@@ -178,8 +208,8 @@ class ImageContract extends Model
                     ->whereNull('voided_at')
                     ->update(['voided_at' => now()]);
             } catch (\Throwable $e) {
-                Log::warning('Image contract void failed (candidature)', [
-                    'candidature_id' => $candidatureId,
+                Log::warning('Image contract void failed', [
+                    $ownerColumn => $ownerId,
                     'error' => $e->getMessage(),
                 ]);
             }

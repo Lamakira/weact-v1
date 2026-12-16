@@ -7,6 +7,7 @@ namespace Tests\Feature\Ugc;
 use App\Enums\CandidatureStatus;
 use App\Enums\MissionStatus;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -173,6 +174,39 @@ class UgcMissionRefundTest extends TestCase
 
         $this->artisan('ugc:expire-unaccepted-deals')->assertSuccessful();
 
+        $mission->refresh();
+        $this->assertSame(MissionStatus::Published, $mission->status);
+        $this->assertNull($mission->commission_refund_requested_at);
+        $this->assertNull($mission->commission_refunded_at);
+        $this->assertSame($before, (int) $this->producerUser->fresh()->balance);
+    }
+
+    public function test_cron_ignores_mission_whose_only_place_was_closed_by_dispute(): void
+    {
+        // Litige gagné par le Producteur : candidature annulée, mais le produit a été expédié et reçu.
+        // La commission couvre toutes les places : elle reste consommée, rien n'est rendu.
+        $mission = $this->makeExpiredPaidUgcMission();
+        $candidature = Candidature::create([
+            'face_id' => $this->face->id,
+            'mission_id' => $mission->id,
+            'status' => CandidatureStatus::Cancelled,
+        ]);
+        $candidature->shipment()->create([
+            'transporteur' => 'Gozem',
+            'numero_suivi' => 'GZ-48213',
+            'tunnel_status' => UgcTunnelStatus::ClosedByDispute,
+            'shipped_at' => now()->subDays(20),
+            'recu_le' => now()->subDays(15),
+            'destinataire_nom' => 'Aïcha Dossou',
+            'destinataire_ville' => 'Cotonou',
+            'destinataire_pays' => 'Bénin',
+        ]);
+        $before = (int) $this->producerUser->balance;
+
+        $this->artisan('ugc:expire-unaccepted-deals')->assertSuccessful();
+        $closed = app(UgcRefundService::class)->closeMissionPastDeadlineWithoutEngagement($mission);
+
+        $this->assertFalse($closed, 'La garde est aussi relue sous le verrou de la mission.');
         $mission->refresh();
         $this->assertSame(MissionStatus::Published, $mission->status);
         $this->assertNull($mission->commission_refund_requested_at);

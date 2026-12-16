@@ -228,6 +228,7 @@ async function mountPage(
           emits: ['confirm-receipt', 'upload'],
           // `new File` vit dans methods (scope JS) — indisponible dans le scope template Vue.
           methods: {
+            focus: () => {},
             emitUpload() {
               this.$emit('upload', new File(['x'], 'unboxing.mp4', { type: 'video/mp4' }))
             },
@@ -1154,7 +1155,7 @@ describe('FaceBookingDetailPage — carte de suivi Face & réception (story 3.4)
 
     expect(mockConfirmReceipt).toHaveBeenCalledWith('shipment-uuid-1', [expect.any(File)])
     expect(mockFetchBooking).toHaveBeenCalledTimes(1) // mount uniquement — pas de refetch
-    expect(mockToastSuccess).toHaveBeenCalledWith('Réception confirmée — le chrono Unboxing démarre')
+    expect(mockToastSuccess).toHaveBeenCalledWith('Réception confirmée. Vous avez 7 jours pour envoyer la vidéo Unboxing.')
     expect((mockBooking.value?.shipment as Record<string, unknown>).tunnel_status).toBe('received')
   })
 
@@ -1176,7 +1177,7 @@ describe('FaceBookingDetailPage — carte de suivi Face & réception (story 3.4)
     expect(mockFetchBooking).toHaveBeenLastCalledWith('booking-uuid-1')
   })
 
-  it('shows an error toast when receipt fails with another error', async () => {
+  it('shows the server message and refetches when the deal no longer accepts the receipt', async () => {
     mockConfirmReceipt.mockImplementation(async () => {
       mockShipmentError.value = 'La commission de ce deal est en cours de remboursement — action impossible.'
       mockShipmentErrorCode.value = 'INVALID_STATUS'
@@ -1192,7 +1193,7 @@ describe('FaceBookingDetailPage — carte de suivi Face & réception (story 3.4)
     expect(mockToastError).toHaveBeenCalledWith(
       'La commission de ce deal est en cours de remboursement — action impossible.',
     )
-    expect(mockFetchBooking).toHaveBeenCalledTimes(1) // pas de refetch hors ALREADY_RECEIVED
+    expect(mockFetchBooking).toHaveBeenCalledTimes(2) // le deal a changé entre-temps : la page se recharge
   })
 
   it('uploads the unboxing video and refetches the booking on success', async () => {

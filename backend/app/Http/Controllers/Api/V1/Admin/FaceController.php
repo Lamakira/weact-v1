@@ -11,6 +11,7 @@ use App\Http\Resources\FaceResource;
 use App\Models\Face;
 use App\Services\FaceExclusivityService;
 use App\Services\PresentationVideoService;
+use App\Services\Ugc\UgcDisputeErasure;
 use App\Services\Ugc\UgcMediaCleanupService;
 use App\Support\AccountDeletionGuard;
 use App\Support\LockedEscrowGuard;
@@ -149,8 +150,9 @@ class FaceController extends Controller
 
         // Même garde que la suppression self-service (source unique) : solde,
         // retrait en cours, séquestre/paiement en vol, commission UGC non clôturée.
+        // S'y ajoute un litige UGC ouvert, dont les preuves partiraient avec le profil.
         $user = $face->user;
-        $blockers = $user !== null ? AccountDeletionGuard::blockers($user) : [];
+        $blockers = $user !== null ? AccountDeletionGuard::adminBlockers($user) : [];
         if ($blockers !== []) {
             return response()->json([
                 'error' => [
@@ -179,7 +181,7 @@ class FaceController extends Controller
             ], 422);
         }
 
-        $videoPaths = DB::transaction(function () use ($face): array {
+        [$videoPaths, $deleteUgcFiles] = DB::transaction(function () use ($face): array {
             // Fichiers vidéo (portfolio + présentation) : noms relus sous verrou, car
             // GenerateLightVideo a pu réclamer une version légère depuis le chargement
             // du modèle (même verrou que le job). Effacés du disque après le commit.
@@ -208,9 +210,15 @@ class FaceController extends Controller
             }
 
             // Médias UGC (bookings de la Face + shipments/livrables/photos de
-            // réception des candidatures) : fichiers + rows AVANT la cascade — les
-            // tables enfants morph n'ont pas de FK (orphelinage disque + DB sinon).
-            app(UgcMediaCleanupService::class)->purgeForFaceUser($face->user);
+            // réception des candidatures) : rows AVANT la cascade — les tables enfants
+            // morph n'ont pas de FK (orphelinage disque + DB sinon). Fichiers après le commit.
+            $deleteUgcFiles = app(UgcMediaCleanupService::class)->purgeForFaceUserDeferringFiles($face->user);
+
+            // Les messages de litige de la Face partent AVANT la suppression du compte : après,
+            // opened_by_user_id est null et plus rien ne les relie à elle.
+            if ($face->user !== null) {
+                UgcDisputeErasure::messagesWrittenBy($face->user);
+            }
 
             // Delete associated user first
             $face->user?->tokens()->delete();
@@ -218,10 +226,11 @@ class FaceController extends Controller
             $face->user?->delete();
             $face->delete();
 
-            return $paths;
+            return [$paths, $deleteUgcFiles];
         });
 
         Storage::disk('public')->delete($videoPaths);
+        $deleteUgcFiles();
 
         return response()->json([
             'message' => 'Profil Face supprimé avec succès',

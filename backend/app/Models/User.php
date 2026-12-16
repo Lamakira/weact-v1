@@ -93,6 +93,12 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    /** Adresse posée par la suppression de compte (UserDataController) : plus personne ne la lit. */
+    public static function isAnonymizedEmail(string $email): bool
+    {
+        return str_ends_with($email, '@anonymized.weact.bj');
+    }
+
     /**
      * Get the owning userable model (Face or Producer).
      */

@@ -16,6 +16,8 @@ use App\Models\Candidature;
 use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\Producer;
+use App\Models\Shipment;
+use App\Models\UgcDispute;
 use App\Models\User;
 use App\Services\DateChange\DateChangeNotifier;
 use App\Services\ImageContract\ImageContractService;
@@ -267,7 +269,20 @@ class MissionService
         /** @var \Closure|null $deleteMediaFiles */
         $deleteMediaFiles = null;
 
-        DB::transaction(function () use ($mission, &$deleteMediaFiles): void {
+        // Lus hors transaction : la première requête de la transaction doit être un verrou, pour
+        // que la lecture des litiges qui suit soit fraîche.
+        $candidatureIds = $mission->candidatures()->pluck('id');
+
+        DB::transaction(function () use ($mission, $candidatureIds, &$deleteMediaFiles): void {
+            // Litige UGC : envois verrouillés avant la mission (ordre du tunnel), pour qu'aucun
+            // litige ne s'ouvre ou ne se tranche pendant la suppression.
+            Shipment::query()
+                ->where('owner_type', Candidature::class)
+                ->whereIn('owner_id', $candidatureIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id']);
+
             // Lock the mission row and re-check under lock: a concurrent complete / attendance
             // validation must never race a delete of a mission holding cash escrow.
             /** @var Mission $locked */
@@ -283,6 +298,17 @@ class MissionService
                 || $locked->payment()->whereIn('status', [MissionPaymentStatus::Pending->value, MissionPaymentStatus::Paid->value])->exists()) {
                 throw ValidationException::withMessages([
                     'mission' => ['Une mission dont le paiement a été effectué ne peut pas être supprimée.'],
+                ]);
+            }
+
+            // Supprimer rendrait le séquestre au Producteur et effacerait le deal avant la décision.
+            if (UgcDispute::query()
+                ->open()
+                ->where('owner_type', Candidature::class)
+                ->whereIn('owner_id', $candidatureIds)
+                ->exists()) {
+                throw ValidationException::withMessages([
+                    'mission' => ["Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin."],
                 ]);
             }
 

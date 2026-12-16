@@ -14,6 +14,7 @@ const EXPECTED_STYLES: Record<StatusPillKind, { color: string; background: strin
   completed: { color: '#059669', background: 'rgba(5,150,105,0.10)' },
   overdue: { color: '#DC2626', background: 'rgba(220,38,38,0.10)' },
   suspended: { color: '#DC2626', background: 'rgba(220,38,38,0.10)' },
+  closed: { color: '#4B5563', background: '#F3F4F6' },
 }
 
 describe('StatusPill', () => {
@@ -47,6 +48,17 @@ describe('StatusPill', () => {
       expect(style.replace(/,\s+/g, ',')).toContain(`background-color: ${expected.background}`)
     },
   )
+
+  it('garde le rendu et le libellé pour un état inconnu', () => {
+    const wrapper = mount(StatusPill, {
+      props: { kind: 'etat_futur' as StatusPillKind },
+      slots: { default: 'Nouvel état' },
+    })
+
+    const pill = wrapper.get('[data-testid="status-pill"]')
+    expect(pill.text()).toBe('Nouvel état')
+    expect(pill.attributes('style')).toContain('color: #0F1419')
+  })
 
   it('renders the colored dot matching the kind color', () => {
     const wrapper = mount(StatusPill, {

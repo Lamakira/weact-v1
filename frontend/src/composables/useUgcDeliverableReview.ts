@@ -10,7 +10,7 @@ interface UseUgcDeliverableReviewReturn {
   isSubmitting: Ref<boolean>
   error: Ref<string | null>
   errorCode: Ref<string | null>
-  fetchPending: () => Promise<void>
+  fetchPending: (options?: { silent?: boolean }) => Promise<void>
   validate: (id: string) => Promise<Deliverable | null>
   reject: (id: string, note: string) => Promise<Deliverable | null>
   requestRetouche: (id: string, note: string) => Promise<Deliverable | null>
@@ -35,8 +35,9 @@ export function useUgcDeliverableReview(missionId?: string): UseUgcDeliverableRe
       : null
   }
 
-  async function fetchPending(): Promise<void> {
-    isLoading.value = true
+  /** `silent` : recharge sans remplacer la liste affichée par l'état de chargement. */
+  async function fetchPending({ silent = false }: { silent?: boolean } = {}): Promise<void> {
+    isLoading.value = !silent
     error.value = null
     errorCode.value = null
     try {

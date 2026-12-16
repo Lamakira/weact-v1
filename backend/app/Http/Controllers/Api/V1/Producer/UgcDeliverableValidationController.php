@@ -52,6 +52,7 @@ class UgcDeliverableValidationController extends Controller
 
         $deliverables = Deliverable::query()
             ->where('validation_status', DeliverableValidationStatus::InReview)
+            ->notClosedByDispute()
             ->where(function ($q) use ($user, $producer, $missionUuid): void {
                 // Filtre `mission` (page détail mission) : seuls les livrables de
                 // candidatures de CETTE mission ; la propriété reste vérifiée.
@@ -76,8 +77,8 @@ class UgcDeliverableValidationController extends Controller
             })
             ->with(['owner' => function ($morphTo): void {
                 $morphTo->morphWith([
-                    Booking::class => ['face.userable'],
-                    Candidature::class => ['face', 'mission'],
+                    Booking::class => ['face.userable', 'ugcDisputes', 'escrowTransaction'],
+                    Candidature::class => ['face', 'mission', 'ugcDisputes', 'paymentEntry'],
                 ]);
             }])
             ->orderBy('submitted_at')
@@ -120,7 +121,7 @@ class UgcDeliverableValidationController extends Controller
     }
 
     /**
-     * @param  array{outcome: string, deliverable?: Deliverable}  $result
+     * @param  array{outcome: string, deliverable?: Deliverable, block?: array{reason: string, title: string, message: string}}  $result
      */
     private function respond(array $result, string $okMessage): JsonResponse
     {
@@ -129,6 +130,13 @@ class UgcDeliverableValidationController extends Controller
                 'data' => new DeliverableResource($result['deliverable']),
                 'message' => $okMessage,
             ], 200),
+            'blocked_by_dispute' => response()->json(
+                ErrorCodes::InvalidStatus->envelope(
+                    $result['block']['title'].'. '.$result['block']['message'],
+                    ['blocked_reason' => $result['block']['reason']],
+                ),
+                422
+            ),
             'refund_in_progress' => response()->json(
                 ErrorCodes::InvalidStatus->envelope('La commission de ce deal est en cours de remboursement — action impossible.'),
                 422
