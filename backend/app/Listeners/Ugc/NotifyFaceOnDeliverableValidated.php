@@ -6,17 +6,18 @@ namespace App\Listeners\Ugc;
 
 use App\Enums\DeliverableKind;
 use App\Events\DeliverableValidated;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
-use App\Models\Face;
 use App\Models\Notification;
-use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 #[AsEventListener(event: DeliverableValidated::class)]
 class NotifyFaceOnDeliverableValidated
 {
+    use ResolvesUgcOwnerRecipients;
+
     /**
      * Notifie la Face que son livrable est validé. Message kind-aware : Unboxing
      * validé → « déposez votre Avis (14 j) » ; Avis validé → « deal terminé ».
@@ -29,7 +30,6 @@ class NotifyFaceOnDeliverableValidated
             $owner = $deliverable->owner;
 
             if ($owner instanceof Booking) {
-                $faceUserId = $owner->face_id; // users.id (piège FK 2.4)
                 $productName = (string) $owner->nom_produit;
                 $url = "/face/bookings/{$owner->uuid}";
             } elseif ($owner instanceof Candidature) {
@@ -40,16 +40,14 @@ class NotifyFaceOnDeliverableValidated
                     return;
                 }
 
-                $faceUserId = User::where('userable_type', Face::class)
-                    ->where('userable_id', $owner->face_id) // faces.id (piège FK 2.4)
-                    ->value('id');
                 $productName = (string) $mission->nom_produit;
                 $url = "/face/missions/{$mission->uuid}";
             } else {
                 return;
             }
 
-            if (! $faceUserId) {
+            $faceUser = $this->faceUserFor($owner);
+            if ($faceUser === null) {
                 return;
             }
 
@@ -58,7 +56,7 @@ class NotifyFaceOnDeliverableValidated
                 : "Votre deal UGC « {$productName} » est terminé — bravo, votre Avis est validé !";
 
             Notification::create([
-                'user_id' => $faceUserId,
+                'user_id' => $faceUser->id,
                 'type' => 'ugc_deliverable_validated',
                 'data' => [
                     'message' => $message,

@@ -14,7 +14,6 @@ use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\UgcDispute;
-use App\Models\User;
 use App\Support\Money;
 use App\ValueObjects\UgcDisputeNotice;
 use Carbon\CarbonInterface;
@@ -70,8 +69,8 @@ class UgcDisputeNotices
         }
 
         $toFace = $recipient === self::FACE;
-        $email = $toFace ? $this->faceEmailFor($deal) : $this->producerEmailFor($deal);
-        if (User::isAnonymizedEmail($email)) {
+        $user = $toFace ? $this->faceUserFor($deal) : $this->producerUserFor($deal);
+        if ($user === null) {
             return null;
         }
 
@@ -88,8 +87,8 @@ class UgcDisputeNotices
         };
 
         return new UgcDisputeNotice(
-            userId: $toFace ? $this->faceUserIdFor($deal) : $this->producerUserIdFor($deal),
-            email: $email,
+            userId: $user->id,
+            email: trim((string) $user->email),
             recipientName: $toFace ? $this->faceNameFor($deal) : $this->producerNameFor($deal),
             subject: $subject,
             text: $text,

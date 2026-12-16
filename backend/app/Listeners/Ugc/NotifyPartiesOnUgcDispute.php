@@ -39,7 +39,7 @@ final class NotifyPartiesOnUgcDispute
     private function notify(UgcDisputeOpened|UgcDisputeWithdrawn|UgcDisputeResolved $event, string $recipient): void
     {
         $notice = $this->notices->for($event, $recipient);
-        if ($notice === null || $notice->userId === null) {
+        if ($notice === null) {
             return;
         }
 

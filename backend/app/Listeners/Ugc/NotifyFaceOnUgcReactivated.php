@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Listeners\Ugc;
 
 use App\Events\FaceUgcReactivated;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Face;
 use App\Models\Notification;
-use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
@@ -19,19 +19,18 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 #[AsEventListener(event: FaceUgcReactivated::class)]
 class NotifyFaceOnUgcReactivated
 {
+    use ResolvesUgcOwnerRecipients;
+
     public function handle(FaceUgcReactivated $event): void
     {
         try {
-            $faceUserId = User::where('userable_type', Face::class)
-                ->where('userable_id', $event->suspension->face_id) // faces.id
-                ->value('id');
-
-            if (! $faceUserId) {
+            $faceUser = $this->userOfProfile(Face::class, $event->suspension->face_id);
+            if ($faceUser === null) {
                 return;
             }
 
             Notification::create([
-                'user_id' => $faceUserId,
+                'user_id' => $faceUser->id,
                 'type' => 'ugc_account_reactivated',
                 'data' => [
                     'message' => 'Votre compte UGC est réactivé — vous pouvez de nouveau accéder aux opportunités UGC.',
