@@ -9,6 +9,7 @@ use App\Enums\DeliverableValidationStatus;
 use App\Enums\MissionStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
+use App\Events\BookingCommissionPaid;
 use App\Events\DeliverableRejected;
 use App\Events\DeliverableRetoucheRequested;
 use App\Events\DeliverableUploaded;
@@ -16,6 +17,7 @@ use App\Events\DeliverableValidated;
 use App\Events\FaceUgcReactivated;
 use App\Events\ProductReceived;
 use App\Events\ShipmentConfirmed;
+use App\Events\UgcMissionDealAccepted;
 use App\Mail\UgcDeadlineApproachingMail;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -23,6 +25,7 @@ use App\Models\Deliverable;
 use App\Models\Notification;
 use App\Models\UgcSuspension;
 use App\Models\User;
+use App\Services\MissionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -78,6 +81,7 @@ class UgcDeletedAccountMessagesTest extends TestCase
 
         $this->assertNothingSentTo($this->faceUser);
         Mail::assertNothingOutgoing();
+        $this->assertNoFailureWasSwallowed();
     }
 
     #[DataProvider('productOnlyDeals')]
@@ -135,7 +139,7 @@ class UgcDeletedAccountMessagesTest extends TestCase
      */
     public static function otherMessagesToTheFace(): array
     {
-        $cases = [];
+        $cases = ['booking, BookingCommissionPaid' => ['product_booking', BookingCommissionPaid::class]];
         foreach (self::productOnlyDeals() as $name => [$form]) {
             foreach ([ShipmentConfirmed::class, ProductReceived::class, DeliverableValidated::class, DeliverableRejected::class, DeliverableRetoucheRequested::class, FaceUgcReactivated::class] as $event) {
                 $cases["{$name}, ".class_basename($event)] = [$form, $event];
@@ -173,17 +177,30 @@ class UgcDeletedAccountMessagesTest extends TestCase
         $this->assertNoFailureWasSwallowed();
     }
 
+    public function test_a_deleted_producer_is_not_told_that_the_mission_is_finished(): void
+    {
+        $mission = $this->makeReceivedDeal('product_mission')->mission;
+        $mission->update(['status' => MissionStatus::Closed]);
+        $this->deleteAccountOf($this->producerUser);
+
+        app(MissionService::class)->notifyProducerOnCompletion($mission);
+
+        $this->assertNothingSentTo($this->producerUser);
+        $this->assertNoFailureWasSwallowed();
+    }
+
     /**
      * @return array<string, array{0: string}>
      */
     public static function messagesToTheProducer(): array
     {
-        return ['réception' => [ProductReceived::class], 'vidéo envoyée' => [DeliverableUploaded::class]];
+        return ['réception' => [ProductReceived::class], 'vidéo envoyée' => [DeliverableUploaded::class], 'deal accepté' => [UgcMissionDealAccepted::class]];
     }
 
     private function tunnelEvent(string $event, Booking|Candidature $deal): object
     {
         return match ($event) {
+            BookingCommissionPaid::class, UgcMissionDealAccepted::class => new $event($deal),
             ShipmentConfirmed::class, ProductReceived::class => new $event($deal->shipment()->first()),
             FaceUgcReactivated::class => new $event(UgcSuspension::create([
                 'face_id' => $this->face->id,

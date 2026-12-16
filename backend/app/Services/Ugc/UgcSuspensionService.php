@@ -174,7 +174,7 @@ class UgcSuspensionService
     {
         $owner = $shipment->owner;
 
-        // 1. Résoudre faces.id selon l'owner (piège 2.4, calque NotifyFaceOnDeadlineApproaching).
+        // 1. Résoudre faces.id selon l'owner (piège 2.4).
         if ($owner instanceof Booking) {
             $faceId = (int) User::whereKey($owner->face_id)
                 ->where('userable_type', Face::class)
