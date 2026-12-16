@@ -18,6 +18,9 @@ import {
   XCircle,
   Star,
   Package,
+  PackageCheck,
+  Images,
+  Play,
   Gift,
   CalendarDays,
   UploadCloud,
@@ -43,9 +46,8 @@ import {
   BookingStatus,
   CHAT_VIEW_STATUSES,
   UGC_CHAT_VIEW_STATUSES,
-  CANCELLABLE_BY_FACE_STATUSES,
-  CANCELLABLE_BY_PRODUCER_STATUSES,
   getCancellationReasonLabel,
+  isCancellableBy,
   type Booking,
   type BookingCancellationPayload,
   type BookingStatusType,
@@ -103,6 +105,7 @@ import {
   otherKnownName,
   isBookingClosed,
   formatShortDate,
+  type AnnouncedAction,
   type BookingRole,
 } from '@/features/booking/utils/bookingPresentation'
 import { CONTACT_DETAILS_MESSAGE, containsContactDetails } from '@/lib/contactDetails'
@@ -285,7 +288,7 @@ const showAddressHint = computed(
 
 // Lot C6 : la page parle au rôle de celui qui regarde (titre, pastille, « Et ensuite ? », étapes).
 const role = computed<BookingRole>(() => (isFace.value ? 'face' : 'producer'))
-const view = computed(() => (booking.value ? buildBookingView(booking.value, role.value) : null))
+const view = computed(() => (booking.value ? buildBookingView(booking.value, role.value, nowTimestamp.value) : null))
 // Libellés du bloc d'argent (cash) : « À payer » / « Vous recevrez » seulement tant que l'argent est à venir.
 const amountLabels = computed(() =>
   booking.value
@@ -349,18 +352,15 @@ const formattedFaceCancelDeadline = computed(() =>
 // La Face voit le délai (avant) ou l'explication (après) tant que le statut reste annulable.
 const showFaceCancelInfo = computed(
   () => !!booking.value && isFace.value && faceCancelDeadline.value !== null
-    && CANCELLABLE_BY_FACE_STATUSES.includes(booking.value.status),
+    && isCancellableBy('face', booking.value),
 )
 
-const canCancelBooking = computed(() => {
-  if (!booking.value) return false
-
-  if (isFace.value) {
-    return CANCELLABLE_BY_FACE_STATUSES.includes(booking.value.status) && isFaceCancelWindowOpen.value
-  }
-
-  return CANCELLABLE_BY_PRODUCER_STATUSES.includes(booking.value.status)
-})
+const canCancelBooking = computed(
+  () =>
+    !!booking.value
+    && isCancellableBy(role.value, booking.value)
+    && (!isFace.value || isFaceCancelWindowOpen.value),
+)
 
 // Pas d'heure de tournage : les règles « jour J » se calculent en jours UTC (fuseau de l'application).
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -590,6 +590,22 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
   return null
 })
 
+/**
+ * Barre du téléphone : quand son titre annonce une action qui a déjà son bouton plus bas dans la
+ * page, elle y mène. Le bouton du haut (ordinateur) reste l'action principale, pour ne pas la doubler.
+ */
+const ANNOUNCED_ACTIONS: Record<AnnouncedAction, BookingPrimaryActionModel> = {
+  receipt: { key: 'receipt', label: 'Produit reçu', icon: PackageCheck },
+  upload: { key: 'upload', label: 'Choisir une vidéo', icon: UploadCloud },
+  review: { key: 'review', label: 'Voir la vidéo', icon: Play, to: { name: 'producer-ugc-validation' } },
+  photos: { key: 'photos', label: 'Voir les photos', icon: Images },
+}
+const barAction = computed<BookingPrimaryActionModel | null>(() => {
+  const announced = view.value?.next.announces
+  if (!announced) return primaryAction.value
+  return { ...ANNOUNCED_ACTIONS[announced], loading: isSubmittingShipment.value || isUploadingDeliverable.value }
+})
+
 // Messagerie fermée avant paiement (UGC : avant l'acceptation) — voulu, anti-contournement.
 const messagingLockedText = computed<string | null>(() => {
   const status = booking.value?.status
@@ -611,6 +627,7 @@ const shipmentPanel = ref<HTMLElement | null>(null)
 const disputeCard = ref<InstanceType<typeof UgcDisputeCard> | null>(null)
 const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
 const trackingCard = ref<InstanceType<typeof UgcFaceTrackingCard> | null>(null)
+const contestCard = ref<InstanceType<typeof UgcReceptionContestCard> | null>(null)
 
 /** Le choix du fichier vit dans la carte du litige pendant une contestation, sinon dans le suivi du colis. */
 function openUploadPicker(): void {
@@ -623,8 +640,8 @@ function scrollToSection(target: HTMLElement | null): void {
   target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
 }
 
-function handlePrimaryAction(): void {
-  switch (primaryAction.value?.key) {
+function runAction(action: BookingPrimaryActionModel | null): void {
+  switch (action?.key) {
     case 'pay':
       showPaymentOverlay.value = true
       break
@@ -643,8 +660,14 @@ function handlePrimaryAction(): void {
     case 'rate':
       scrollToSection(ratingSection.value)
       break
+    case 'receipt':
+      openReceiptModal()
+      break
     case 'upload':
       openUploadPicker()
+      break
+    case 'photos':
+      scrollToSection(contestCard.value?.$el ?? null)
       break
     case 'chat':
       // Sur grand écran le chat est déjà visible à droite : on place le curseur dans la saisie.
@@ -1238,7 +1261,7 @@ onUnmounted(() => {
 <template>
   <!-- Avec le chat, la page s'élargit : infos à gauche, conversation à droite (sans défiler). -->
   <div
-    class="@container/page mx-auto px-4 py-6 max-sm:pb-28"
+    class="@container/page mx-auto px-4 py-6 max-sm:pb-32"
     :class="canShowChat ? 'max-w-7xl' : 'max-w-5xl'"
   >
     <!-- Back button -->
@@ -1354,7 +1377,7 @@ onUnmounted(() => {
               :class="{ 'booking-primary-action--chat': primaryAction.key === 'chat', 'booking-primary-action--in-card': isRecordedUploadDue }"
               data-testid="booking-primary-action"
             >
-              <BookingPrimaryAction :action="primaryAction" @click="handlePrimaryAction" />
+              <BookingPrimaryAction :action="primaryAction" @click="runAction(primaryAction)" />
             </div>
           </div>
         </header>
@@ -1432,6 +1455,8 @@ onUnmounted(() => {
           <template v-else-if="receptionContest">
             <BookingNextBlock :next="view.next" :now="nowTimestamp" />
             <UgcReceptionContestCard
+              ref="contestCard"
+              class="scroll-mt-4"
               :contest="receptionContest"
               :photos="booking.shipment?.reception_photos ?? []"
               :received-at="booking.shipment?.recu_le ?? null"
@@ -1886,11 +1911,11 @@ onUnmounted(() => {
 
       <!-- Barre d'action collée en bas (téléphone) -->
       <BookingActionBar
-        v-if="primaryAction"
+        v-if="barAction"
         :headline="view.next.shortHeadline ?? view.next.headline"
         :sub="actionBarSub"
-        :action="primaryAction"
-        @action="handlePrimaryAction"
+        :action="barAction"
+        @action="runAction(barAction)"
       />
     </div>
 

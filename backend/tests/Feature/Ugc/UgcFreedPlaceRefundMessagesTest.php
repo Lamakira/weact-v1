@@ -122,11 +122,11 @@ class UgcFreedPlaceRefundMessagesTest extends TestCase
         );
     }
 
-    public function test_the_other_refunds_of_a_place_keep_their_label_and_audit(): void
+    public function test_the_other_refunds_of_a_place_have_their_label_and_audit(): void
     {
         $suspended = $this->makeReceivedDeal('paid_mission', ['recu_le' => now()->subDays(30)]);
         $this->artisan('ugc:process-deadlines')->assertSuccessful();
-        $this->assertRefunded($suspended, 'ugc_suspension');
+        $this->assertRefunded($suspended, 'ugc_suspension', label: 'Remboursement : vidéo UGC non livrée dans les délais');
 
         WalletTransaction::query()->delete();
         FinancialEvent::query()->delete();
@@ -156,11 +156,15 @@ class UgcFreedPlaceRefundMessagesTest extends TestCase
         };
     }
 
-    private function assertRefunded(Candidature $candidature, string $reason, ?int $entryId = null): void
-    {
+    private function assertRefunded(
+        Candidature $candidature,
+        string $reason,
+        ?int $entryId = null,
+        string $label = 'Mission : remboursement absence Face — Appel UGC : coffret karité',
+    ): void {
         $credit = WalletTransaction::query()->sole();
         $this->assertSame(
-            [$this->producerUser->id, null, 'credit', 36000, 'Mission : remboursement absence Face — Appel UGC : coffret karité'],
+            [$this->producerUser->id, null, 'credit', 36000, $label],
             [$credit->user_id, $credit->booking_id, $credit->type, $credit->amount, $credit->description],
         );
 

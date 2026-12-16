@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Listeners\Ugc;
 
+use App\Enums\EscrowStatus;
 use App\Events\FaceUgcSuspended;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -19,8 +20,8 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
  * process. Calque NotifyPartiesOnBookingCompleted : chaque notif est enrobée
  * indépendamment (un échec n'empêche pas l'autre), Log::warning sur échec.
  *
- * - Producteur : TOUJOURS notifié (deal non livré + proposez un remplacement),
- *   pour les deux types d'owner (booking → producer users.id ; candidature →
+ * - Producteur : TOUJOURS notifié (vidéo non livrée, argent rendu s'il y en avait, remplacement).
+ *   Il n'apprend jamais que la Face est suspendue (décision PO 2026-11-12). Deux types d'owner (booking → producer users.id ; candidature →
  *   mission.producer.user.id).
  * - Face : seulement à la PREMIÈRE suspension ($event->faceNewlySuspended) — un
  *   2ᵉ deal mort d'une Face déjà suspendue ne la re-notifie pas.
@@ -62,7 +63,9 @@ class NotifyPartiesOnFaceUgcSuspended
                     'user_id' => $producerUserId,
                     'type' => 'ugc_face_suspended',
                     'data' => [
-                        'message' => "La Face n'a pas livré « {$productName} » dans les délais : son compte est suspendu. Vous avez été remboursé(e) le cas échéant ; vous pouvez proposer un remplacement.",
+                        'message' => "La vidéo pour « {$productName} » n'a pas été livrée dans les délais."
+                            .($this->moneyWasReturned($owner) ? " L'argent dû a été rendu sur votre portefeuille." : '')
+                            .' Vous pouvez proposer un remplacement.',
                         'shipment_id' => $shipment->uuid,
                         'url' => $producerUrl,
                     ],
@@ -94,5 +97,13 @@ class NotifyPartiesOnFaceUgcSuspended
                 ]);
             }
         }
+    }
+
+    /** Séquestre rendu par la suspension ; rien en produit seul. */
+    private function moneyWasReturned(Booking|Candidature $owner): bool
+    {
+        return $owner instanceof Booking
+            ? $owner->escrowTransaction()->where('status', EscrowStatus::Refunded->value)->exists()
+            : $owner->paymentEntry()->where('escrow_status', EscrowStatus::Refunded->value)->exists();
     }
 }

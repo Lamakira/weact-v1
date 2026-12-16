@@ -577,6 +577,20 @@ describe('Face', () => {
   })
 })
 
+describe('Producteur : barre du téléphone', () => {
+  it('photos à vérifier : le bouton mène aux photos', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    await mountPage(booking(context([], allowed)))
+    await wrapper.get('[data-testid="booking-action-bar"] button').trigger('click')
+    delete (Element.prototype as Partial<Element>).scrollIntoView
+
+    expect(scrolled.map((element) => element.getAttribute('data-testid'))).toEqual(['ugc-contest-card'])
+  })
+})
+
 describe('Arrivée par le lien #litige-ugc', () => {
   const scrolled: Element[] = []
 

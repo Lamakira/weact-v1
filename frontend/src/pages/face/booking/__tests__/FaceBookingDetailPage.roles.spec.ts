@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import FaceBookingDetailPage from '../FaceBookingDetailPage.vue'
+import { BookingStatus } from '@/features/booking/types'
 
 /**
  * Lot C6 — page booking adaptée au rôle : titre, carte de l'autre partie, « Et ensuite ? »,
@@ -157,6 +158,24 @@ function makeBooking(overrides: Record<string, unknown> = {}): Record<string, un
   }
 }
 
+function shipment(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'envoi-1',
+    transporteur: 'Gozem',
+    numero_suivi: 'GZ-47702',
+    note_envoi: null,
+    tunnel_status: 'shipped',
+    tunnel_status_label: 'Produit expédié',
+    shipped_at: '2026-12-04T14:10:00+00:00',
+    recu_le: null,
+    unboxing_deadline_at: null,
+    avis_deadline_at: null,
+    destinataire: { nom: 'Adjoua Kouassi', ville: 'Cotonou', pays: 'Bénin' },
+    reception_photos: [],
+    ...overrides,
+  }
+}
+
 async function mountAs(role: 'producer' | 'face', booking: Record<string, unknown>) {
   mockUserableType.value = role === 'face' ? 'Face' : 'Producer'
   mockUserId.value = role === 'face' ? 1 : 2
@@ -169,6 +188,7 @@ async function mountAs(role: 'producer' | 'face', booking: Record<string, unknow
       { path: '/producer/bookings', name: 'producer-bookings', component: { template: '<div/>' } },
       { path: '/face/bookings/:id', name: 'face-booking-detail', component: FaceBookingDetailPage },
       { path: '/pricing', name: 'pricing', component: { template: '<div/>' } },
+      { path: '/producer/ugc/validation', name: 'producer-ugc-validation', component: { template: '<div/>' } },
     ],
   })
   await router.push('/face/bookings/booking-uuid-1')
@@ -235,7 +255,7 @@ describe('page booking — titre et pastille selon le rôle', () => {
         status: 'accepted',
         can_pay: true,
         accepted_at: new Date().toISOString(),
-        payment_deadline: '2026-10-20T14:00:00+01:00',
+        payment_deadline: '2099-10-20T14:00:00+01:00',
       }),
     )
 
@@ -513,5 +533,207 @@ describe('page booking — temps réel', () => {
     expect(text(wrapper, 'booking-title')).toContain('Adjoua a accepté')
     expect(text(wrapper, 'booking-pill')).toBe('À payer')
     wrapper.unmount()
+  })
+})
+
+describe('Annulation : proposée seulement quand le serveur l’accepte', () => {
+  const cancelButtons = (wrapper: Awaited<ReturnType<typeof mountAs>>) =>
+    wrapper.findAll('button').filter((button) => /^annuler/i.test(button.text().trim()))
+
+  it.each([
+    ['face', 'produit à expédier', null],
+    ['face', 'colis en route', shipment()],
+    ['producer', 'produit à expédier', null],
+    ['producer', 'colis en route', shipment()],
+  ] as const)('%s, booking UGC accepté, %s : ni bouton ni délai d’annulation', async (role, _, parcel) => {
+    const deadline = new Date(Date.now() + 4 * 24 * HOUR).toISOString()
+    const wrapper = await mountAs(
+      role,
+      makeBooking({ type_contenu: 'UGC', status: 'accepted', shipment: parcel, face_cancellation_deadline: deadline }),
+    )
+
+    expect(wrapper.find('[data-testid="booking-action-bar"]').exists()).toBe(true)
+    expect(cancelButtons(wrapper)).toHaveLength(0)
+    expect(wrapper.find('[data-testid="face-cancel-deadline"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="face-cancel-closed"]').exists()).toBe(false)
+  })
+
+  it('Producteur, booking UGC dont la commission est à régler : il peut encore annuler', async () => {
+    const wrapper = await mountAs('producer', makeBooking({ type_contenu: 'UGC', status: 'pending', commission_ugc: 2500 }))
+
+    expect(cancelButtons(wrapper)).toHaveLength(1)
+  })
+
+  it.each([
+    ['face', 'accepted'],
+    ['face', 'paid'],
+    ['producer', 'accepted'],
+    ['producer', 'paid'],
+  ] as const)('%s, booking classique %s : le bouton reste', async (role, status) => {
+    const wrapper = await mountAs(role, makeBooking({ status }))
+
+    expect(cancelButtons(wrapper).length).toBeGreaterThan(0)
+  })
+})
+
+describe('Barre du téléphone : le titre et le bouton parlent de la même action', () => {
+  type Role = 'face' | 'producer'
+  type State = Record<string, unknown>
+  type Bar = [title: string, button: string] | null
+
+  const inDays = (days: number) => new Date(Date.now() + days * 24 * HOUR).toISOString()
+  const received = (tunnel_status: string, overrides: State = {}) =>
+    shipment({ tunnel_status, recu_le: inDays(-1), unboxing_deadline_at: inDays(6), ...overrides })
+  const ugc = (status: string, overrides: State = {}) => makeBooking({ type_contenu: 'UGC', date_debut: null, status, ...overrides })
+  const dispute = (type: string, role: Role): State => ({
+    id: 'litige-1',
+    type,
+    type_label: 'Litige',
+    status: 'open',
+    status_label: 'Litige ouvert',
+    opened_by: type === 'product_not_received' ? 'face' : 'producer',
+    is_author: (type === 'product_not_received') === (role === 'face'),
+    reason: null,
+    reason_label: 'Motif',
+    opened_at: inDays(-1),
+    withdrawn_at: null,
+    resolved_at: null,
+    outcome: null,
+    admin_note: null,
+    amounts: null,
+    place: null,
+  })
+  const disputed = (type: string, role: Role): State => ({ contest: null, disputes: [dispute(type, role)] })
+  const contestable: State = { contest: { allowed: true, deadline_at: inDays(1), blocked_reason: null }, disputes: [] }
+  const validated = [{ id: 'video-1', kind: 'unboxing', validation_status: 'validated', validated_at: inDays(-1) }]
+
+  /** État, ce que la Face lit dans la barre, ce que le Producteur y lit ; null : pas de barre. */
+  const STATES: Array<[state: string, booking: (role: Role) => State, face: Bar, producer: Bar]> = [
+    ['classique, demande envoyée', (role) => makeBooking({ status: 'pending', can_accept: role === 'face' }),
+      ['Répondez à cette demande', 'Accepter'],
+      ['En attente de la réponse de Adjoua', 'Annuler la demande']],
+    ['classique, à payer', (role) => makeBooking({ status: 'accepted', accepted_at: inDays(0), can_pay: role === 'producer' }),
+      ['Le Producteur doit payer', 'Annuler le booking'],
+      ['Payez pour confirmer', 'Payer 110 000 F CFA']],
+    ['classique, délai de paiement passé', () => makeBooking({ status: 'accepted', accepted_at: inDays(-2), payment_deadline: inDays(-1) }),
+      ['Délai de paiement dépassé', 'Annuler le booking'],
+      ['Délai de paiement dépassé', 'Annuler le booking']],
+    ['classique, payé, avant le tournage', () => makeBooking({ status: 'paid', date_debut: '2099-01-15T12:00:00Z' }),
+      ['Rendez-vous jeu. 15 janv.', 'Ouvrir le chat'],
+      ['Rendez-vous jeu. 15 janv.', 'Ouvrir le chat']],
+    ['classique, payé, tournage passé', () => makeBooking({ status: 'paid', date_debut: '2026-01-15T12:00:00Z' }),
+      ['Confirmez le tournage', 'Confirmer la réalisation'],
+      ['Confirmez le tournage', 'Confirmer la réalisation']],
+    ['classique, en cours', () => makeBooking({ status: 'in_progress', date_debut: '2026-01-15T12:00:00Z' }),
+      ['Tournage du jeu. 15 janv.', 'Ouvrir le chat'],
+      ['Tournage du jeu. 15 janv.', 'Ouvrir le chat']],
+    ['classique, confirmé par la Face', () => makeBooking({ status: 'confirmed_by_face', date_debut: inDays(-3) }),
+      ['Vous avez confirmé le tournage', 'Ouvrir le chat'],
+      ['La Face a confirmé le tournage', 'Confirmer aussi']],
+    ['classique, confirmé par le Producteur', () => makeBooking({ status: 'confirmed_by_producer', date_debut: inDays(-3) }),
+      ['Le Producteur a confirmé le tournage', 'Confirmer aussi'],
+      ['Vous avez confirmé le tournage', 'Ouvrir le chat']],
+    ['classique, terminé, à noter', () => makeBooking({ status: 'completed', can_rate: true }),
+      ['85 000 F CFA versés sur votre portefeuille', 'Noter Tropical Bénin'],
+      ["Merci, c'est terminé", 'Noter Adjoua Kouassi']],
+    ['refusé', () => makeBooking({ status: 'refused' }), null, null],
+    ['expiré', () => makeBooking({ status: 'expired' }), null, null],
+    ['annulé par le Producteur', () => makeBooking({ status: 'cancelled_by_producer' }), null, null],
+    ['annulé par la Face', () => makeBooking({ status: 'cancelled_by_face' }), null, null],
+    ['absence signalée', () => makeBooking({ status: 'no_show' }), null, null],
+    ['UGC, commission à régler', () => ugc('pending', { commission_ugc: 2500 }),
+      null,
+      ['Réglez la commission', 'Payer la commission · 2 500 F CFA']],
+    ['UGC, commission réglée', (role) => ugc('commission_paid', { can_accept: role === 'face' }),
+      ['Répondez à cette demande', 'Accepter'],
+      null],
+    ['UGC, produit à expédier', () => ugc('accepted'),
+      ["Le Producteur prépare l'envoi", 'Ouvrir le chat'],
+      ['Expédiez le produit', "Confirmer l'expédition"]],
+    ['UGC, colis en route', () => ugc('accepted', { shipment: shipment() }),
+      ['Confirmez la réception', 'Produit reçu'],
+      ['Le colis est en route vers Adjoua', 'Ouvrir le chat']],
+    ['UGC, produit non reçu signalé', (role) => ugc('accepted', { shipment: shipment(), ugc_dispute: disputed('product_not_received', role) }),
+      ['Décision en attente', 'Ouvrir le chat'],
+      ['Décision en attente', 'Ouvrir le chat']],
+    ['UGC, réception à vérifier', (role) => ugc('accepted', { shipment: received('received'), ugc_dispute: role === 'producer' ? contestable : null }),
+      ['Envoyez votre vidéo Unboxing', 'Choisir une vidéo'],
+      ['Vérifiez les photos', 'Voir les photos']],
+    ['UGC, réception contestée', (role) => ugc('accepted', { shipment: received('received'), ugc_dispute: disputed('reception_contested', role) }),
+      ['Envoyez votre vidéo', 'Choisir une vidéo'],
+      ['Décision en attente', 'Ouvrir le chat']],
+    ['UGC, Unboxing attendu', () => ugc('accepted', { shipment: received('received') }),
+      ['Envoyez votre vidéo Unboxing', 'Choisir une vidéo'],
+      ['Adjoua prépare sa vidéo Unboxing', 'Ouvrir le chat']],
+    ['UGC, Unboxing à valider', () => ugc('accepted', { shipment: received('unboxing_in_review') }),
+      ['Le Producteur regarde votre vidéo Unboxing', 'Ouvrir le chat'],
+      ['Validez la vidéo Unboxing', 'Voir la vidéo']],
+    ['UGC, Avis attendu', () => ugc('accepted', { shipment: received('avis_pending', { avis_deadline_at: inDays(3) }), deliverables: validated }),
+      ['Envoyez votre vidéo Avis', 'Choisir une vidéo'],
+      ['Adjoua prépare sa vidéo Avis', 'Ouvrir le chat']],
+    ['UGC, Avis à valider', () => ugc('accepted', { shipment: received('avis_in_review') }),
+      ['Le Producteur regarde votre vidéo Avis', 'Ouvrir le chat'],
+      ['Validez la vidéo Avis', 'Voir la vidéo']],
+    ['UGC, deal suspendu', () => ugc('accepted', { shipment: received('suspended') }),
+      ['Deal suspendu', 'Ouvrir le chat'],
+      ['Deal suspendu', 'Ouvrir le chat']],
+    ['UGC, terminé, à noter', () => ugc('completed', { shipment: received('completed'), can_rate: true }),
+      ['Deal terminé', 'Noter Tropical Bénin'],
+      ['Deal terminé', 'Noter Adjoua Kouassi']],
+    ['UGC, clos par litige', () => ugc('cancelled_by_producer', { shipment: shipment({ tunnel_status: 'closed_by_dispute' }) }), null, null],
+  ]
+
+  const read = (value: string) => value.replace(/\s+/g, ' ').trim()
+  const ROWS = STATES.flatMap(([state, build, face, producer]) => [
+    { role: 'face' as Role, state, build, expected: face },
+    { role: 'producer' as Role, state, build, expected: producer },
+  ])
+  /** « Confirmez… », « À vous d'agir » : le lecteur a quelque chose à faire. */
+  const announcesAction = (words: string) => /(?<!\p{L})(?!rendez-vous|avez)\p{L}+ez(?!\p{L})|à vous d/iu.test(words)
+
+  it.each(ROWS)('$role, $state', async ({ role, build, expected }) => {
+    const wrapper = await mountAs(role, build(role))
+    const bar = wrapper.find('[data-testid="booking-action-bar"]')
+
+    if (!expected) {
+      expect(bar.exists()).toBe(false)
+      return
+    }
+    const title = read(bar.get('b').text())
+    const button = read(bar.get('button, a').text())
+    expect([title, button]).toEqual(expected)
+    if (/chat|^annuler/i.test(button)) expect(announcesAction(read(bar.text()).replace(button, ''))).toBe(false)
+  })
+
+  it('couvre tous les statuts du booking et toutes les étapes de la livraison', () => {
+    const states = STATES.map(([, build]) => build('face'))
+    expect(new Set(states.map((state) => state.status))).toEqual(new Set(Object.values(BookingStatus)))
+    expect(new Set(states.flatMap((state) => (state.shipment as State | undefined)?.tunnel_status ?? []))).toEqual(
+      new Set([
+        'shipped', 'received', 'unboxing_in_review', 'avis_pending', 'avis_in_review',
+        'completed', 'suspended', 'closed_by_dispute',
+      ]),
+    )
+  })
+
+  it.each([
+    ['face', 'colis en route', { shipment: shipment() }],
+    ['producer', 'vidéo à valider', { shipment: received('unboxing_in_review') }],
+    ['producer', 'photos à vérifier', { shipment: received('received'), ugc_dispute: contestable }],
+  ] as const)('ordinateur, %s, %s : le bouton du haut reste le chat, l’action a déjà son bouton', async (role, _, overrides) => {
+    const wrapper = await mountAs(role, ugc('accepted', overrides))
+
+    expect(primaryButtons(wrapper).map((button) => button.text())).toEqual(['Ouvrir le chat'])
+  })
+
+  it('Producteur, vidéo à valider : un vrai lien mène à la page de validation', async () => {
+    const wrapper = await mountAs('producer', ugc('accepted', { shipment: received('unboxing_in_review') }))
+    const link = wrapper.get('[data-testid="booking-action-bar"] a')
+
+    expect(link.attributes('href')).toBe('/producer/ugc/validation')
+    await link.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.vm.$router.currentRoute.value.name).toBe('producer-ugc-validation')
   })
 })

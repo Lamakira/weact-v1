@@ -25,7 +25,7 @@ enum WalletCreditMotif: string
             self::BookingLatePaymentAfterCancellation => "Paiement reçu après l'annulation du booking : le montant a été crédité sur votre wallet WeAct.",
             self::UgcCommissionRefund => 'Remboursement de la commission — deal UGC non abouti',
             self::UgcSettlementRefund => 'Remboursement du règlement UGC — deal non abouti',
-            self::UgcSuspensionRefund => 'Remboursement suite à la suspension de la Face — deal UGC non livré',
+            self::UgcSuspensionRefund => 'Remboursement : vidéo UGC non livrée dans les délais',
             self::UgcCommissionPaidAfterExpiry => "Commission réglée après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct.",
             self::UgcDisputeRefund => 'Remboursement suite à un litige UGC',
         };
