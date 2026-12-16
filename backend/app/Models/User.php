@@ -93,10 +93,12 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    public const ANONYMIZED_EMAIL_DOMAIN = '@anonymized.weact.bj';
+
     /** Adresse posée par la suppression de compte (UserDataController) : plus personne ne la lit. */
     public static function isAnonymizedEmail(string $email): bool
     {
-        return str_ends_with($email, '@anonymized.weact.bj');
+        return str_ends_with($email, self::ANONYMIZED_EMAIL_DOMAIN);
     }
 
     /**
