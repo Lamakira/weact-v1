@@ -263,6 +263,6 @@ describe('lien vers le litige', () => {
   it('une candidature sans litige garde sa page', async () => {
     await openPage(candidature([], { ugc_dispute: undefined }))
     expect(wrapper.find('[data-testid="ugc-dispute-card"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="hub-next-headline"]').text()).toBe('Suivez votre livraison et vos vidéos')
+    expect(wrapper.get('[data-testid="hub-next-headline"]').text()).toBe('Envoyez votre vidéo Unboxing')
   })
 })

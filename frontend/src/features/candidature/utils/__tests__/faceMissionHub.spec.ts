@@ -156,15 +156,45 @@ describe('deriveFaceHubState — mission UGC', () => {
     expect(s.currentStep).toBe(2)
   })
 
-  it('confirmed sans expédition vs avec expédition', () => {
+  it('confirmed sans expédition : le producteur prépare l’envoi', () => {
     const waiting = deriveFaceHubState(mission(), cand({ status: 'confirmed' }), ugc)
     expect(waiting.next.headline).toBe('Le producteur prépare l’envoi')
-    const shipped = deriveFaceHubState(
+  })
+
+  const parcel = (tunnel_status: string, overrides: Record<string, unknown> = {}) =>
+    ({
+      id: 's1',
+      tunnel_status,
+      shipped_at: '2026-12-04T14:10:00Z',
+      recu_le: '2026-12-10T08:00:00Z',
+      unboxing_deadline_at: '2026-12-17T08:00:00Z',
+      avis_deadline_at: null,
+      ...overrides,
+    }) as unknown as MissionCandidature['shipment']
+  const validated = [
+    { id: 'v1', kind: 'unboxing', validation_status: 'validated', validated_at: '2026-12-12T08:00:00Z' },
+  ] as unknown as MissionCandidature['deliverables']
+
+  // [étape, envoi, titre, qui agit, bouton de la barre du téléphone]
+  it.each([
+    ['colis en route', parcel('shipped'), 'Confirmez la réception du produit', 'C’est à vous d’agir', 'Produit reçu'],
+    ['Unboxing attendu', parcel('received'), 'Envoyez votre vidéo Unboxing', 'À vous d’agir', 'Choisir une vidéo'],
+    ['Unboxing à valider', parcel('unboxing_in_review'), 'Le producteur regarde votre vidéo Unboxing', 'Le producteur doit agir', 'Ouvrir le chat'],
+    ['Avis attendu', parcel('avis_pending', { avis_deadline_at: '2026-12-20T08:00:00Z' }), 'Envoyez votre vidéo Avis', 'À vous d’agir', 'Choisir une vidéo'],
+    ['Avis à valider', parcel('avis_in_review'), 'Le producteur regarde votre vidéo Avis', 'Le producteur doit agir', 'Ouvrir le chat'],
+    ['deal suspendu', parcel('suspended'), 'Deal suspendu', '', 'Ouvrir le chat'],
+    ['étape inconnue', parcel('etape_inconnue'), 'Livraison et vidéos en cours', '', 'Ouvrir le chat'],
+  ])('%s : le titre et le bouton de la barre parlent de la même action', (_, shipment, headline, who, button) => {
+    const s = deriveFaceHubState(
       mission(),
-      cand({ status: 'confirmed', shipment: { id: 's1' } as unknown as MissionCandidature['shipment'] }),
+      cand({ status: 'confirmed', conversation_id: 'conv-1', shipment, deliverables: validated }),
       ugc,
     )
-    expect(shipped.next.headline).toBe('Suivez votre livraison et vos vidéos')
+    expect(s.next.headline).toBe(headline)
+    expect(s.next.who).toBe(who)
+    expect((s.barAction ?? s.action).label).toBe(button)
+    // Ordinateur : l'action a déjà son bouton dans la carte de suivi, celui du haut reste le chat.
+    expect(s.action.label).toBe('Ouvrir le chat')
   })
 })
 

@@ -3,7 +3,7 @@
  * l'étape courante, le statut honnête, l'action principale unique et le bloc « Et ensuite ? ».
  * Fonction pure (aucun accès réseau/DOM) : testée en isolation.
  */
-import { CLOSED_BY_DISPUTE_LABEL, activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
+import { CLOSED_BY_DISPUTE_LABEL, activeUpload, isClosedByDispute, type ActiveUpload } from '@/components/ugc/ugc'
 import {
   currentDispute,
   isNotReceivedReported,
@@ -21,7 +21,7 @@ export const FACE_UGC_STEPS = ['Candidature', 'Acceptée', 'Reconfirmée', 'Livr
 
 export type HubTone = 'info' | 'warn' | 'ok' | 'mute'
 
-export type HubActionKey = 'confirm' | 'reconfirm' | 'chat' | 'cancel' | 'browse' | 'rate' | 'upload'
+export type HubActionKey = 'confirm' | 'reconfirm' | 'chat' | 'cancel' | 'browse' | 'rate' | 'upload' | 'receipt'
 
 export interface HubAction {
   key: HubActionKey
@@ -49,6 +49,11 @@ export interface FaceHubState {
   stopped: boolean
   pill: { tone: HubTone; label: string }
   action: HubAction
+  /**
+   * Barre du téléphone, quand le titre annonce une action qui a déjà son bouton dans la carte de
+   * suivi. Absente : la barre reprend `action`.
+   */
+  barAction?: HubAction
   next: HubNext
   /** Le chat est ouvert pour cette candidature (statut + conversation existante). */
   chatOpen: boolean
@@ -83,6 +88,48 @@ export function formatRemaining(deadlineIso: string, now: Date): string {
   return `Reste ${minutes} min`
 }
 
+const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
+
+/** « Et ensuite ? » d'un deal UGC sans litige, hors colis en route. */
+function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null): HubNext {
+  if (due) {
+    return {
+      headline: `Envoyez votre vidéo ${VIDEO_LABELS[due.kind]}`,
+      text: 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.',
+      who: 'À vous d’agir',
+      deadline: due.deadlineAt,
+    }
+  }
+  switch (candidature.shipment?.tunnel_status) {
+    case undefined:
+      return {
+        headline: 'Le producteur prépare l’envoi',
+        text: 'Mission acceptée : le producteur va expédier votre produit. Les chronos démarreront à la réception.',
+        who: 'Le producteur doit agir',
+        deadline: null,
+      }
+    case 'unboxing_in_review':
+    case 'avis_in_review': {
+      const video = candidature.shipment?.tunnel_status === 'avis_in_review' ? 'Avis' : 'Unboxing'
+      return {
+        headline: `Le producteur regarde votre vidéo ${video}`,
+        text: 'Vous serez prévenue de sa réponse par notification et par e-mail.',
+        who: 'Le producteur doit agir',
+        deadline: null,
+      }
+    }
+    case 'suspended':
+      return { headline: 'Deal suspendu', text: 'Votre compte UGC est suspendu.', who: '', deadline: null }
+    default:
+      return {
+        headline: 'Livraison et vidéos en cours',
+        text: 'Déposez vos vidéos dans les délais indiqués.',
+        who: '',
+        deadline: null,
+      }
+  }
+}
+
 export function deriveFaceHubState(
   mission: Mission,
   candidature: MissionCandidature,
@@ -103,6 +150,7 @@ export function deriveFaceHubState(
     // Colis en route : « Produit reçu » est le seul bouton plein de la page.
     kind: candidature.shipment?.tunnel_status === 'shipped' ? 'ghost' : 'primary',
   }
+  const uploadAction: HubAction = { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' }
   const browseAction: HubAction = { key: 'browse', label: 'Voir d’autres missions', sub: '', kind: 'ghost' }
   const cancelAction: HubAction = { key: 'cancel', label: 'Retirer ma candidature', sub: '', kind: 'ghost' }
   const closed = (headline: string, text: string): HubNext => ({ headline, text, who: 'Candidature close', deadline: null })
@@ -262,7 +310,7 @@ export function deriveFaceHubState(
           steps, currentStep: 3, stopped: false, chatOpen,
           pill: { tone: 'warn', label: reported ? 'Produit non reçu signalé' : 'Réception contestée' },
           action: upload
-            ? { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' }
+            ? uploadAction
             : chatOpen ? chatAction : browseAction,
           next: upload
             ? {
@@ -283,7 +331,7 @@ export function deriveFaceHubState(
       if (recordedDeadline) {
         return {
           steps, currentStep: 3, stopped: false, chatOpen, pill,
-          action: { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' },
+          action: uploadAction,
           next: {
             headline: 'Envoyez votre vidéo Unboxing',
             text: 'Un administrateur a enregistré la réception du produit\u00A0: votre délai a commencé.',
@@ -297,6 +345,7 @@ export function deriveFaceHubState(
         return {
           steps, currentStep: 3, stopped: false, chatOpen, pill,
           action: chatOpen ? chatAction : browseAction,
+          barAction: { key: 'receipt', label: 'Produit reçu', sub: '', kind: 'primary' },
           next: {
             headline: 'Confirmez la réception du produit',
             text: `Le colis est parti le ${formatBusinessDay(candidature.shipment.shipped_at)}.${canReport ? " S'il n'est pas arrivé, signalez-le." : ''}`,
@@ -305,18 +354,12 @@ export function deriveFaceHubState(
           },
         }
       }
-      const shipped = !!candidature.shipment
+      const due = activeUpload(candidature.shipment, candidature.deliverables)
       return {
         steps, currentStep: 3, stopped: false, chatOpen, pill,
         action: chatOpen ? chatAction : browseAction,
-        next: {
-          headline: shipped ? 'Suivez votre livraison et vos vidéos' : 'Le producteur prépare l’envoi',
-          text: shipped
-            ? 'Déposez vos vidéos dans les délais indiqués.'
-            : 'Mission acceptée : le producteur va expédier votre produit. Les chronos démarreront à la réception.',
-          who: shipped ? 'À vous d’agir' : 'Le producteur doit agir',
-          deadline: null,
-        },
+        barAction: due ? uploadAction : undefined,
+        next: deliveryNext(candidature, due),
       }
     }
     return {

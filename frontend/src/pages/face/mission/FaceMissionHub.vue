@@ -123,14 +123,23 @@ function openUploadPicker(): void {
   if (isUploadInDisputeCard.value) disputeUploadPanel.value?.openPicker()
   else trackingCard.value?.openPicker()
 }
-/** Action principale indisponible : un appel de la page, ou la vidéo, est en cours d'envoi. */
-const isActionBusy = computed(
-  () => props.busy || (hub.value.action.key === 'upload' && props.isUploadingDeliverable),
-)
+/** Barre du téléphone : l'action que le titre annonce. */
+const barAction = computed(() => hub.value.barAction ?? hub.value.action)
+
+/** Action indisponible : un appel de la page, la réception ou la vidéo est en cours d'envoi. */
+function isBusy(key: HubActionKey): boolean {
+  return props.busy
+    || (key === 'upload' && props.isUploadingDeliverable)
+    || (key === 'receipt' && props.isSubmittingReceipt)
+}
 
 function onAction(key: HubActionKey): void {
   if (key === 'upload') {
     openUploadPicker()
+    return
+  }
+  if (key === 'receipt') {
+    emit('confirm-receipt')
     return
   }
   if (key === 'rate') {
@@ -282,7 +291,7 @@ const chatTarget = computed(() =>
               : 'hub-btn--ghost border-border bg-card text-muted-foreground',
             swapEnabled && 'hub-swap',
           ]"
-          :disabled="isActionBusy"
+          :disabled="isBusy(hub.action.key)"
           data-testid="hub-action-desktop"
           @click="onAction(hub.action.key)"
         >
@@ -602,20 +611,20 @@ const chatTarget = computed(() =>
         {{ remaining || hub.next.who }}
       </div>
       <button
-        :key="hub.action.key"
+        :key="barAction.key"
         type="button"
         class="hub-btn ml-auto shrink-0 rounded-[9px] border px-3.5 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
         :class="[
-          hub.action.kind === 'primary'
+          barAction.kind === 'primary'
             ? 'hub-btn--primary border-primary bg-primary text-primary-foreground'
             : 'hub-btn--ghost border-border bg-card text-muted-foreground',
           swapEnabled && 'hub-swap',
         ]"
-        :disabled="isActionBusy"
+        :disabled="isBusy(barAction.key)"
         data-testid="hub-action-mobile"
-        @click="onAction(hub.action.key)"
+        @click="onAction(barAction.key)"
       >
-        {{ hub.action.label }}
+        {{ barAction.label }}
       </button>
     </div>
 

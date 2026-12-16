@@ -216,17 +216,29 @@ afterEach(() => wrapper?.unmount())
 describe('colis en route', () => {
   // jsdom ne rend pas les styles : le bouton plein se reconnaît à sa classe de fond.
   it.each([
-    ['sans litige', context([], right(true))],
-    ['produit non reçu signalé', context([report()])],
-  ])('colis en route, %s : « Produit reçu » est plein, « Ouvrir le chat » en contour', async (_, ugcDispute) => {
+    // La barre du téléphone porte « Produit reçu » tant que rien n'est signalé.
+    ['sans litige', context([], right(true)), ['hub-action-desktop']],
+    ['produit non reçu signalé', context([report()]), ['hub-action-desktop', 'hub-action-mobile']],
+  ])('colis en route, %s : « Produit reçu » est plein, « Ouvrir le chat » en contour', async (_, ugcDispute, chats) => {
     await openPage(candidature(ugcDispute))
 
-    for (const id of ['hub-action-desktop', 'hub-action-mobile']) {
+    for (const id of chats) {
       const chat = wrapper.get(`[data-testid="${id}"]`)
       expect(chat.text()).toContain('Ouvrir le chat')
       expect(chat.classes()).not.toContain('bg-primary')
     }
     expect(buttons('Produit reçu')[0]!.classes()).toContain('bg-weact-600')
+  })
+
+  it('téléphone : le bouton de la barre ouvre la confirmation de réception, le chat garde son lien', async () => {
+    await openPage(candidature(context([], right(true))))
+
+    expect(wrapper.find('[data-testid="hub-chat-link"]').exists()).toBe(true)
+    const action = wrapper.get('[data-testid="hub-action-mobile"]')
+    expect(action.text()).toBe('Produit reçu')
+    await action.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'ProductPhotosUpload' }).exists()).toBe(true)
   })
 
   it('droit ouvert : « Produit reçu » puis le signalement, avant le brief', async () => {
@@ -256,7 +268,7 @@ describe('colis en route', () => {
 
     expect(buttons('Signaler un produit non reçu')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('Vous pourrez le signaler')
-    expect(buttons('Produit reçu')).toHaveLength(1)
+    expect(buttons('Produit reçu', tracking())).toHaveLength(1)
   })
 })
 
