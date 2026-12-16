@@ -20,7 +20,11 @@
                     <tr>
                         <td style="padding: 32px;">
                             <p style="margin: 0 0 20px; color: #374151; font-size: 14px; line-height: 1.6;">
-                                Cette demande de booking a été annulée par <strong>{{ $cancellerName }}</strong>.
+                                @if($accountDeleted)
+                                    Ce booking a été annulé&nbsp;: {{ $cancelledByFace ? 'la Face' : 'le Producteur' }} a supprimé son compte.
+                                @else
+                                    Cette demande de booking a été annulée par <strong>{{ $cancellerName }}</strong>.
+                                @endif
                             </p>
                             <table width="100%" cellpadding="0" cellspacing="0">
                                 <tr>
@@ -32,7 +36,11 @@
                                     <td style="padding: 0 0 12px; color: #111827; font-size: 14px; text-align: right;">{{ $cancelledAt }}</td>
                                 </tr>
                             </table>
-                            @if($cancelledByFace)
+                            @if($accountDeleted)
+                                <p style="margin: 20px 0 0; padding: 12px 16px; background-color: #ecfdf5; border-radius: 6px; color: #065f46; font-size: 13px; line-height: 1.5;">
+                                    {{ $cancelledByFace ? "Vous n'avez rien à payer pour ce booking." : "Vous n'êtes pas pénalisé(e)." }}
+                                </p>
+                            @elseif($cancelledByFace)
                                 <p style="margin: 20px 0 0; padding: 12px 16px; background-color: #fef3c7; border-radius: 6px; color: #92400e; font-size: 13px; line-height: 1.5;">
                                     La Face a annulé ce booking. Si un paiement avait été effectué, un remboursement de 90% sera initié.
                                 </p>

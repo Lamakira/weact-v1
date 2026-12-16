@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\UpdateAdminProducerRequest;
 use App\Http\Resources\ProducerResource;
 use App\Models\Producer;
 use App\Models\User;
+use App\Services\Account\OpenPaymentCheck;
 use App\Services\Ugc\UgcDisputeErasure;
 use App\Services\Ugc\UgcMediaCleanupService;
 use App\Support\AccountDeletionGuard;
@@ -143,6 +144,10 @@ class ProducerController extends Controller
         // S'y ajoute un litige UGC ouvert, dont les preuves partiraient avec le profil.
         $user = $producer->user;
         $blockers = $user !== null ? AccountDeletionGuard::adminBlockers($user) : [];
+        $openPayment = $user !== null && $blockers === [] ? app(OpenPaymentCheck::class)->blocker($user) : null;
+        if ($openPayment !== null) {
+            $blockers = [$openPayment];
+        }
         if ($blockers !== []) {
             return response()->json([
                 'error' => [

@@ -37,6 +37,7 @@ class BookingCancelledMail extends Mailable
                 'cancellerName' => $this->cancellerName(),
                 'reasonLabel' => $this->reasonLabel(),
                 'cancelledByFace' => $this->cancelledBy === 'face',
+                'accountDeleted' => $this->booking->cancellation_reason === Booking::ACCOUNT_DELETED_REASON,
                 'cancelledAt' => $this->cancelledAt(),
                 'contestDeadline' => $this->contestDeadline(),
             ],

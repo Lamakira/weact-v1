@@ -102,6 +102,9 @@ class Booking extends Model
     /** Délai de règlement de la commission d'une demande UGC, compté depuis sa création (lot B10). */
     public const UGC_COMMISSION_PAYMENT_WINDOW_HOURS = 48;
 
+    /** Motif (`cancellation_reason`) d'un booking annulé par la suppression du compte d'une partie. */
+    public const ACCOUNT_DELETED_REASON = 'Compte supprimé';
+
     /**
      * The model's default values for attributes.
      *
@@ -424,6 +427,12 @@ class Booking extends Model
     public function dateChangeRequests(): HasMany
     {
         return $this->hasMany(DateChangeRequest::class);
+    }
+
+    /** Une des deux parties a supprimé son compte : le booking ne peut plus être accepté ni payé. */
+    public function hasDeletedParty(): bool
+    {
+        return User::isDeletedAccount($this->face_id) || User::isDeletedAccount($this->producer_id);
     }
 
     /**

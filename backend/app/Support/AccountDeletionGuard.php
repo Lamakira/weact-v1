@@ -26,6 +26,9 @@ use App\Models\WithdrawalRequest;
  * (Face / Producer), pour que les deux chemins refusent exactement pareil.
  * Seul écart : un litige UGC ouvert ne retient que les suppressions admin (adminBlockers).
  *
+ * Un paiement FedaPay encore ouvert se vérifie auprès de FedaPay : App\Services\Account\OpenPaymentCheck,
+ * appelé à côté de cette garde par les mêmes chemins.
+ *
  * Lecture pure : aucun mouvement d'argent. Les séquestres `Locked` passent par
  * LockedEscrowGuard (même règle que la garde admin historique).
  */
@@ -68,6 +71,10 @@ final class AccountDeletionGuard
 
         if (self::hasPaidUgcCommissionInFlight($user)) {
             $blockers[] = 'Une commission UGC est en cours sur une mission ou un booking : attendez sa clôture ou contactez le support.';
+        }
+
+        if (self::isInSelectionBeingPaid($user)) {
+            $blockers[] = "Un Producteur est en train de payer une sélection où vous figurez\u{00A0}: réessayez dans 24 heures.";
         }
 
         return $blockers;
@@ -123,13 +130,9 @@ final class AccountDeletionGuard
             return true;
         }
 
-        // Mission / hybrid UGC candidature escrow (face_id = faces.id, producer_id = producers.id):
-        // locked, or pending with a FedaPay transaction already opened.
-        $entries = MissionPaymentCandidature::query()->where(function ($q): void {
-            $q->where('escrow_status', EscrowStatus::Locked->value)
-                ->orWhere(fn ($p) => $p->where('escrow_status', EscrowStatus::Pending->value)
-                    ->whereNotNull('fedapay_transaction_id'));
-        });
+        // Mission / paid UGC candidature escrow (face_id = faces.id, producer_id = producers.id).
+        // A paid UGC place still being paid is OpenPaymentCheck's: it blocks for 24 h at most.
+        $entries = MissionPaymentCandidature::query()->where('escrow_status', EscrowStatus::Locked->value);
 
         if ($user->userable_type === Face::class && $user->userable_id !== null) {
             // Lot B4 : une place libérée (Face expirée) garde l'argent du Producer, pas celui de la Face.
@@ -150,6 +153,20 @@ final class AccountDeletionGuard
         }
 
         return false;
+    }
+
+    /**
+     * Face figurant dans une sélection de mission classique en cours de paiement : le Producteur
+     * paierait une place que plus personne ne peut tenir. La sélection est payée ou annulée en 24 h.
+     */
+    private static function isInSelectionBeingPaid(User $user): bool
+    {
+        return $user->userable_type === Face::class
+            && MissionPaymentCandidature::query()
+                ->where('face_id', $user->userable_id)
+                ->where('escrow_status', EscrowStatus::Pending->value)
+                ->whereHas('missionPayment', fn ($q) => $q->where('status', MissionPaymentStatus::Pending->value))
+                ->exists();
     }
 
     /**

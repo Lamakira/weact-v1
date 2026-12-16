@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\MissionStatus;
+use App\Enums\MissionType;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\BookingMessage;
@@ -25,6 +26,8 @@ use App\Models\UgcDispute;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
+use App\Services\Account\DeletedAccountCleanup;
+use App\Services\Account\OpenPaymentCheck;
 use App\Services\AgencyLogoService;
 use App\Services\Auth\GoogleOAuthService;
 use App\Services\FaceVideoService;
@@ -333,7 +336,8 @@ class UserDataController extends Controller
      *
      * Refused (409) while money is still in play (see AccountDeletionGuard: wallet
      * balance, pending withdrawal/debit, locked or in-flight escrow and payments,
-     * booking awaiting settlement or dispute, paid UGC commission not closed). The
+     * booking awaiting settlement or dispute, paid UGC commission not closed) or while
+     * a FedaPay payment opened less than 24 h ago may still go through (OpenPaymentCheck). The
      * guard is checked early (reauth ticket ordering) and again under the user row lock.
      *
      * Personal data is erased or neutralized (profile, contact details, consent IP,
@@ -343,7 +347,8 @@ class UserDataController extends Controller
      * legal/accounting retention; they no longer point at any readable identity.
      * FinancialEvent rows (immutable audit trail by design, with the payout phone in
      * their metadata) are kept as accounting retention and are NOT masked.
-     * Open Producer missions (published/draft, no money engaged) are closed.
+     * Open Producer missions (published, draft, UGC commission not paid yet) are closed.
+     * Pending candidatures and unpaid bookings are closed right after (DeletedAccountCleanup).
      */
     public function destroy(Request $request): JsonResponse
     {
@@ -353,6 +358,10 @@ class UserDataController extends Controller
         // an account that still holds or is owed money would strand funds the
         // platform must be able to attribute and pay out.
         $blockers = AccountDeletionGuard::blockers($user);
+        if ($blockers === []) {
+            $openPayment = app(OpenPaymentCheck::class)->blocker($user);
+            $blockers = $openPayment !== null ? [$openPayment] : [];
+        }
         if ($blockers !== []) {
             return response()->json([
                 'error' => [
@@ -469,9 +478,12 @@ class UserDataController extends Controller
                 // Open missions of a deleted Producer must stop collecting candidatures.
                 // The guard above already refused every case where money is engaged.
                 $missionService = app(MissionService::class);
-                foreach ($producer->missions()->whereIn('status', [MissionStatus::Published->value, MissionStatus::Draft->value])->get() as $mission) {
+                $open = $producer->missions()->where(fn ($q) => $q
+                    ->whereIn('status', [MissionStatus::Published->value, MissionStatus::Draft->value])
+                    ->orWhere(fn ($ugc) => $ugc->where('status', MissionStatus::PendingPayment->value)->where('type_mission', MissionType::Ugc->value)));
+                foreach ($open->get() as $mission) {
                     /** @var Mission $mission */
-                    if ($mission->status === MissionStatus::Draft) {
+                    if ($mission->status !== MissionStatus::Published) {
                         $mission->update(['status' => MissionStatus::Closed]);
 
                         continue;
@@ -545,6 +557,8 @@ class UserDataController extends Controller
                 ],
             ], 409);
         }
+
+        app(DeletedAccountCleanup::class)->run($user);
 
         $cleanupFailures = [];
 

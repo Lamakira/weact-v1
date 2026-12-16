@@ -20,6 +20,8 @@ use App\Models\Producer;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
+use App\Services\FedapayService;
+use FedaPay\Transaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -546,9 +548,13 @@ class UserDataDeletionAndExportTest extends TestCase
     {
         $faceUser = $this->faceUser();
         $entry = $this->lockedCandidatureEscrow(Producer::factory()->create(), (int) $faceUser->userable_id);
-        $entry->update(['escrow_status' => 'pending', 'fedapay_transaction_id' => '998877']);
+        $entry->update(['mission_payment_id' => null, 'escrow_status' => 'pending', 'fedapay_transaction_id' => '998877']);
+        $transaction = \Mockery::mock(Transaction::class);
+        $transaction->status = 'pending';
+        $transaction->created_at = now()->subHour()->toIso8601String();
+        $this->mock(FedapayService::class)->shouldReceive('retrieveTransaction')->with(998877)->andReturn($transaction);
 
-        $this->assertBlocked($faceUser, 'argent en jeu');
+        $this->assertBlocked($faceUser, 'paiement est ouvert');
 
         $entry->update(['fedapay_transaction_id' => null]);
         $this->deleteAccount($faceUser)->assertOk();

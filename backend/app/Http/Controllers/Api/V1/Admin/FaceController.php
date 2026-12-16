@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateAdminFaceRequest;
 use App\Http\Resources\FaceResource;
 use App\Models\Face;
+use App\Services\Account\OpenPaymentCheck;
 use App\Services\FaceExclusivityService;
 use App\Services\PresentationVideoService;
 use App\Services\Ugc\UgcDisputeErasure;
@@ -153,6 +154,10 @@ class FaceController extends Controller
         // S'y ajoute un litige UGC ouvert, dont les preuves partiraient avec le profil.
         $user = $face->user;
         $blockers = $user !== null ? AccountDeletionGuard::adminBlockers($user) : [];
+        $openPayment = $user !== null && $blockers === [] ? app(OpenPaymentCheck::class)->blocker($user) : null;
+        if ($openPayment !== null) {
+            $blockers = [$openPayment];
+        }
         if ($blockers !== []) {
             return response()->json([
                 'error' => [

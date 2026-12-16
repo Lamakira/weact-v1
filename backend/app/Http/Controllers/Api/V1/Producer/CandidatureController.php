@@ -18,10 +18,12 @@ use App\Mail\CandidatureAcceptedMail;
 use App\Mail\CandidatureRefusedMail;
 use App\Models\Candidature;
 use App\Models\Conversation;
+use App\Models\Face;
 use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\UgcSuspension;
+use App\Models\User;
 use App\Services\FaceEntitlementService;
 use App\Services\FreedPlaceService;
 use App\Services\MissionPaymentService;
@@ -203,8 +205,8 @@ class CandidatureController extends Controller
         $candidature->loadMissing('face');
         $face = $candidature->face;
 
-        if (! $this->entitlement->canAccessUgc($face)) {
-            // Message neutre : ne révèle ni la suspension ni l'abonnement de la Face.
+        if (User::isDeletedProfile(Face::class, $face->id) || ! $this->entitlement->canAccessUgc($face)) {
+            // Message neutre : ne révèle ni la suspension, ni l'abonnement, ni la suppression du compte.
             return response()->json(ErrorCodes::FaceUgcUnavailable->envelope(
                 'Cette Face ne peut pas recevoir de mission UGC pour le moment.'
             ), 422);

@@ -15,6 +15,7 @@ use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
 use App\Models\WalletTransaction;
+use App\Services\Account\ManualRefundLedger;
 use App\Services\BookingService;
 use App\Services\FaceSubscriptionPaymentService;
 use App\Services\MissionPaymentService;
@@ -88,6 +89,13 @@ class HandleFedapayWebhook implements ShouldQueue
                 'event_name' => $this->eventName,
                 'webhook_event_id' => $this->webhookEventId,
             ]);
+            $this->markProcessed($webhookEvent);
+
+            return;
+        }
+
+        // Remboursement fait à la main dans FedaPay pour un Producteur au compte supprimé : attendu.
+        if ($this->eventName === 'transaction.refunded' && app(ManualRefundLedger::class)->markRefunded((string) $transactionId)) {
             $this->markProcessed($webhookEvent);
 
             return;
@@ -191,7 +199,7 @@ class HandleFedapayWebhook implements ShouldQueue
                         'fedapay_transaction_id' => $transactionId,
                         'event_name' => $this->eventName,
                     ]);
-                } else {
+                } elseif (! app(ManualRefundLedger::class)->isRecorded((string) $transactionId)) {
                     Log::critical('Fedapay webhook: mission payment settlement rejected by business guard — money possibly collected on an invalid state, manual review required', [
                         'payment_id' => $missionPayment->id,
                         'mission_id' => $missionPayment->mission_id,
@@ -236,9 +244,13 @@ class HandleFedapayWebhook implements ShouldQueue
                 default => Log::info('Fedapay webhook: unhandled UGC mission candidature event', ['event' => $this->eventName]),
             };
 
-            $this->markProcessed($webhookEvent);
+            // Place détachée entre la lecture et le règlement (retrait, compte supprimé) alors que le
+            // paiement est approuvé : le chemin des paiements détachés, plus bas, rend l'argent.
+            if ($this->eventName !== 'transaction.approved' || $ugcEntry->fresh() !== null) {
+                $this->markProcessed($webhookEvent);
 
-            return;
+                return;
+            }
         }
 
         if (str_starts_with($this->eventName, 'transaction.')) {
@@ -349,7 +361,8 @@ class HandleFedapayWebhook implements ShouldQueue
                     'event_name' => $this->eventName,
                     'producer_wallet_credited_amount' => $credited,
                 ]);
-            } else {
+            } elseif (! app(ManualRefundLedger::class)->isRecorded((string) $transactionId)) {
+                // (sinon : Producteur au compte supprimé, ManualRefundLedger a déjà alerté l'admin)
                 Log::critical('Fedapay webhook: paiement reçu pour une transaction détachée ou inconnue — argent encaissé, rien de réglé, réconciliation manuelle requise', [
                     'transaction_id' => $transactionId,
                     'event_name' => $this->eventName,

@@ -11,6 +11,7 @@ enum UgcRefundReason: string
     case MissionDeadlineExpired = 'mission_deadline_expired';
     case CommissionPaidAfterExpiry = 'commission_paid_after_expiry';
     case DisputeForProducer = 'dispute_for_producer';
+    case FaceAccountDeleted = 'face_account_deleted';
 
     public function label(): string
     {
@@ -20,6 +21,7 @@ enum UgcRefundReason: string
             self::MissionDeadlineExpired => 'Mission terminée sans participant',
             self::CommissionPaidAfterExpiry => "Commission réglée après l'expiration de la demande",
             self::DisputeForProducer => 'Litige UGC tranché en faveur du Producteur',
+            self::FaceAccountDeleted => 'Commission réglée après la suppression du compte de la Face',
         };
     }
 }

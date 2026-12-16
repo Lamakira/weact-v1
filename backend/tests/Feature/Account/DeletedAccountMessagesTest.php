@@ -35,6 +35,7 @@ use Tests\TestCase;
  *
  * Chaque situation est jouée deux fois : compte supprimé par l'API (une suppression refusée fait
  * échouer le test, la situation n'existerait pas), puis compte actif, qui reçoit toujours tout.
+ * Ce que la suppression ferme ou empêche est dans DeletedAccountLeftoversTest.
  * Pas de Mail::fake() : il intercepte l'envoi avant la règle. On lit le transport `array`.
  */
 class DeletedAccountMessagesTest extends TestCase
@@ -44,6 +45,30 @@ class DeletedAccountMessagesTest extends TestCase
     use BuildsUgcDisputes;
     use DispatchesFedapayWebhooks;
     use RefreshDatabase;
+
+    /**
+     * La suppression ferme ces bookings et candidatures. Joués sur un compte neutralisé sans passer
+     * par elle : ce qui serait resté ouvert ne doit pas non plus lui écrire.
+     */
+    private const CLOSED_BY_THE_DELETION = [
+        'faceBookingRequestExpires',
+        'producerBookingRequestExpires',
+        'producerCancelsBooking',
+        'faceCancelsBooking',
+        'producerRejectsClassicCandidature',
+        'producerRejectsUgcCandidature',
+        'producerClosesMission',
+        'producerDeletesMission',
+        'candidatureExpiresUnanswered',
+    ];
+
+    /** Ne peut plus arriver à un compte supprimé : accepter ou payer sa place, republier sa mission, créditer son portefeuille. */
+    private const IMPOSSIBLE_ONCE_DELETED = [
+        'producerAcceptsUgcCandidature',
+        'producerPaysUgcPlace',
+        'producerGetsCandidatureDigest',
+        'commissionPaidAfterExpiry',
+    ];
 
     protected function setUp(): void
     {
@@ -85,12 +110,18 @@ class DeletedAccountMessagesTest extends TestCase
         ];
     }
 
-    #[DataProvider('situations')]
+    /** @return array<string, array{0: string, 1: string|null, 2: bool}> */
+    public static function situationsOfADeletedAccount(): array
+    {
+        return array_filter(self::situations(), fn (array $case): bool => ! in_array($case[0], self::IMPOSSIBLE_ONCE_DELETED, true));
+    }
+
+    #[DataProvider('situationsOfADeletedAccount')]
     public function test_a_deleted_account_gets_nothing(string $situation): void
     {
         [$user, $trigger] = $this->{$situation}();
         $formerEmail = $user->email;
-        $this->deleteAccountOf($user);
+        in_array($situation, self::CLOSED_BY_THE_DELETION, true) ? $this->anonymize($user) : $this->deleteAccountOf($user);
         $this->assertSame([], $this->typesSentTo($user));
 
         $this->runTrigger($trigger);
@@ -117,7 +148,7 @@ class DeletedAccountMessagesTest extends TestCase
     public function test_the_other_party_is_still_told_when_a_request_expires(): void
     {
         [$face, $trigger] = $this->faceBookingRequestExpires();
-        $this->deleteAccountOf($face);
+        $this->anonymize($face);
 
         $this->runTrigger($trigger);
 
@@ -280,7 +311,7 @@ class DeletedAccountMessagesTest extends TestCase
     }
 
     /**
-     * La suppression du compte clôture la mission, mais une place libérée ensuite la republie.
+     * Une place libérée republie la mission.
      *
      * @return array{0: User, 1: \Closure}
      */
@@ -405,6 +436,11 @@ class DeletedAccountMessagesTest extends TestCase
     {
         Mail::mailer('array')->getSymfonyTransport()->flush();
         $trigger();
+    }
+
+    private function anonymize(User $user): void
+    {
+        $user->update(['email' => "deleted_{$user->id}".User::ANONYMIZED_EMAIL_DOMAIN, 'is_active' => false]);
     }
 
     private function deleteAccountOf(User $user): void

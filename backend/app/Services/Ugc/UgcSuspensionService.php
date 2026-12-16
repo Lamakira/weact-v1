@@ -17,10 +17,10 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\Notification;
-use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\UgcSuspension;
 use App\Models\User;
+use App\Services\CandidatureWithdrawal;
 use App\Services\EscrowService;
 use App\Services\MissionPaymentService;
 use App\Services\WalletService;
@@ -45,6 +45,7 @@ class UgcSuspensionService
         private readonly EscrowService $escrow,
         private readonly WalletService $wallet,
         private readonly MissionPaymentService $missionPaymentService,
+        private readonly CandidatureWithdrawal $withdrawal,
     ) {}
 
     public function suspendForOverdueShipment(Shipment $shipment): void
@@ -110,37 +111,8 @@ class UgcSuspensionService
                     continue;
                 }
 
-                $cancelled = DB::transaction(function () use ($candidature): bool {
-                    /** @var Candidature $locked */
-                    $locked = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
-                    if ($locked->status !== CandidatureStatus::Pending) {
-                        return false;
-                    }
-
-                    $locked->update(['status' => CandidatureStatus::Cancelled]);
-
-                    return true;
-                });
-
-                if (! $cancelled) {
-                    continue;
-                }
-                $withdrawn++;
-
-                $mission = $candidature->mission;
-                $producerUserId = User::where('userable_type', Producer::class)
-                    ->where('userable_id', $mission->producer_id)
-                    ->value('id');
-                if ($producerUserId) {
-                    Notification::create([
-                        'user_id' => $producerUserId,
-                        'type' => 'candidature_withdrawn_unavailable',
-                        'data' => [
-                            'message' => "Une candidature à votre mission « {$mission->titre} » n'est plus disponible.",
-                            'mission_id' => $mission->id,
-                            'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
-                        ],
-                    ]);
+                if ($this->withdrawal->withdraw($candidature)) {
+                    $withdrawn++;
                 }
             } catch (\Throwable $e) {
                 Log::warning('UGC suspension: retrait de candidature en attente échoué', [

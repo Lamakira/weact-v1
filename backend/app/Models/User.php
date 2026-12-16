@@ -102,6 +102,33 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
+     * Le compte a-t-il été supprimé par son propriétaire ? À ne pas confondre avec `is_active` :
+     * un compte désactivé par l'admin peut revenir. Ligne absente : faux.
+     *
+     * $lock : dans un règlement d'argent, attend une suppression en cours (elle verrouille la même
+     * ligne) au lieu de lire le compte d'avant.
+     */
+    public static function isDeletedAccount(?int $userId, bool $lock = false): bool
+    {
+        return $userId !== null
+            && self::isAnonymizedEmail((string) self::query()->whereKey($userId)->when($lock, fn ($q) => $q->lockForUpdate())->value('email'));
+    }
+
+    /**
+     * Même question à partir du profil (faces.id ou producers.id).
+     *
+     * @param  class-string<Face>|class-string<Producer>  $type
+     */
+    public static function isDeletedProfile(string $type, ?int $profileId, bool $lock = false): bool
+    {
+        return $profileId !== null && self::isAnonymizedEmail((string) self::query()
+            ->where('userable_type', $type)
+            ->where('userable_id', $profileId)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->value('email'));
+    }
+
+    /**
      * Get the owning userable model (Face or Producer).
      */
     public function userable(): MorphTo
