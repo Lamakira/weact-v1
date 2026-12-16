@@ -208,6 +208,54 @@ describe('deriveFaceHubState — mission UGC', () => {
   })
 })
 
+describe('deriveFaceHubState — argent rendu au Producteur (face_pay_returned)', () => {
+  const received = {
+    id: 's1',
+    tunnel_status: 'received',
+    shipped_at: '2026-12-04T14:10:00Z',
+    recu_le: '2026-12-10T08:00:00Z',
+    unboxing_deadline_at: '2026-12-17T08:00:00Z',
+    avis_deadline_at: null,
+  } as unknown as MissionCandidature['shipment']
+  const OLD_UPLOAD = 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.'
+
+  it('vidéo attendue : le texte dit que la vidéo ne sera pas payée, sans parler de suspension', () => {
+    const s = deriveFaceHubState(mission(), cand({ status: 'confirmed', shipment: received, face_pay_returned: true }), ugc)
+    expect(s.next.text).toBe(
+      'Choisissez-la dans la carte de suivi. Cette vidéo ne sera pas payée\u00A0: l\'argent a été rendu au Producteur.',
+    )
+    expect(s.next.text).not.toContain('suspendu')
+  })
+
+  it.each([false, undefined])('vidéo attendue, face_pay_returned %s : texte inchangé', (value) => {
+    const s = deriveFaceHubState(mission(), cand({ status: 'confirmed', shipment: received, face_pay_returned: value }), ugc)
+    expect(s.next.text).toBe(OLD_UPLOAD)
+  })
+
+  it('terminée : « rien ne vous est versé » à la place du montant versé, la note facultative suit', () => {
+    const done = { status: 'completed', montant_face_recoit: 27000, can_rate: true, face_pay_returned: true } as const
+    const s = deriveFaceHubState(mission(), cand(done), ugc)
+    expect(s.next.text).toBe(
+      'Vous avez terminé en retard\u00A0: l\'argent a été rendu au Producteur, rien ne vous est versé. Noter le producteur est facultatif : votre avis aide les autres Faces à choisir leurs missions.',
+    )
+    expect(s.next.text).not.toContain('27')
+    expect(s.next.text).not.toContain('portefeuille')
+  })
+
+  it('terminée sans note possible : seule la phrase d\'argent rendu', () => {
+    const s = deriveFaceHubState(mission(), cand({ status: 'completed', face_pay_returned: true }), ugc)
+    expect(s.next.text).toBe(
+      'Vous avez terminé en retard\u00A0: l\'argent a été rendu au Producteur, rien ne vous est versé.',
+    )
+  })
+
+  it('terminée, face_pay_returned faux : montant versé comme avant', () => {
+    const s = deriveFaceHubState(mission(), cand({ status: 'completed', montant_face_recoit: 27000, face_pay_returned: false }), ugc)
+    expect(s.next.text).toContain('ont été versés sur votre portefeuille.')
+    expect(s.next.text).not.toContain('argent a été rendu')
+  })
+})
+
 describe('deriveFaceHubState — signature du contrat d\'image', () => {
   it('mustSign : l\'action de confirmation devient « Lire, signer et confirmer » (mission standard)', () => {
     const s = deriveFaceHubState(mission(), cand({ status: 'accepted' }), { ...std, mustSign: true })

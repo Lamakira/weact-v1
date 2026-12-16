@@ -622,3 +622,31 @@ describe('Arrivée par le lien #litige-ugc', () => {
     expect(scrolled).toHaveLength(1)
   })
 })
+
+describe('Face : argent rendu au Producteur (face_pay_returned)', () => {
+  it('la carte de suivi et le récapitulatif reçoivent l’information', async () => {
+    viewer.type = 'Face'
+    await mountPage(booking(context([]), { face_pay_returned: true }))
+
+    const note = wrapper.find('[data-testid="ugc-upload-unpaid"]')
+    expect(note.exists()).toBe(true)
+    expect(read(note.text())).toBe("Cette vidéo ne sera pas payée : l'argent a été rendu au Producteur.")
+    expect(wrapper.find('[data-testid="ugc-face-tracking-card"]').text()).not.toContain('automatiquement suspendu')
+
+    const summary = read(wrapper.find('[data-testid="ugc-face-reward-summary"]').text())
+    expect(summary).toContain('Argent rendu au Producteur')
+    expect(summary).not.toContain('versée après validation de vos vidéos')
+    expect(summary).not.toContain('36')
+  })
+
+  it('face_pay_returned absent : avertissement et rémunération comme avant', async () => {
+    viewer.type = 'Face'
+    await mountPage(booking(context([])))
+
+    expect(wrapper.find('[data-testid="ugc-upload-unpaid"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ugc-face-tracking-card"]').text()).toContain('automatiquement suspendu')
+    const summary = read(wrapper.find('[data-testid="ugc-face-reward-summary"]').text())
+    expect(summary).toContain('versée après validation de vos vidéos')
+    expect(summary).not.toContain('Argent rendu au Producteur')
+  })
+})

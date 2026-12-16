@@ -1,4 +1,11 @@
-import { CLOSED_BY_DISPUTE_LABEL, VIDEO_LABELS, activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
+import {
+  CLOSED_BY_DISPUTE_LABEL,
+  PAY_RETURNED_DONE_TEXT,
+  PAY_RETURNED_UPLOAD_TEXT,
+  VIDEO_LABELS,
+  activeUpload,
+  isClosedByDispute,
+} from '@/components/ugc/ugc'
 import {
   currentDispute,
   isNotReceivedReported,
@@ -242,7 +249,9 @@ function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | nul
     if (upload) {
       return {
         headline: `Envoyez votre vidéo ${video}`,
-        text: 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.',
+        text: booking.face_pay_returned === true
+          ? `Choisissez-la dans la carte de suivi. ${PAY_RETURNED_UPLOAD_TEXT}`
+          : 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.',
         who: YOU_ACT,
         deadlineAt: upload.deadlineAt,
         announces: 'upload',
@@ -582,7 +591,10 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
 
     case BookingStatus.COMPLETED:
       if (ugc) {
-        return none('Deal terminé', 'Les vidéos ont été validées. Merci pour cette collaboration.', booking.can_rate ? 'Facultatif' : 'Terminé')
+        const doneText = !producer && booking.face_pay_returned === true
+          ? PAY_RETURNED_DONE_TEXT
+          : 'Les vidéos ont été validées. Merci pour cette collaboration.'
+        return none('Deal terminé', doneText, booking.can_rate ? 'Facultatif' : 'Terminé')
       }
       if (producer) {
         return none(
@@ -757,6 +769,9 @@ function plural(n: number, word: string): string {
 export function bookingListAmount(booking: Booking, role: BookingRole): { text: string; caption: string } {
   const producer = role === 'producer'
   const amount = producer ? booking.montant_total_producteur : booking.montant_face_recoit
+  if (!producer && isUgc(booking) && booking.face_pay_returned === true) {
+    return { text: 'Produit seul', caption: 'argent rendu au Producteur' }
+  }
   if (isUgc(booking) && amount <= 0) return { text: 'Produit seul', caption: 'sans argent' }
   if (producer) return { text: formatMoney(amount), caption: 'vous payez' }
   return { text: formatMoney(amount), caption: isUgc(booking) ? 'produit + argent' : 'vous recevez' }

@@ -184,6 +184,8 @@ export interface DeliverableReviewItem {
   product_name: string | null
   video_url: string
   thumbnail_url: string | null
+  /** Argent du deal déjà rendu au Producteur : valider cette vidéo ne verse rien à la Face. */
+  face_pay_returned?: boolean
 }
 
 export interface DeliverableReviewListResponse {
@@ -230,6 +232,8 @@ export interface UgcSuspensionDeal {
   missed_deadline_at: string | null
   /** Deal clos par litige : la reprise en retard n'est plus possible. */
   closed_by_dispute: boolean
+  /** Argent du deal rendu au Producteur : la Face peut finir en retard, sans être payée. */
+  face_pay_returned?: boolean
 }
 
 /** Bloc suspension active (data.suspension de GET /face/ugc/suspension). */
@@ -314,6 +318,12 @@ export function isClosedByDispute(shipment: Shipment | null | undefined): boolea
 
 /** Libellé d'un deal clos par un administrateur, identique pour les deux parties et pour l'admin. */
 export const CLOSED_BY_DISPUTE_LABEL = 'Clos par litige'
+
+/** Deal UGC payant dont l'argent a été rendu au Producteur (Face en retard) : la Face finit sans être payée. */
+export const PAY_RETURNED_LABEL = 'Argent rendu au Producteur'
+export const PAY_RETURNED_UPLOAD_TEXT = 'Cette vidéo ne sera pas payée\u00A0: l\'argent a été rendu au Producteur.'
+export const PAY_RETURNED_DONE_TEXT =
+  'Vous avez terminé en retard\u00A0: l\'argent a été rendu au Producteur, rien ne vous est versé.'
 
 /**
  * « Clos par litige », à afficher à la place du statut : celui d'une candidature close dit

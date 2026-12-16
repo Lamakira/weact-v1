@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import UgcFaceTrackingCard from '../UgcFaceTrackingCard.vue'
+import UgcFaceUploadPanel from '../UgcFaceUploadPanel.vue'
 import StatusPill from '../StatusPill.vue'
 import ChronoRing from '../ChronoRing.vue'
-import type { Deliverable, Shipment, UgcUploadProgress } from '../ugc'
+import { PAY_RETURNED_UPLOAD_TEXT, type Deliverable, type Shipment, type UgcUploadProgress } from '../ugc'
 
 function makeShipment(overrides: Partial<Shipment> = {}): Shipment {
   return {
@@ -39,6 +40,7 @@ function mountCard(
     isUploading?: boolean
     uploadProgress?: UgcUploadProgress | null
     deliverables?: Deliverable[]
+    unpaid?: boolean
   } = {},
 ) {
   return mount(UgcFaceTrackingCard, {
@@ -49,6 +51,7 @@ function mountCard(
       isUploading: extra.isUploading,
       uploadProgress: extra.uploadProgress ?? null,
       deliverables: extra.deliverables ?? [],
+      unpaid: extra.unpaid,
     },
   })
 }
@@ -334,5 +337,27 @@ describe('UgcFaceTrackingCard', () => {
     const wrapper = mountCard(receivedShipment(), { current: 5, deliverables: [] })
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="ugc-rejection-banner"]').exists()).toBe(false)
+  })
+
+  it('unpaid : le panneau d\'envoi remplace l\'avertissement de suspension par « argent rendu au Producteur »', () => {
+    const wrapper = mountCard(receivedShipment(), { current: 5, unpaid: true })
+    const note = wrapper.get('[data-testid="ugc-upload-unpaid"]')
+    expect(note.text()).toBe(PAY_RETURNED_UPLOAD_TEXT)
+    expect(wrapper.text()).not.toContain('automatiquement suspendu')
+  })
+
+  it('sans unpaid : l\'avertissement de suspension reste, sans mention d\'argent rendu', () => {
+    const wrapper = mountCard(receivedShipment(), { current: 5 })
+    expect(wrapper.text()).toContain('automatiquement suspendu')
+    expect(wrapper.find('[data-testid="ugc-upload-unpaid"]').exists()).toBe(false)
+  })
+
+  it('panneau compact : l\'encart n\'apparaît qu\'avec unpaid', () => {
+    const compact = (unpaid: boolean) =>
+      mount(UgcFaceUploadPanel, { props: { shipment: receivedShipment(), compact: true, unpaid } })
+
+    expect(compact(true).get('[data-testid="ugc-upload-unpaid"]').text()).toBe(PAY_RETURNED_UPLOAD_TEXT)
+    expect(compact(false).find('[data-testid="ugc-upload-unpaid"]').exists()).toBe(false)
+    expect(compact(false).text()).not.toContain('automatiquement suspendu')
   })
 })

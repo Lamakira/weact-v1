@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Enums\UgcSuspensionReason;
 use App\Models\Booking;
 use App\Services\Ugc\UgcDeadlineService;
+use App\Services\Ugc\UgcFacePay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -65,6 +66,7 @@ class UgcSuspensionStatusResource extends JsonResource
                 'product_name' => (string) $owner->nom_produit,
                 'missed_deadline_at' => $deadline?->toIso8601String(),
                 'closed_by_dispute' => $closedByDispute,
+                'face_pay_returned' => UgcFacePay::wasReturned($owner),
             ];
         }
 
@@ -78,6 +80,7 @@ class UgcSuspensionStatusResource extends JsonResource
             'product_name' => $mission !== null ? (string) $mission->nom_produit : '',
             'missed_deadline_at' => $deadline?->toIso8601String(),
             'closed_by_dispute' => $closedByDispute,
+            'face_pay_returned' => UgcFacePay::wasReturned($owner),
         ];
     }
 }

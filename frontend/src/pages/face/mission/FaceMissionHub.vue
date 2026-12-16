@@ -18,6 +18,7 @@ import {
   UgcFaceTrackingCard,
   UgcFaceUploadPanel,
   UgcLateReceipt,
+  PAY_RETURNED_LABEL,
   candidatureDisputeAnchor,
   isClosedByDispute,
 } from '@/components/ugc'
@@ -215,6 +216,9 @@ const toneClasses: Record<HubTone, string> = {
 const eyebrow = computed(() => `${props.producerName} · Mission ${props.isUgc ? 'UGC' : 'standard'}`)
 const shootDate = computed(() => formatShortDate(props.mission.date_tournage))
 
+// Deal UGC payant en retard : l'argent est rendu au Producteur, la Face finit sans être payée.
+const isPayReturned = computed(() => props.isUgc && props.candidature.face_pay_returned === true)
+
 // « Vous recevrez » seulement quand le net est connu (place payée) ; sinon on reste sur le brut proposé.
 const moneyLabel = computed(() => {
   const net = props.candidature.montant_face_recoit
@@ -229,6 +233,7 @@ const moneyLabel = computed(() => {
   }
   const cash = props.mission.montant_remuneration
   const product = props.mission.nom_produit ? `Produit offert : ${props.mission.nom_produit}` : 'Dotation produit'
+  if (isPayReturned.value) return `${product} · ${PAY_RETURNED_LABEL}`
   return cash ? `${product} + ${formatMoney(cash)}` : product
 })
 
@@ -383,6 +388,7 @@ const chatTarget = computed(() =>
             <UgcFaceUploadPanel
               ref="disputeUploadPanel"
               compact
+              :unpaid="isPayReturned"
               :shipment="candidatureShipment"
               :deliverables="candidature.deliverables ?? []"
               :is-uploading="isUploadingDeliverable"
@@ -415,6 +421,7 @@ const chatTarget = computed(() =>
           v-if="showFaceTrackingCard && candidatureShipment"
           ref="trackingCard"
           :hide-upload="isUploadInDisputeCard"
+          :unpaid="isPayReturned"
           :hide-receipt="isReportOpen"
           :report="candidature.ugc_dispute?.report"
           :shipment="candidatureShipment"
@@ -435,7 +442,7 @@ const chatTarget = computed(() =>
           <UgcMissionStats
             v-if="isUgc"
             :valeur-produit="mission.valeur_produit"
-            :montant-remuneration="mission.montant_remuneration"
+            :montant-remuneration="isPayReturned ? null : mission.montant_remuneration"
             :nombre-videos="mission.nombre_videos"
           />
           <ProductPhotoGallery v-if="isUgc && mission.product_photos?.length" :photos="mission.product_photos" />

@@ -1,3 +1,4 @@
+import { PAY_RETURNED_LABEL } from '@/components/ugc/ugc'
 import { formatMoney } from '@/utils/money'
 import type { FaceCandidature } from '../types'
 
@@ -48,6 +49,9 @@ function ugcTypeText(candidature: FaceCandidature): string {
 /** « Produit : crème Jolyderm + 25 000 F CFA » ; null si rien n'est connu. */
 function ugcReceivesText(candidature: FaceCandidature): string | null {
   const { nom_produit: product, montant_remuneration: cash } = candidature.mission
+  if (candidature.face_pay_returned === true) {
+    return product ? `Produit : ${product} (argent rendu au Producteur)` : PAY_RETURNED_LABEL
+  }
   const parts: string[] = []
   if (product) parts.push(`Produit : ${product}`)
   if (cash && cash > 0) parts.push(formatMoney(cash))

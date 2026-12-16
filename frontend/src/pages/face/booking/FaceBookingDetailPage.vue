@@ -1444,6 +1444,7 @@ onUnmounted(() => {
               <UgcFaceUploadPanel
                 ref="disputeUploadPanel"
                 compact
+                :unpaid="booking.face_pay_returned === true"
                 :shipment="booking.shipment"
                 :deliverables="booking.deliverables ?? []"
                 :is-uploading="isUploadingDeliverable"
@@ -1474,6 +1475,7 @@ onUnmounted(() => {
           class="mb-4"
           :class="{ 'max-sm:order-2': hasLeadZone }"
           :hide-upload="isUploadInDisputeCard"
+          :unpaid="booking.face_pay_returned === true"
           :report="booking.ugc_dispute?.report"
           :hide-receipt="isReportOpen"
           :shipment="booking.shipment"
@@ -1616,6 +1618,7 @@ onUnmounted(() => {
                 :valeur-produit="booking.valeur_produit ?? 0"
                 :type-compensation="booking.type_compensation"
                 :montant-face-recoit="booking.montant_face_recoit"
+                :unpaid="booking.face_pay_returned === true"
               />
               <CommissionBreakdown
                 v-else

@@ -60,7 +60,7 @@ function makeCandidature(overrides: Partial<MissionCandidature> = {}): MissionCa
   }
 }
 
-function mountHub(candidature: MissionCandidature, extra: { isUgc?: boolean; mission?: Mission } = {}) {
+function mountHub(candidature: MissionCandidature, extra: { isUgc?: boolean; mission?: Mission; props?: Record<string, unknown> } = {}) {
   return mount(FaceMissionHub, {
     props: {
       mission: extra.mission ?? makeMission(),
@@ -74,6 +74,7 @@ function mountHub(candidature: MissionCandidature, extra: { isUgc?: boolean; mis
       isSubmittingReceipt: false,
       isUploadingDeliverable: false,
       uploadProgress: null,
+      ...extra.props,
     },
     global: {
       stubs: {
@@ -424,5 +425,36 @@ describe('FaceMissionHub : libellé de l’argent selon l’issue de la candidat
   it('UGC : libellé inchangé quelle que soit l’issue', () => {
     expect(money({ status: 'completed' }, { isUgc: true })).not.toMatch(/Vous avez reçu|Montant prévu/)
     expect(money({ status: 'rejected' }, { isUgc: true })).not.toMatch(/Vous avez reçu|Montant prévu/)
+  })
+})
+
+describe('FaceMissionHub : argent rendu au Producteur (face_pay_returned)', () => {
+  const ugcMission = () => makeMission({ nom_produit: 'Coffret Bissap', montant_remuneration: 25000, valeur_produit: 20000, nombre_videos: 2 })
+  const shipment = { id: 's1', tunnel_status: 'received' } as unknown as MissionCandidature['shipment']
+  const mountUgc = (face_pay_returned: boolean | undefined) =>
+    mountHub(makeCandidature({ status: 'confirmed', montant_face_recoit: 23750, face_pay_returned }), {
+      isUgc: true,
+      mission: ugcMission(),
+      props: { showFaceTrackingCard: true, candidatureShipment: shipment },
+    })
+
+  it('vrai : produit seul suivi de « Argent rendu au Producteur », sans le montant, sans case Cash', () => {
+    const wrapper = mountUgc(true)
+    const money = wrapper.get('[data-testid="hub-money"]').text()
+    expect(money).toContain('Produit offert : Coffret Bissap · Argent rendu au Producteur')
+    expect(money).not.toContain(formatMoney(25000))
+    expect(wrapper.text()).not.toContain('Cash')
+  })
+
+  it('vrai : la carte de suivi reçoit unpaid', () => {
+    expect(mountUgc(true).findComponent({ name: 'UgcFaceTrackingCard' }).props('unpaid')).toBe(true)
+  })
+
+  it.each([false, undefined])('%s : montant et case Cash comme avant, unpaid faux', (value) => {
+    const wrapper = mountUgc(value)
+    expect(wrapper.get('[data-testid="hub-money"]').text()).toContain(`Produit offert : Coffret Bissap + ${formatMoney(25000)}`)
+    expect(wrapper.get('[data-testid="hub-money"]').text()).not.toContain('Argent rendu')
+    expect(wrapper.text()).toContain('Cash')
+    expect(wrapper.findComponent({ name: 'UgcFaceTrackingCard' }).props('unpaid')).toBe(false)
   })
 })

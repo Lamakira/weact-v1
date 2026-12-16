@@ -169,6 +169,44 @@ class UgcLateCompletionPaidMissionTest extends TestCase
         $this->assertNoPaymentToFace($candidature);
     }
 
+    public function test_every_screen_is_told_the_pay_was_returned_before_and_after_finishing(): void
+    {
+        $candidature = $this->makeSuspendedPaidDeal(UgcSuspensionReason::AvisDeadlineMissed);
+
+        // Avant le clic, sur la page de suspension.
+        $this->actingAs($this->faceUser)->getJson('/api/v1/face/ugc/suspension')
+            ->assertOk()->assertJsonPath('data.suspension.deal.face_pay_returned', true);
+
+        $this->resume()->assertOk();
+        $this->assertFaceScreensSayPayReturned($candidature, true);
+
+        $this->sendVideo($candidature)->assertCreated();
+        $this->assertReviewInboxSaysPayReturned(true);
+
+        $this->validateAs($candidature, DeliverableKind::Avis)->assertOk();
+        $this->assertFaceScreensSayPayReturned($candidature, true);
+    }
+
+    public function test_a_deal_delivered_on_time_never_says_the_pay_was_returned(): void
+    {
+        $candidature = $this->makePaidDeal(UgcSuspensionReason::AvisDeadlineMissed, recuDaysAgo: 3, unboxingValidatedDaysAgo: 1);
+
+        $this->assertFaceScreensSayPayReturned($candidature, false);
+        $this->sendVideo($candidature)->assertCreated();
+        $this->assertReviewInboxSaysPayReturned(false);
+        $this->validateAs($candidature, DeliverableKind::Avis)->assertOk();
+        $this->assertFaceScreensSayPayReturned($candidature, false);
+    }
+
+    public function test_a_deal_closed_by_dispute_keeps_its_own_texts(): void
+    {
+        $candidature = $this->makeSuspendedPaidDeal(UgcSuspensionReason::AvisDeadlineMissed);
+        $this->shipmentOf($candidature)->update(['tunnel_status' => UgcTunnelStatus::ClosedByDispute]);
+
+        $this->assertFaceScreensSayPayReturned($candidature, false);
+        $this->resume()->assertStatus(422);
+    }
+
     // ===================================================================
     // Refus qui doivent rester
     // ===================================================================
@@ -433,6 +471,20 @@ class UgcLateCompletionPaidMissionTest extends TestCase
     private function suspension(): UgcSuspension
     {
         return UgcSuspension::where('face_id', $this->face->id)->firstOrFail();
+    }
+
+    private function assertFaceScreensSayPayReturned(Candidature $candidature, bool $expected): void
+    {
+        $this->actingAs($this->faceUser)->getJson("/api/v1/face/missions/{$candidature->mission->uuid}")
+            ->assertOk()->assertJsonPath('candidature.face_pay_returned', $expected);
+        $this->actingAs($this->faceUser)->getJson('/api/v1/face/candidatures')
+            ->assertOk()->assertJsonPath('data.0.face_pay_returned', $expected);
+    }
+
+    private function assertReviewInboxSaysPayReturned(bool $expected): void
+    {
+        $this->actingAs($this->producerUser)->getJson('/api/v1/producer/deliverables')
+            ->assertOk()->assertJsonPath('data.0.face_pay_returned', $expected);
     }
 
     /** Le Producteur a reçu le séquestre une seule fois, en un seul crédit. */

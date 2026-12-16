@@ -210,6 +210,8 @@ export interface Booking {
   // Expédition UGC (story 3.2) — `whenLoaded` backend : la clé est OMISE quand la
   // relation n'est pas chargée ou n'existe pas (jamais `null` explicite).
   shipment?: Shipment
+  /** Deal UGC expédié dont l'argent a été rendu au Producteur (retard) : la Face finit sans être payée. */
+  face_pay_returned?: boolean
   // Litige UGC : droit de contester et litiges du deal. Absent sans expédition.
   ugc_dispute?: UgcDisputeContext
   // Livrables vidéo UGC (4.6, `whenLoaded`) — portés à la carte de suivi Face

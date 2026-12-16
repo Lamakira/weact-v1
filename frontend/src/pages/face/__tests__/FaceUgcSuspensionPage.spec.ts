@@ -270,6 +270,55 @@ describe('FaceUgcSuspensionPage', () => {
     expect(mockRouter.push).toHaveBeenCalledWith({ name: 'face-dashboard' })
   })
 
+  describe('argent rendu au Producteur (face_pay_returned)', () => {
+    const OLD_TEXT = 'Terminez la mission en retard'
+
+    function suspensionWith(payReturned: boolean | undefined, closed = false) {
+      const base = bookingSuspension()
+      return bookingSuspension({
+        deal: { ...base.deal!, closed_by_dispute: closed, face_pay_returned: payReturned },
+      })
+    }
+
+    it('affiche l\'encart avant le clic et relie le bouton par aria-describedby', async () => {
+      mockIsSuspended.value = true
+      mockSuspension.value = suspensionWith(true)
+
+      const wrapper = mount(FaceUgcSuspensionPage)
+      await flushPromises()
+
+      const note = wrapper.get('[data-testid="ugc-suspension-unpaid"]')
+      expect(note.text()).toContain(
+        'Ce deal ne sera plus payé\u00A0: l\'argent a été rendu au Producteur. Si vous le terminez, votre suspension est levée dès qu\'il valide votre vidéo Avis.',
+      )
+      expect(note.classes()).toEqual(expect.arrayContaining(['border-amber-200', 'bg-amber-50', 'text-amber-800']))
+      const button = wrapper.get('[data-testid="ugc-suspension-terminer"]')
+      expect(button.attributes('aria-describedby')).toBe(note.attributes('id'))
+      expect(wrapper.text()).toContain(OLD_TEXT)
+    })
+
+    it('ne change rien quand face_pay_returned est faux ou absent', async () => {
+      mockIsSuspended.value = true
+      for (const value of [false, undefined]) {
+        mockSuspension.value = suspensionWith(value)
+        const wrapper = mount(FaceUgcSuspensionPage)
+        await flushPromises()
+        expect(wrapper.find('[data-testid="ugc-suspension-unpaid"]').exists()).toBe(false)
+        expect(wrapper.get('[data-testid="ugc-suspension-terminer"]').attributes('aria-describedby')).toBeUndefined()
+      }
+    })
+
+    it('n\'affiche pas l\'encart quand la reprise est impossible (deal clos par litige)', async () => {
+      mockIsSuspended.value = true
+      mockSuspension.value = suspensionWith(true, true)
+
+      const wrapper = mount(FaceUgcSuspensionPage)
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="ugc-suspension-unpaid"]').exists()).toBe(false)
+    })
+  })
+
   it('renders the error state and refetches on retry', async () => {
     mockError.value = 'Erreur réseau'
 
