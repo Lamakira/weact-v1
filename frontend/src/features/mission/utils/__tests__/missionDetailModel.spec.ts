@@ -434,4 +434,94 @@ describe('carte Paiement', () => {
       buildPaymentCard(makeMission({ ...base, commission_paid_at: '2026-10-19T10:00:00+00:00' }), makeSummary('recruiting')).status.label,
     ).toBe('Commission payée')
   })
+
+  // Forme mesurée sur l'API : une mission UGC payante est publiée sans commission ni MissionPayment
+  // (`summary.payment` entièrement nul) ; chaque place se règle à l'acceptation d'une Face.
+  describe('UGC payant', () => {
+    const paidUgc = {
+      type_mission: 'ugc',
+      type_compensation: 'hybrid',
+      commission_ugc: null,
+      commission_paid_at: null,
+      montant_remuneration: 50000,
+      is_accepting_candidatures: true,
+    } as unknown as Partial<Mission>
+
+    function places(overrides: Partial<NonNullable<MissionSummary['ugc_places']>> = {}): NonNullable<MissionSummary['ugc_places']> {
+      return { locked: 0, released: 0, refunded: 0, cout_par_face: 55000, total_regle: 0, ...overrides }
+    }
+
+    function rowsOf(card: ReturnType<typeof buildPaymentCard>): Record<string, string> {
+      return Object.fromEntries(card.rows.map((r) => [r.label, r.value.replace(/\s/g, ' ')]))
+    }
+
+    it('une place réglée sur trois : en séquestre, total réglé, rien « à régler »', () => {
+      const card = buildPaymentCard(
+        makeMission(paidUgc),
+        makeSummary('recruiting', { ugc_places: places({ locked: 1, total_regle: 55000 }) }),
+      )
+
+      expect(card.status).toEqual({ label: 'En séquestre', tone: 'info' })
+      expect(rowsOf(card)).toEqual({
+        'Cash par Face': '50 000 F CFA',
+        'Coût total par Face': '55 000 F CFA',
+        'Places réglées': '1 / 3',
+        'Total réglé': '55 000 F CFA',
+      })
+      expect(JSON.stringify(card)).not.toMatch(/à régler/i)
+    })
+
+    it('aucune place réglée : dit ce qui sera à payer, à l\'acceptation', () => {
+      const card = buildPaymentCard(makeMission(paidUgc), makeSummary('recruiting', { ugc_places: places() }))
+
+      expect(card.status).toEqual({ label: 'À régler à l\'acceptation', tone: 'mute' })
+      expect(rowsOf(card)).toMatchObject({ 'Places réglées': '0 / 3', 'À régler pour 3 Faces': '165 000 F CFA' })
+      expect(card.rows.map((r) => r.label)).not.toContain('Total réglé')
+    })
+
+    it('candidatures fermées mais une candidature encore à examiner : la place reste à régler', () => {
+      const pending = { ...makeSummary('recruiting').candidatures, pending: 1 }
+      const mission = makeMission({ ...paidUgc, is_accepting_candidatures: false })
+
+      expect(
+        buildPaymentCard(mission, makeSummary('recruiting', { candidatures: pending, ugc_places: places() })).status.label,
+      ).toBe('À régler à l\'acceptation')
+    })
+
+    it('plus aucune Face à accepter et rien de réglé : aucune somme réclamée', () => {
+      for (const mission of [
+        makeMission({ ...paidUgc, is_accepting_candidatures: false }),
+        makeMission({ ...paidUgc, status: 'completed', is_accepting_candidatures: false }),
+      ]) {
+        const card = buildPaymentCard(mission, makeSummary('recruiting', { ugc_places: places() }))
+        expect(card.status).toEqual({ label: 'Aucune place réglée', tone: 'mute' })
+        expect(JSON.stringify(card)).not.toMatch(/à régler/i)
+      }
+    })
+
+    it('toutes les places versées : « Versé aux Faces » ; une seule encore bloquée : « En séquestre »', () => {
+      const mission = makeMission({ ...paidUgc, status: 'completed', is_accepting_candidatures: false })
+      const released = makeSummary('completed', { ugc_places: places({ released: 3, total_regle: 165000 }) })
+      const mixed = makeSummary('completed', { ugc_places: places({ released: 2, locked: 1, total_regle: 165000 }) })
+
+      expect(buildPaymentCard(mission, released).status).toEqual({ label: 'Versé aux Faces', tone: 'ok' })
+      expect(buildPaymentCard(mission, mixed).status).toEqual({ label: 'En séquestre', tone: 'info' })
+    })
+
+    it('place remboursée : elle n\'est plus comptée comme réglée, le total payé reste affiché', () => {
+      const summary = makeSummary('tunnel', { ugc_places: places({ refunded: 1, total_regle: 55000 }) })
+      const closed = buildPaymentCard(makeMission({ ...paidUgc, status: 'closed', is_accepting_candidatures: false }), summary)
+
+      expect(closed.status).toEqual({ label: 'Remboursé', tone: 'mute' })
+      expect(rowsOf(closed)).toMatchObject({ 'Places réglées': '0 / 3', 'Places remboursées': '1', 'Total réglé': '55 000 F CFA' })
+      expect(buildPaymentCard(makeMission(paidUgc), summary).status.label).toBe('À régler à l\'acceptation')
+    })
+
+    it('jamais « Commission à régler », même si l\'API ne renvoie pas encore `ugc_places`', () => {
+      const card = buildPaymentCard(makeMission(paidUgc), makeSummary('recruiting'))
+
+      expect(card.status).toEqual({ label: 'À l\'acceptation de chaque Face', tone: 'mute' })
+      expect(card.rows.map((r) => r.label)).toEqual(['Cash par Face'])
+    })
+  })
 })

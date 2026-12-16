@@ -158,6 +158,17 @@ export interface MissionSummary {
     validated: number
     retouche_requested: number
   } | null
+  /**
+   * Places d'une mission UGC payante (null sinon) : chacune se règle à l'acceptation d'une Face,
+   * sans commission de publication ni `payment`. `total_regle` inclut les places remboursées.
+   */
+  ugc_places?: {
+    locked: number
+    released: number
+    refunded: number
+    cout_par_face: number
+    total_regle: number
+  } | null
   completion_blocker: string | null
   /** Lot C8 : Faces terminées que le Producteur n'a pas encore notées (notation facultative). */
   faces_to_rate: number
