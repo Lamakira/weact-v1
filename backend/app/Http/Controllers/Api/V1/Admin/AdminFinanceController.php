@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\BookingStatus;
-use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Http\Controllers\Controller;
@@ -19,6 +18,7 @@ use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
 use App\Services\FedapayService;
+use App\Services\PlatformRevenueService;
 use Illuminate\Http\JsonResponse;
 
 class AdminFinanceController extends Controller
@@ -29,11 +29,11 @@ class AdminFinanceController extends Controller
      * Three sections:
      * - retirable    : total face wallet balances (can be withdrawn now)
      * - faces        : wallet balances + all locked escrow (booking + mission)
-     * - platform     : commissions earned from completed bookings + paid missions
+     * - platform     : what WeAct keeps on bookings and missions (PlatformRevenueService)
      *
      * Plus volume and count metrics.
      */
-    public function overview(FedapayService $fedapayService): JsonResponse
+    public function overview(FedapayService $fedapayService, PlatformRevenueService $platformRevenue): JsonResponse
     {
         $fedapayBalance = $fedapayService->getBalanceSummary();
 
@@ -51,35 +51,8 @@ class AdminFinanceController extends Controller
         $totalEscrow = $bookingEscrowLocked + $missionEscrowLocked;
 
         // ── Platform revenue (commissions) ───────────────────────────────────
-        $bookingCommissions = (int) Booking::where('status', BookingStatus::Completed)
-            ->selectRaw('SUM(montant_total_producteur - montant_face_recoit) as total')
-            ->value('total');
-
-        $missionCommissions = (int) MissionPayment::where('status', MissionPaymentStatus::Paid)
-            ->selectRaw('SUM(commission_producteur + commission_faces_total) as total')
-            ->value('total');
-
-        // Lot B3 (D1) : une place expirée est remboursée au Producteur sur budget_par_face, commission
-        // Face comprise — cette commission n'est pas un revenu WeAct.
-        $missionCommissions -= (int) MissionPaymentCandidature::query()
-            ->join('mission_payments', 'mission_payments.id', '=', 'mission_payment_candidatures.mission_payment_id')
-            ->join('candidatures', 'candidatures.id', '=', 'mission_payment_candidatures.candidature_id')
-            ->where('mission_payments.status', MissionPaymentStatus::Paid->value)
-            ->where('mission_payment_candidatures.escrow_status', EscrowStatus::Refunded->value)
-            ->where('candidatures.status', CandidatureStatus::Expired->value)
-            ->selectRaw('SUM(mission_payments.budget_par_face - mission_payment_candidatures.montant_face_recoit) as total')
-            ->value('total');
-
-        // Lot B4 : une place transférée à une remplaçante garde l'argent de la place ; seule la
-        // commission Face change (palier de la nouvelle Face) : revenu += net ancien − net nouveau.
-        $missionCommissions += (int) MissionPaymentCandidature::query()
-            ->from('mission_payment_candidatures as replacement')
-            ->join('mission_payment_candidatures as replaced', 'replaced.id', '=', 'replacement.replacement_of_entry_id')
-            ->join('mission_payments', 'mission_payments.id', '=', 'replacement.mission_payment_id')
-            ->where('mission_payments.status', MissionPaymentStatus::Paid->value)
-            ->selectRaw('SUM(CAST(replaced.montant_face_recoit AS SIGNED) - CAST(replacement.montant_face_recoit AS SIGNED)) as total')
-            ->value('total');
-
+        $bookingCommissions = $platformRevenue->fromBookings();
+        $missionCommissions = $platformRevenue->fromMissions();
         $totalPlatformRevenue = $bookingCommissions + $missionCommissions;
 
         // ── Volume transacted ────────────────────────────────────────────────
