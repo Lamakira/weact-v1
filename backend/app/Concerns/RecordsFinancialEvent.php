@@ -67,7 +67,7 @@ trait RecordsFinancialEvent
             'booking_id' => null,
             'amount' => $amount,
             'fedapay_ref' => null,
-            'idempotency_key' => $extra['idempotency_key'] ?? "mission_attendance_{$type->value}:{$entry->id}",
+            'idempotency_key' => $extra['idempotency_key'] ?? FinancialEvent::missionPlaceKeyPrefix($type).$entry->id,
             'status' => $extra['status'] ?? 'completed',
             'metadata' => array_merge($defaultMetadata, $extra['metadata'] ?? []),
         ]);
