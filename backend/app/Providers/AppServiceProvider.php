@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Logging\CriticalLogAlerter;
 use App\Mail\OutageAwareMailManager;
+use App\Mail\SkipMailToDeletedAccounts;
 use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\PersonalAccessToken;
@@ -13,6 +14,7 @@ use Carbon\Carbon;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
@@ -54,6 +56,9 @@ class AppServiceProvider extends ServiceProvider
         // Alertes e-mail admin sur logs critical/alert/emergency (no-op si ADMIN_ALERT_EMAILS vide).
         // Enregistrement explicite : après un déploiement, rafraîchir le cache d'événements (event:cache).
         Event::listen(MessageLogged::class, [CriticalLogAlerter::class, 'handle']);
+
+        // Aucun e-mail vers l'adresse neutralisée d'un compte supprimé.
+        Event::listen(MessageSending::class, [SkipMailToDeletedAccounts::class, 'handle']);
 
         // Set Carbon locale globally for French date formatting
         Carbon::setLocale('fr');
