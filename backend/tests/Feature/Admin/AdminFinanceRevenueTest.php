@@ -14,10 +14,14 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\EscrowTransaction;
 use App\Models\MissionPaymentCandidature;
+use App\Models\UgcSuspension;
+use App\Services\BookingService;
 use App\Services\FedapayService;
 use App\Services\MissionPaymentService;
 use App\Services\Ugc\UgcRefundService;
+use App\Services\Ugc\UgcSuspensionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
@@ -89,11 +93,17 @@ class AdminFinanceRevenueTest extends TestCase
     public function test_a_suspended_booking_counts_once_even_if_the_face_finishes_late(string $form, int $kept): void
     {
         $deal = $this->makeReceivedDeal($form);
+        $this->makeReceivedDeal('product_booking'); // Autre deal, toujours en cours : jamais compté.
 
         $this->suspendFace($deal);
         $this->assertRevenue(bookings: $kept);
 
-        $deal->update(['status' => BookingStatus::Completed]);
+        // La Face reprend en retard, puis le Producteur valide : la part de WeAct est déjà acquise.
+        $this->assertSame('resumed', app(UgcSuspensionService::class)->resumeForLateCompletion(UgcSuspension::query()->sole()));
+        $this->assertRevenue(bookings: $kept);
+
+        DB::transaction(fn () => app(BookingService::class)->completeUgcBooking($deal->fresh()));
+        $this->assertSame(BookingStatus::Completed, $deal->fresh()->status);
         $this->assertRevenue(bookings: $kept);
     }
 
@@ -195,6 +205,26 @@ class AdminFinanceRevenueTest extends TestCase
 
         $this->suspendFace($this->makeReceivedDeal('paid_mission'));
         $this->assertRevenue(missions: 16000);
+    }
+
+    public function test_a_failed_place_payment_counts_nothing(): void
+    {
+        $deal = $this->makeReceivedDeal('paid_mission');
+        $waiting = Candidature::factory()->create(['mission_id' => $deal->mission_id, 'status' => CandidatureStatus::Pending]);
+
+        app(MissionPaymentService::class)->markUgcMissionCandidatureFailed($this->startPlacePayment($waiting, faceReceives: 38000), 'declined');
+
+        $this->assertRevenue(missions: 8000);
+    }
+
+    public function test_a_freed_place_keeps_what_weact_keeps(): void
+    {
+        $deal = $this->makeReceivedDeal('paid_mission');
+
+        $this->assertTrue(app(MissionPaymentService::class)->unwindUgcCandidatureSlot($deal, 'producer_release'));
+
+        $this->assertSame(36000, (int) $this->producerUser->fresh()->balance);
+        $this->assertRevenue(missions: 8000);
     }
 
     public function test_a_place_paid_too_late_and_fully_refunded_brings_nothing(): void

@@ -12,9 +12,11 @@ use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionType;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
+use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
+use App\Models\UgcSuspension;
 use App\Models\WalletTransaction;
 use App\ValueObjects\BookingPricing;
 
@@ -48,14 +50,14 @@ class PlatformRevenueService
                     EscrowStatus::Released->value,
                     EscrowStatus::Refunded->value,
                 ]))
-                // UGC produit seul : pas de séquestre, la commission est acquise quand le deal s'arrête.
+                // UGC produit seul : pas de séquestre, la commission est acquise quand le deal est
+                // suspendu ou clos par litige, et le reste si la Face reprend en retard.
                 ->orWhere(fn ($productOnly) => $productOnly
                     ->whereDoesntHave('escrowTransaction')
                     ->whereNotNull('commission_paid_at')
-                    ->whereHas('shipment', fn ($shipment) => $shipment->whereIn('tunnel_status', [
-                        UgcTunnelStatus::Suspended->value,
-                        UgcTunnelStatus::ClosedByDispute->value,
-                    ]))));
+                    ->whereHas('shipment', fn ($shipment) => $shipment
+                        ->whereIn('tunnel_status', [UgcTunnelStatus::Suspended->value, UgcTunnelStatus::ClosedByDispute->value])
+                        ->orWhereIn('shipments.id', UgcSuspension::query()->whereNotNull('shipment_id')->select('shipment_id')))));
 
         $paid = (int) (clone $settled)->sum('montant_total_producteur');
         $credited = (int) WalletTransaction::query()
@@ -85,8 +87,8 @@ class PlatformRevenueService
             ->sum('commission_ugc');
 
         // Le montant rendu est lu dans le journal : un paiement arrivé trop tard est rendu en entier,
-        // pas seulement la part de la Face. Clé posée par recordMissionAttendanceFinancialEvent.
-        $refundKey = 'mission_attendance_'.FinancialEventType::Refund->value.':';
+        // pas seulement la part de la Face.
+        $refundKey = FinancialEvent::missionPlaceKeyPrefix(FinancialEventType::Refund);
         $paidPlaces = MissionPaymentCandidature::query()
             ->join('candidatures', 'candidatures.id', '=', 'mission_payment_candidatures.candidature_id')
             ->join('missions', 'missions.id', '=', 'candidatures.mission_id')
@@ -100,13 +102,13 @@ class PlatformRevenueService
             ])
             ->groupBy('missions.montant_remuneration')
             ->selectRaw('missions.montant_remuneration as remuneration, COUNT(*) as places')
-            ->selectRaw('SUM(COALESCE(refunds.amount, mission_payment_candidatures.montant_face_recoit)) as given')
+            ->selectRaw('SUM(COALESCE(refunds.amount, mission_payment_candidatures.montant_face_recoit)) as not_kept')
             ->toBase()
             ->get();
 
         // Le taux Face n'entre pas dans le total payé par le Producteur.
         return $publicationCommissions + (int) $paidPlaces->sum(fn (object $group): int => (int) $group->places
-            * (new BookingPricing((int) $group->remuneration, 0.0))->totalProducerPays - (int) $group->given);
+            * (new BookingPricing((int) $group->remuneration, 0.0))->totalProducerPays - (int) $group->not_kept);
     }
 
     private function fromCashMissions(): int
@@ -116,7 +118,7 @@ class PlatformRevenueService
             ->value('total');
 
         // Lot B3 (D1) : une place expirée est remboursée au Producteur sur budget_par_face, commission
-        // Face comprise — cette commission n'est pas un revenu WeAct.
+        // Face comprise : cette commission n'est pas un revenu WeAct.
         $commissions -= (int) MissionPaymentCandidature::query()
             ->join('mission_payments', 'mission_payments.id', '=', 'mission_payment_candidatures.mission_payment_id')
             ->join('candidatures', 'candidatures.id', '=', 'mission_payment_candidatures.candidature_id')
