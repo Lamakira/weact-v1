@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\UpdateAdminProducerRequest;
 use App\Http\Resources\ProducerResource;
 use App\Models\Producer;
 use App\Models\User;
+use App\Services\Ugc\UgcDisputeErasure;
 use App\Services\Ugc\UgcMediaCleanupService;
 use App\Support\AccountDeletionGuard;
 use App\Support\LockedEscrowGuard;
@@ -139,8 +140,9 @@ class ProducerController extends Controller
 
         // Même garde que la suppression self-service (source unique) : solde,
         // retrait en cours, séquestre/paiement en vol, commission UGC non clôturée.
+        // S'y ajoute un litige UGC ouvert, dont les preuves partiraient avec le profil.
         $user = $producer->user;
-        $blockers = $user !== null ? AccountDeletionGuard::blockers($user) : [];
+        $blockers = $user !== null ? AccountDeletionGuard::adminBlockers($user) : [];
         if ($blockers !== []) {
             return response()->json([
                 'error' => [
@@ -185,24 +187,29 @@ class ProducerController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($producer) {
+        $deleteUgcFiles = DB::transaction(function () use ($producer): \Closure {
             // Médias UGC (bookings du Producteur + product_photos publiques de
-            // mission + tout le sous-arbre candidatures) : fichiers + rows AVANT la
-            // cascade. Chemin admin qui contourne deleteMission — les tables enfants
+            // mission + tout le sous-arbre candidatures) : rows AVANT la cascade,
+            // fichiers après le commit. Chemin admin qui contourne deleteMission — les tables enfants
             // morph n'ont pas de FK (orphelinage disque public + DB sinon).
-            app(UgcMediaCleanupService::class)->purgeForProducerUser($producer->user);
+            $deleteUgcFiles = app(UgcMediaCleanupService::class)->purgeForProducerUserDeferringFiles($producer->user);
 
             /** @var User|null $user */
             $user = $producer->user;
 
             if ($user !== null) {
+                UgcDisputeErasure::messagesWrittenBy($user);
                 $user->tokens()->delete();
                 $user->pushSubscriptions()->delete();
                 $user->delete();
             }
 
             $producer->delete();
+
+            return $deleteUgcFiles;
         });
+
+        $deleteUgcFiles();
 
         return response()->json([
             'message' => 'Profil Producteur supprimé avec succès',

@@ -10,6 +10,7 @@ enum UgcRefundReason: string
     case AcceptanceWindowExpired = 'acceptance_window_expired';
     case MissionDeadlineExpired = 'mission_deadline_expired';
     case CommissionPaidAfterExpiry = 'commission_paid_after_expiry';
+    case DisputeForProducer = 'dispute_for_producer';
 
     public function label(): string
     {
@@ -18,6 +19,7 @@ enum UgcRefundReason: string
             self::AcceptanceWindowExpired => "Fenêtre d'acceptation expirée",
             self::MissionDeadlineExpired => 'Mission terminée sans participant',
             self::CommissionPaidAfterExpiry => "Commission réglée après l'expiration de la demande",
+            self::DisputeForProducer => 'Litige UGC tranché en faveur du Producteur',
         };
     }
 }

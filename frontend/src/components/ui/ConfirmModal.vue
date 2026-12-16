@@ -74,7 +74,7 @@ onUnmounted(() => {
         >
           <div
             v-if="isOpen"
-            class="relative w-full max-w-md overflow-hidden bg-white shadow-2xl rounded-2xl"
+            class="relative max-h-full w-full max-w-md overflow-y-auto overscroll-contain bg-white shadow-2xl rounded-2xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby="modal-title"

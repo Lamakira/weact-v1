@@ -87,6 +87,8 @@ class BookingResource extends JsonResource
                 ? $this->dispute_message
                 : null,
             'shipment' => new ShipmentResource($this->whenLoaded('shipment')),
+            // Litige UGC : clé absente hors deal expédié, pour un tiers ou sans les relations préchargées.
+            'ugc_dispute' => UgcDisputeContextResource::forViewer($this->resource, $user),
             'deliverables' => DeliverableResource::collection($this->whenLoaded('deliverables')),
             // Photos produit UGC (spec photos produit) — whenLoaded : la clé est OMISE
             // sur les listes (pas de photo sur les teasers), chargée sur show/store.

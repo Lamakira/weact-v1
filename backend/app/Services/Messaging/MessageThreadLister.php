@@ -88,6 +88,7 @@ class MessageThreadLister
             ->with([
                 'candidature.mission.producer',
                 'candidature.face',
+                'candidature.shipment',
                 'candidature.paymentEntry.missionPayment',
                 'latestMessage.sender.userable',
             ])

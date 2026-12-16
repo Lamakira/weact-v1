@@ -17,6 +17,7 @@ use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\Shipment;
+use App\Models\UgcDispute;
 use App\Models\User;
 use App\Services\DateChange\DateChangeNotifier;
 use App\Services\ImageContract\ImageContractService;
@@ -268,13 +269,13 @@ class MissionService
         /** @var \Closure|null $deleteMediaFiles */
         $deleteMediaFiles = null;
 
-        // Lu hors transaction : la première requête de la transaction doit être un verrou, pour
+        // Lus hors transaction : la première requête de la transaction doit être un verrou, pour
         // que les lectures qui suivent soient fraîches.
         $candidatureIds = $mission->candidatures()->pluck('id');
 
         DB::transaction(function () use ($mission, $candidatureIds, &$deleteMediaFiles): void {
-            // Envois verrouillés avant la mission (ordre du tunnel UGC) : aucun produit ne peut
-            // partir pendant la suppression.
+            // Envois verrouillés avant la mission (ordre du tunnel UGC) : aucun produit ne part, aucun
+            // litige ne s'ouvre ou ne se tranche pendant la suppression.
             Shipment::query()
                 ->where('owner_type', Candidature::class)
                 ->whereIn('owner_id', $candidatureIds)
@@ -302,6 +303,17 @@ class MissionService
 
             if ($locked->hasShippedProduct()) {
                 throw ValidationException::withMessages(['mission' => [Mission::PRODUCT_SHIPPED_MESSAGE]]);
+            }
+
+            // Supprimer rendrait le séquestre au Producteur et effacerait le deal avant la décision.
+            if (UgcDispute::query()
+                ->open()
+                ->where('owner_type', Candidature::class)
+                ->whereIn('owner_id', $candidatureIds)
+                ->exists()) {
+                throw ValidationException::withMessages([
+                    'mission' => ["Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin."],
+                ]);
             }
 
             $this->cancelActiveCandidatesOnDelete($mission);

@@ -576,6 +576,12 @@ const router = createRouter({
           meta: { title: 'Litiges réservations - WEACT' },
         },
         {
+          path: 'ugc/disputes',
+          name: 'admin-ugc-disputes',
+          component: () => import('../pages/admin/AdminUgcDisputesPage.vue'),
+          meta: { title: 'Litiges UGC - WEACT' },
+        },
+        {
           path: 'ugc/suspensions',
           name: 'admin-ugc-suspensions',
           component: () => import('../pages/admin/AdminUgcSuspensionsPage.vue'),

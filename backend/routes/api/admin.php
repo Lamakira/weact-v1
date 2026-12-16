@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminFinanceController;
 use App\Http\Controllers\Api\V1\Admin\AdminForgotPasswordController;
 use App\Http\Controllers\Api\V1\Admin\AdminResetPasswordController;
 use App\Http\Controllers\Api\V1\Admin\AdminTwoFactorController;
+use App\Http\Controllers\Api\V1\Admin\AdminUgcDisputeController;
 use App\Http\Controllers\Api\V1\Admin\AdminUgcSuspensionController;
 use App\Http\Controllers\Api\V1\Admin\ArticleController;
 use App\Http\Controllers\Api\V1\Admin\AuthController;
@@ -195,6 +196,22 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
         Route::post('/booking-disputes/{booking}/resolve', [AdminBookingDisputeController::class, 'resolve'])
             ->middleware('throttle:30,1')
             ->name('admin.booking-disputes.resolve');
+
+        // Litiges UGC : réceptions contestées et produits non reçus. Préfixe de throttle dédié :
+        // `count` part à chaque chargement du back-office et viderait sinon le quota partagé.
+        Route::get('/ugc/disputes', [AdminUgcDisputeController::class, 'index'])
+            ->middleware('throttle:60,1,ugc-disputes')
+            ->name('admin.ugc-disputes.index');
+        // Avant toute route à paramètre du même préfixe.
+        Route::get('/ugc/disputes/history', [AdminUgcDisputeController::class, 'history'])
+            ->middleware('throttle:60,1,ugc-disputes')
+            ->name('admin.ugc-disputes.history');
+        Route::get('/ugc/disputes/count', [AdminUgcDisputeController::class, 'count'])
+            ->middleware('throttle:60,1,ugc-disputes')
+            ->name('admin.ugc-disputes.count');
+        Route::post('/ugc/disputes/{ugcDispute}/resolve', [AdminUgcDisputeController::class, 'resolve'])
+            ->middleware('throttle:30,1')
+            ->name('admin.ugc-disputes.resolve');
 
         // UGC soft-suspension appeals review + reactivation (épic 5, story 5.3)
         Route::get('/ugc/suspensions', [AdminUgcSuspensionController::class, 'index'])

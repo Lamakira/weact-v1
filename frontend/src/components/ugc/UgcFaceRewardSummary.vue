@@ -33,7 +33,7 @@ defineProps<{
         <span class="text-gray-700">{{ formatMoney(valeurProduit) }}</span>
       </div>
 
-      <div v-if="typeCompensation === 'hybrid'" class="flex items-start justify-between gap-3 text-xs">
+      <div v-if="typeCompensation === 'hybrid'" class="flex items-start justify-between gap-3 text-xs max-[359px]:flex-wrap">
         <span>
           <span class="block font-semibold text-gray-900">Rémunération nette</span>
           <span class="block text-[10px] text-gray-400">versée après validation de vos vidéos</span>

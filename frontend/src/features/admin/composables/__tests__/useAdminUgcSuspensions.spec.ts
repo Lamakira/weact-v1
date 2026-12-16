@@ -33,7 +33,7 @@ function makeSuspension(overrides: Partial<AdminUgcSuspension> = {}): AdminUgcSu
     appeal_status: 'pending',
     appeal_status_label: 'En attente',
     face: { id: 1, prenom: 'Aïcha', nom: 'Bello' },
-    deal: { owner_kind: 'booking', product_name: 'Tenue Shade Fit' },
+    deal: { owner_kind: 'booking', product_name: 'Tenue Shade Fit', closed_by_dispute: false },
     ...overrides,
   }
 }
@@ -64,7 +64,7 @@ describe('useAdminUgcSuspensions', () => {
       appeal_status: 'pending',
       appeal_status_label: 'En attente',
       face: { id: 1, prenom: 'Aïcha', nom: 'Bello' },
-      deal: { owner_kind: 'booking', product_name: 'Tenue Shade Fit' },
+      deal: { owner_kind: 'booking', product_name: 'Tenue Shade Fit', closed_by_dispute: false },
     })
     expect(composable.pagination.value?.total).toBe(1)
     expect(composable.isLoading.value).toBe(false)

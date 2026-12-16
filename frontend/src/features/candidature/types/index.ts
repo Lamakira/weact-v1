@@ -2,7 +2,7 @@
  * Candidature feature types
  */
 
-import type { Shipment } from '@/components/ugc'
+import type { Deliverable, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { ImageContract } from '@/features/imageContract/types'
 import type { FaceVideoView } from '@/features/face/types'
 
@@ -289,6 +289,9 @@ export interface ProducerCandidature {
   face: FaceSummary
   // Expédition UGC (story 3.2) — `whenLoaded` backend : clé OMISE si absente.
   shipment?: Shipment
+  deliverables?: Deliverable[]
+  /** Litige UGC : clé absente hors deal expédié. */
+  ugc_dispute?: UgcDisputeContext
 }
 
 // Paginated candidatures response for Producer list view

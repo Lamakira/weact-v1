@@ -49,6 +49,34 @@ trait ResolvesUgcOwnerRecipients
         return $owner instanceof Booking || $owner instanceof Candidature ? $owner : null;
     }
 
+    /** `users.id` de la Face du deal, pour une notification dans l'app. */
+    protected function faceUserIdFor(Booking|Candidature $owner): ?int
+    {
+        if ($owner instanceof Booking) {
+            return $owner->face_id; // face_id = users.id
+        }
+
+        return User::query()
+            ->where('userable_type', Face::class)
+            ->where('userable_id', $owner->face_id) // candidature.face_id = faces.id
+            ->value('id');
+    }
+
+    /** `users.id` du Producteur du deal, pour une notification dans l'app. */
+    protected function producerUserIdFor(Booking|Candidature $owner): ?int
+    {
+        if ($owner instanceof Booking) {
+            return $owner->producer_id; // producer_id = users.id
+        }
+
+        $owner->loadMissing('mission');
+
+        return User::query()
+            ->where('userable_type', Producer::class)
+            ->where('userable_id', $owner->mission?->producer_id) // mission.producer_id = producers.id
+            ->value('id');
+    }
+
     protected function faceEmailFor(Booking|Candidature|null $owner): string
     {
         if ($owner instanceof Booking) {
@@ -190,5 +218,17 @@ trait ResolvesUgcOwnerRecipients
         }
 
         return $base;
+    }
+
+    /** En tête de phrase : le nom du Producteur, ou son rôle s'il n'a pas de nom affichable. */
+    protected function producerSubjectFor(Booking|Candidature|null $owner): string
+    {
+        return $this->producerNameFor($owner) ?: 'Le Producteur';
+    }
+
+    /** En tête de phrase : le nom de la Face, ou son rôle si elle n'a pas de nom affichable. */
+    protected function faceSubjectFor(Booking|Candidature|null $owner): string
+    {
+        return $this->faceNameFor($owner) ?: 'La Face';
     }
 }

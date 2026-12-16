@@ -13,6 +13,7 @@ use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\WalletCreditMotif;
 use App\Exceptions\MissionPaymentInitiationException;
 use App\Mail\CandidatureAcceptedMail;
 use App\Mail\CandidatureNotSelectedMail;
@@ -1855,9 +1856,12 @@ class MissionPaymentService
      * keeps its commission (= mission-cash semantics, D-8.4.j). Idempotent (guarded on
      * escrow_status === Locked) and a no-op without an entry (product-only).
      *
+     * `$ugcDisputeId` : remboursement décidé par un litige UGC. Même mouvement, avec le libellé
+     * et l'audit du litige au lieu de ceux de l'absence.
+     *
      * MUST be called inside an existing DB::transaction().
      */
-    public function refundUgcCandidatureEscrow(Candidature $candidature, string $reason): void
+    public function refundUgcCandidatureEscrow(Candidature $candidature, string $reason, ?int $ugcDisputeId = null): void
     {
         /** @var MissionPaymentCandidature|null $entry */
         $entry = MissionPaymentCandidature::query()
@@ -1888,7 +1892,19 @@ class MissionPaymentService
             return;
         }
 
-        $this->refundToProducer($entry, $mission, $reason);
+        if ($ugcDisputeId === null) {
+            $this->refundToProducer($entry, $mission, $reason);
+
+            return;
+        }
+
+        $this->refundToProducer(
+            $entry,
+            $mission,
+            $reason,
+            ['refund_channel' => 'wallet', 'kind' => 'ugc_dispute', 'ugc_dispute_id' => $ugcDisputeId],
+            WalletCreditMotif::UgcDisputeRefund->label(),
+        );
     }
 
     /**
@@ -1907,11 +1923,14 @@ class MissionPaymentService
      * Producteur (D-9.1.h) et la décline Face (D-9.1.k). Réutilise
      * refundUgcCandidatureEscrow / markUgcMissionCandidatureFailed (8-4) — 0 réécriture.
      *
+     * `$ugcDisputeId` : place close par un litige UGC. Le crédit porte le libellé et l'audit du
+     * litige, et aucune des deux notifications (4) ne part : la décision a les siennes.
+     *
      * @return bool true ssi un dénouement effectif a eu lieu.
      */
-    public function unwindUgcCandidatureSlot(Candidature $candidature, string $reason): bool
+    public function unwindUgcCandidatureSlot(Candidature $candidature, string $reason, ?int $ugcDisputeId = null): bool
     {
-        return DB::transaction(function () use ($candidature, $reason): bool {
+        return DB::transaction(function () use ($candidature, $reason, $ugcDisputeId): bool {
             /** @var Candidature $locked */
             $locked = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
 
@@ -1942,11 +1961,15 @@ class MissionPaymentService
 
                 return false;
             }
+            // Avant le séquestre et le portefeuille : même ordre que la décision d'un litige sur une
+            // autre place de la mission, sinon les deux s'attendent.
+            /** @var Mission $lockedMission */
+            $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
             $refundedAmount = null;
 
             if ($entry !== null && $entry->escrow_status === EscrowStatus::Locked) {
                 // Hybride réglé : crédite le Producteur du net escrow, escrow Refunded.
-                $this->refundUgcCandidatureEscrow($locked, $reason);
+                $this->refundUgcCandidatureEscrow($locked, $reason, $ugcDisputeId);
                 $refundedAmount = (int) $entry->montant_face_recoit;
             } elseif ($entry !== null && $entry->escrow_status === EscrowStatus::Pending) {
                 // Hybride in-flight : supprime l'entry → libère le slot in-flight.
@@ -1956,9 +1979,11 @@ class MissionPaymentService
 
             $locked->update(['status' => CandidatureStatus::Cancelled]);
 
-            /** @var Mission $lockedMission */
-            $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
             $this->reopenMissionIfSlotFreed($lockedMission);
+
+            if ($ugcDisputeId !== null) {
+                return true;
+            }
 
             // Notifs (D-9.1.m). Ne PAS réutiliser candidature_reset_from_accepted (cash-only).
             $this->notifySafely(
@@ -2507,17 +2532,14 @@ class MissionPaymentService
      *
      * Sous le lock mission déjà tenu par l'appelant : repasse `Closed → Published` SSI il
      * reste de la capacité (engagedCandidaturesCount < nombre_faces_voulu) ET la deadline de
-     * candidature n'est pas dépassée. Réouverture interne programmatique — distincte de
+     * candidature n'est pas dépassée : Mission::freePlaceOpenUntil, aussi lue pour annoncer la
+     * réouverture avant une décision de litige. Réouverture interne programmatique — distincte de
      * MissionService::reopenMission (HTTP, sans garde capacité/deadline). Garde conservatrice :
      * une deadline nulle (indéfinie) ne rouvre PAS.
      */
     private function reopenMissionIfSlotFreed(Mission $lockedMission): void
     {
-        if ($lockedMission->status === MissionStatus::Closed
-            && ! $lockedMission->hasCashEscrow()
-            && $lockedMission->engagedCandidaturesCount() < $lockedMission->nombre_faces_voulu
-            && $lockedMission->date_limite_candidature !== null
-            && $lockedMission->date_limite_candidature->toDateString() >= Mission::businessToday()) {
+        if ($lockedMission->status === MissionStatus::Closed && $lockedMission->freePlaceOpenUntil() !== null) {
             $lockedMission->update(['status' => MissionStatus::Published]);
         }
     }

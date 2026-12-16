@@ -40,6 +40,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property-read \App\Models\MissionPaymentCandidature|null $paymentEntry
  * @property-read \App\Models\Shipment|null $shipment
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Deliverable> $deliverables
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\UgcDispute> $ugcDisputes
  */
 class Candidature extends Model
 {
@@ -186,6 +187,16 @@ class Candidature extends Model
     public function deliverables(): MorphMany
     {
         return $this->morphMany(Deliverable::class, 'owner')->orderBy('chrono_started_at');
+    }
+
+    /**
+     * Litiges UGC du deal, du plus récent au plus ancien (au plus un par type).
+     *
+     * @return MorphMany<UgcDispute, $this>
+     */
+    public function ugcDisputes(): MorphMany
+    {
+        return $this->morphMany(UgcDispute::class, 'owner')->latest('opened_at')->latest('id');
     }
 
     /** Valeur d'affichage Face d'une candidature `pending` dont la mission n'accepte plus de candidatures. */
@@ -419,6 +430,21 @@ class Candidature extends Model
         }
 
         return $conversation;
+    }
+
+    /**
+     * Candidatures qui ont consommé la commission de publication d'une mission UGC : une Face engagée,
+     * ou une place close par litige. Son produit a été expédié et reçu : la candidature est annulée,
+     * mais la mission n'est pas pour autant « terminée sans participant ».
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeConsumingUgcCommission(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $any) => $any
+            ->whereIn('status', CandidatureStatus::engaged())
+            ->orWhereHas('shipment', fn (Builder $shipment) => $shipment
+                ->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value)));
     }
 
     /**

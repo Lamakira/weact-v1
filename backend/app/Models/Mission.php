@@ -16,6 +16,7 @@ use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
@@ -401,8 +402,12 @@ class Mission extends Model
                 ->orWhere(fn (Builder $b) => $b
                     ->whereIn('status', [MissionStatus::Published->value, MissionStatus::Closed->value])
                     ->where('type_mission', $ugc)
-                    ->whereHas('candidatures', fn (Builder $c) => $c->whereHas('deliverables', fn (Builder $d) => $d
-                        ->where('validation_status', DeliverableValidationStatus::InReview->value))))
+                    ->whereHas('candidatures', fn (Builder $c) => $c
+                        ->whereHas('deliverables', fn (Builder $d) => $d
+                            ->where('validation_status', DeliverableValidationStatus::InReview->value))
+                        // Même règle que Deliverable::notClosedByDispute : deal clos par litige, plus rien à valider.
+                        ->whereDoesntHave('shipment', fn (Builder $s) => $s
+                            ->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))))
                 // Envoi du produit à confirmer (to-do Producteur `ugc_shipment`) : mission UGC sans remboursement
                 // de commission, au moins une Face confirmée sans colis, paiement réglé (hybride = escrow Locked
                 // de cette Face, produit seul = commission payée).
@@ -852,13 +857,42 @@ class Mission extends Model
      */
     public function engagedCandidaturesCount(): int
     {
-        return $this->candidatures()
-            ->whereIn('status', [
-                CandidatureStatus::Accepted->value,
-                CandidatureStatus::Confirmed->value,
-                CandidatureStatus::InProgress->value,
-                CandidatureStatus::Completed->value,
-            ])
-            ->count();
+        return $this->candidatures()->whereIn('status', CandidatureStatus::engaged())->count();
+    }
+
+    /**
+     * Jusqu'à quand les Faces peuvent postuler à une place libre de cette mission UGC, ou null si
+     * aucune place ne s'ouvre. Seule règle de réouverture : lue après le départ d'une Face pour
+     * rouvrir la mission, et avant lui pour l'annoncer (`$leaving` = places encore occupées que
+     * la décision va libérer).
+     *
+     * Sans requête si la mission vient de withFreePlaceFacts.
+     */
+    public function freePlaceOpenUntil(int $leaving = 0): ?CarbonInterface
+    {
+        $deadline = $this->date_limite_candidature;
+        if (! in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
+            || $deadline === null
+            || $deadline->toDateString() < self::businessToday()) {
+            return null;
+        }
+
+        $engaged = $this->getAttributes()['engaged_candidatures_count'] ?? $this->engagedCandidaturesCount();
+        if ((int) $engaged - $leaving >= $this->nombre_faces_voulu) {
+            return null;
+        }
+
+        // Aucun MissionPayment : aucun argent de mission cash à chercher.
+        $withoutCash = $this->relationLoaded('payment') && $this->getRelation('payment') === null;
+
+        return $withoutCash || ! $this->hasCashEscrow() ? $deadline : null;
+    }
+
+    /** Précharge ce que lit freePlaceOpenUntil, pour une liste. */
+    public function scopeWithFreePlaceFacts(Builder $query): Builder
+    {
+        return $query->with('payment')->withCount([
+            'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
+        ]);
     }
 }

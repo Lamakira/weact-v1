@@ -21,6 +21,10 @@ class ShipmentResource extends JsonResource
         /** @var \App\Models\Shipment $shipment */
         $shipment = $this->resource;
 
+        // Deal clos par litige : plus rien n'est attendu, donc aucune échéance. La règle vit ici et non
+        // dans UgcDeadlineService, qui sert aussi à dater l'échéance manquée d'une suspension passée.
+        $isClosed = $shipment->isClosedByDispute();
+
         return [
             'id' => $this->uuid,
             'transporteur' => $this->transporteur,
@@ -31,12 +35,12 @@ class ShipmentResource extends JsonResource
             'shipped_at' => $this->shipped_at->toIso8601String(),
             'recu_le' => $this->recu_le?->toIso8601String(),
             // Échéance Unboxing DÉRIVÉE de recu_le (D-3.3.a, NFR3) — null avant réception.
-            'unboxing_deadline_at' => app(UgcDeadlineService::class)
+            'unboxing_deadline_at' => $isClosed ? null : app(UgcDeadlineService::class)
                 ->unboxingDeadlineFor($shipment)
                 ?->toIso8601String(),
             // Échéance Avis DÉRIVÉE (validated_at Unboxing + config, NFR3, D-4.6.a) —
             // null hors avis_pending (tant qu'aucun Unboxing n'est validé).
-            'avis_deadline_at' => app(UgcDeadlineService::class)
+            'avis_deadline_at' => $isClosed ? null : app(UgcDeadlineService::class)
                 ->avisDeadlineFor($shipment)
                 ?->toIso8601String(),
             'destinataire' => [

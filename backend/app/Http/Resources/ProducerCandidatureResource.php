@@ -65,6 +65,8 @@ class ProducerCandidatureResource extends JsonResource
             'conversation_id' => $this->whenLoaded('conversation', fn () => $this->conversation?->uuid),
             'image_contract' => $this->imageContractPayload(),
             'shipment' => new ShipmentResource($this->whenLoaded('shipment')),
+            // Litige UGC : clé absente hors deal expédié, pour un tiers ou sans les relations préchargées.
+            'ugc_dispute' => UgcDisputeContextResource::forViewer($this->resource, $request->user()),
             'deliverables' => DeliverableResource::collection($this->whenLoaded('deliverables')),
             'face' => $this->whenLoaded('face', fn () => [
                 'id' => $this->face->uuid,
