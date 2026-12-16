@@ -3,6 +3,7 @@ import { BookingStatus, type Booking } from '../../types'
 import {
   bookingAmountLabels,
   bookingListAction,
+  bookingListStatusLabel,
   bookingListSubtitle,
   buildBookingView,
   formatDeadlineLong,
@@ -28,7 +29,7 @@ function makeBooking(overrides: Record<string, unknown> = {}): Booking {
 }
 
 function title(overrides: Record<string, unknown>, role: BookingRole): string {
-  return buildBookingView(makeBooking(overrides), role).title
+  return buildBookingView(makeBooking(overrides), role, new Date('2026-10-20T10:00:00Z').getTime()).title
 }
 
 describe('buildBookingView — titres selon le statut et le rôle', () => {
@@ -74,6 +75,29 @@ describe('buildBookingView — pastille', () => {
   it('distingue qui doit agir sur un booking accepté', () => {
     expect(buildBookingView(makeBooking({ status: 'accepted' }), 'producer').pill.label).toBe('À payer')
     expect(buildBookingView(makeBooking({ status: 'accepted' }), 'face').pill.label).toBe('Paiement attendu')
+  })
+})
+
+describe('paiement plus possible : aucun texte ne demande encore de payer', () => {
+  const late = makeBooking({ status: 'accepted', payment_deadline: '2026-10-20T12:00:00+00:00' })
+  const after = new Date('2026-10-20T12:00:00Z').getTime()
+  const before = after - 1
+
+  it.each([
+    ['producer', 'Adjoua a accepté\u00A0: délai de paiement dépassé'],
+    ['face', 'Booking accepté\u00A0: délai de paiement dépassé'],
+  ] as const)('%s : titre, pastille et liste', (role, title) => {
+    const view = buildBookingView(late, role, after)
+
+    expect(view.title).toBe(title)
+    expect(view.pill).toEqual({ tone: 'mute', label: 'Délai dépassé' })
+    expect(bookingListSubtitle(late, role, after)).toBe('Délai de paiement dépassé')
+    expect(bookingListStatusLabel(late, role, after)).toBe('Délai dépassé')
+  })
+
+  it('une milliseconde avant l’échéance, le Producteur doit encore payer', () => {
+    expect(buildBookingView(late, 'producer', before).pill.label).toBe('À payer')
+    expect(bookingListStatusLabel(late, 'producer', before)).toBe('À payer')
   })
 })
 
@@ -518,6 +542,15 @@ describe('buildBookingView : deal UGC expédié', () => {
 
     expect(next.headline).toBe('Deal suspendu')
     expect(next.text).toBe("Aucune vidéo n'est attendue pour le moment.")
+  })
+
+  it.each([
+    [true, 'Votre compte UGC est suspendu.'],
+    [false, "Aucune vidéo n'est attendue pour le moment."],
+  ])('deal suspendu, compte de la Face suspendu : %s', (is_suspended, text) => {
+    const { next } = buildBookingView(makeBooking(ugc('suspended', { ugc_dispute: { disputes: [], is_suspended } })), 'face')
+
+    expect(next).toMatchObject({ headline: 'Deal suspendu', text })
   })
 
   it('sans contestation possible, le Producteur attend la vidéo', () => {

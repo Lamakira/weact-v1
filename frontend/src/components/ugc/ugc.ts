@@ -330,6 +330,8 @@ export interface ActiveUpload {
   deadlineAt: string
 }
 
+export const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
+
 export function activeUpload(shipment: Shipment | null | undefined, deliverables: Deliverable[] = []): ActiveUpload | null {
   if (shipment?.tunnel_status === 'received' && shipment.recu_le && shipment.unboxing_deadline_at) {
     return { kind: 'unboxing', startedAt: shipment.recu_le, deadlineAt: shipment.unboxing_deadline_at }

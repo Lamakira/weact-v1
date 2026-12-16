@@ -1,4 +1,4 @@
-import { CLOSED_BY_DISPUTE_LABEL, activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
+import { CLOSED_BY_DISPUTE_LABEL, VIDEO_LABELS, activeUpload, isClosedByDispute } from '@/components/ugc/ugc'
 import {
   currentDispute,
   isNotReceivedReported,
@@ -215,8 +215,6 @@ function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
   }
 }
 
-const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
-
 /** « Et ensuite ? » d'un deal UGC en litige ou dont la réception est faite. Null avant : le colis est en route. */
 function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | null {
   const other = otherShortName(booking, role)
@@ -301,8 +299,9 @@ function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | nul
   if (tunnel === 'suspended') {
     return {
       headline: 'Deal suspendu',
-      // Le Producteur ne lit jamais la raison d'une suspension (décision produit du 2026-11-12).
-      text: role === 'face' ? 'Votre compte UGC est suspendu.' : "Aucune vidéo n'est attendue pour le moment.",
+      // Le Producteur ne lit jamais la raison d'une suspension (décision produit du 2026-11-12). Côté
+      // Face, l'envoi reste « suspendu » après la levée : seul is_suspended dit l'état du compte.
+      text: role === 'face' && booking.ugc_dispute?.is_suspended ? 'Votre compte UGC est suspendu.' : "Aucune vidéo n'est attendue pour le moment.",
       who: '',
       deadlineAt: null,
     }
@@ -310,7 +309,17 @@ function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | nul
   return null
 }
 
-function titleFor(booking: Booking, role: BookingRole): string {
+/** Échéance de paiement atteinte : le serveur refuse le paiement, la demande va expirer. */
+function isPaymentLate(booking: Booking, now: number): boolean {
+  return (
+    booking.status === BookingStatus.ACCEPTED &&
+    !isUgc(booking) &&
+    !!booking.payment_deadline &&
+    new Date(booking.payment_deadline).getTime() <= now
+  )
+}
+
+function titleFor(booking: Booking, role: BookingRole, now: number): string {
   const other = otherShortName(booking, role)
   const ugc = isUgc(booking)
   const producer = role === 'producer'
@@ -325,6 +334,9 @@ function titleFor(booking: Booking, role: BookingRole): string {
       if (ugc) {
         if (booking.shipment) return ugcDeliveryTitle(booking, role)
         return producer ? `${cap(other)} a accepté\u00A0: expédiez le produit` : "Booking accepté\u00A0: en attente de l'expédition"
+      }
+      if (isPaymentLate(booking, now)) {
+        return `${producer ? `${cap(other)} a accepté` : 'Booking accepté'}\u00A0: délai de paiement dépassé`
       }
       if (producer) {
         const until = booking.payment_deadline
@@ -360,7 +372,7 @@ function titleFor(booking: Booking, role: BookingRole): string {
   }
 }
 
-function pillFor(booking: Booking, role: BookingRole): BookingPill {
+function pillFor(booking: Booking, role: BookingRole, now: number): BookingPill {
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -372,6 +384,7 @@ function pillFor(booking: Booking, role: BookingRole): BookingPill {
       return producer ? { tone: 'info', label: 'Commission réglée' } : { tone: 'warn', label: 'Réponse attendue' }
     case BookingStatus.ACCEPTED:
       if (ugc) return { tone: 'info', label: 'Livraison en cours' }
+      if (isPaymentLate(booking, now)) return { tone: 'mute', label: 'Délai dépassé' }
       return producer ? { tone: 'warn', label: 'À payer' } : { tone: 'warn', label: 'Paiement attendu' }
     case BookingStatus.PAID:
     case BookingStatus.IN_PROGRESS:
@@ -481,7 +494,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
           : none('Le Producteur prépare l\'envoi', 'Vous serez notifié dès l\'expédition du produit.', PRODUCER_ACTS)
       }
       const deadlineAt = booking.payment_deadline ?? null
-      if (deadlineAt && new Date(deadlineAt).getTime() <= now) {
+      if (isPaymentLate(booking, now)) {
         return none('Délai de paiement dépassé', "Le paiement n'est plus possible : la demande va expirer.", 'La demande va expirer')
       }
       if (producer) {
@@ -644,15 +657,15 @@ export function buildBookingView(booking: Booking, role: BookingRole, now: numbe
   }
 
   return {
-    title: titleFor(booking, role),
-    pill: pillFor(booking, role),
+    title: titleFor(booking, role, now),
+    pill: pillFor(booking, role, now),
     next: nextFor(booking, role, now),
     steps: stepsFor(booking),
   }
 }
 
 /** Sous-titre court d'une ligne de la liste des bookings (carte). */
-export function bookingListSubtitle(booking: Booking, role: BookingRole): string {
+export function bookingListSubtitle(booking: Booking, role: BookingRole, now: number = Date.now()): string {
   if (isClosedByDispute(booking.shipment)) return 'Booking clos'
   const producer = role === 'producer'
   const ugc = isUgc(booking)
@@ -665,6 +678,7 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole): string
       return producer ? 'En attente de sa réponse' : 'À vous de répondre'
     case BookingStatus.ACCEPTED:
       if (ugc) return booking.shipment ? 'Produit expédié' : "En attente de l'expédition"
+      if (isPaymentLate(booking, now)) return 'Délai de paiement dépassé'
       return producer ? 'À payer' : 'En attente du paiement'
     case BookingStatus.PAID:
     case BookingStatus.IN_PROGRESS:
@@ -694,7 +708,7 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole): string
  * « Confirmé par vous », « Refusé par vous »… Un booking est masculin (comme la pastille de la
  * page booking). L'administration garde BookingStatusLabel tel quel.
  */
-export function bookingListStatusLabel(booking: Booking, role: BookingRole): string {
+export function bookingListStatusLabel(booking: Booking, role: BookingRole, now: number = Date.now()): string {
   if (isClosedByDispute(booking.shipment)) return CLOSED_BY_DISPUTE_LABEL
   const producer = role === 'producer'
   const ugc = isUgc(booking)
@@ -707,6 +721,7 @@ export function bookingListStatusLabel(booking: Booking, role: BookingRole): str
       return producer ? 'Commission réglée' : 'À répondre par vous'
     case BookingStatus.ACCEPTED:
       if (ugc) return 'Livraison en cours'
+      if (isPaymentLate(booking, now)) return 'Délai dépassé'
       return producer ? 'À payer' : 'Paiement attendu'
     case BookingStatus.PAID:
       return 'Paiement sécurisé'

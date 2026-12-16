@@ -3,7 +3,7 @@
  * l'étape courante, le statut honnête, l'action principale unique et le bloc « Et ensuite ? ».
  * Fonction pure (aucun accès réseau/DOM) : testée en isolation.
  */
-import { CLOSED_BY_DISPUTE_LABEL, activeUpload, isClosedByDispute, type ActiveUpload } from '@/components/ugc/ugc'
+import { CLOSED_BY_DISPUTE_LABEL, VIDEO_LABELS, activeUpload, isClosedByDispute, type ActiveUpload } from '@/components/ugc/ugc'
 import {
   currentDispute,
   isNotReceivedReported,
@@ -88,8 +88,6 @@ export function formatRemaining(deadlineIso: string, now: Date): string {
   return `Reste ${minutes} min`
 }
 
-const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
-
 /** « Et ensuite ? » d'un deal UGC sans litige, hors colis en route. */
 function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null): HubNext {
   if (due) {
@@ -119,7 +117,15 @@ function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null)
       }
     }
     case 'suspended':
-      return { headline: 'Deal suspendu', text: 'Votre compte UGC est suspendu.', who: '', deadline: null }
+      return {
+        headline: 'Deal suspendu',
+        // L'envoi reste « suspendu » après la levée : seul is_suspended dit l'état du compte.
+        text: candidature.ugc_dispute?.is_suspended
+          ? 'Votre compte UGC est suspendu.'
+          : 'Aucune vidéo n’est attendue pour le moment.',
+        who: '',
+        deadline: null,
+      }
     default:
       return {
         headline: 'Livraison et vidéos en cours',

@@ -3,6 +3,7 @@
  */
 
 import type { Component } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 import type { Deliverable, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { ImageContract, ImageSignature, ImageTerms } from '@/features/imageContract/types'
 import type { MessageLocation } from '@/features/messaging/types'
@@ -234,6 +235,8 @@ export interface BookingPrimaryActionModel {
   /** 'ghost' : action de repli (annuler), ou second rôle derrière le bouton plein de la page. */
   kind?: 'primary' | 'ghost'
   icon?: Component
+  /** Action qui change de page : rendue en vrai lien. */
+  to?: RouteLocationRaw
   disabled?: boolean
   loading?: boolean
   testid?: string

@@ -196,6 +196,16 @@ describe('deriveFaceHubState — mission UGC', () => {
     // Ordinateur : l'action a déjà son bouton dans la carte de suivi, celui du haut reste le chat.
     expect(s.action.label).toBe('Ouvrir le chat')
   })
+
+  it.each([
+    [true, 'Votre compte UGC est suspendu.'],
+    [false, 'Aucune vidéo n’est attendue pour le moment.'],
+  ])('deal suspendu, compte de la Face suspendu : %s', (is_suspended, text) => {
+    const dispute = { disputes: [], is_suspended } as unknown as MissionCandidature['ugc_dispute']
+    const s = deriveFaceHubState(mission(), cand({ status: 'confirmed', shipment: parcel('suspended'), ugc_dispute: dispute }), ugc)
+
+    expect(s.next).toMatchObject({ headline: 'Deal suspendu', text })
+  })
 })
 
 describe('deriveFaceHubState — signature du contrat d\'image', () => {

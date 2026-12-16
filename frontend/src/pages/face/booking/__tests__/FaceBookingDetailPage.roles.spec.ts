@@ -255,7 +255,7 @@ describe('page booking — titre et pastille selon le rôle', () => {
         status: 'accepted',
         can_pay: true,
         accepted_at: new Date().toISOString(),
-        payment_deadline: '2026-10-20T14:00:00+01:00',
+        payment_deadline: '2099-10-20T14:00:00+01:00',
       }),
     )
 
@@ -700,7 +700,7 @@ describe('Barre du téléphone : le titre et le bouton parlent de la même actio
       return
     }
     const title = read(bar.get('b').text())
-    const button = read(bar.get('button').text())
+    const button = read(bar.get('button, a').text())
     expect([title, button]).toEqual(expected)
     if (/chat|^annuler/i.test(button)) expect(announcesAction(read(bar.text()).replace(button, ''))).toBe(false)
   })
@@ -725,9 +725,13 @@ describe('Barre du téléphone : le titre et le bouton parlent de la même actio
 
     expect(primaryButtons(wrapper).map((button) => button.text())).toEqual(['Ouvrir le chat'])
   })
-  it('Producteur, vidéo à valider : le bouton mène à la page de validation', async () => {
+
+  it('Producteur, vidéo à valider : un vrai lien mène à la page de validation', async () => {
     const wrapper = await mountAs('producer', ugc('accepted', { shipment: received('unboxing_in_review') }))
-    await wrapper.get('[data-testid="booking-action-bar"] button').trigger('click')
+    const link = wrapper.get('[data-testid="booking-action-bar"] a')
+
+    expect(link.attributes('href')).toBe('/producer/ugc/validation')
+    await link.trigger('click')
     await flushPromises()
 
     expect(wrapper.vm.$router.currentRoute.value.name).toBe('producer-ugc-validation')

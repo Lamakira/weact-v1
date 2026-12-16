@@ -597,7 +597,7 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
 const ANNOUNCED_ACTIONS: Record<AnnouncedAction, BookingPrimaryActionModel> = {
   receipt: { key: 'receipt', label: 'Produit reçu', icon: PackageCheck },
   upload: { key: 'upload', label: 'Choisir une vidéo', icon: UploadCloud },
-  review: { key: 'review', label: 'Voir la vidéo', icon: Play },
+  review: { key: 'review', label: 'Voir la vidéo', icon: Play, to: { name: 'producer-ugc-validation' } },
   photos: { key: 'photos', label: 'Voir les photos', icon: Images },
 }
 const barAction = computed<BookingPrimaryActionModel | null>(() => {
@@ -665,9 +665,6 @@ function runAction(action: BookingPrimaryActionModel | null): void {
       break
     case 'upload':
       openUploadPicker()
-      break
-    case 'review':
-      void router.push({ name: 'producer-ugc-validation' })
       break
     case 'photos':
       scrollToSection(contestCard.value?.$el ?? null)

@@ -249,7 +249,7 @@ const chatTarget = computed(() =>
 </script>
 
 <template>
-  <div class="hub pb-28 sm:pb-0" data-testid="face-mission-hub">
+  <div class="hub pb-32 sm:pb-0" data-testid="face-mission-hub">
     <!-- En-tête : eyebrow, titre, statut + méta ; l'action principale à droite (desktop) -->
     <header class="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:gap-x-5">
       <div class="min-w-0">
