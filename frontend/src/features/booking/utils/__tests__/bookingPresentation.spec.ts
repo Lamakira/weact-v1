@@ -156,18 +156,34 @@ describe('buildBookingView — « Et ensuite ? »', () => {
     expect(next.who).toBe('La Face doit agir')
   })
 
+  const BEFORE_DEADLINE = new Date('2026-10-20T11:59:00Z').getTime()
+
   it('Producer, booking accepté : à lui de payer avant l’échéance de paiement', () => {
     const next = buildBookingView(
       makeBooking({ status: 'accepted', payment_deadline: '2026-10-20T12:00:00+00:00' }),
       'producer',
+      BEFORE_DEADLINE,
     ).next
     expect(next.who).toBe("À vous d'agir")
     expect(next.deadlineAt).toBe('2026-10-20T12:00:00+00:00')
   })
 
   it('Face, booking accepté : le Producteur doit agir', () => {
-    const next = buildBookingView(makeBooking({ status: 'accepted', payment_deadline: '2026-10-20T12:00:00+00:00' }), 'face').next
+    const next = buildBookingView(
+      makeBooking({ status: 'accepted', payment_deadline: '2026-10-20T12:00:00+00:00' }),
+      'face',
+      BEFORE_DEADLINE,
+    ).next
     expect(next.who).toBe('Le Producteur doit agir')
+  })
+
+  it.each(['face', 'producer'] as const)('%s, délai de paiement atteint : plus personne n’est invité à payer', (role) => {
+    const next = buildBookingView(
+      makeBooking({ status: 'accepted', payment_deadline: '2026-10-20T12:00:00+00:00' }),
+      role,
+      new Date('2026-10-20T12:00:00Z').getTime(),
+    ).next
+    expect(next).toMatchObject({ headline: 'Délai de paiement dépassé', who: 'La demande va expirer', deadlineAt: null })
   })
 
   it('UGC en attente : la commission du Producteur, avec son échéance', () => {

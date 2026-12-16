@@ -195,6 +195,7 @@ const card = () => wrapper.find('[data-testid="ugc-dispute-card"]')
 const tracking = () => wrapper.find('[data-testid="ugc-face-tracking-card"]')
 const title = (): string => read(wrapper.find('[data-testid="booking-title"]').text())
 const actionBar = (): string => read(wrapper.find('[data-testid="booking-action-bar"]').text())
+const actionBarElement = (): Element => wrapper.get('[data-testid="booking-action-bar"]').element
 const dialog = (): HTMLElement | null => document.querySelector('[role="dialog"]')
 
 function buttonsNamed(name: string, root: ParentNode = document): HTMLButtonElement[] {
@@ -277,23 +278,42 @@ describe('Face : quand signaler', () => {
 
     expect(buttonsNamed('Signaler un produit non reçu')).toHaveLength(0)
     expect(pageText()).not.toContain('Vous pourrez le signaler')
-    expect(buttonsNamed('Produit reçu')).toHaveLength(1)
+    expect(buttonsNamed('Produit reçu', tracking().element)).toHaveLength(1)
   })
 })
 
 // jsdom ne rend pas les styles : le bouton plein se reconnaît à sa classe de fond.
 describe('Face : une seule action principale', () => {
   it.each([
-    ['sans litige', context([], canReport)],
-    ['produit non reçu signalé', context([report()])],
-  ])('colis en route, %s : « Produit reçu » est plein, « Ouvrir le chat » en contour', async (_, ugcDispute) => {
+    // En haut de la page seulement : la barre du téléphone porte « Produit reçu ».
+    ['sans litige', context([], canReport), 1],
+    ['produit non reçu signalé', context([report()]), 2],
+  ])('colis en route, %s : « Produit reçu » est plein, « Ouvrir le chat » en contour', async (_, ugcDispute, chatCount) => {
     await mountPage(booking(ugcDispute))
 
     const chats = buttonsNamed('Ouvrir le chat')
-    // En haut de la page, et dans la barre du téléphone.
-    expect(chats).toHaveLength(2)
+    expect(chats).toHaveLength(chatCount)
     for (const chat of chats) expect(chat.className).not.toMatch(/(^| )bg-weact/)
     expect(buttonsNamed('Produit reçu')[0]!.className).toMatch(/(^| )bg-weact/)
+  })
+})
+
+describe('Face : barre du téléphone', () => {
+  it('colis en route : le bouton ouvre la confirmation de réception avec ses photos', async () => {
+    await mountPage(booking(context([], canReport)))
+    await press('Produit reçu', actionBarElement())
+
+    expect(read(document.body.textContent)).toContain('Joignez 1 à 2 photos du produit reçu')
+    expect(wrapper.findComponent({ name: 'ProductPhotosUpload' }).exists()).toBe(true)
+    expect(buttonsNamed("Oui, j'ai reçu le produit")[0]!.disabled).toBe(true)
+  })
+
+  it('vidéo attendue : le bouton ouvre le choix du fichier', async () => {
+    await mountPage(booking(context([]), { shipment: received() }))
+    const picker = vi.spyOn(wrapper.find<HTMLInputElement>('[data-testid="ugc-upload-input"]').element, 'click').mockImplementation(() => {})
+    await press('Choisir une vidéo', actionBarElement())
+
+    expect(picker).toHaveBeenCalledOnce()
   })
 })
 
