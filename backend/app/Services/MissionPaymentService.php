@@ -108,13 +108,21 @@ class MissionPaymentService
                 }
 
                 try {
-                    return $this->initiatePayment($existingPayment);
+                    $resumed = $this->initiatePayment($existingPayment);
                 } catch (\Throwable $e) {
                     // Resume path normalizes every failure (including ValidationException
                     // from stale payment state) into a single MissionPaymentInitiationException
                     // envelope, so the SPA has one response shape to parse for "resume failed".
                     $this->handleResumeInitiationFailure($existingPayment, $e);
                 }
+
+                if (! MissionPayment::query()->whereKey($existingPayment->id)->exists()) {
+                    throw ValidationException::withMessages([
+                        'candidature_ids' => ["Une Face de cette sélection n'est plus disponible\u{00A0}: la sélection est annulée et votre paiement vous est remboursé sur votre portefeuille. Refaites votre sélection."],
+                    ]);
+                }
+
+                return $resumed;
             }
 
             $preparedPayment = $this->prepareSelectionForPayment($mission, $candidatureUuids);
@@ -2168,7 +2176,10 @@ class MissionPaymentService
             if (in_array($fedapayStatus, ['approved', 'transferred'], true)) {
                 $this->markAsPaid($payment, $reference);
 
-                return self::SELECTION_SETTLED;
+                // Disparue : une Face de la sélection a supprimé son compte, l'argent a été rendu.
+                return MissionPayment::query()->whereKey($payment->id)->exists()
+                    ? self::SELECTION_SETTLED
+                    : self::SELECTION_RESET;
             }
 
             if (! in_array($fedapayStatus, FedapayService::TERMINAL_FAILED_STATUSES, true) && $respectOpenCheckout) {

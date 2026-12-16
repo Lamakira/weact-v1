@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
@@ -481,6 +482,34 @@ class DeletedAccountLeftoversTest extends TestCase
         $this->assertSame($credited, (int) $this->producerUser->fresh()->balance);
         $this->assertSame($alerts, FinancialEvent::query()->where('status', 'manual_refund_due')->count());
         $alerts === 0 ? Log::shouldNotHaveReceived('critical') : Log::shouldHaveReceived('critical')->once();
+    }
+
+    /** Le Producteur découvre le paiement avant le webhook : jamais « payé » pour une sélection annulée. */
+    public function test_a_paid_selection_dropped_for_a_deleted_face_is_never_announced_as_paid(): void
+    {
+        [$mission] = $this->pendingSelection(self::TRANSACTION);
+        $this->anonymize($this->faceUser);
+        $this->fedapayReports('approved', now()->subHour());
+
+        $this->withToken($this->producerUser->createToken('test')->plainTextToken)->postJson("/api/v1/producer/missions/{$mission->uuid}/cancel-selection")
+            ->assertOk()
+            ->assertJsonPath('data.mission_status', MissionStatus::Published->value);
+        $this->assertSame(22000, (int) $this->producerUser->fresh()->balance);
+    }
+
+    public function test_resuming_a_paid_selection_dropped_for_a_deleted_face_says_it_was_cancelled(): void
+    {
+        [$mission] = $this->pendingSelection(self::TRANSACTION);
+        $this->anonymize($this->faceUser);
+        $this->fedapayReports('approved', now()->subHour());
+
+        try {
+            app(MissionPaymentService::class)->confirmAndInitiatePayment($mission, []);
+            $this->fail('La reprise devait être refusée.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('remboursé', $e->getMessage());
+        }
+        $this->assertSame(22000, (int) $this->producerUser->fresh()->balance);
     }
 
     /** Un Producteur a lancé une sélection pendant que la Face supprimait son compte. */

@@ -426,6 +426,10 @@ class UserDataController extends Controller
                 return $lateBlockers;
             }
 
+            // Relu à chaque essai : après un essai annulé, les modèles en mémoire se croient déjà
+            // anonymisés et n'écriraient plus rien.
+            $user->refresh();
+
             if ($user->userable_type === Face::class && $user->userable) {
                 /** @var Face $face */
                 $face = $user->userable;
@@ -547,7 +551,8 @@ class UserDataController extends Controller
             $user->pushSubscriptions()->delete();
 
             return [];
-        });
+            // Trois essais : un webhook de paiement verrouille la mission puis l'utilisateur, l'inverse d'ici.
+        }, 3);
 
         if ($lateBlockers !== []) {
             return response()->json([
