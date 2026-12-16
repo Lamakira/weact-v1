@@ -112,7 +112,7 @@ class BookingController extends Controller
 
         $user = $request->user();
 
-        $query = Booking::with([...Booking::partiesEagerLoad(), 'shipment.receptionPhotos', 'ugcDisputes', 'escrowTransaction'])
+        $query = Booking::with([...Booking::partiesEagerLoad(), 'shipment.receptionPhotos', 'deliverables', 'ugcDisputes', 'escrowTransaction'])
             // can_rate (policy rate) reads this flag instead of one exists() per completed booking.
             ->withExists(['bookingRatings as viewer_has_rated' => fn ($q) => $q->where('rater_id', $user->id)])
             ->where(function ($q) use ($user) {
@@ -146,6 +146,11 @@ class BookingController extends Controller
         $perPage = (int) $request->validated('per_page', IndexBookingsRequest::DEFAULT_PER_PAGE);
 
         $page = $query->paginate($perPage);
+
+        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        $page->getCollection()->each(
+            fn (Booking $booking) => $booking->shipment?->setRelation('owner', $booking),
+        );
 
         // « requires_my_action » : une seule requête pour la page, même scope que le filtre « À traiter ».
         $toProcessIds = Booking::query()->toProcess($user)
