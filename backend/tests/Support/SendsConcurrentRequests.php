@@ -12,7 +12,8 @@ use Symfony\Component\Process\Process;
 
 /**
  * Deux requêtes en même temps, chacune avec sa connexion MySQL. Les données doivent être commitées :
- * utiliser DatabaseTruncation, pas RefreshDatabase.
+ * utiliser DatabaseTruncation, pas RefreshDatabase. Le test déclare une connexion `mysql_race`, copie de
+ * `mysql`, d'où l'on regarde ce qui attend.
  */
 trait SendsConcurrentRequests
 {
