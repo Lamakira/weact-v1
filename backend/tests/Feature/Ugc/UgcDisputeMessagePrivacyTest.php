@@ -204,8 +204,9 @@ class UgcDisputeMessagePrivacyTest extends TestCase
     public function test_deleting_a_mission_leaves_its_disputes_without_any_message(): void
     {
         [$deal, $byProducer, $byFace] = $this->dealWithBothDisputes('product_mission');
-        // Une mission ne se supprime pas tant qu'un litige est ouvert.
+        // Une mission ne se supprime ni pendant un litige, ni tant qu'un deal expédié est actif.
         $this->close($deal);
+        $deal->update(['status' => CandidatureStatus::Cancelled]);
 
         $this->actingAs($this->producerUser)
             ->deleteJson("/api/v1/producer/missions/{$deal->mission->uuid}")

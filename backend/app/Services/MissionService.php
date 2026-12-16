@@ -270,11 +270,11 @@ class MissionService
         $deleteMediaFiles = null;
 
         // Lus hors transaction : la première requête de la transaction doit être un verrou, pour
-        // que la lecture des litiges qui suit soit fraîche.
+        // que les lectures qui suivent soient fraîches.
         $candidatureIds = $mission->candidatures()->pluck('id');
 
         DB::transaction(function () use ($mission, $candidatureIds, &$deleteMediaFiles): void {
-            // Litige UGC : envois verrouillés avant la mission (ordre du tunnel), pour qu'aucun
+            // Envois verrouillés avant la mission (ordre du tunnel UGC) : aucun produit ne part, aucun
             // litige ne s'ouvre ou ne se tranche pendant la suppression.
             Shipment::query()
                 ->where('owner_type', Candidature::class)
@@ -299,6 +299,10 @@ class MissionService
                 throw ValidationException::withMessages([
                     'mission' => ['Une mission dont le paiement a été effectué ne peut pas être supprimée.'],
                 ]);
+            }
+
+            if ($locked->hasShippedProduct()) {
+                throw ValidationException::withMessages(['mission' => [Mission::PRODUCT_SHIPPED_MESSAGE]]);
             }
 
             // Supprimer rendrait le séquestre au Producteur et effacerait le deal avant la décision.

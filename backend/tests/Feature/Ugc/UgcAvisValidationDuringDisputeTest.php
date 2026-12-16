@@ -18,6 +18,7 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
 use App\Models\Face;
+use App\Models\Mission;
 use App\Services\Ugc\UgcDeliverableService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -326,24 +327,46 @@ class UgcAvisValidationDuringDisputeTest extends TestCase
 
     /**
      * Supprimer la mission rendrait le séquestre au Producteur et effacerait le deal avant la
-     * décision de l'admin.
+     * décision de l'admin. Retirer la contestation n'y change rien : le produit est déjà parti.
      */
     #[DataProvider('missionForms')]
-    public function test_the_mission_is_not_deleted_while_one_of_its_deals_is_disputed(string $form): void
+    public function test_the_mission_is_not_deleted_during_a_dispute_nor_after_its_withdrawal(string $form): void
     {
         [$deal, $avis] = $this->makeDealWithAvisToReview($form);
         $dispute = $this->makeDispute($deal);
 
         $this->deleteMission($deal)
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['mission' => "Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin."]);
+            ->assertJsonValidationErrors(['mission' => Mission::PRODUCT_SHIPPED_MESSAGE]);
         $this->assertNothingMoved($deal, $avis);
 
         $this->actingAs($this->producerUser)
             ->postJson("/api/v1/producer/disputes/{$dispute->uuid}/withdraw")
             ->assertOk();
-        $this->deleteMission($deal)->assertSuccessful();
-        $this->assertDatabaseMissing('missions', ['id' => $deal->mission_id]);
+        $this->deleteMission($deal)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['mission' => Mission::PRODUCT_SHIPPED_MESSAGE]);
+        $this->assertModelExists($deal->mission);
+        $this->assertModelExists($deal);
+    }
+
+    /**
+     * L'envoi d'une candidature qui n'est plus active ne retient pas la mission, un litige encore
+     * ouvert si : l'admin doit pouvoir le trancher avec ses preuves.
+     */
+    public function test_an_open_dispute_holds_the_mission_even_when_the_candidature_is_no_longer_active(): void
+    {
+        [$deal] = $this->makeDealWithAvisToReview('product_mission');
+        $dispute = $this->makeDispute($deal);
+        $deal->update(['status' => CandidatureStatus::Cancelled]);
+
+        $this->deleteMission($deal)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['mission' => "Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin."]);
+
+        $this->assertModelExists($deal->mission);
+        $this->assertModelExists($deal->shipment);
+        $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
     }
 
     private function deleteMission(Candidature $deal): TestResponse
