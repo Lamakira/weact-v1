@@ -275,7 +275,12 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
         'Rien d\'obligatoire',
       )
     }
-    return block('Mission terminée', 'La mission est terminée. Les Faces présentes ont été payées.', 'Rien à faire')
+    // UGC : pas de présence, et une Face peut avoir fini sans être payée (produit seul, ou argent rendu après un retard).
+    return block(
+      'Mission terminée',
+      isUgc ? 'La mission est terminée.' : 'La mission est terminée. Les Faces présentes ont été payées.',
+      'Rien à faire',
+    )
   }
 
   if (summary.all_places_refunded) {

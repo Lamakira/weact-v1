@@ -169,6 +169,28 @@ class UgcLateCompletionPaidMissionTest extends TestCase
         $this->assertNoPaymentToFace($candidature);
     }
 
+    public function test_the_mission_ends_and_the_producer_reads_neither_payment_nor_suspension(): void
+    {
+        $candidature = $this->makeSuspendedPaidDeal(UgcSuspensionReason::AvisDeadlineMissed);
+        $candidature->mission->update(['date_limite_candidature' => now()->subDay()]); // recrutement fini
+
+        $this->resume()->assertOk();
+        $this->sendVideo($candidature)->assertCreated();
+        $this->assertSame(MissionStatus::Published, $candidature->mission->fresh()->status);
+        $this->validateAs($candidature, DeliverableKind::Avis)->assertOk();
+
+        $this->assertSame(MissionStatus::Completed, $candidature->mission->fresh()->status);
+        $this->actingAs($this->producerUser)->getJson("/api/v1/producer/missions/{$candidature->mission->uuid}")
+            ->assertOk()->assertJsonPath('data.summary.all_places_refunded', false);
+
+        $messages = Notification::where('user_id', $this->producerUser->id)->get()
+            ->map(fn (Notification $notification): string => (string) ($notification->data['message'] ?? ''));
+        $this->assertTrue($messages->isNotEmpty());
+        foreach ($messages as $message) {
+            $this->assertDoesNotMatchRegularExpression('/suspen|vers[ée]|payée/iu', $message);
+        }
+    }
+
     public function test_every_screen_is_told_the_pay_was_returned_before_and_after_finishing(): void
     {
         $candidature = $this->makeSuspendedPaidDeal(UgcSuspensionReason::AvisDeadlineMissed);
