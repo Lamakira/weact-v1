@@ -17,7 +17,7 @@ final readonly class UgcDisputeNotice
      * @param  string  $url  Lien relatif vers le litige, sur la page du deal.
      */
     public function __construct(
-        public ?int $userId,
+        public int $userId,
         public string $email,
         public string $recipientName,
         public string $subject,

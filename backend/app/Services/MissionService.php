@@ -658,7 +658,8 @@ class MissionService
             ->where('userable_id', $mission->producer_id)
             ->first();
 
-        if (! $producerUser) {
+        // Compte supprimé : plus personne ne lit ses messages.
+        if (! $producerUser || User::isAnonymizedEmail((string) $producerUser->email)) {
             return;
         }
 
