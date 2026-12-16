@@ -174,7 +174,7 @@ const formattedDateRange = computed(() => {
       </div>
       <p class="shrink-0 text-right text-sm font-bold tabular-nums text-foreground" data-testid="booking-card-amount">
         {{ amount.text }}
-        <small class="block text-[11px] font-medium text-muted-foreground">{{ amount.caption }}</small>
+        <small class="ml-auto block text-[11px] font-medium text-muted-foreground" :class="{ 'max-w-24': booking.face_pay_returned }">{{ amount.caption }}</small>
       </p>
     </div>
 

@@ -295,6 +295,8 @@ export interface MissionCandidature {
   updated_at: string
   /** Expédition UGC (whenLoaded — clé OMISE hors deal UGC expédié, 3.3 AC8). */
   shipment?: Shipment
+  /** Deal UGC expédié dont l'argent a été rendu au Producteur (retard) : la Face finit sans être payée. */
+  face_pay_returned?: boolean
   /** Livrables vidéo UGC (whenLoaded, 4.6) — review_note du bandeau de refus + start chrono Avis (D-4.6.b). */
   deliverables?: Deliverable[]
   /** Litige UGC, vu par la Face (clé absente hors deal expédié). */

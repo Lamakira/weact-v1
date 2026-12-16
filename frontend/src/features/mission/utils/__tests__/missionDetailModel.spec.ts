@@ -360,6 +360,13 @@ describe('« Et ensuite ? »', () => {
     expect(buildNextBlock(ctx(makeMission({ status: 'completed' }), makeSummary('completed'))).headline).toBe('Mission terminée')
   })
 
+  it('terminée, tout est noté : « payées » en standard, jamais en UGC (une Face peut finir sans être payée)', () => {
+    const textOf = (overrides: Partial<Mission>) =>
+      buildNextBlock(ctx(makeMission({ status: 'completed', ...overrides }), makeSummary('completed'))).text
+    expect(textOf({})).toBe('La mission est terminée. Les Faces présentes ont été payées.')
+    expect(textOf({ type_mission: 'ugc', type_compensation: 'hybrid' } as Partial<Mission>)).toBe('La mission est terminée.')
+  })
+
   it('toutes les places remboursées : « Et ensuite ? » l\'annonce et suggère de republier', () => {
     const block = buildNextBlock(
       ctx(makeMission({ status: 'closed', has_paid_payment: true }), makeSummary('confirmations', { all_places_refunded: true })),

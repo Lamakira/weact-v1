@@ -566,4 +566,44 @@ describe('buildBookingView : deal UGC expédié', () => {
     expect(next.headline).toBe('Envoyez votre vidéo Unboxing')
     expect(next.deadlineAt).toBe('2026-12-21T09:20:00+00:00')
   })
+
+  describe('argent rendu au Producteur (face_pay_returned)', () => {
+    const OLD_UPLOAD = 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.'
+    const UNPAID_UPLOAD =
+      'Choisissez-la dans la carte de suivi. Cette vidéo ne sera pas payée\u00A0: l\'argent a été rendu au Producteur.'
+    const OLD_DONE = 'Les vidéos ont été validées. Merci pour cette collaboration.'
+    const DONE = 'Vous avez terminé en retard\u00A0: l\'argent a été rendu au Producteur, rien ne vous est versé.'
+
+    it('Face, vidéo attendue : la vidéo ne sera pas payée, sans menace de suspension', () => {
+      const { next } = buildBookingView(makeBooking(ugc('received', { face_pay_returned: true })), 'face')
+
+      expect(next.text).toBe(UNPAID_UPLOAD)
+      expect(next.text).not.toContain('suspendu')
+    })
+
+    it.each([false, undefined])('Face, vidéo attendue, face_pay_returned %s : texte inchangé', (value) => {
+      const { next } = buildBookingView(makeBooking(ugc('received', { face_pay_returned: value })), 'face')
+
+      expect(next.text).toBe(OLD_UPLOAD)
+    })
+
+    it('Face, deal terminé : « rien ne vous est versé », titre inchangé', () => {
+      const { next } = buildBookingView(makeBooking({ ...ugc('avis_in_review'), status: 'completed', face_pay_returned: true }), 'face')
+
+      expect(next.headline).toBe('Deal terminé')
+      expect(next.text).toBe(DONE)
+    })
+
+    it('Producteur, deal terminé : texte actuel, rien sur l\'argent rendu ni la suspension', () => {
+      const { next } = buildBookingView(makeBooking({ ...ugc('avis_in_review'), status: 'completed', face_pay_returned: true }), 'producer')
+
+      expect(next.text).toBe(OLD_DONE)
+    })
+
+    it('Face, deal terminé, face_pay_returned faux : texte inchangé', () => {
+      const { next } = buildBookingView(makeBooking({ ...ugc('avis_in_review'), status: 'completed', face_pay_returned: false }), 'face')
+
+      expect(next.text).toBe(OLD_DONE)
+    })
+  })
 })

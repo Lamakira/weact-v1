@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Services\Ugc\UgcAvisValidationBlock;
+use App\Services\Ugc\UgcFacePay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\URL;
@@ -62,6 +63,8 @@ class DeliverableReviewResource extends JsonResource
             'mission_id' => $owner instanceof Candidature ? $owner->mission?->uuid : null,
             // Null quand la vidéo peut être validée ; rejet et retouche restent toujours possibles.
             'validation_block' => app(UgcAvisValidationBlock::class)->for($this->resource),
+            // Argent déjà rendu au Producteur : valider ne verse rien à la Face.
+            'face_pay_returned' => ($owner instanceof Booking || $owner instanceof Candidature) && UgcFacePay::wasReturned($owner),
             'face_name' => $faceName !== '' ? $faceName : null,
             'product_name' => $productName,
             'video_url' => URL::temporarySignedRoute(

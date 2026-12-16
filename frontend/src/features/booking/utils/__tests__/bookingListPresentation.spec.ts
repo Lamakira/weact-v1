@@ -80,6 +80,23 @@ describe('bookingListAmount — « Produit seul »', () => {
     expect(amount.caption).toBe('vous payez')
   })
 
+  it('argent rendu au Producteur côté Face : « Produit seul » et légende dédiée, sans montant', () => {
+    const amount = bookingListAmount(makeBooking({ ...ugc, montant_face_recoit: 95000, face_pay_returned: true }), 'face')
+    expect(amount).toEqual({ text: 'Produit seul', caption: 'argent rendu au Producteur' })
+  })
+
+  it('argent rendu au Producteur côté Producteur : inchangé', () => {
+    const amount = bookingListAmount(makeBooking({ ...ugc, montant_total_producteur: 110000, face_pay_returned: true }), 'producer')
+    expect(digits(amount.text)).toBe('110000FCFA')
+    expect(amount.caption).toBe('vous payez')
+  })
+
+  it.each([false, undefined])('face_pay_returned %s côté Face : montant et légende comme avant', (value) => {
+    const amount = bookingListAmount(makeBooking({ ...ugc, montant_face_recoit: 95000, face_pay_returned: value }), 'face')
+    expect(digits(amount.text)).toBe('95000FCFA')
+    expect(amount.caption).toBe('produit + argent')
+  })
+
   it('booking cash : montant de la Face / du Producteur, jamais « Produit seul »', () => {
     expect(digits(bookingListAmount(makeBooking({ montant_face_recoit: 0 }), 'face').text)).toBe('0FCFA')
     expect(bookingListAmount(makeBooking(), 'face').caption).toBe('vous recevez')

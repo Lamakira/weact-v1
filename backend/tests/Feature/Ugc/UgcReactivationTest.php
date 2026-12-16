@@ -324,6 +324,26 @@ class UgcReactivationTest extends TestCase
     // AC2 — garde fenêtre J+7 + état
     // ===================================================================
 
+    public function test_a_suspended_booking_tells_the_face_its_pay_was_returned(): void
+    {
+        [$booking] = $this->makeSuspendedBooking(UgcSuspensionReason::AvisDeadlineMissed);
+
+        $this->actingAs($this->faceUser)->getJson('/api/v1/face/ugc/suspension')
+            ->assertOk()->assertJsonPath('data.suspension.deal.face_pay_returned', true);
+        $this->actingAs($this->faceUser)->getJson("/api/v1/bookings/{$booking->uuid}")
+            ->assertOk()->assertJsonPath('data.face_pay_returned', true);
+        $this->actingAs($this->faceUser)->getJson('/api/v1/bookings')
+            ->assertOk()->assertJsonPath('data.0.face_pay_returned', true);
+    }
+
+    public function test_a_suspended_product_only_mission_never_mentions_returned_pay(): void
+    {
+        $this->makeSuspendedCandidature();
+
+        $this->actingAs($this->faceUser)->getJson('/api/v1/face/ugc/suspension')
+            ->assertOk()->assertJsonPath('data.suspension.deal.face_pay_returned', false);
+    }
+
     public function test_resume_refused_past_j7_window(): void
     {
         [, $shipment, $s] = $this->makeSuspendedBooking(UgcSuspensionReason::UnboxingDeadlineMissed);

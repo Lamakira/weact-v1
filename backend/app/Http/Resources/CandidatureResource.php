@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Services\Ugc\UgcFacePay;
 use App\Support\ImageContractPayload;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -41,6 +42,11 @@ class CandidatureResource extends JsonResource
             'montant_face_recoit' => $this->when(
                 $this->relationLoaded('paymentEntry'),
                 fn () => $this->paymentEntry?->montant_face_recoit !== null ? (int) $this->paymentEntry->montant_face_recoit : null,
+            ),
+            // Deal UGC : part de la Face rendue au Producteur, finir les vidéos ne paie plus rien.
+            'face_pay_returned' => $this->when(
+                UgcFacePay::isLoaded($this->resource),
+                fn () => UgcFacePay::wasReturned($this->resource),
             ),
             'conversation_id' => $this->whenLoaded('conversation', fn () => $this->conversation?->uuid),
             // Notation côté Face (lot C8) : clés présentes seulement si `ratings` est préchargée.

@@ -256,6 +256,8 @@ class UgcSuspensionService
      * « Terminer en retard » (PO Q1) : rouvre le tunnel du deal suspendu
      * (Suspended → Received|AvisPending selon reason) pour ré-autoriser l'upload,
      * SANS dégeler (le dégel vient de la complétion — ReactivateFaceOnLateUgcCompletion).
+     * Aucun argent ne bouge : sur un deal payant, la part de la Face est déjà rendue au Producteur
+     * par la suspension, la Face finit sans être payée (booking et mission, même règle).
      * Refuse si la fenêtre J+7 est dépassée (config source unique 5.2) ou si le deal
      * n'est plus en état Suspended / introuvable.
      *
@@ -307,7 +309,7 @@ class UgcSuspensionService
                 $mission = $owner->mission;
                 if ($owner->status !== CandidatureStatus::Confirmed || $mission === null
                     || $mission->type_mission !== MissionType::Ugc
-                    || $mission->commission_paid_at === null
+                    || ! $owner->ugcPaymentAllowsVideos()
                     || $mission->commission_refund_requested_at !== null
                     || $mission->commission_refunded_at !== null) {
                     return 'deal_unavailable';

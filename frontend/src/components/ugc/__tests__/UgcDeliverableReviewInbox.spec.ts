@@ -114,3 +114,47 @@ describe('UgcDeliverableReviewInbox — filtrage par mission (onglet Livrables)'
     expect(wrapper.get('[data-testid="ugc-review-list"]').element.parentElement!.className).toContain('grid-cols-1')
   })
 })
+
+describe('UgcDeliverableReviewInbox — argent déjà rendu au Producteur', () => {
+  async function mountWith(item: DeliverableReviewItem) {
+    mockFetchPending.mockImplementation(async () => {
+      itemsRef.value = [item]
+    })
+    const wrapper = mount(UgcDeliverableReviewInbox, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('face_pay_returned : texte neutre au-dessus de « Valider », relié au bouton, sans parler de suspension', async () => {
+    const wrapper = await mountWith(makeItem({ face_pay_returned: true }))
+
+    const note = wrapper.get('[data-testid="ugc-review-unpaid"]')
+    expect(note.text()).toBe(
+      'L\'argent de ce deal vous a déjà été rendu : valider cette vidéo ne verse rien à la Face.',
+    )
+    expect(note.classes()).toContain('text-gray-600')
+    expect(wrapper.get('[data-testid="ugc-review-validate"]').attributes('aria-describedby')).toBe(note.attributes('id'))
+    expect(wrapper.text().toLowerCase()).not.toContain('suspen')
+  })
+
+  it('face_pay_returned avec une raison de blocage : le bouton est relié aux deux', async () => {
+    const wrapper = await mountWith(
+      makeItem({
+        face_pay_returned: true,
+        validation_block: { reason: 'dispute_open', title: 'Litige en cours', message: 'Validation impossible.' },
+      }),
+    )
+
+    expect(wrapper.get('[data-testid="ugc-review-validate"]').attributes('aria-describedby')).toBe(
+      'ugc-validation-block-reason ugc-review-unpaid',
+    )
+  })
+
+  it('face_pay_returned faux ou absent : rien ne change', async () => {
+    for (const value of [false, undefined]) {
+      const wrapper = await mountWith(makeItem({ face_pay_returned: value }))
+      expect(wrapper.find('[data-testid="ugc-review-unpaid"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="ugc-review-validate"]').attributes('aria-describedby')).toBeUndefined()
+    }
+  })
+})
