@@ -428,7 +428,7 @@ const chatTarget = computed(() =>
           @upload="(file: File) => emit('upload', file)"
         />
 
-        <section class="grid gap-3 rounded-[10px] border border-border bg-card p-4">
+        <section class="grid grid-cols-1 gap-3 rounded-[10px] border border-border bg-card p-4">
           <h2 class="text-[15px] font-bold text-foreground">{{ isUgc ? 'Brief' : 'Le brief' }}</h2>
           <p class="m-0 whitespace-pre-line text-sm leading-relaxed text-gray-600">{{ mission.description }}</p>
 
@@ -603,10 +603,10 @@ const chatTarget = computed(() =>
 
     <!-- Barre d'action collée en bas (mobile) : intitulé + échéance + action principale -->
     <div
-      class="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-border bg-card px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] sm:hidden"
+      class="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-2 border-t border-border bg-card px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] sm:hidden"
       data-testid="hub-actionbar"
     >
-      <div class="min-w-0 text-xs leading-snug text-muted-foreground">
+      <div class="min-w-0 flex-[1_1_6.5rem] text-xs leading-snug text-muted-foreground">
         <b class="block text-[13px] text-foreground">{{ hub.next.headline }}</b>
         {{ remaining || hub.next.who }}
       </div>
