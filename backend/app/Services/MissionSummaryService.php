@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
+use App\Enums\CompensationType;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
@@ -16,6 +17,7 @@ use App\Models\Deliverable;
 use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\Producer;
+use App\ValueObjects\BookingPricing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -91,6 +93,9 @@ class MissionSummaryService
             ],
             'attendance' => $isPaid ? $this->attendance($mission, $entries) : null,
             'ugc_deliverables' => $isUgc ? $this->ugcDeliverables($mission) : null,
+            'ugc_places' => $isUgc && $mission->type_compensation === CompensationType::Hybrid
+                ? $this->ugcPlaces($mission)
+                : null,
             'completion_blocker' => $blocker[1] ?? null,
             // Lot C9 : toutes les Faces sélectionnées ont échoué et leurs places sont remboursées — la mission
             // reste clôturée et peut être republiée. Même source de vérité que le refus de « Terminer ».
@@ -208,6 +213,41 @@ class MissionSummaryService
             'to_review' => (int) ($rows[DeliverableValidationStatus::InReview->value] ?? 0),
             'validated' => (int) ($rows[DeliverableValidationStatus::Validated->value] ?? 0),
             'retouche_requested' => (int) ($rows[DeliverableValidationStatus::RetoucheRequested->value] ?? 0),
+        ];
+    }
+
+    /**
+     * Places d'une mission UGC payante. Elle n'a ni commission de publication ni MissionPayment :
+     * chaque place se règle à l'acceptation d'une Face, par une entry sans parent. Un checkout
+     * ouvert mais pas encore approuvé (entry `pending`) n'est pas une place réglée.
+     *
+     * `total_regle` = ce que le Producteur a payé (places remboursées comprises). L'entry ne garde
+     * que le net de la Face : le montant payé se recalcule depuis la rémunération, car les frais
+     * Producteur ne dépendent pas du palier de la Face.
+     *
+     * @return array{locked: int, released: int, refunded: int, cout_par_face: int, total_regle: int}
+     */
+    private function ugcPlaces(Mission $mission): array
+    {
+        $rows = DB::table('mission_payment_candidatures as e')
+            ->join('candidatures as c', 'c.id', '=', 'e.candidature_id')
+            ->where('c.mission_id', $mission->id)
+            ->whereNull('e.mission_payment_id')
+            ->selectRaw('e.escrow_status, COUNT(*) as total')
+            ->groupBy('e.escrow_status')
+            ->pluck('total', 'escrow_status');
+
+        $locked = (int) ($rows[EscrowStatus::Locked->value] ?? 0);
+        $released = (int) ($rows[EscrowStatus::Released->value] ?? 0);
+        $refunded = (int) ($rows[EscrowStatus::Refunded->value] ?? 0);
+        $coutParFace = (new BookingPricing((int) $mission->montant_remuneration, 0.0))->totalProducerPays;
+
+        return [
+            'locked' => $locked,
+            'released' => $released,
+            'refunded' => $refunded,
+            'cout_par_face' => $coutParFace,
+            'total_regle' => ($locked + $released + $refunded) * $coutParFace,
         ];
     }
 

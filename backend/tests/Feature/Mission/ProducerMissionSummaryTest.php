@@ -249,6 +249,78 @@ class ProducerMissionSummaryTest extends TestCase
         );
     }
 
+    /** UGC payant : publiée sans commission ni MissionPayment, une entry sans parent par Face réglée. */
+    private function paidUgcMission(MissionStatus $status = MissionStatus::Published): Mission
+    {
+        return $this->mission($status, [
+            'type_mission' => 'ugc',
+            'type_compensation' => 'hybrid',
+            'commission_ugc' => null,
+            'commission_paid_at' => null,
+            'montant_remuneration' => 50000,
+            'budget' => 50000,
+            'date_tournage' => null,
+            'date_limite_candidature' => now()->addDays(5)->toDateString(),
+        ]);
+    }
+
+    private function ugcPlace(Mission $mission, CandidatureStatus $status, EscrowStatus $escrow): void
+    {
+        $candidature = $this->candidature($mission, $status);
+
+        MissionPaymentCandidature::create([
+            'mission_payment_id' => null,
+            'candidature_id' => $candidature->id,
+            'face_id' => $candidature->face_id,
+            'montant_face_recoit' => 45000,
+            'escrow_status' => $escrow,
+            'attendance_status' => AttendanceStatus::Pending,
+        ]);
+    }
+
+    public function test_ugc_places_expose_what_the_producer_paid_on_a_paid_ugc_mission(): void
+    {
+        $mission = $this->paidUgcMission();
+        $this->ugcPlace($mission, CandidatureStatus::Confirmed, EscrowStatus::Locked);
+        // Autre mission du même Producteur : jamais comptée ici.
+        $this->ugcPlace($this->paidUgcMission(), CandidatureStatus::Confirmed, EscrowStatus::Locked);
+
+        $summary = $this->summary($mission);
+
+        $this->assertSame(
+            ['locked' => 1, 'released' => 0, 'refunded' => 0, 'cout_par_face' => 55000, 'total_regle' => 55000],
+            $summary['ugc_places'],
+        );
+        // Le contrat existant ne bouge pas : pas de MissionPayment, donc rien dans `payment`.
+        $this->assertNull($summary['payment']['status']);
+        $this->assertNull($summary['payment']['montant_total_producteur']);
+    }
+
+    public function test_ugc_places_do_not_count_an_unpaid_checkout_and_keep_refunded_places_apart(): void
+    {
+        $mission = $this->paidUgcMission();
+        $this->ugcPlace($mission, CandidatureStatus::Pending, EscrowStatus::Pending);
+
+        $this->assertSame(
+            ['locked' => 0, 'released' => 0, 'refunded' => 0, 'cout_par_face' => 55000, 'total_regle' => 0],
+            $this->summary($mission)['ugc_places'],
+        );
+
+        $this->ugcPlace($mission, CandidatureStatus::Completed, EscrowStatus::Released);
+        $this->ugcPlace($mission, CandidatureStatus::Cancelled, EscrowStatus::Refunded);
+
+        $this->assertSame(
+            ['locked' => 0, 'released' => 1, 'refunded' => 1, 'cout_par_face' => 55000, 'total_regle' => 110000],
+            $this->summary($mission)['ugc_places'],
+        );
+    }
+
+    public function test_ugc_places_are_null_outside_paid_ugc_missions(): void
+    {
+        $this->assertNull($this->summary($this->ugcMission(MissionStatus::Published))['ugc_places']);
+        $this->assertNull($this->summary($this->mission(MissionStatus::Published))['ugc_places']);
+    }
+
     public function test_completion_blocker_exposes_the_reason(): void
     {
         $blocked = $this->mission(MissionStatus::Closed);
