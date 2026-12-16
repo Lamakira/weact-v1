@@ -22,7 +22,7 @@ const spies = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ name: 'producer-missions', params: { id: 'm1' }, query: {} }),
+  useRoute: () => ({ name: 'producer-missions', params: { id: 'm1' }, query: {}, hash: '' }),
   useRouter: () => ({ push: spies.push, replace: vi.fn().mockResolvedValue(undefined) }),
 }))
 
