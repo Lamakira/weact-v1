@@ -23,11 +23,13 @@ use App\Models\Notification;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Services\Account\DeletedAccountCleanup;
+use App\Services\FaceSubscriptionPaymentService;
 use App\Services\FedapayService;
 use App\Services\MissionPaymentService;
 use App\Services\PlatformRevenueService;
 use Carbon\CarbonInterface;
 use FedaPay\Transaction;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -254,6 +256,7 @@ class DeletedAccountLeftoversTest extends TestCase
             'Producteur, demande UGC expirée pendant le paiement' => ['producer', 'expiredUgcBookingPayment'],
             'Producteur, sélection annulée pendant le paiement' => ['producer', 'detachedSelectionPayment'],
             'Face, abonnement' => ['face', 'subscriptionPayment'],
+            'Face, abonnement annulé pendant le paiement' => ['face', 'cancelledSubscriptionPayment'],
         ];
     }
 
@@ -417,7 +420,9 @@ class DeletedAccountLeftoversTest extends TestCase
 
         $this->assertNothingOpened();
         $this->assertSame(0, WalletTransaction::query()->count());
-        $this->assertSame($amount, FinancialEvent::query()->where('status', 'manual_refund_due')->sole()->amount);
+        $due = FinancialEvent::query()->where('status', 'manual_refund_due')->sole();
+        $this->assertSame($amount, $due->amount);
+        $this->assertSame('ref_paiement', $due->metadata['fedapay_reference']);
         Log::shouldHaveReceived('critical')->once();
     }
 
@@ -493,8 +498,86 @@ class DeletedAccountLeftoversTest extends TestCase
 
         $this->withToken($this->producerUser->createToken('test')->plainTextToken)->postJson("/api/v1/producer/missions/{$mission->uuid}/cancel-selection")
             ->assertOk()
-            ->assertJsonPath('data.mission_status', MissionStatus::Published->value);
+            ->assertJsonPath('data.mission_status', MissionStatus::Published->value)
+            ->assertJsonPath('message', "Une Face de cette sélection n'est plus disponible\u{00A0}: la sélection est annulée et votre paiement vous est remboursé sur votre portefeuille.");
         $this->assertSame(22000, (int) $this->producerUser->fresh()->balance);
+    }
+
+    public function test_the_payment_status_of_a_selection_dropped_for_a_deleted_face_is_refunded(): void
+    {
+        [$mission] = $this->pendingSelection(self::TRANSACTION);
+        $this->anonymize($this->faceUser);
+        $this->fedapayReports('approved', now()->subHour());
+
+        $this->actingAs($this->producerUser)->getJson("/api/v1/producer/missions/{$mission->uuid}/payment-status")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'refunded')
+            ->assertJsonPath('data.is_trackable', false);
+    }
+
+    public function test_a_candidature_can_be_rejected_when_its_paid_selection_was_dropped_for_a_deleted_face(): void
+    {
+        [$mission] = $this->pendingSelection(self::TRANSACTION);
+        $this->anonymize($this->faceUser);
+        $this->fedapayReports('approved', now()->subHour());
+        $candidature = $mission->candidatures()->sole();
+
+        $this->actingAs($this->producerUser)->postJson("/api/v1/producer/candidatures/{$candidature->uuid}/reject")->assertOk();
+
+        $this->assertSame(22000, (int) $this->producerUser->fresh()->balance);
+    }
+
+    /** Filet : l'abonnement n'a pas pu être annulé au départ de la Face. */
+    public function test_a_subscription_left_open_for_a_deleted_face_is_never_activated(): void
+    {
+        $this->subscriptionPayment();
+        $this->anonymize($this->faceUser);
+
+        $this->approve(25000);
+        $this->approve(25000);
+
+        $this->assertSame(FaceSubscriptionStatus::Failed, FaceSubscription::query()->sole()->status);
+        Log::shouldHaveReceived('critical')->once();
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function partiesOfASelection(): array
+    {
+        return ['Face' => ['faceUser'], 'Producteur' => ['producerUser']];
+    }
+
+    #[DataProvider('partiesOfASelection')]
+    public function test_an_old_selection_fedapay_cannot_read_does_not_block_the_deletion(string $leaver): void
+    {
+        $this->pendingSelection(self::TRANSACTION);
+        $this->travel(25)->hours();
+        $this->mock(FedapayService::class)->shouldReceive('retrieveTransaction')->andThrow(new \RuntimeException('404'));
+
+        $this->deleteAccountOf($this->{$leaver});
+
+        $this->assertSame(0, MissionPayment::query()->count());
+    }
+
+    #[DataProvider('partiesOfASelection')]
+    public function test_an_old_selection_paid_but_not_recorded_yet_still_blocks_the_deletion(string $leaver): void
+    {
+        $this->pendingSelection(self::TRANSACTION);
+        $this->travel(25)->hours();
+        $this->fedapayReports('approved', now()->subHours(25));
+
+        $this->assertDeletionRefused($this->{$leaver}, 'vient d\'être reçu');
+    }
+
+    /** Une annulation de MySQL se rejoue : l'événement n'est pas marqué traité. */
+    public function test_a_deadlock_while_settling_a_selection_is_left_to_the_queue_retry(): void
+    {
+        $this->pendingSelection(self::TRANSACTION);
+        $this->mock(MissionPaymentService::class)->shouldReceive('markAsPaid')
+            ->andThrow(new DeadlockException('Deadlock found when trying to get lock'));
+
+        $this->expectException(DeadlockException::class);
+
+        $this->approve(22000);
     }
 
     public function test_resuming_a_paid_selection_dropped_for_a_deleted_face_says_it_was_cancelled(): void
@@ -627,6 +710,12 @@ class DeletedAccountLeftoversTest extends TestCase
             'provider' => 'fedapay',
             'provider_reference' => (string) self::TRANSACTION,
         ]);
+    }
+
+    private function cancelledSubscriptionPayment(): void
+    {
+        $this->subscriptionPayment();
+        app(FaceSubscriptionPaymentService::class)->cancelOwnPending($this->face);
     }
 
     private function detachedSelectionPayment(): void

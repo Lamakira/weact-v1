@@ -208,6 +208,13 @@ class FaceSubscriptionPaymentService
                 return $locked;
             }
 
+            // Filet : la suppression du compte annule déjà l'abonnement en attente. S'il est resté ouvert,
+            // il suit le même chemin : pas d'activation, une alerte à l'admin.
+            if ($locked->status === FaceSubscriptionStatus::PendingPayment
+                && User::isDeletedProfile(Face::class, $locked->face_id, lock: true)) {
+                $locked = $this->cancelPending($locked);
+            }
+
             if ($this->isLocallyFailedPendingCleanup($locked)) {
                 $metadata = is_array($locked->metadata) ? $locked->metadata : [];
 
@@ -683,22 +690,28 @@ class FaceSubscriptionPaymentService
                 throw FaceSubscriptionConflictException::noPendingPayment();
             }
 
-            $pending->update([
-                'status' => FaceSubscriptionStatus::Failed,
-                'metadata' => array_merge(
-                    is_array($pending->metadata) ? $pending->metadata : [],
-                    [
-                        'cancelled_by_user_at' => now()->toIso8601String(),
-                        'cancellation_source' => 'user_self_cancel',
-                    ],
-                ),
-            ]);
-
-            /** @var FaceSubscription $fresh */
-            $fresh = $pending->fresh();
-
-            return $fresh;
+            return $this->cancelPending($pending);
         });
+    }
+
+    /** Doit tourner dans une transaction qui tient déjà le verrou de la ligne. */
+    private function cancelPending(FaceSubscription $pending): FaceSubscription
+    {
+        $pending->update([
+            'status' => FaceSubscriptionStatus::Failed,
+            'metadata' => array_merge(
+                is_array($pending->metadata) ? $pending->metadata : [],
+                [
+                    'cancelled_by_user_at' => now()->toIso8601String(),
+                    'cancellation_source' => 'user_self_cancel',
+                ],
+            ),
+        ]);
+
+        /** @var FaceSubscription $fresh */
+        $fresh = $pending->fresh();
+
+        return $fresh;
     }
 
     /**

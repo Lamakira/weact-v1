@@ -135,6 +135,11 @@ class MissionPaymentController extends Controller
                         $payment,
                         (string) ($transaction->reference ?? $payment->fedapay_transaction_id)
                     );
+
+                    // Annulée et rendue au Producteur : une Face de la sélection a supprimé son compte.
+                    if ($payment->status === MissionPaymentStatus::Pending) {
+                        $payment->status = MissionPaymentStatus::Refunded;
+                    }
                 } elseif (in_array($transaction->status, FedapayService::TERMINAL_FAILED_STATUSES, true)) {
                     // Server-side FedaPay lookup (never a browser hint): the cash selection
                     // was canceled/declined/expired → free the dead transaction so the SPA
@@ -203,6 +208,10 @@ class MissionPaymentController extends Controller
             MissionPaymentService::SELECTION_RESET => response()->json([
                 'data' => ['mission_status' => MissionStatus::Published->value],
                 'message' => 'Sélection annulée. Vous pouvez refaire votre sélection.',
+            ]),
+            MissionPaymentService::SELECTION_REFUNDED => response()->json([
+                'data' => ['mission_status' => MissionStatus::Published->value],
+                'message' => MissionPaymentService::SELECTION_REFUNDED_MESSAGE,
             ]),
             MissionPaymentService::SELECTION_SETTLED => response()->json(ErrorCodes::InvalidStatus->envelope(
                 'Le paiement vient d\'être confirmé : la sélection ne peut plus être modifiée.'

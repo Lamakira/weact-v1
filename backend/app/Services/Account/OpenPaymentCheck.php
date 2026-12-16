@@ -8,12 +8,14 @@ use App\Enums\BookingStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\FaceSubscriptionStatus;
 use App\Enums\FinancialEventType;
+use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Models\Booking;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
+use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
 use App\Models\Producer;
 use App\Models\User;
@@ -95,8 +97,8 @@ final class OpenPaymentCheck
     }
 
     /**
-     * Transactions dont l'issue n'est pas connue ici. Les bookings acceptés et les sélections de
-     * missions classiques sont déjà retenus par AccountDeletionGuard, et dénoués sous 24 h.
+     * Transactions dont l'issue n'est pas connue ici. Les bookings acceptés, et les
+     * sélections de moins de 24 h, sont déjà retenus par AccountDeletionGuard.
      *
      * @return Collection<array-key, CarbonInterface|null> id de transaction => dernière écriture de la ligne
      */
@@ -107,6 +109,10 @@ final class OpenPaymentCheck
             ->where('escrow_status', EscrowStatus::Pending->value)
             ->whereNotNull('fedapay_transaction_id');
 
+        $selections = MissionPayment::query()
+            ->where('status', MissionPaymentStatus::Pending->value)
+            ->whereNotNull('fedapay_transaction_id');
+
         $ugcBookings = Booking::query()
             ->where('status', BookingStatus::Pending->value)
             ->whereNull('commission_paid_at')
@@ -115,11 +121,10 @@ final class OpenPaymentCheck
         if ($user->userable_type === Face::class) {
             return $ugcBookings->where('face_id', $user->id)->pluck('updated_at', 'fedapay_transaction_id')
                 ->union($places->where('face_id', $user->userable_id)->pluck('updated_at', 'fedapay_transaction_id'))
-                ->union(FaceSubscription::query()
-                    ->where('face_id', $user->userable_id)
-                    ->where('status', FaceSubscriptionStatus::PendingPayment->value)
-                    ->whereNotNull('provider_reference')
-                    ->pluck('updated_at', 'provider_reference'));
+                ->union($selections
+                    ->whereHas('entries', fn ($q) => $q->where('face_id', $user->userable_id))
+                    ->pluck('created_at', 'fedapay_transaction_id'))
+                ->union($this->openSubscriptionPayments((int) $user->userable_id));
         }
 
         if ($user->userable_type !== Producer::class) {
@@ -154,6 +159,7 @@ final class OpenPaymentCheck
         return $ugcBookings->where('producer_id', $user->id)->pluck('updated_at', 'fedapay_transaction_id')
             ->union($closedBookings->pluck('updated_at', 'fedapay_transaction_id'))
             ->union($detached)
+            ->union($selections->where('producer_id', $user->userable_id)->pluck('created_at', 'fedapay_transaction_id'))
             ->union($places
                 ->whereHas('candidature.mission', fn ($q) => $q->where('producer_id', $user->userable_id))
                 ->pluck('updated_at', 'fedapay_transaction_id'))
@@ -163,5 +169,26 @@ final class OpenPaymentCheck
                 ->whereNull('commission_paid_at')
                 ->whereNotNull('fedapay_transaction_id')
                 ->pluck('updated_at', 'fedapay_transaction_id'));
+    }
+
+    /** @return Collection<array-key, CarbonInterface|null> */
+    private function openSubscriptionPayments(int $faceId): Collection
+    {
+        // Annulé par la Face elle-même il y a peu : son paiement peut encore aboutir.
+        $cancelled = FaceSubscription::query()
+            ->where('face_id', $faceId)
+            ->where('status', FaceSubscriptionStatus::Failed->value)
+            ->where('metadata->cancellation_source', 'user_self_cancel')
+            ->whereNull('metadata->late_approved_after_local_failure_at')
+            ->whereNotNull('provider_reference')
+            ->where('updated_at', '>=', now()->subHours(self::BLOCKING_HOURS))
+            ->pluck('updated_at', 'provider_reference');
+
+        return FaceSubscription::query()
+            ->where('face_id', $faceId)
+            ->where('status', FaceSubscriptionStatus::PendingPayment->value)
+            ->whereNotNull('provider_reference')
+            ->pluck('updated_at', 'provider_reference')
+            ->union($cancelled);
     }
 }

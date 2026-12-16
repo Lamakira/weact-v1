@@ -66,6 +66,7 @@ class ExpireUnpaidMissionSelectionsCommand extends Command
 
         foreach ([
             MissionPaymentService::SELECTION_RESET,
+            MissionPaymentService::SELECTION_REFUNDED,
             MissionPaymentService::SELECTION_SETTLED,
             MissionPaymentService::SELECTION_IN_FLIGHT,
             MissionPaymentService::SELECTION_UNVERIFIABLE,

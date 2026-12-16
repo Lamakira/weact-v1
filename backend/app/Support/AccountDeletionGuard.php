@@ -18,6 +18,7 @@ use App\Models\UgcDispute;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
+use App\Services\Account\OpenPaymentCheck;
 
 /**
  * Source unique des raisons pour lesquelles un compte (User + Face/Producer)
@@ -149,6 +150,7 @@ final class AccountDeletionGuard
                 ->where('producer_id', $user->userable_id)
                 ->where('status', MissionPaymentStatus::Pending->value)
                 ->whereNotNull('fedapay_transaction_id')
+                ->where('created_at', '>', now()->subHours(OpenPaymentCheck::BLOCKING_HOURS))
                 ->exists();
         }
 
@@ -157,7 +159,7 @@ final class AccountDeletionGuard
 
     /**
      * Face figurant dans une sélection de mission classique en cours de paiement : le Producteur
-     * paierait une place que plus personne ne peut tenir. La sélection est payée ou annulée en 24 h.
+     * paierait une place que plus personne ne peut tenir. Passé 24 h, OpenPaymentCheck interroge FedaPay.
      */
     private static function isInSelectionBeingPaid(User $user): bool
     {
@@ -165,7 +167,9 @@ final class AccountDeletionGuard
             && MissionPaymentCandidature::query()
                 ->where('face_id', $user->userable_id)
                 ->where('escrow_status', EscrowStatus::Pending->value)
-                ->whereHas('missionPayment', fn ($q) => $q->where('status', MissionPaymentStatus::Pending->value))
+                ->whereHas('missionPayment', fn ($q) => $q
+                    ->where('status', MissionPaymentStatus::Pending->value)
+                    ->where('created_at', '>', now()->subHours(OpenPaymentCheck::BLOCKING_HOURS)))
                 ->exists();
     }
 
