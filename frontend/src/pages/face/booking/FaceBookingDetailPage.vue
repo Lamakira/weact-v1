@@ -1264,7 +1264,7 @@ onUnmounted(() => {
 <template>
   <!-- Avec le chat, la page s'élargit : infos à gauche, conversation à droite (sans défiler). -->
   <div
-    class="@container/page mx-auto px-4 py-6 max-sm:pb-28"
+    class="@container/page mx-auto px-4 py-6 max-sm:pb-32"
     :class="canShowChat ? 'max-w-7xl' : 'max-w-5xl'"
   >
     <!-- Back button -->

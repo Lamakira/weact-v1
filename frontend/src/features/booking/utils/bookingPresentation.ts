@@ -409,6 +409,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
         if (producer) {
           return {
             headline: 'Réglez la commission pour lancer la demande',
+            shortHeadline: 'Réglez la commission',
             text: "La Face pourra accepter dès que la commission est réglée. Sans règlement avant l'échéance, la demande expire.",
             who: YOU_ACT,
             deadlineAt,
@@ -486,6 +487,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
       if (producer) {
         return {
           headline: 'Payez pour confirmer le booking',
+          shortHeadline: 'Payez pour confirmer',
           text: `Sans paiement avant l'échéance, la demande expire et ${other} redevient disponible sur ces dates. La messagerie s'ouvre dès le paiement.`,
           who: YOU_ACT,
           deadlineAt,
@@ -493,6 +495,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
       }
       return {
         headline: deadlineAt ? `Le Producteur doit payer avant le ${formatBookingDeadline(deadlineAt)}` : 'Le Producteur doit payer',
+        shortHeadline: 'Le Producteur doit payer',
         text: "Vous serez notifié dès le paiement. La messagerie s'ouvrira à ce moment-là.",
         who: PRODUCER_ACTS,
         deadlineAt,
