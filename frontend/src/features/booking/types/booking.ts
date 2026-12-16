@@ -69,18 +69,25 @@ export interface BookingCancellationPayload {
   customReason?: string
 }
 
-// Statuses where a Producer can cancel
-export const CANCELLABLE_BY_PRODUCER_STATUSES: BookingStatusType[] = [
+const CANCELLABLE_BY_PRODUCER_STATUSES: BookingStatusType[] = [
   BookingStatus.PENDING,
   BookingStatus.ACCEPTED,
   BookingStatus.PAID,
 ]
 
-// Statuses where a Face can cancel
-export const CANCELLABLE_BY_FACE_STATUSES: BookingStatusType[] = [
+const CANCELLABLE_BY_FACE_STATUSES: BookingStatusType[] = [
   BookingStatus.ACCEPTED,
   BookingStatus.PAID,
 ]
+
+/**
+ * Le statut permet-il à cette partie d'annuler ? Miroir de BookingPolicy::cancel et cancelByFace,
+ * hors délai de la Face. En UGC, seul le Producteur annule, et seulement avant de régler la commission.
+ */
+export function isCancellableBy(role: 'producer' | 'face', booking: Pick<Booking, 'status' | 'type_contenu'>): boolean {
+  if (booking.type_contenu === 'UGC') return role === 'producer' && booking.status === BookingStatus.PENDING
+  return (role === 'face' ? CANCELLABLE_BY_FACE_STATUSES : CANCELLABLE_BY_PRODUCER_STATUSES).includes(booking.status)
+}
 
 export function getCancellationReasonLabel(reason: string | null | undefined): string {
   if (!reason) return ''

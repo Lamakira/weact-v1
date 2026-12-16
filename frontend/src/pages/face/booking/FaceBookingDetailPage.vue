@@ -43,9 +43,8 @@ import {
   BookingStatus,
   CHAT_VIEW_STATUSES,
   UGC_CHAT_VIEW_STATUSES,
-  CANCELLABLE_BY_FACE_STATUSES,
-  CANCELLABLE_BY_PRODUCER_STATUSES,
   getCancellationReasonLabel,
+  isCancellableBy,
   type Booking,
   type BookingCancellationPayload,
   type BookingStatusType,
@@ -349,18 +348,15 @@ const formattedFaceCancelDeadline = computed(() =>
 // La Face voit le délai (avant) ou l'explication (après) tant que le statut reste annulable.
 const showFaceCancelInfo = computed(
   () => !!booking.value && isFace.value && faceCancelDeadline.value !== null
-    && CANCELLABLE_BY_FACE_STATUSES.includes(booking.value.status),
+    && isCancellableBy('face', booking.value),
 )
 
-const canCancelBooking = computed(() => {
-  if (!booking.value) return false
-
-  if (isFace.value) {
-    return CANCELLABLE_BY_FACE_STATUSES.includes(booking.value.status) && isFaceCancelWindowOpen.value
-  }
-
-  return CANCELLABLE_BY_PRODUCER_STATUSES.includes(booking.value.status)
-})
+const canCancelBooking = computed(
+  () =>
+    !!booking.value
+    && isCancellableBy(role.value, booking.value)
+    && (!isFace.value || isFaceCancelWindowOpen.value),
+)
 
 // Pas d'heure de tournage : les règles « jour J » se calculent en jours UTC (fuseau de l'application).
 const DAY_MS = 24 * 60 * 60 * 1000

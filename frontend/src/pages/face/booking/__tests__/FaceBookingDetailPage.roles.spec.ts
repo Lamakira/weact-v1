@@ -515,3 +515,56 @@ describe('page booking — temps réel', () => {
     wrapper.unmount()
   })
 })
+
+describe('Annulation : proposée seulement quand le serveur l’accepte', () => {
+  const cancelButtons = (wrapper: Awaited<ReturnType<typeof mountAs>>) =>
+    wrapper.findAll('button').filter((button) => /^annuler/i.test(button.text().trim()))
+  const shipped = {
+    id: 'envoi-1',
+    transporteur: 'Gozem',
+    numero_suivi: 'GZ-47702',
+    tunnel_status: 'shipped',
+    tunnel_status_label: 'Produit expédié',
+    shipped_at: '2026-12-04T14:10:00+00:00',
+    recu_le: null,
+    unboxing_deadline_at: null,
+    avis_deadline_at: null,
+    destinataire: { nom: 'Adjoua Kouassi', ville: 'Cotonou', pays: 'Bénin' },
+    reception_photos: [],
+  }
+
+  it.each([
+    ['face', 'produit à expédier', null],
+    ['face', 'colis en route', shipped],
+    ['producer', 'produit à expédier', null],
+    ['producer', 'colis en route', shipped],
+  ] as const)('%s, booking UGC accepté, %s : ni bouton ni délai d’annulation', async (role, _, shipment) => {
+    const deadline = new Date(Date.now() + 4 * 24 * HOUR).toISOString()
+    const wrapper = await mountAs(
+      role,
+      makeBooking({ type_contenu: 'UGC', status: 'accepted', shipment, face_cancellation_deadline: deadline }),
+    )
+
+    expect(wrapper.find('[data-testid="booking-action-bar"]').exists()).toBe(true)
+    expect(cancelButtons(wrapper)).toHaveLength(0)
+    expect(wrapper.find('[data-testid="face-cancel-deadline"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="face-cancel-closed"]').exists()).toBe(false)
+  })
+
+  it('Producteur, booking UGC dont la commission est à régler : il peut encore annuler', async () => {
+    const wrapper = await mountAs('producer', makeBooking({ type_contenu: 'UGC', status: 'pending', commission_ugc: 2500 }))
+
+    expect(cancelButtons(wrapper)).toHaveLength(1)
+  })
+
+  it.each([
+    ['face', 'accepted'],
+    ['face', 'paid'],
+    ['producer', 'accepted'],
+    ['producer', 'paid'],
+  ] as const)('%s, booking classique %s : le bouton reste', async (role, status) => {
+    const wrapper = await mountAs(role, makeBooking({ status }))
+
+    expect(cancelButtons(wrapper).length).toBeGreaterThan(0)
+  })
+})
