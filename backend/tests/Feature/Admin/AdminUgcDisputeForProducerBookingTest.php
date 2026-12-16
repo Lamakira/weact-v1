@@ -130,7 +130,7 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $this->assertDatabaseHas('escrow_transactions', ['booking_id' => $deal->id, 'status' => 'refunded']);
         // Le seul mouvement reste celui de la suspension, avec son libellé et son audit d'origine.
         $this->assertSame(
-            'Remboursement suite à la suspension de la Face — deal UGC non livré',
+            'Remboursement : vidéo UGC non livrée dans les délais',
             WalletTransaction::query()->sole()->description,
         );
         $this->assertEquals(
