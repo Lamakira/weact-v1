@@ -28,6 +28,8 @@ const props = withDefaults(
     report?: UgcDisputeReport | null
     /** « Produit reçu » est déjà proposé ailleurs sur la page (carte du litige). */
     hideReceipt?: boolean
+    /** Argent du deal rendu au Producteur : la vidéo attendue ne sera pas payée. */
+    unpaid?: boolean
   }>(),
   {
     isSubmitting: false,
@@ -37,6 +39,7 @@ const props = withDefaults(
     hideUpload: false,
     report: null,
     hideReceipt: false,
+    unpaid: false,
   },
 )
 
@@ -147,6 +150,7 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
           :deliverables="deliverables"
           :is-uploading="isUploading"
           :upload-progress="uploadProgress"
+          :unpaid="unpaid"
           @upload="emit('upload', $event)"
         />
 

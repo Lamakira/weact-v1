@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
 import { Gift } from 'lucide-vue-next'
+import { PAY_RETURNED_LABEL } from './ugc'
 
 /**
  * Récap d'un booking UGC vu par la Face : ce qu'elle reçoit, jamais la commission
@@ -12,6 +13,8 @@ defineProps<{
   /** `'hybrid'` = produit + cachet net ; tout autre valeur = produit seul. */
   typeCompensation?: string | null
   montantFaceRecoit?: number | null
+  /** Argent du deal rendu au Producteur : plus de rémunération à recevoir. */
+  unpaid?: boolean
 }>()
 </script>
 
@@ -36,9 +39,10 @@ defineProps<{
       <div v-if="typeCompensation === 'hybrid'" class="flex items-start justify-between gap-3 text-xs max-[359px]:flex-wrap">
         <span>
           <span class="block font-semibold text-gray-900">Rémunération nette</span>
-          <span class="block text-[10px] text-gray-400">versée après validation de vos vidéos</span>
+          <span v-if="!unpaid" class="block text-[10px] text-gray-400">versée après validation de vos vidéos</span>
         </span>
-        <span class="text-base font-bold text-weact">{{ formatMoney(montantFaceRecoit ?? 0) }}</span>
+        <span v-if="unpaid" class="text-right text-gray-700" data-testid="ugc-reward-pay-returned">{{ PAY_RETURNED_LABEL }}</span>
+        <span v-else class="text-base font-bold text-weact">{{ formatMoney(montantFaceRecoit ?? 0) }}</span>
       </div>
 
       <p class="mt-2 border-t border-gray-100 pt-2 text-[10px] text-gray-400">Vous n'avez rien à payer.</p>

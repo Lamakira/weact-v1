@@ -43,6 +43,17 @@ const selected = computed(() => items.value.find((d) => d.id === selectedId.valu
 
 // Litige UGC : c'est l'API qui dit si la vidéo est bloquée, et pourquoi.
 const validationBlock = computed(() => selected.value?.validation_block ?? null)
+const PAY_RETURNED_PRODUCER_TEXT =
+  'L\'argent de ce deal vous a déjà été rendu\u00A0: valider cette vidéo ne verse rien à la Face.'
+const isPayReturned = computed(() => selected.value?.face_pay_returned === true)
+// Raison de blocage et/ou mention « argent rendu » : les deux décrivent le bouton Valider.
+const validateDescribedBy = computed(() => {
+  const ids = [
+    validationBlock.value ? 'ugc-validation-block-reason' : null,
+    isPayReturned.value ? 'ugc-review-unpaid' : null,
+  ].filter(Boolean)
+  return ids.length > 0 ? ids.join(' ') : undefined
+})
 
 /** Page du deal, à l'emplacement du litige. */
 const disputeLink = computed<RouteLocationRaw | null>(() => {
@@ -293,6 +304,15 @@ async function onRetouche(): Promise<void> {
               </RouterLink>
             </div>
 
+            <p
+              v-if="isPayReturned"
+              id="ugc-review-unpaid"
+              class="mt-5 text-xs leading-relaxed text-gray-600"
+              data-testid="ugc-review-unpaid"
+            >
+              {{ PAY_RETURNED_PRODUCER_TEXT }}
+            </p>
+
             <!-- aria-disabled plutôt que disabled : le bouton reste atteignable au clavier, avec sa raison -->
             <button
               type="button"
@@ -300,11 +320,11 @@ async function onRetouche(): Promise<void> {
               :class="[
                 validationBlock
                   ? 'mt-3 cursor-not-allowed border-gray-200 bg-gray-100 text-gray-500'
-                  : 'mt-5 border-transparent bg-[#198496] text-white hover:bg-[#147486]',
+                  : [isPayReturned ? 'mt-2' : 'mt-5', 'border-transparent bg-[#198496] text-white hover:bg-[#147486]'],
               ]"
               :disabled="isSubmitting"
               :aria-disabled="validationBlock ? 'true' : undefined"
-              :aria-describedby="validationBlock ? 'ugc-validation-block-reason' : undefined"
+              :aria-describedby="validateDescribedBy"
               data-testid="ugc-review-validate"
               @click="onValidate"
             >

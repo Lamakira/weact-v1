@@ -3,7 +3,15 @@
  * l'étape courante, le statut honnête, l'action principale unique et le bloc « Et ensuite ? ».
  * Fonction pure (aucun accès réseau/DOM) : testée en isolation.
  */
-import { CLOSED_BY_DISPUTE_LABEL, VIDEO_LABELS, activeUpload, isClosedByDispute, type ActiveUpload } from '@/components/ugc/ugc'
+import {
+  CLOSED_BY_DISPUTE_LABEL,
+  PAY_RETURNED_DONE_TEXT,
+  PAY_RETURNED_UPLOAD_TEXT,
+  VIDEO_LABELS,
+  activeUpload,
+  isClosedByDispute,
+  type ActiveUpload,
+} from '@/components/ugc/ugc'
 import {
   currentDispute,
   isNotReceivedReported,
@@ -93,7 +101,9 @@ function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null)
   if (due) {
     return {
       headline: `Envoyez votre vidéo ${VIDEO_LABELS[due.kind]}`,
-      text: 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.',
+      text: candidature.face_pay_returned === true
+        ? `Choisissez-la dans la carte de suivi. ${PAY_RETURNED_UPLOAD_TEXT}`
+        : 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.',
       who: 'À vous d’agir',
       deadline: due.deadlineAt,
     }
@@ -383,9 +393,11 @@ export function deriveFaceHubState(
   if (status === 'completed') {
     // Notation du producteur (lot C8) : facultative, proposée seulement tant qu'elle n'a pas été donnée.
     const canRate = candidature.can_rate === true
-    const paid = net !== null
-      ? `${formatMoney(net)} ont été versés sur votre portefeuille.`
-      : 'Votre paiement a été versé sur votre portefeuille.'
+    const paid = isUgc && candidature.face_pay_returned === true
+      ? PAY_RETURNED_DONE_TEXT
+      : net !== null
+        ? `${formatMoney(net)} ont été versés sur votre portefeuille.`
+        : 'Votre paiement a été versé sur votre portefeuille.'
     return {
       steps, currentStep: steps.length, stopped: false, chatOpen,
       pill: { tone: 'ok', label: isUgc ? 'Terminée' : 'Payée' },

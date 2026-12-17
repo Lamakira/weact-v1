@@ -22,6 +22,7 @@ const deal = computed(() => suspension.value?.deal ?? null)
 // Deal clos par litige : plus de reprise en retard possible (le serveur la refuserait).
 const isDealClosed = computed(() => deal.value?.closed_by_dispute === true)
 const canFinishLate = computed(() => !!deal.value?.owner_uuid && !isDealClosed.value)
+const isPayReturned = computed(() => deal.value?.face_pay_returned === true)
 const appealStatus = computed(() => suspension.value?.appeal_status ?? 'none')
 
 function formatDateTime(iso: string | null): string {
@@ -185,6 +186,15 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
         <p class="text-sm text-red-700">{{ actionError }}</p>
       </div>
 
+      <p
+        v-if="canFinishLate && isPayReturned"
+        id="ugc-suspension-unpaid"
+        class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
+        data-testid="ugc-suspension-unpaid"
+      >
+        Ce deal ne sera plus payé&nbsp;: l'argent a été rendu au Producteur. Si vous le terminez, votre suspension est levée dès qu'il valide votre vidéo Avis.
+      </p>
+
       <!-- CTAs -->
       <div class="grid grid-cols-1 gap-3 pt-1" :class="{ 'min-[376px]:grid-cols-2': canFinishLate }">
         <a
@@ -198,6 +208,7 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
           v-if="canFinishLate"
           type="button"
           :disabled="isActing"
+          :aria-describedby="canFinishLate && isPayReturned ? 'ugc-suspension-unpaid' : undefined"
           class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-[#198496] text-white hover:bg-[#146c7a] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#198496] focus-visible:ring-offset-2 disabled:opacity-50"
           data-testid="ugc-suspension-terminer"
           @click="resumeAndGoToDeal"

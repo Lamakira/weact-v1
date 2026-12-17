@@ -209,6 +209,8 @@ export interface FaceCandidature {
   my_rating?: MissionRating | null
   /** Expédition UGC (whenLoaded — clé OMISE hors deal UGC expédié, 3.3 AC8). */
   shipment?: Shipment
+  /** Deal UGC expédié dont l'argent a été rendu au Producteur (retard) : la Face finit sans être payée. */
+  face_pay_returned?: boolean
 }
 
 // Paginated candidatures response for Face list view

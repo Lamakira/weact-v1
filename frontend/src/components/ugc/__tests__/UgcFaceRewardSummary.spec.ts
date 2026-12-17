@@ -38,4 +38,34 @@ describe('UgcFaceRewardSummary', () => {
     expect(text).not.toContain('Commission')
     expect(text).not.toContain('Frais de service')
   })
+
+  it('unpaid : « Argent rendu au Producteur » remplace le montant et la mention de versement', () => {
+    const wrapper = mount(UgcFaceRewardSummary, {
+      props: {
+        nomProduit: 'Sneakers Shade Fit',
+        valeurProduit: 20000,
+        typeCompensation: 'hybrid',
+        montantFaceRecoit: 27000,
+        unpaid: true,
+      },
+    })
+    const text = normalize(wrapper.text())
+
+    expect(text).toContain('Rémunération nette')
+    expect(text).toContain('Argent rendu au Producteur')
+    expect(text).not.toContain('27 000')
+    expect(text).not.toContain('versée après validation de vos vidéos')
+    expect(wrapper.get('[data-testid="ugc-reward-pay-returned"]').classes()).not.toContain('text-weact')
+  })
+
+  it('unpaid faux : la rémunération reste affichée comme avant', () => {
+    const wrapper = mount(UgcFaceRewardSummary, {
+      props: { valeurProduit: 20000, typeCompensation: 'hybrid', montantFaceRecoit: 27000, unpaid: false },
+    })
+    const text = normalize(wrapper.text())
+
+    expect(text).toContain('27 000')
+    expect(text).toContain('versée après validation de vos vidéos')
+    expect(text).not.toContain('Argent rendu au Producteur')
+  })
 })

@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Concerns\HasRouteUuid;
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
+use App\Enums\CompensationType;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
@@ -174,6 +175,29 @@ class Candidature extends Model
     public function shipment(): MorphOne
     {
         return $this->morphOne(Shipment::class, 'owner');
+    }
+
+    /**
+     * Le règlement de la place permet-il d'envoyer et de valider les vidéos UGC ?
+     *
+     * Produit seul : commission de publication payée. UGC payant : séquestre bloqué, ou déjà rendu
+     * au Producteur par la suspension de CE deal, que la Face peut finir en retard sans être payée
+     * (comme un booking). La suspension compte même levée : une vidéo envoyée avant la levée
+     * automatique reste à valider après. Un séquestre rendu pour une autre raison ne suffit pas.
+     */
+    public function ugcPaymentAllowsVideos(): bool
+    {
+        if ($this->mission?->type_compensation !== CompensationType::Hybrid) {
+            return $this->mission?->commission_paid_at !== null;
+        }
+
+        return match ($this->paymentEntry?->escrow_status) {
+            EscrowStatus::Locked => true,
+            EscrowStatus::Refunded => UgcSuspension::query()
+                ->whereIn('shipment_id', $this->shipment()->select('id'))
+                ->exists(),
+            default => false,
+        };
     }
 
     /**

@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Enums\BookingStatus;
 use App\Models\Admin;
 use App\Models\Face;
+use App\Services\Ugc\UgcFacePay;
 use App\Support\ImageContractPayload;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -63,6 +64,11 @@ class BookingResource extends JsonResource
             'tarif_base' => $this->tarif_base,
             'montant_total_producteur' => $this->montant_total_producteur,
             'montant_face_recoit' => $this->montant_face_recoit,
+            // Deal UGC : part de la Face rendue au Producteur, finir les vidéos ne paie plus rien.
+            'face_pay_returned' => $this->when(
+                UgcFacePay::isLoaded($this->resource),
+                fn () => UgcFacePay::wasReturned($this->resource),
+            ),
             'cancellation_reason' => $this->cancellation_reason,
             'custom_cancellation_reason' => $this->custom_cancellation_reason,
             'fedapay_transaction_id' => $user && $user->id === $this->producer_id ? $this->fedapay_transaction_id : null,

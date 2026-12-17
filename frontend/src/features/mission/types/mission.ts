@@ -158,6 +158,17 @@ export interface MissionSummary {
     validated: number
     retouche_requested: number
   } | null
+  /**
+   * Places d'une mission UGC payante (null sinon) : chacune se règle à l'acceptation d'une Face,
+   * sans commission de publication ni `payment`. `total_regle` inclut les places remboursées.
+   */
+  ugc_places?: {
+    locked: number
+    released: number
+    refunded: number
+    cout_par_face: number
+    total_regle: number
+  } | null
   completion_blocker: string | null
   /** Lot C8 : Faces terminées que le Producteur n'a pas encore notées (notation facultative). */
   faces_to_rate: number
@@ -295,6 +306,8 @@ export interface MissionCandidature {
   updated_at: string
   /** Expédition UGC (whenLoaded — clé OMISE hors deal UGC expédié, 3.3 AC8). */
   shipment?: Shipment
+  /** Deal UGC expédié dont l'argent a été rendu au Producteur (retard) : la Face finit sans être payée. */
+  face_pay_returned?: boolean
   /** Livrables vidéo UGC (whenLoaded, 4.6) — review_note du bandeau de refus + start chrono Avis (D-4.6.b). */
   deliverables?: Deliverable[]
   /** Litige UGC, vu par la Face (clé absente hors deal expédié). */

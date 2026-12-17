@@ -4,7 +4,7 @@ import { AlertTriangle, UploadCloud } from 'lucide-vue-next'
 import { useChrono } from '@/composables/useChrono'
 import { formatBusinessDateTime } from '@/lib/dates'
 import ChronoRing from './ChronoRing.vue'
-import { activeUpload, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
+import { PAY_RETURNED_UPLOAD_TEXT, activeUpload, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
 
 /**
  * Vidéo attendue de la Face (Unboxing puis Avis) : délai restant, motif d'un refus et choix du
@@ -20,8 +20,10 @@ const props = withDefaults(
     uploadProgress?: UgcUploadProgress | null
     /** Sans les consignes ni l'avertissement, quand la carte qui l'accueille les dit déjà. */
     compact?: boolean
+    /** Argent du deal rendu au Producteur : la vidéo ne sera pas payée (remplace l'avertissement de suspension). */
+    unpaid?: boolean
   }>(),
-  { deliverables: () => [], isUploading: false, uploadProgress: null, compact: false },
+  { deliverables: () => [], isUploading: false, uploadProgress: null, compact: false, unpaid: false },
 )
 
 const emit = defineEmits<{ upload: [file: File] }>()
@@ -155,9 +157,14 @@ defineExpose({ openPicker })
       />
     </div>
 
-    <div v-if="!compact" class="mt-3 flex items-start gap-2 rounded-md border border-orange-200 bg-orange-50 p-3">
+    <div
+      v-if="!compact || unpaid"
+      class="mt-3 flex items-start gap-2 rounded-md border border-orange-200 bg-orange-50 p-3"
+      :data-testid="unpaid ? 'ugc-upload-unpaid' : undefined"
+    >
       <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#EA580C]" aria-hidden="true" />
-      <p class="text-xs leading-snug text-orange-900">
+      <p v-if="unpaid" class="text-xs leading-snug text-orange-900">{{ PAY_RETURNED_UPLOAD_TEXT }}</p>
+      <p v-else class="text-xs leading-snug text-orange-900">
         Si vous dépassez la date limite, votre compte sera <strong>automatiquement suspendu</strong> et votre abonnement bloqué.
       </p>
     </div>

@@ -275,7 +275,12 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
         'Rien d\'obligatoire',
       )
     }
-    return block('Mission terminée', 'La mission est terminée. Les Faces présentes ont été payées.', 'Rien à faire')
+    // UGC : pas de présence, et une Face peut avoir fini sans être payée (produit seul, ou argent rendu après un retard).
+    return block(
+      'Mission terminée',
+      isUgc ? 'La mission est terminée.' : 'La mission est terminée. Les Faces présentes ont été payées.',
+      'Rien à faire',
+    )
   }
 
   if (summary.all_places_refunded) {
@@ -428,19 +433,48 @@ export interface PaymentCardContent {
   status: { label: string; tone: Tone }
 }
 
+/**
+ * Mission UGC payante : publiée gratuitement, puis chaque place se règle à l'acceptation d'une Face.
+ * Elle n'a jamais de commission de publication : `commission_paid_at` y reste nul pour toujours et ne
+ * dit rien du paiement, lu ici dans `summary.ugc_places`.
+ */
+function buildPaidUgcPaymentCard(mission: Mission, summary: MissionSummary): PaymentCardContent {
+  const rows: PaymentCardRow[] = [{ label: 'Cash par Face', value: formatMoney(mission.montant_remuneration ?? 0) }]
+  const places = summary.ugc_places
+  if (places) rows.push({ label: 'Coût total par Face', value: formatMoney(places.cout_par_face) })
+  if (mission.status === 'draft') return { rows, status: { label: 'Non publiée', tone: 'mute' } }
+  if (!places) return { rows, status: { label: 'À l\'acceptation de chaque Face', tone: 'mute' } }
+
+  const wanted = summary.selection.faces_wanted
+  const paid = places.locked + places.released
+  rows.push({ label: 'Places réglées', value: `${paid} / ${wanted}` })
+  if (places.refunded > 0) rows.push({ label: 'Places remboursées', value: String(places.refunded) })
+  if (places.total_regle > 0) rows.push({ label: 'Total réglé', value: formatMoney(places.total_regle) })
+
+  if (places.locked > 0) return { rows, status: { label: 'En séquestre', tone: 'info' } }
+  if (places.released > 0) return { rows, status: { label: 'Versé aux Faces', tone: 'ok' } }
+
+  // Rien de réglé : une somme n'est annoncée que si une Face peut encore être acceptée.
+  const canStillAccept =
+    mission.status === 'published' && (mission.is_accepting_candidatures || summary.candidatures.pending > 0)
+  if (canStillAccept) {
+    rows.push({
+      label: `À régler pour ${wanted} ${plural(wanted, 'Face', 'Faces')}`,
+      value: formatMoney(places.cout_par_face * wanted),
+    })
+    return { rows, status: { label: 'À régler à l\'acceptation', tone: 'mute' } }
+  }
+  return { rows, status: { label: places.refunded > 0 ? 'Remboursé' : 'Aucune place réglée', tone: 'mute' } }
+}
+
 export function buildPaymentCard(mission: Mission, summary: MissionSummary): PaymentCardContent {
-  const isUgc = isUgcMissionType(mission)
   const rows: PaymentCardRow[] = []
 
-  if (isUgc) {
+  if (isUgcMissionType(mission)) {
+    if (mission.type_compensation === 'hybrid') return buildPaidUgcPaymentCard(mission, summary)
+
     const commission = mission.commission_ugc ?? 0
     if (commission > 0) rows.push({ label: 'Commission', value: formatMoney(commission) })
-    if ((mission.montant_remuneration ?? 0) > 0) {
-      rows.push({ label: 'Cash par Face', value: formatMoney(mission.montant_remuneration ?? 0) })
-    }
-    if (summary.payment.montant_total_producteur !== null) {
-      rows.push({ label: 'Total réglé', value: formatMoney(summary.payment.montant_total_producteur) })
-    }
     if (mission.status === 'draft') return { rows, status: { label: 'Non publiée', tone: 'mute' } }
     return mission.commission_paid_at
       ? { rows, status: { label: 'Commission payée', tone: 'ok' } }
