@@ -233,7 +233,7 @@ final class AccountErasure
 
         // Liens de réinitialisation, rangés par adresse : à faire avant de la remplacer.
         DB::table((string) config('auth.passwords.users.table', 'password_reset_tokens'))
-            ->whereIn('email', array_filter([$user->email, $user->pending_email]))
+            ->where('email', $user->email)
             ->delete();
 
         // Anonymize the user record

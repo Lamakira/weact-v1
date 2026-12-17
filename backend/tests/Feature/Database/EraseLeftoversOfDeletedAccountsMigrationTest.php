@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature\Database;
 
 use App\Models\Face;
+use App\Models\SignatureChallenge;
 use App\Models\User;
 use App\Models\WhatsappMessage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-/** Reprise des comptes supprimés avant #300 : exclusivité rendue, numéros WhatsApp effacés. */
+/** Reprise des comptes supprimés avant #300 : exclusivité rendue, numéros WhatsApp et codes jamais utilisés effacés. */
 class EraseLeftoversOfDeletedAccountsMigrationTest extends TestCase
 {
     use RefreshDatabase;
@@ -38,6 +39,7 @@ class EraseLeftoversOfDeletedAccountsMigrationTest extends TestCase
         $this->assertSame([...$deletedBefore[0], 'whatsapp_opt_in_at' => null, 'whatsapp_opt_in_number' => null], $account);
         $this->assertSame([...$deletedBefore[1], 'is_exclusive' => 0], $face);
         $this->assertSame([[...$deletedBefore[2][0], ...$erasedMessage]], $messages);
+        $this->assertSame([now()->toDateTimeString()], DB::table('signature_challenges')->where('user_id', $deleted->id)->pluck('consumed_at')->all());
         $this->assertSame($erasedMessage, $orphan->fresh()?->only(array_keys($erasedMessage)));
         $this->assertSame($before, $kept());
 
@@ -71,6 +73,12 @@ class EraseLeftoversOfDeletedAccountsMigrationTest extends TestCase
         $user->forceFill(['whatsapp_opt_in_at' => now(), 'whatsapp_opt_in_number' => self::NUMBER])->save();
         DB::table('users')->where('id', $user->id)->update(['updated_at' => now()->subMonth()]);
         $this->whatsappMessage($user);
+        foreach ([null, now()] as $usedAt) {
+            SignatureChallenge::create([
+                'user_id' => $user->id, 'purpose' => 'booking_request', 'email' => $email, 'code_hash' => 'empreinte',
+                'expires_at' => now(), 'attempts' => 0, 'consumed_at' => $usedAt,
+            ]);
+        }
 
         return $user;
     }
@@ -83,13 +91,14 @@ class EraseLeftoversOfDeletedAccountsMigrationTest extends TestCase
         ]);
     }
 
-    /** @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: list<array<string, mixed>>} */
+    /** @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: list<array<string, mixed>>, 3: int} */
     private function rows(User $user): array
     {
         return [
             (array) DB::table('users')->find($user->id),
             (array) DB::table('faces')->find($user->userable_id),
             DB::table('whatsapp_messages')->where('user_id', $user->id)->get()->map(fn (object $row): array => (array) $row)->all(),
+            DB::table('signature_challenges')->where('user_id', $user->id)->count(),
         ];
     }
 }

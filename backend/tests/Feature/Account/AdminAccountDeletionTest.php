@@ -273,7 +273,10 @@ class AdminAccountDeletionTest extends TestCase
         $this->assertSame(self::NUMBER, WhatsappMessage::query()->where('user_id', $other->id)->sole()->to);
     }
 
-    /** Un code déjà utilisé a signé un contrat : il reste, comme le contrat. */
+    /**
+     * Un code déjà utilisé a signé un contrat : il reste, comme le contrat. Un lien envoyé à l'adresse
+     * seulement demandée (pending_email) est celui du compte qui la porte déjà : il reste aussi.
+     */
     #[DataProvider('accountsByPath')]
     public function test_unused_codes_and_reset_links_are_erased_and_a_used_signature_stays(string $type, string $path): void
     {
@@ -289,7 +292,7 @@ class AdminAccountDeletionTest extends TestCase
 
         $this->assertSame([$kept->id], SignatureChallenge::query()->pluck('id')->all());
         $this->assertSame($kept->email, $kept->fresh()?->email);
-        $this->assertSame(['autre@example.com'], DB::table('password_reset_tokens')->pluck('email')->all());
+        $this->assertEqualsCanonicalizing(['autre@example.com', 'nouvelle@example.com'], DB::table('password_reset_tokens')->pluck('email')->all());
     }
 
     #[DataProvider('accountsByPath')]
