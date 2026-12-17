@@ -656,7 +656,8 @@ const categoryLabel = computed(() => {
       class="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3 text-xs text-muted-foreground"
       data-testid="candidature-shipment-info"
     >
-      <StatusPill v-if="!closedLabel" :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
+      <!-- Candidature annulée (place libérée) : l'étape du colis ne veut plus rien dire. -->
+      <StatusPill v-if="!closedLabel && candidature.status !== 'cancelled'" :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
         {{ candidature.shipment.tunnel_status_label }}
       </StatusPill>
       <span class="min-w-0 wrap-anywhere">{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>

@@ -456,7 +456,7 @@ class MissionService
 
     /**
      * Clôture par le système une mission UGC dont la date limite est passée et dont toutes les places
-     * engagées ont fini en litige : jamais « terminée », aucun argent ne bouge. Règle relue sous
+     * engagées ont fini en litige ou ont été abandonnées : jamais « terminée », aucun argent ne bouge. Règle relue sous
      * verrou. Retourne vrai si la mission vient d'être clôturée.
      */
     public function closeUgcMissionEndedInDispute(Mission $mission): bool

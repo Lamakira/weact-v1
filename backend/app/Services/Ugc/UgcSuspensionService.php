@@ -13,9 +13,11 @@ use App\Enums\UgcSuspensionReason;
 use App\Enums\UgcTunnelStatus;
 use App\Events\FaceUgcReactivated;
 use App\Events\FaceUgcSuspended;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
+use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\Shipment;
 use App\Models\UgcSuspension;
@@ -24,6 +26,7 @@ use App\Services\CandidatureWithdrawal;
 use App\Services\EscrowService;
 use App\Services\MissionPaymentService;
 use App\Services\WalletService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -41,6 +44,8 @@ use Illuminate\Support\Facades\Log;
  */
 class UgcSuspensionService
 {
+    use ResolvesUgcOwnerRecipients;
+
     public function __construct(
         private readonly EscrowService $escrow,
         private readonly WalletService $wallet,
@@ -244,10 +249,7 @@ class UgcSuspensionService
                 return 'no_active_suspension';
             }
 
-            $deadline = $locked->suspended_at
-                ->copy()
-                ->addDays((int) config('ugc.suspension_days', 7));
-            if (now()->greaterThan($deadline)) {
+            if (now()->greaterThan($locked->resumeDeadline())) {
                 return 'window_closed';
             }
 
@@ -348,6 +350,117 @@ class UgcSuspensionService
         // Après commit : un rollback tardif ne doit pas avoir notifié (calque suspendForOverdueShipment).
         if ($reactivated !== null) {
             FaceUgcReactivated::dispatch($reactivated);
+        }
+    }
+
+    /**
+     * Places de mission UGC dont le deal est resté suspendu, sans litige ouvert. La fenêtre de reprise
+     * se lit place par place, dans releaseAbandonedPlace.
+     *
+     * @return Collection<int, Shipment>
+     */
+    public function suspendedPlaceShipments(): Collection
+    {
+        return Shipment::query()
+            ->where('tunnel_status', UgcTunnelStatus::Suspended->value)
+            ->whereHasMorph('owner', [Candidature::class], fn ($place) => $place
+                ->whereIn('status', Mission::UGC_ACTIVE_CANDIDATURE_STATUSES)
+                ->whereHas('mission', fn ($mission) => $mission->where('type_mission', MissionType::Ugc->value))
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->open()))
+            ->get();
+    }
+
+    /**
+     * Libère la place d'une Face suspendue qui n'a pas repris son deal dans sa fenêtre (décision PO
+     * 2026-12-17). Aucun argent ne bouge : la suspension a déjà rendu le séquestre, et la commission de
+     * publication reste acquise. Règle relue sous les verrous envoi, litige, puis candidature et mission :
+     * une reprise ou un litige arrivés entre-temps gagnent.
+     *
+     * @return bool la place vient d'être libérée
+     */
+    public function releaseAbandonedPlace(Shipment $shipment): bool
+    {
+        $released = DB::transaction(function () use ($shipment): ?Candidature {
+            /** @var Shipment|null $locked */
+            $locked = Shipment::query()->lockForUpdate()->find($shipment->getKey());
+            $place = $locked?->owner;
+            if ($locked === null || $locked->tunnel_status !== UgcTunnelStatus::Suspended || ! $place instanceof Candidature) {
+                return null;
+            }
+            if ($place->ugcDisputes()->open()->lockForUpdate()->exists() || ! $this->resumeWindowPassed($locked, $place)) {
+                return null;
+            }
+
+            $escrow = $place->paymentEntry?->escrow_status;
+            if ($escrow !== null && $escrow !== EscrowStatus::Refunded) {
+                Log::warning('UGC suspension: place abandonnée non libérée, son argent n\'est pas rendu', [
+                    'candidature_id' => $place->id,
+                    'escrow_status' => $escrow->value,
+                ]);
+
+                return null;
+            }
+
+            return $this->missionPaymentService->unwindUgcCandidatureSlot($place, 'late_completion_window_passed') ? $place : null;
+        }, 3);
+
+        if ($released === null) {
+            return false;
+        }
+
+        $this->tellProducerPlaceIsFree($released);
+
+        return true;
+    }
+
+    /**
+     * Fenêtre de « Terminer en retard » dépassée pour ce deal, que la suspension soit levée ou non. Le
+     * deuxième deal d'une Face déjà suspendue n'a pas de suspension à lui : la dernière de la Face compte.
+     */
+    private function resumeWindowPassed(Shipment $shipment, Candidature $place): bool
+    {
+        $suspension = UgcSuspension::query()->where('shipment_id', $shipment->id)->latest('suspended_at')->first()
+            ?? UgcSuspension::query()->where('face_id', $place->face_id)->latest('suspended_at')->first();
+
+        return $suspension !== null && now()->greaterThan($suspension->resumeDeadline());
+    }
+
+    /** La dernière suspension de la Face s'est finie par la libération de sa place de mission. */
+    public function lostItsPlace(Face $face): bool
+    {
+        $shipment = UgcSuspension::query()->where('face_id', $face->id)->latest('suspended_at')->first()?->shipment;
+
+        return $shipment?->tunnel_status === UgcTunnelStatus::Suspended
+            && $shipment->owner instanceof Candidature
+            && $shipment->owner->status === CandidatureStatus::Cancelled;
+    }
+
+    /** Message NEUTRE : le Producteur n'apprend jamais que la Face est suspendue (décision PO 2026-11-12). */
+    private function tellProducerPlaceIsFree(Candidature $place): void
+    {
+        try {
+            $mission = $place->mission()->first();
+            $producerUser = $this->producerUserFor($place);
+            if ($mission === null || $producerUser === null) {
+                return;
+            }
+
+            $until = $mission->freePlaceOpenUntil()?->locale('fr')->translatedFormat('j F Y');
+            Notification::create([
+                'user_id' => $producerUser->id,
+                'type' => 'candidature_withdrawn_unavailable',
+                'data' => [
+                    'message' => "{$this->faceSubjectFor($place)} n'a pas terminé ses vidéos pour la mission « {$mission->titre} ». Sa place est libérée"
+                        .($until === null ? '.' : " et rouverte aux candidatures jusqu'au {$until}."),
+                    'mission_id' => $mission->id,
+                    'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('UGC suspension: Producteur non prévenu de la place libérée', [
+                'candidature_id' => $place->id,
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 

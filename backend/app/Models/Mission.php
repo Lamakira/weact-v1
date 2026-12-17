@@ -750,7 +750,8 @@ class Mission extends Model
 
     /**
      * Missions UGC publiées, date limite passée, dont aucune Face n'est engagée ni n'a terminé et dont
-     * au moins une place est close par litige : plus rien ne peut les terminer.
+     * au moins une place est close par litige, ou libérée après une suspension jamais reprise
+     * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer.
      */
     public function scopeUgcEndedInDispute(Builder $query): Builder
     {
@@ -759,7 +760,11 @@ class Mission extends Model
             ->where('status', MissionStatus::Published->value)
             ->whereDate('date_limite_candidature', '<', self::businessToday())
             ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()))
-            ->whereHas('candidatures.shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value));
+            ->whereHas('candidatures', fn ($place) => $place
+                ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
+                ->orWhere(fn ($abandoned) => $abandoned
+                    ->where('status', CandidatureStatus::Cancelled->value)
+                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value))));
     }
 
     /** Dernier jour de candidature dépassé (fuseau métier). Faux sans date limite. */

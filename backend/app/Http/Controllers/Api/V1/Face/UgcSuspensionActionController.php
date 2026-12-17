@@ -36,7 +36,9 @@ class UgcSuspensionActionController extends Controller
 
         if ($suspension === null) {
             return response()->json(
-                ErrorCodes::InvalidStatus->envelope('Aucune suspension active sur votre compte.'),
+                ErrorCodes::InvalidStatus->envelope($this->service->lostItsPlace($face)
+                    ? "Le délai pour terminer ce deal est passé\u{00A0}: votre place sur la mission a été libérée."
+                    : 'Aucune suspension active sur votre compte.'),
                 422
             );
         }
