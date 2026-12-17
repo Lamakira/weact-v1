@@ -7,6 +7,8 @@ namespace Tests\Feature\Face;
 use App\Enums\UgcSuspensionAppealStatus;
 use App\Enums\UgcSuspensionReason;
 use App\Http\Resources\FaceResource;
+use App\Models\Admin;
+use App\Models\Booking;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\Producer;
@@ -14,6 +16,7 @@ use App\Models\UgcSuspension;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class UgcPreferenceTest extends TestCase
@@ -139,16 +142,57 @@ class UgcPreferenceTest extends TestCase
         $this->assertFalse($this->resourceValue($face));
     }
 
+    public function test_a_suspended_face_shows_no_preference_until_she_is_reactivated(): void
+    {
+        FaceSubscription::factory()->pro()->active()->create(['face_id' => $this->face->id]);
+        $this->face->update(['ugc_paid_only' => true]);
+        $suspension = $this->suspend($this->face);
+        $producerUser = $this->producerUser();
+
+        $profile = $this->actingAs($producerUser)
+            ->getJson("/api/v1/producer/candidates/{$this->face->uuid}")
+            ->assertOk()
+            ->assertJsonPath('data.ugc_paid_only', false);
+        $this->assertStringNotContainsStringIgnoringCase('suspen', (string) $profile->getContent());
+
+        $suspension->update(['reactivated_at' => now()]);
+
+        $this->getJson("/api/v1/producer/candidates/{$this->face->uuid}")->assertJsonPath('data.ugc_paid_only', true);
+    }
+
+    public function test_lists_read_suspensions_in_one_query(): void
+    {
+        $producerUser = $this->producerUser();
+        foreach (range(1, 4) as $i) {
+            $face = Face::factory()->create(['ugc_paid_only' => true]);
+            $user = User::factory()->create(['userable_type' => Face::class, 'userable_id' => $face->id]);
+            FaceSubscription::factory()->pro()->active()->create(['face_id' => $face->id]);
+            if ($i === 1) {
+                $this->suspend($face);
+            }
+            Booking::factory()->create(['face_id' => $user->id, 'producer_id' => $producerUser->id]);
+        }
+        $adminToken = Admin::factory()->create(['role' => 'superadmin'])->createToken('admin-token', ['2fa'])->plainTextToken;
+        $producerToken = $producerUser->createToken('auth-token')->plainTextToken;
+
+        foreach ([['/api/v1/admin/faces', $adminToken, 5], ['/api/v1/bookings', $producerToken, 4]] as [$url, $token, $rows]) {
+            $this->app['auth']->forgetGuards();
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->withToken($token)->getJson($url)->assertOk()->assertJsonCount($rows, 'data');
+            $reads = array_filter(DB::getQueryLog(), fn (array $query) => str_contains($query['query'], 'from `ugc_suspensions`'));
+            DB::disableQueryLog();
+
+            $this->assertCount(1, $reads, $url);
+        }
+    }
+
     public function test_producer_sees_preference_on_candidate_profile_and_guest_does_not(): void
     {
         FaceSubscription::factory()->pro()->active()->create(['face_id' => $this->face->id]);
         $this->face->update(['ugc_paid_only' => true]);
 
-        $producer = Producer::factory()->create();
-        $producerUser = User::factory()->create([
-            'userable_type' => Producer::class,
-            'userable_id' => $producer->id,
-        ]);
+        $producerUser = $this->producerUser();
 
         $this->actingAs($producerUser)
             ->getJson("/api/v1/producer/candidates/{$this->face->uuid}")
@@ -161,6 +205,24 @@ class UgcPreferenceTest extends TestCase
         $guest = $this->getJson("/api/v1/public/faces/{$this->face->username}")->assertOk();
         $this->assertArrayNotHasKey('ugc_paid_only', $guest->json('data'));
         $this->assertArrayNotHasKey('ugc_paid_only_min_amount', $guest->json('data'));
+    }
+
+    private function suspend(Face $face): UgcSuspension
+    {
+        return UgcSuspension::create([
+            'face_id' => $face->id,
+            'reason' => UgcSuspensionReason::AvisDeadlineMissed,
+            'appeal_status' => UgcSuspensionAppealStatus::None,
+            'suspended_at' => now(),
+        ]);
+    }
+
+    private function producerUser(): User
+    {
+        return User::factory()->create([
+            'userable_type' => Producer::class,
+            'userable_id' => Producer::factory()->create()->id,
+        ]);
     }
 
     private function resourceValue(Face $face): bool
