@@ -20,9 +20,7 @@ class NotificationObserver
      */
     public function creating(Notification $notification): ?bool
     {
-        $email = (string) User::query()->whereKey($notification->user_id)->value('email');
-
-        return User::isAnonymizedEmail($email) ? false : null;
+        return User::isDeletedAccount($notification->user_id) ? false : null;
     }
 
     /**

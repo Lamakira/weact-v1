@@ -8,6 +8,7 @@ use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Exceptions\AccountDeletionRefusedException;
 use App\Models\Admin;
+use App\Models\Booking;
 use App\Models\BookingMessage;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -15,7 +16,9 @@ use App\Models\FacePhoto;
 use App\Models\FaceVideo;
 use App\Models\Message;
 use App\Models\Mission;
+use App\Models\Notification;
 use App\Models\Producer;
+use App\Models\Shipment;
 use App\Models\SignatureChallenge;
 use App\Models\User;
 use App\Models\WalletTransaction;
@@ -29,9 +32,12 @@ use App\Services\PresentationVideoService;
 use App\Services\ProducerProfilePhotoService;
 use App\Services\ProfilePhotoService;
 use App\Services\Ugc\UgcDisputeErasure;
+use App\Support\ImageVariantGenerator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -41,6 +47,9 @@ use Illuminate\Validation\ValidationException;
  */
 final class AccountErasure
 {
+    /** Pour l'admin ; la personne reçoit la même information (UserDataController::destroy). */
+    public const FILES_LEFT_WARNING = 'Le compte a bien été supprimé, mais certains fichiers n\'ont pas pu être effacés. Un nouvel essai a lieu chaque nuit.';
+
     /** Replacement text for every message the deleted user authored. */
     private const DELETED_MESSAGE_PLACEHOLDER = '[message supprimé]';
 
@@ -55,25 +64,29 @@ final class AccountErasure
     public function __construct(
         private readonly DeletedAccountCleanup $cleanup,
         private readonly MissionService $missions,
+        private readonly DeletedNameInNotifications $names,
+        private readonly SmallBalanceWaiver $waiver,
     ) {}
 
     /**
-     * Un compte déjà supprimé n'est pas touché. Un profil sans compte utilisateur est anonymisé aussi.
+     * Un compte déjà supprimé n'est pas modifié : seule la suite est rejouée (finish). Un profil sans
+     * compte utilisateur est anonymisé aussi.
      *
      * @param  \Closure(User|null): void  $assertDeletable  Contrôles refaits sous verrou : lève
      *                                                      AccountDeletionRefusedException, et rien n'est modifié. Reçoit le compte verrouillé.
+     * @param  int|null  $waivedBalance  Solde auquel la personne renonce (SmallBalanceWaiver)
      * @return list<string> Fichiers qui n'ont pas pu être effacés
      *
      * @throws AccountDeletionRefusedException
      */
-    public function erase(User|Face|Producer $account, \Closure $assertDeletable): array
+    public function erase(User|Face|Producer $account, \Closure $assertDeletable, ?int $waivedBalance = null): array
     {
         $user = $account instanceof User ? $account : $account->user;
         $profile = $account instanceof User ? $account->userable : $account;
 
         // Anonymize DB first (atomic), then delete media files after success.
         // This avoids partial-failure data loss: if DB fails, media is untouched.
-        $erased = DB::transaction(function () use ($user, $profile, $assertDeletable): bool {
+        DB::transaction(function () use ($user, $profile, $assertDeletable, $waivedBalance): void {
             // Authoritative guard, under the user row lock (the callers' early checks run
             // outside): a credit or payment landing between the two checks must not be
             // anonymized away.
@@ -81,11 +94,16 @@ final class AccountErasure
             $lockedProfile = $profile === null ? null : $profile::query()->whereKey($profile->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedProfile?->anonymized_at !== null
-                || ($lockedUser !== null && User::isAnonymizedEmail((string) $lockedUser->email))) {
-                return false;
+                || $lockedUser?->hasAnonymizedEmail() === true) {
+                return;
             }
 
             $assertDeletable($lockedUser);
+
+            // Filet commun : aucun compte n'est supprimé avec un solde, même si l'appelant l'a oublié.
+            if ($lockedUser !== null) {
+                $this->waiver->settle($lockedUser, $waivedBalance);
+            }
 
             // Relus à chaque essai : après un essai annulé, les modèles en mémoire se croient déjà
             // anonymisés et n'écriraient plus rien.
@@ -103,30 +121,83 @@ final class AccountErasure
             if ($user !== null) {
                 $this->anonymizeUser($user);
             }
-
-            return true;
             // Trois essais : un webhook de paiement verrouille la mission puis l'utilisateur, l'inverse d'ici.
         }, 3);
 
-        if (! $erased) {
-            return [];
-        }
+        return $this->finish($user, $profile);
+    }
 
-        // Delete media files AFTER successful DB transaction (best-effort cleanup)
-        $failures = $profile === null ? [] : $this->deleteFiles($profile);
+    /**
+     * Reprend ce qu'une suppression a laissé : arrêt entre le commit et la suite, fichier qui n'a pas pu
+     * être effacé, envoi ou écriture arrivés pendant la suppression. Un compte vivant n'est pas touché.
+     *
+     * @return list<string> Fichiers qui n'ont toujours pas pu être effacés
+     */
+    public function resume(Face|Producer $profile): array
+    {
+        return User::isDeletedProfile($profile::class, $profile->id) ? $this->finish($profile->user, $profile) : [];
+    }
+
+    /**
+     * Après le commit. Chaque étape peut être rejouée sans effet de plus.
+     *
+     * @return list<string>
+     */
+    private function finish(?User $user, Face|Producer|null $profile): array
+    {
+        $failures = $profile === null ? [] : $this->deleteFiles($profile->refresh());
 
         if ($user !== null) {
+            $this->deleteNotifications($user);
             $this->cleanup->run($user);
+            $this->eraseRecipientOfParcels($user);
+            $this->replaceNameForOthers($user);
         }
 
         return $failures;
     }
 
+    /** Nom, ville et pays recopiés sur les colis reçus par la Face : l'autre partie les voit toujours. */
+    private function eraseRecipientOfParcels(User $user): void
+    {
+        if ($user->userable_type !== Face::class) {
+            return;
+        }
+
+        Shipment::query()
+            ->where('destinataire_nom', '!=', DeletedNameInNotifications::REPLACEMENT)
+            ->where(fn (Builder $parcels) => $parcels
+                ->whereHasMorph('owner', [Booking::class], fn (Builder $booking) => $booking->where('face_id', $user->id))
+                ->orWhereHasMorph('owner', [Candidature::class], fn (Builder $place) => $place->where('face_id', $user->userable_id)))
+            ->update([
+                'destinataire_nom' => DeletedNameInNotifications::REPLACEMENT,
+                'destinataire_ville' => null,
+                'destinataire_pays' => null,
+            ]);
+    }
+
+    /** Un échec est repris la nuit suivante : il n'empêche ni la suppression ni les autres étapes. */
+    private function replaceNameForOthers(User $user): void
+    {
+        try {
+            $this->names->replace($user);
+        } catch (\Throwable $e) {
+            // Sans le message de l'erreur : il pourrait citer le texte d'une notification, donc un nom.
+            Log::critical('Suppression de compte : le nom reste dans des notifications, nouvel essai la nuit prochaine', [
+                'user_id' => $user->id,
+                'error' => $e::class,
+            ]);
+        }
+    }
+
     private function anonymizeFace(Face $face, ?User $user): void
     {
+        $this->names->replaceWhereOnlyTheMissionIsKnown($face);
+
         $face->forceFill([
-            'nom' => 'Utilisateur',
-            'prenom' => 'Supprimé',
+            // Affiché « prénom nom » partout : Utilisateur supprimé.
+            'prenom' => 'Utilisateur',
+            'nom' => 'supprimé',
             'username' => 'deleted_'.($user !== null ? $user->id : "profil{$face->id}").'_'.Str::random(6),
             'bio' => null,
             'whatsapp_number' => null,
@@ -163,7 +234,7 @@ final class AccountErasure
         $producer->forceFill([
             'agency_name' => $producer->agency_name ? 'Compte supprimé' : null,
             'first_name' => $producer->first_name ? 'Utilisateur' : null,
-            'last_name' => $producer->last_name ? 'Supprimé' : null,
+            'last_name' => $producer->last_name ? 'supprimé' : null,
             'bio' => null,
             'whatsapp_number' => null,
             'anonymized_at' => now(),
@@ -236,9 +307,11 @@ final class AccountErasure
             ->where('email', $user->email)
             ->delete();
 
+        $this->deleteNotifications($user);
+
         // Anonymize the user record
         $user->update([
-            'email' => 'deleted_'.$user->id.User::ANONYMIZED_EMAIL_DOMAIN,
+            'email' => User::anonymizedEmailFor($user->id),
             'password' => Hash::make(Str::random(40)),
             'pending_email' => null,
             'consent_ip' => null,
@@ -266,6 +339,12 @@ final class AccountErasure
         $user->pushSubscriptions()->delete();
     }
 
+    /** Plus personne ne les lit, et elles nomment d'autres personnes. */
+    private function deleteNotifications(User $user): void
+    {
+        Notification::query()->where('user_id', $user->id)->delete();
+    }
+
     /**
      * `sessions.user_id` porte aussi les ids d'admin, sans dire lequel : un id partagé avec un admin
      * est laissé, pour ne pas fermer la session de celui-ci. Ces lignes ne connectent personne, l'API
@@ -280,13 +359,19 @@ final class AccountErasure
         DB::table((string) config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
     }
 
-    /** @return list<string> */
+    /**
+     * Les fichiers partent avant la ligne ou la colonne qui les désigne : un échec garde le repère, et
+     * la reprise les retrouve. Les services effacent sans regarder si le disque a accepté.
+     *
+     * @return list<string>
+     */
     private function deleteFiles(Face|Producer $profile): array
     {
         $failures = [];
-        $delete = function (string $label, \Closure $deletion) use ($profile, &$failures): void {
+        $delete = function (string $label, array $paths, \Closure $forget) use ($profile, &$failures): void {
             try {
-                $deletion();
+                $this->deleteFromDisk($paths);
+                $forget();
             } catch (\Throwable $e) {
                 $failures[] = $label;
                 Log::warning('Suppression de compte : un fichier n\'a pas pu être effacé', [
@@ -298,26 +383,43 @@ final class AccountErasure
             }
         };
 
+        $images = app(ImageVariantGenerator::class);
+
         if ($profile instanceof Producer) {
-            $delete('photo de profil producer', fn () => app(ProducerProfilePhotoService::class)->deleteProfilePhoto($profile));
-            $delete('logo d\'agence', fn () => app(AgencyLogoService::class)->deleteLogo($profile));
+            $delete('photo de profil producer', $images->candidateFiles($profile), fn () => app(ProducerProfilePhotoService::class)->deleteProfilePhoto($profile));
+            $delete('logo d\'agence', AgencyLogoService::files($profile), fn () => app(AgencyLogoService::class)->deleteLogo($profile));
 
             return $failures;
         }
 
-        $delete('photo de profil', fn () => app(ProfilePhotoService::class)->deleteProfilePhoto($profile));
-        $delete('vidéo de présentation', fn () => app(PresentationVideoService::class)->deletePresentationVideo($profile));
+        $delete('photo de profil', $images->candidateFiles($profile), fn () => app(ProfilePhotoService::class)->deleteProfilePhoto($profile));
+        $delete('vidéo de présentation', PresentationVideoService::files($profile), fn () => app(PresentationVideoService::class)->deletePresentationVideo($profile));
 
         foreach ($profile->videos as $video) {
             /** @var FaceVideo $video */
-            $delete('vidéo de portfolio', fn () => app(FaceVideoService::class)->deleteVideo($video));
+            $delete('vidéo de portfolio', $video->files(), fn () => app(FaceVideoService::class)->deleteVideo($video));
         }
 
         foreach ($profile->photos as $photo) {
             /** @var FacePhoto $photo */
-            $delete('photo d\'album', fn () => app(PhotoAlbumService::class)->deletePhoto($photo));
+            $delete('photo d\'album', $images->candidateFiles($photo), fn () => app(PhotoAlbumService::class)->deletePhoto($photo));
         }
 
         return $failures;
+    }
+
+    /**
+     * Le disque « public » ne lève pas d'exception : un refus se lit dans le retour.
+     *
+     * @param  list<string>  $paths
+     */
+    private function deleteFromDisk(array $paths): void
+    {
+        $disk = Storage::disk('public');
+        $refused = array_filter($paths, fn (string $path): bool => $disk->exists($path) && ! $disk->delete($path));
+
+        if ($refused !== []) {
+            throw new \RuntimeException('Le disque a refusé : '.implode(', ', $refused));
+        }
     }
 }

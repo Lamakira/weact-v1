@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, onDeactivated, computed, ref, watch } from 'vue
 import { useRouter } from 'vue-router'
 import { Search, FileText, AlertCircle, Loader2, X, Plus, Pencil, Trash2 } from 'lucide-vue-next'
 import { useAdminArticles } from '@/features/admin/composables/useAdminArticles'
+import AdminActionError from '@/features/admin/components/AdminActionError.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { useToast } from '@/composables/useToast'
 import { useRefreshOnReturn } from '@/composables/useRefreshOnReturn'
@@ -25,6 +26,7 @@ const showDeleteModal = ref(false)
 const articleToDelete = ref<{ id: string; title: string } | null>(null)
 const isDeleting = ref(false)
 const isTogglingId = ref<string | null>(null)
+const actionError = ref<string | null>(null)
 
 const hasArticles = computed(() => articles.value.length > 0)
 const totalPages = computed(() => pagination.value?.last_page ?? 1)
@@ -117,11 +119,15 @@ function getCategoryColor(categoryValue: string): string {
 }
 
 async function handleToggleStatus(id: string, currentStatus: string): Promise<void> {
+  actionError.value = null
   isTogglingId.value = id
   const result = await toggleStatus(id, currentStatus)
   isTogglingId.value = null
   if (result.success) {
     toast.success(result.message ?? 'Statut mis à jour')
+  } else {
+    actionError.value =
+      result.message ?? `L'article n'a pas pu être ${currentStatus === 'draft' ? 'publié' : 'dépublié'}. Réessayez.`
   }
 }
 
@@ -133,6 +139,7 @@ function openDeleteModal(id: string, title: string): void {
 async function confirmDelete(): Promise<void> {
   if (!articleToDelete.value) return
   showDeleteModal.value = false
+  actionError.value = null
   isDeleting.value = true
 
   const result = await deleteArticle(articleToDelete.value.id)
@@ -142,6 +149,8 @@ async function confirmDelete(): Promise<void> {
   if (result.success) {
     toast.success(result.message ?? 'Article supprimé')
     loadArticles(currentPage.value)
+  } else {
+    actionError.value = result.message ?? "L'article n'a pas pu être supprimé. Réessayez."
   }
 }
 </script>
@@ -165,6 +174,8 @@ async function confirmDelete(): Promise<void> {
         Nouvel article
       </button>
     </div>
+
+    <AdminActionError :message="actionError" />
 
     <!-- Search & Filters -->
     <div class="flex flex-col sm:flex-row gap-3" data-testid="filters-bar">

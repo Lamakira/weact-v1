@@ -10,6 +10,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Throwable;
 
@@ -22,8 +23,11 @@ use Throwable;
  */
 class MailOutageTracker
 {
-    /** Refus consécutifs avant de confirmer la panne. */
+    /** Messages différents refusés d'affilée avant de confirmer la panne. */
     public const THRESHOLD = 3;
+
+    /** Au plus une annonce « panne » et une annonce « rétabli » sur cette durée, même si l'envoi oscille. */
+    private const ANNOUNCE_EVERY_MINUTES = 60;
 
     private const OPEN = 1;
 
@@ -34,14 +38,21 @@ class MailOutageTracker
 
     private const TTL = 86400;
 
-    public function recordFailure(Throwable $e): void
+    public function __construct(private readonly CurrentQueueJob $currentJob) {}
+
+    /**
+     * @param  array<int, string>  $recipients  Distingue les e-mails envoyés par un même job ; jamais enregistré en clair
+     */
+    public function recordFailure(Throwable $e, array $recipients = []): void
     {
         if ($this->isRecipientRefusal($e)) {
             return;
         }
 
         try {
-            $detected = DB::transaction(function () use ($e): ?MailOutage {
+            $message = $this->messageKey($recipients);
+
+            $outage = DB::transaction(function () use ($e, $message): ?MailOutage {
                 $outage = $this->openForUpdate() ?? $this->createOpen() ?? $this->openForUpdate();
 
                 if ($outage === null) {
@@ -52,19 +63,23 @@ class MailOutageTracker
                 $outage->last_failure_at = now();
                 $outage->last_error = $this->sanitize($e->getMessage());
 
-                $confirmed = $outage->detected_at === null && $outage->failure_count >= self::THRESHOLD;
+                $refused = $outage->refused_messages ?? [];
 
-                if ($confirmed) {
+                if (count($refused) < self::THRESHOLD && ! in_array($message, $refused, true)) {
+                    $outage->refused_messages = $refused = [...$refused, $message];
+                }
+
+                if ($outage->detected_at === null && count($refused) >= self::THRESHOLD) {
                     $outage->detected_at = now();
                 }
 
                 $outage->save();
 
-                return $confirmed ? $outage : null;
+                return $outage;
             });
 
-            if ($detected !== null) {
-                SendAdminWebPush::dispatch($this->detectedPayload($detected));
+            if ($outage !== null) {
+                $this->announceDetected($outage);
             }
         } catch (Throwable $t) {
             $this->warn('Suivi de panne e-mail : refus non enregistré', $t);
@@ -87,13 +102,11 @@ class MailOutageTracker
                 return;
             }
 
-            $resolved = MailOutage::whereKey($outage->id)
+            MailOutage::whereKey($outage->id)
                 ->whereNotNull('open_key')
                 ->update(['resolved_at' => now(), 'open_key' => null]);
 
-            if ($resolved === 1) {
-                SendAdminWebPush::dispatch($this->restoredPayload($outage->refresh()));
-            }
+            $this->announceRestored();
         } catch (Throwable $t) {
             $this->warn('Suivi de panne e-mail : succès non enregistré', $t);
         }
@@ -105,6 +118,20 @@ class MailOutageTracker
     public function current(): ?MailOutage
     {
         return MailOutage::where('open_key', self::OPEN)->whereNotNull('detected_at')->first();
+    }
+
+    /**
+     * Envoie l'annonce retenue parce que la précédente datait de moins d'une heure, si elle est encore vraie.
+     */
+    public function announceIfHeld(): void
+    {
+        try {
+            $outage = $this->current();
+
+            $outage !== null ? $this->announceDetected($outage) : $this->announceRestored();
+        } catch (Throwable $t) {
+            $this->warn('Suivi de panne e-mail : annonce non envoyée', $t);
+        }
     }
 
     /**
@@ -143,6 +170,62 @@ class MailOutageTracker
 
             return false;
         }
+    }
+
+    private function announceDetected(MailOutage $outage): void
+    {
+        if ($outage->detected_at === null
+            || $outage->detected_notified_at !== null
+            || ! $this->claimAnnouncement($outage, 'detected_notified_at')) {
+            return;
+        }
+
+        SendAdminWebPush::dispatch($this->detectedPayload($outage));
+    }
+
+    /**
+     * Ne dit « rétabli » que si la dernière panne annoncée est finie, et qu'aucune autre n'est en cours.
+     */
+    private function announceRestored(): void
+    {
+        $outage = MailOutage::whereNotNull('detected_notified_at')->latest('detected_notified_at')->latest('id')->first();
+
+        if ($outage?->resolved_at === null
+            || $outage->restored_notified_at !== null
+            || $this->current() !== null
+            || ! $this->claimAnnouncement($outage, 'restored_notified_at')) {
+            return;
+        }
+
+        SendAdminWebPush::dispatch($this->restoredPayload($outage));
+    }
+
+    /**
+     * Écriture conditionnelle : deux envois simultanés n'annoncent qu'une fois.
+     *
+     * @param  'detected_notified_at'|'restored_notified_at'  $column
+     */
+    private function claimAnnouncement(MailOutage $outage, string $column): bool
+    {
+        if (MailOutage::where($column, '>', now()->subMinutes(self::ANNOUNCE_EVERY_MINUTES))->exists()) {
+            return false;
+        }
+
+        return MailOutage::whereKey($outage->id)->whereNull($column)->update([$column => now()]) === 1;
+    }
+
+    /**
+     * Empreinte stable d'un essai à l'autre d'un même job. Hors de la file rien n'est réessayé :
+     * chaque envoi est un message à part.
+     *
+     * @param  array<int, string>  $recipients
+     */
+    private function messageKey(array $recipients): string
+    {
+        $job = $this->currentJob->id();
+        sort($recipients);
+
+        return sha1($job === null ? Str::uuid()->toString() : $job.'|'.implode(',', $recipients));
     }
 
     private function openForUpdate(): ?MailOutage
@@ -204,7 +287,7 @@ class MailOutageTracker
     {
         return $this->payload(
             "Envoi d'e-mails toujours en panne",
-            "Panne en cours depuis le {$this->local($outage->started_at)->isoFormat('D MMM [à] HH:mm')}. {$outage->failure_count} e-mails refusés.",
+            "Panne en cours depuis le {$this->local($outage->started_at)->isoFormat('D MMM [à] HH:mm')}. {$outage->failure_count} tentatives d'envoi refusées.",
         );
     }
 

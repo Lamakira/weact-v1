@@ -690,6 +690,67 @@ class DeletedAccountLeftoversTest extends TestCase
         Log::shouldHaveReceived('critical')->once();
     }
 
+    // ---------------------------------------------------------------- Produit pas encore envoyé
+
+    /** @return array<string, array{0: CandidatureStatus}> */
+    public static function placesBeforeShipment(): array
+    {
+        return ['acceptée' => [CandidatureStatus::Accepted], 'confirmée' => [CandidatureStatus::Confirmed]];
+    }
+
+    #[DataProvider('placesBeforeShipment')]
+    public function test_the_place_of_a_face_leaving_before_the_product_is_sent_is_freed(CandidatureStatus $status): void
+    {
+        $mission = $this->makeProductOnlyMission($this->producerUser, [
+            'status' => MissionStatus::Closed,
+            'nombre_faces_voulu' => 1,
+            'commission_paid_at' => now(),
+            'date_limite_candidature' => now()->addDays(10),
+        ]);
+        $place = $this->candidature($mission, ['status' => $status, 'accepted_at' => now()]);
+
+        $this->deleteAccountOf($this->faceUser);
+
+        $this->assertSame(CandidatureStatus::Cancelled, $place->fresh()->status);
+        $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
+        $this->assertSame(['candidature_withdrawn_unavailable'], $this->typesSentTo($this->producerUser));
+        $message = $this->noticeFor($this->producerUser)->data['message'];
+        $this->assertStringContainsString("N'envoyez pas le produit", $message);
+        $this->assertStringContainsString('rouverte aux candidatures', $message);
+        $this->assertSame([], $this->typesSentTo($this->faceUser));
+        $this->assertSame(0, (int) $this->producerUser->fresh()->balance);
+    }
+
+    public function test_a_deal_whose_product_is_already_sent_is_left_alone(): void
+    {
+        $mission = $this->makeProductOnlyMission($this->producerUser, ['commission_paid_at' => now()]);
+        $place = $this->candidature($mission, ['status' => CandidatureStatus::Confirmed, 'accepted_at' => now()]);
+        $this->sendProductTo($place)->assertCreated();
+
+        $this->deleteAccountOf($this->faceUser);
+
+        $this->assertSame(CandidatureStatus::Confirmed, $place->fresh()->status);
+    }
+
+    public function test_no_product_can_be_sent_to_a_deleted_face(): void
+    {
+        $mission = $this->makeProductOnlyMission($this->producerUser, ['commission_paid_at' => now()]);
+        $place = $this->candidature($mission, ['status' => CandidatureStatus::Confirmed, 'accepted_at' => now()]);
+        $this->anonymize($this->faceUser); // la libération de la place n'est pas encore passée
+
+        $response = $this->sendProductTo($place);
+
+        $response->assertUnprocessable();
+        $this->assertStringContainsString("n'envoyez pas le produit", (string) $response->json('error.message'));
+        $this->assertNull($place->fresh()->shipment);
+    }
+
+    private function sendProductTo(Candidature $place): TestResponse
+    {
+        return $this->actingAs($this->producerUser->fresh(), 'sanctum')
+            ->postJson("/api/v1/producer/candidatures/{$place->uuid}/confirm-shipment", ['transporteur' => 'DHL', 'numero_suivi' => 'TEST-1']);
+    }
+
     // ---------------------------------------------------------------- Missions d'un Producteur supprimé
 
     public function test_a_freed_place_does_not_republish_the_mission_of_a_deleted_producer(): void

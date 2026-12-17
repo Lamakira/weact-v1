@@ -95,6 +95,20 @@ class FaceVideo extends Model
         return 'videos/faces/'.$this->type->value;
     }
 
+    /**
+     * L'original, sa version légère et sa miniature, chemins sur le disque « public ».
+     *
+     * @return list<string>
+     */
+    public function files(): array
+    {
+        return array_values(array_filter([
+            $this->filename ? $this->storageDirectory().'/'.$this->filename : null,
+            $this->light_filename ? $this->storageDirectory().'/'.$this->light_filename : null,
+            $this->thumbnail ? $this->storageDirectory().'/thumbnails/'.$this->thumbnail : null,
+        ]));
+    }
+
     private function storageUrl(string $filename): string
     {
         return asset('storage/'.$this->storageDirectory().'/'.$filename);

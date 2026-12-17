@@ -9,6 +9,7 @@ use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\FaceSubscriptionStatus;
 use App\Enums\MissionPaymentStatus;
+use App\Enums\MissionType;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -16,6 +17,7 @@ use App\Models\FaceSubscription;
 use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
+use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\User;
 use App\Services\BookingService;
@@ -28,8 +30,9 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Ferme ce qu'un compte supprimé laissait en attente : candidatures, bookings pas encore payés,
- * sélections, places et abonnement en cours de paiement. L'autre partie est prévenue tout de suite. Un deal
- * UGC déjà réglé continue : il n'est pas touché ici.
+ * sélections, places et abonnement en cours de paiement, places UGC dont le produit n'est pas encore
+ * envoyé. L'autre partie est prévenue tout de suite. Un produit déjà envoyé n'est pas touché ici, ni un
+ * booking UGC dont la commission est payée.
  *
  * À appeler APRÈS le commit de l'anonymisation : chaque élément a sa propre transaction, avec
  * l'ordre de verrous de son flux, et un échec n'empêche ni la suppression ni les autres. Ce qui
@@ -54,6 +57,16 @@ final class DeletedAccountCleanup
                 ->with('mission')
                 ->get()
                 ->each(fn (Candidature $candidature) => $this->safely($candidature, fn () => $this->withdraw($candidature)));
+
+            // Produit pas encore envoyé : plus personne ne le recevrait. Aucun argent de la Face ici, un
+            // séquestre bloqué refuse la suppression (AccountDeletionGuard).
+            Candidature::query()
+                ->where('face_id', $user->userable_id)
+                ->whereIn('status', [CandidatureStatus::Accepted->value, CandidatureStatus::Confirmed->value])
+                ->whereHas('mission', fn ($q) => $q->where('type_mission', MissionType::Ugc->value))
+                ->whereDoesntHave('shipment')
+                ->get()
+                ->each(fn (Candidature $candidature) => $this->safely($candidature, fn () => $this->freePlace($candidature)));
 
             // Abonnement pas encore payé : annulé, un paiement tardif alerte l'admin sans l'activer.
             FaceSubscription::query()
@@ -105,6 +118,36 @@ final class DeletedAccountCleanup
         }
 
         $this->withdrawal->withdraw($candidature);
+    }
+
+    private function freePlace(Candidature $candidature): void
+    {
+        if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, MissionPaymentService::FACE_ACCOUNT_DELETED, onlyBeforeShipment: true)) {
+            return;
+        }
+
+        $mission = Mission::query()->find($candidature->mission_id); // relue : la libération a pu la rouvrir
+        $producerUserId = User::query()
+            ->where('userable_type', Producer::class)
+            ->where('userable_id', $mission?->producer_id)
+            ->value('id');
+
+        if ($mission === null || $producerUserId === null) {
+            return;
+        }
+
+        $until = $mission->freePlaceOpenUntil()?->locale('fr')->translatedFormat('j F Y');
+        Notification::create([
+            'user_id' => $producerUserId,
+            'type' => 'candidature_withdrawn_unavailable',
+            'data' => [
+                'message' => "Une Face retenue pour votre mission « {$mission->titre} » n'est plus disponible. N'envoyez pas le produit\u{00A0}: sa place est libérée"
+                    .($until === null ? '.' : " et rouverte aux candidatures jusqu'au {$until}."),
+                'mission_id' => $mission->id,
+                'candidature_id' => $candidature->id,
+                'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
+            ],
+        ]);
     }
 
     private function dropSelection(MissionPayment $payment): void

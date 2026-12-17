@@ -10,6 +10,7 @@ use App\Http\Requests\Auth\GoogleExchangeRequest;
 use App\Http\Requests\Auth\GoogleRedirectRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Rules\NotAnonymizedEmail;
 use App\Services\Auth\FaceRegistrationService;
 use App\Services\Auth\GoogleAccountLinker;
 use App\Services\Auth\GoogleOAuthService;
@@ -245,6 +246,11 @@ class GoogleAuthController extends Controller
 
         if ($profile === null) {
             return $this->error('OAUTH_PENDING_INVALID', 'Session expirée. Reprenez la connexion avec Google.', 422);
+        }
+
+        // Ticket issued before the address was refused (GoogleAccountLinker).
+        if (NotAnonymizedEmail::matches($profile['email'])) {
+            return $this->error('EMAIL_NOT_ALLOWED', NotAnonymizedEmail::MESSAGE, 422);
         }
 
         // The address may have been claimed between the callback and this call.

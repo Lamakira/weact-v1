@@ -50,7 +50,7 @@ class AccountDeletionRetryTest extends TestCase
         $this->assertGreaterThan(1, $deadlocks);
         $this->assertSame("deleted_{$user->id}@anonymized.weact.bj", User::query()->findOrFail($user->id)->email);
         $this->assertFalse((bool) User::query()->findOrFail($user->id)->is_active);
-        $this->assertSame('Utilisateur', $face->fresh()->nom);
+        $this->assertSame('supprimé', $face->fresh()->nom);
         $this->assertNull($face->fresh()->bio);
         $this->assertSame(0, PersonalAccessToken::query()->count());
     }

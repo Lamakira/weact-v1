@@ -14,6 +14,15 @@ function textOf(commission?: MissionPublicationCommission | null): string {
   return line.exists() ? line.text() : ''
 }
 
+it('accorde « Face » au féminin', () => {
+  const wrapper = mount(CloseMissionDialog, {
+    props: { isOpen: true, missionTitle: 'Coffret karité' },
+    global: { stubs: { Teleport: true } },
+  })
+
+  expect(wrapper.text()).toContain('Cette action empêchera les nouvelles Faces de postuler')
+})
+
 describe('CloseMissionDialog : commission de publication (#299)', () => {
   it('annonce quand la commission sera rendue si aucune Face ne confirme', () => {
     expect(textOf({ amount: 2500, deadline: '2026-12-20', face_confirmed: false })).toBe(

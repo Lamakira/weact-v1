@@ -103,6 +103,7 @@ function makeSummary(status: Mission['status']): MissionSummary {
     payment: { status: null, expires_at: null, paid_at: null, montant_total_producteur: null },
     attendance: null,
     ugc_deliverables: null,
+    ugc_shipments_to_send: 0,
     completion_blocker: null,
     faces_to_rate: 0,
     all_places_refunded: false,

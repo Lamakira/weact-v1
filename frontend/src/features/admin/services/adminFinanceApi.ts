@@ -29,6 +29,11 @@ export interface FinanceOverview {
     total_amount: number
     count: number
   }
+  /** Soldes sous le minimum de retrait, abandonnés à la suppression d'un compte. */
+  waived_balances: {
+    total_amount: number
+    count: number
+  }
   withdrawal_requests: {
     pending_count: number
     pending_amount: number

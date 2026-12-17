@@ -63,5 +63,5 @@ Route::prefix('v1/public')->middleware('throttle:60,1')->group(function () {
 
     // Contact form
     Route::post('/contact', [ContactController::class, 'store'])
-        ->middleware('throttle:5,1');
+        ->middleware('throttle:5,1,contact');
 });

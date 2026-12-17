@@ -8,6 +8,7 @@ use App\Enums\FaceGender;
 use App\Http\Requests\Concerns\FaceUsernameRules;
 use App\Http\Requests\Concerns\RejectsWhenRegistrationDisabled;
 use App\Rules\InTerritoryList;
+use App\Rules\NotAnonymizedEmail;
 use App\Support\Territories;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -48,7 +49,7 @@ class RegisterFaceRequest extends FormRequest
             // never be re-submitted from the profile form, which always re-sends both.
             'nom' => ['required', 'string', 'max:100'],
             'prenom' => ['required', 'string', 'max:100'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email', new NotAnonymizedEmail],
             'password' => [
                 'required',
                 'string',

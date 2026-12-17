@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Auth;
 
 use App\Http\Requests\Concerns\RejectsWhenRegistrationDisabled;
+use App\Rules\NotAnonymizedEmail;
 use Illuminate\Foundation\Http\FormRequest;
 
 class RegisterProducerRequest extends FormRequest
@@ -54,7 +55,7 @@ class RegisterProducerRequest extends FormRequest
     {
         return [
             'type' => ['required', 'string', 'in:agency,particulier'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email', new NotAnonymizedEmail],
             'password' => [
                 'required',
                 'string',

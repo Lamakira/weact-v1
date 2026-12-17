@@ -16,6 +16,7 @@ use App\Console\Commands\ExpireUnpaidMissionSelectionsCommand;
 use App\Console\Commands\ExpireUnpaidUgcBookingsCommand;
 use App\Console\Commands\ExpireUnreconfirmedUgcCandidaturesCommand;
 use App\Console\Commands\FailStalePendingFaceSubscriptionsCommand;
+use App\Console\Commands\FinishAccountDeletionsCommand;
 use App\Console\Commands\ProcessDateChangesCommand;
 use App\Console\Commands\ProcessUgcDeadlinesCommand;
 use App\Console\Commands\PrunePublicResponseCacheCommand;
@@ -105,6 +106,12 @@ app(Schedule::class)->command(RemindFaceSubscriptionRenewalsCommand::class)->hou
 app(Schedule::class)->command(ReleaseLostFaceExclusivitiesCommand::class)->hourly()->withoutOverlapping()->onOneServer();
 // Panne d'envoi d'e-mails confirmée : rappel web push aux admins toutes les 24 h tant qu'elle dure.
 app(Schedule::class)->command(RemindMailOutageCommand::class)->hourly()->withoutOverlapping();
+// Suppressions de compte restées en chemin (arrêt du serveur, fichier refusé par le disque, envoi simultané).
+app(Schedule::class)->command(FinishAccountDeletionsCommand::class)
+    ->dailyAt('04:30')
+    ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();
 app(Schedule::class)->command(PurgeExpiredMediaCommand::class)
     ->dailyAt('03:00')
     ->timezone('UTC')

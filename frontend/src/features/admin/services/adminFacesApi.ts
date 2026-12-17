@@ -168,8 +168,8 @@ export const adminFacesApi = {
   /**
    * Delete an account: personal data is erased, payments are kept
    */
-  async deleteFace(id: string): Promise<{ message: string }> {
-    const response = await adminApiClient.delete<{ message: string }>(`/admin/faces/${id}`)
+  async deleteFace(id: string): Promise<{ message: string; warning: string | null }> {
+    const response = await adminApiClient.delete<{ message: string; warning: string | null }>(`/admin/faces/${id}`)
     return response.data
   },
 }

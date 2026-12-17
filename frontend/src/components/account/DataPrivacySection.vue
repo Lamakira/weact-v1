@@ -3,19 +3,26 @@
  * DataPrivacySection - User data rights (Art. 437-443 Code du Numerique)
  * Provides: data export (portability) and account deletion (right to be forgotten)
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { isNavigationFailure, useRouter } from 'vue-router'
 import { Download, Trash2, AlertTriangle, Loader2, Eye, X } from 'lucide-vue-next'
 import apiClient, { getCsrfCookie } from '@/services/apiClient'
 import { formatApiError } from '@/services/errorFormatter'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
+import { formatMoney } from '@/utils/money'
 import { takeGoogleReauthTicket } from '@/features/auth/googleReauth'
 import GoogleSignInButton from '@/features/auth/components/GoogleSignInButton.vue'
 
 interface DeleteAccountResponse {
   message?: string
   warning?: string | null
+}
+
+/** Solde sous le minimum de retrait, auquel la personne peut renoncer. Les deux montants viennent du serveur. */
+interface WaivableBalance {
+  amount: number
+  minimum: number
 }
 
 const router = useRouter()
@@ -37,6 +44,11 @@ const showDeleteDialog = ref(false)
 const deletePassword = ref('')
 const deleteError = ref<string | null>(null)
 const isDeleting = ref(false)
+
+const waivableBalance = ref<WaivableBalance | null>(null)
+const acceptsWaiver = ref(false)
+const waiverError = ref<string | null>(null)
+const waiverCheckbox = ref<HTMLInputElement | null>(null)
 
 async function handleExport() {
   isExporting.value = true
@@ -68,6 +80,7 @@ onMounted(() => {
   if (token !== null) {
     reauthToken.value = token
     showDeleteDialog.value = true
+    void loadWaivableBalance()
   }
 })
 
@@ -75,6 +88,8 @@ function openDeleteDialog() {
   showDeleteDialog.value = true
   deletePassword.value = ''
   deleteError.value = null
+  offerWaiver(null)
+  void loadWaivableBalance()
 }
 
 function closeDeleteDialog() {
@@ -82,6 +97,32 @@ function closeDeleteDialog() {
   deletePassword.value = ''
   deleteError.value = null
   reauthToken.value = null
+  offerWaiver(null)
+}
+
+// Toujours décochée : on ne renonce qu'au montant affiché.
+function offerWaiver(balance: WaivableBalance | null) {
+  waivableBalance.value = balance
+  acceptsWaiver.value = false
+  waiverError.value = null
+}
+
+// Sans réponse, pas de case : le serveur refuse alors la suppression en rendant le montant.
+async function loadWaivableBalance() {
+  try {
+    const response = await apiClient.get<{ data: { waivable_balance: WaivableBalance | null } }>('/wallet')
+    if (showDeleteDialog.value) offerWaiver(response.data.data.waivable_balance)
+  } catch {
+    // Voir plus haut.
+  }
+}
+
+/** Refus du serveur qui porte sur le solde ; `undefined` pour tout autre échec. */
+function waivableBalanceFrom(err: unknown): WaivableBalance | null | undefined {
+  const error = (err as { response?: { data?: { error?: { code?: string; details?: { waivable_balance?: WaivableBalance | null } } } } })
+    ?.response?.data?.error
+
+  return error?.code === 'BALANCE_WAIVER_REQUIRED' ? (error.details?.waivable_balance ?? null) : undefined
 }
 
 // Leaves the page for good once the session is gone. The leave guard of the page
@@ -109,14 +150,17 @@ async function handleDelete() {
 
   isDeleting.value = true
   deleteError.value = null
+  waiverError.value = null
 
   try {
     await getCsrfCookie()
     const response = await apiClient.delete<DeleteAccountResponse>('/user/account', {
-      data:
-        reauthToken.value !== null
+      data: {
+        ...(reauthToken.value !== null
           ? { reauth_token: reauthToken.value }
-          : { password: deletePassword.value },
+          : { password: deletePassword.value }),
+        ...(acceptsWaiver.value && waivableBalance.value ? { waived_balance: waivableBalance.value.amount } : {}),
+      },
     })
 
     closeDeleteDialog()
@@ -136,6 +180,18 @@ async function handleDelete() {
       toast.info('Votre session a expiré. Reconnectez-vous si votre compte existe encore.')
       return
     }
+    const offered = waivableBalanceFrom(err)
+    if (offered) {
+      offerWaiver(offered)
+      waiverError.value = formatApiError(err)
+      // La confirmation Google reste valable : le serveur a refusé avant de la consommer.
+      await nextTick()
+      waiverCheckbox.value?.focus()
+      return
+    }
+    // Le solde est retombé à zéro ou peut être retiré : la case n'a plus d'objet.
+    if (offered === null) offerWaiver(null)
+
     deleteError.value = formatApiError(err, 'Erreur lors de la suppression. Vérifiez votre mot de passe.')
     // A spent or expired ticket must not be retried: send the user back through
     // the Google confirmation.
@@ -214,6 +270,33 @@ async function handleDelete() {
               <li>Vous ne pourrez plus vous connecter</li>
               <li>L'historique des transactions sera conservé (obligation légale de 10 ans)</li>
             </ul>
+          </div>
+
+          <div v-if="waivableBalance && (hasPassword || reauthToken !== null)" data-testid="waive-balance">
+            <label class="flex items-start gap-2.5 py-1 cursor-pointer">
+              <input
+                ref="waiverCheckbox"
+                v-model="acceptsWaiver"
+                type="checkbox"
+                name="waive_balance"
+                class="mt-0.5 h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-2 focus:ring-red-400 cursor-pointer"
+                aria-describedby="waive-balance-help waive-balance-error"
+                :aria-invalid="waiverError !== null"
+                data-testid="waive-balance-checkbox"
+              />
+              <span class="text-sm text-gray-900">Je renonce à mes {{ formatMoney(waivableBalance.amount) }}</span>
+            </label>
+            <p id="waive-balance-help" class="ml-6 text-xs text-gray-600 leading-relaxed">
+              Cette somme ne peut pas vous être versée&nbsp;: le minimum de retrait est de
+              {{ formatMoney(waivableBalance.minimum) }}.
+            </p>
+            <p
+              id="waive-balance-error"
+              class="ml-6 text-xs text-red-600"
+              :class="{ 'mt-1': waiverError }"
+              role="alert"
+              data-testid="waive-balance-error"
+            >{{ waiverError }}</p>
           </div>
 
           <div v-if="reauthToken !== null" data-testid="delete-reauth-confirmed">

@@ -110,8 +110,10 @@ class FaceResource extends JsonResource
             'formatted_tarif_horaire' => $this->formatted_tarif_horaire,
             'formatted_tarif_journalier' => $this->formatted_tarif_journalier,
             'is_available' => $this->is_available,
-            // Valeur effective : une Face sans accès UGC par son palier n'affiche pas de préférence.
-            'ugc_paid_only' => (bool) $this->ugc_paid_only && $capabilities->ugcAccess,
+            // Valeur effective : une Face sans accès UGC (palier ou suspension) n'affiche pas de préférence.
+            // Les listes préchargent `activeUgcSuspension` : aucune requête par ligne.
+            'ugc_paid_only' => (bool) $this->ugc_paid_only
+                && app(FaceEntitlementService::class)->canAccessUgc($this->resource),
             'ugc_paid_only_min_amount' => (int) config('ugc.paid_only_min_amount'),
             'has_elite_badge' => $capabilities->hasEliteBadge,
             ...($viewer === 'admin' ? [

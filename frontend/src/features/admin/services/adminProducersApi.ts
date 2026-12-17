@@ -130,8 +130,8 @@ export const adminProducersApi = {
   /**
    * Delete an account: personal data is erased, payments are kept
    */
-  async deleteProducer(id: string): Promise<{ message: string }> {
-    const response = await adminApiClient.delete<{ message: string }>(`/admin/producers/${id}`)
+  async deleteProducer(id: string): Promise<{ message: string; warning: string | null }> {
+    const response = await adminApiClient.delete<{ message: string; warning: string | null }>(`/admin/producers/${id}`)
     return response.data
   },
 }

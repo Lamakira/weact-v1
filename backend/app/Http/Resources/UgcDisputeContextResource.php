@@ -80,7 +80,12 @@ class UgcDisputeContextResource extends JsonResource
     /** Lu une seule fois par réponse : une liste ne coûte aucune requête par ligne. */
     private function isViewerSuspended(): bool
     {
-        $face = $this->viewer->userable;
+        $deal = $this->resource;
+        // La liste des bookings a déjà chargé cette Face et sa suspension (Booking::partiesEagerLoad).
+        $party = $deal instanceof Booking && $deal->relationLoaded('face') && $deal->face?->relationLoaded('userable')
+            ? $deal->face->userable
+            : null;
+        $face = $party instanceof Face && $party->relationLoaded('activeUgcSuspension') ? $party : $this->viewer->userable;
 
         return $face instanceof Face
             && app(FaceEntitlementService::class)->isUgcSuspended($face->loadMissing('activeUgcSuspension'));

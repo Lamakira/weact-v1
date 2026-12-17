@@ -13,6 +13,8 @@ interface AdminFaceActionResult {
   errors?: Record<string, string[]>
   message?: string
   code?: string | null
+  /** Suppression faite, mais des fichiers restent à effacer */
+  warning?: string | null
 }
 
 interface PaginationMeta {
@@ -109,7 +111,7 @@ export function useAdminFaces() {
       return { success: true, message: response.message }
     } catch (err) {
       const message = getApiErrorMessage(err)
-      return { success: false, message }
+      return { success: false, message, code: getApiErrorCode(err) }
     } finally {
       isLoading.value = false
     }
@@ -123,10 +125,10 @@ export function useAdminFaces() {
 
     try {
       const response = await adminFacesApi.deleteFace(id)
-      return { success: true, message: response.message }
+      return { success: true, message: response.message, warning: response.warning }
     } catch (err) {
       const message = getApiErrorMessage(err)
-      return { success: false, message }
+      return { success: false, message, code: getApiErrorCode(err) }
     } finally {
       isLoading.value = false
     }

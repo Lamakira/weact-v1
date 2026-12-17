@@ -44,7 +44,11 @@ const apiError = ref<string | null>(null)
 // taken): retrying with it can only fail, so the form gives way to a way out.
 const ticketDeadMessage = ref<string | null>(null)
 
-const DEAD_TICKET_CODES: readonly string[] = ['OAUTH_PENDING_INVALID', 'EMAIL_ALREADY_USED']
+const DEAD_TICKET_CODES: readonly string[] = [
+  'OAUTH_PENDING_INVALID',
+  'EMAIL_ALREADY_USED',
+  'EMAIL_NOT_ALLOWED',
+]
 const fieldErrors = ref<Record<string, string[]>>({})
 
 // The role is preselected from the button the user pressed. Only the /login entry

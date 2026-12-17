@@ -388,7 +388,7 @@ class Booking extends Model
     /**
      * Eager-load map for the two parties rendered by BookingResource (UserResource
      * -> FaceResource / ProducerResource): everything those resources read
-     * (subscription tier, rating aggregates, acting-video flag) comes in bulk,
+     * (subscription tier, UGC suspension, rating aggregates, acting-video flag) comes in bulk,
      * so rendering a booking costs no per-row query.
      *
      * @return array<string, \Closure(MorphTo<\Illuminate\Database\Eloquent\Model, User>): mixed>
@@ -396,7 +396,7 @@ class Booking extends Model
     public static function partiesEagerLoad(): array
     {
         $constrain = fn (MorphTo $morph) => $morph->constrain([
-            Face::class => fn ($q) => $q->with('activeSubscription')->withRatingAggregates()->withActingVideoFlag(),
+            Face::class => fn ($q) => $q->with(['activeSubscription', 'activeUgcSuspension'])->withRatingAggregates()->withActingVideoFlag(),
             Producer::class => fn ($q) => $q->withRatingAggregates(),
         ]);
 

@@ -124,7 +124,7 @@ export function formatAlertDate(iso: string): string {
   return `${part('day')} ${part('month')} à ${part('hour')}:${part('minute')}`
 }
 
-/** « 1 e-mail refusé » / « 3 e-mails refusés » */
+/** « 1 tentative refusée » / « 3 tentatives refusées » : un e-mail réessayé compte à chaque essai. */
 export function formatRefusedCount(count: number): string {
-  return count === 1 ? '1 e-mail refusé' : `${count} e-mails refusés`
+  return count === 1 ? '1 tentative refusée' : `${count} tentatives refusées`
 }

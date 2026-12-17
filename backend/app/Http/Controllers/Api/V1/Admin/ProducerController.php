@@ -14,6 +14,7 @@ use App\Models\Producer;
 use App\Models\User;
 use App\Services\Account\AccountErasure;
 use App\Services\Account\OpenPaymentCheck;
+use App\Services\Account\SmallBalanceWaiver;
 use App\Support\AccountDeletionGuard;
 use App\Support\AdminAccountWrite;
 use App\Support\LockedEscrowGuard;
@@ -131,7 +132,7 @@ class ProducerController extends Controller
 
     /**
      * Supprime le compte d'un Producteur : identité effacée, paiements gardés (AccountErasure). Un
-     * compte déjà supprimé ne change pas et rend la même réponse.
+     * compte déjà supprimé ne change pas et rend la même réponse ; un fichier resté est effacé à ce moment.
      */
     public function destroy(Producer $producer, AccountErasure $erasure, OpenPaymentCheck $openPayments): JsonResponse
     {
@@ -145,13 +146,15 @@ class ProducerController extends Controller
             $this->refuseWhileMissionsAreActive($producer);
         }
 
-        $erasure->erase($producer, function (?User $locked) use ($producer): void {
+        $failures = $erasure->erase($producer, function (?User $locked) use ($producer): void {
             $this->refuseWhileMoneyIsAtStake($producer, $locked);
             $this->refuseWhileMissionsAreActive($producer);
+            SmallBalanceWaiver::refuseForAdmin($locked);
         });
 
         return response()->json([
             'message' => 'Compte supprimé',
+            'warning' => $failures === [] ? null : AccountErasure::FILES_LEFT_WARNING,
         ]);
     }
 

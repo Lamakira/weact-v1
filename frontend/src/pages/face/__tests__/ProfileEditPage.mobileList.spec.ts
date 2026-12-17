@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { ref } from 'vue'
+import PhysicalCharacteristicsForm from '@/features/face/components/PhysicalCharacteristicsForm.vue'
 import ProfileEditPage from '../ProfileEditPage.vue'
 
 const h = await vi.hoisted(async () => {
@@ -16,6 +17,7 @@ const h = await vi.hoisted(async () => {
   return {
     route,
     push,
+    fetchPhysical: vi.fn(() => Promise.resolve()),
     missing: vueRef<Array<{ key: string; label: string }>>([]),
   }
 })
@@ -132,7 +134,7 @@ vi.mock('@/features/face/composables/usePhysicalCharacteristics', () => ({
     physicalCharacteristicsInfo: ref({ taille: 178, poids: null }),
     isSaving: ref(false),
     error: ref(null),
-    fetchPhysicalCharacteristics: noop,
+    fetchPhysicalCharacteristics: h.fetchPhysical,
     updatePhysicalCharacteristics: noop,
   }),
 }))
@@ -253,6 +255,19 @@ async function mountPage() {
 const slot = (id: string): Element | null => document.querySelector(`[data-testid="mobile-slot-${id}"]`)
 const row = (id: string): Element | null => document.querySelector(`[data-testid="mobile-row-${id}"]`)
 const panel = (id: string): Element | null => document.querySelector(`[data-testid="panel-${id}"]`)
+
+it('« Réessayer » relance le chargement des mensurations', async () => {
+  mockMatchMedia(false)
+  h.fetchPhysical.mockClear()
+  const wrapper = await mountPage()
+  expect(h.fetchPhysical).toHaveBeenCalledTimes(1)
+
+  wrapper.getComponent(PhysicalCharacteristicsForm).vm.$emit('retry')
+
+  expect(h.fetchPhysical).toHaveBeenCalledTimes(2)
+  wrappers.forEach((mounted) => mounted.unmount())
+  wrappers = []
+})
 
 describe('ProfileEditPage - liste mobile (dépliant)', () => {
   let scrollSpy: ReturnType<typeof vi.fn>

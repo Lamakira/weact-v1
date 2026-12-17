@@ -168,7 +168,7 @@ export function resolvePrimaryAction(ctx: DetailContext): PrimaryAction | null {
         hint: commission > 0 ? formatMoney(commission) : null,
       }
     }
-    if (summary.step === 'tunnel' && (summary.ugc_deliverables?.to_review ?? 0) > 0) {
+    if ((summary.ugc_deliverables?.to_review ?? 0) > 0) {
       const count = summary.ugc_deliverables?.to_review ?? 0
       return { key: 'review-deliverables', label: 'Voir les livrables', hint: `${count} à valider` }
     }
@@ -305,6 +305,23 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
         WHO_YOU,
       )
     }
+    // Avant les candidatures : une Face déjà engagée attend le Producteur, même si la mission recrute encore.
+    const toReview = summary.ugc_deliverables?.to_review ?? 0
+    if (toReview > 0) {
+      return block(
+        `${toReview} ${plural(toReview, 'livrable à valider', 'livrables à valider')}`,
+        'Validez la vidéo, demandez une retouche ou rejetez-la : la Face attend votre décision.',
+        WHO_YOU,
+      )
+    }
+    const toSend = summary.ugc_shipments_to_send
+    if (toSend > 0) {
+      return block(
+        `${toSend} ${plural(toSend, 'produit à envoyer', 'produits à envoyer')}`,
+        `Envoyez le produit, puis confirmez l'envoi depuis l'onglet Candidatures : ${plural(toSend, 'la Face l\'attend', 'les Faces l\'attendent')} pour commencer.`,
+        WHO_YOU,
+      )
+    }
     if (summary.step === 'recruiting') {
       const pending = candidatures.pending
       return pending > 0
@@ -327,16 +344,7 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
       )
     }
     // tunnel
-    const deliverables = summary.ugc_deliverables
-    const toReview = deliverables?.to_review ?? 0
-    if (toReview > 0) {
-      return block(
-        `${toReview} ${plural(toReview, 'livrable à valider', 'livrables à valider')}`,
-        'Validez la vidéo, demandez une retouche ou rejetez-la : la Face attend votre décision.',
-        WHO_YOU,
-      )
-    }
-    const validated = deliverables?.validated ?? 0
+    const validated = summary.ugc_deliverables?.validated ?? 0
     return block(
       'Le tunnel est en cours',
       validated > 0
@@ -486,6 +494,10 @@ export function buildPaymentCard(mission: Mission, summary: MissionSummary): Pay
     const commission = mission.commission_ugc ?? 0
     if (commission > 0) rows.push({ label: 'Commission', value: formatMoney(commission) })
     if (mission.status === 'draft') return { rows, status: { label: 'Non publiée', tone: 'mute' } }
+    if (mission.commission_refund === 'done') return { rows, status: { label: 'Commission remboursée', tone: 'mute' } }
+    if (mission.commission_refund === 'requested') {
+      return { rows, status: { label: 'Remboursement en cours', tone: 'info' } }
+    }
     return mission.commission_paid_at
       ? { rows, status: { label: 'Commission payée', tone: 'ok' } }
       : { rows, status: { label: 'Commission à régler', tone: 'warn' } }

@@ -152,7 +152,7 @@ class UgcCommissionAfterClosureTest extends TestCase
     public function test_a_deleted_producer_is_never_credited_and_the_admin_is_told_once(): void
     {
         $mission = $this->productMission(['status' => MissionStatus::Closed, 'fedapay_transaction_id' => 910]);
-        $this->producerUser->update(['email' => 'deleted-1'.User::ANONYMIZED_EMAIL_DOMAIN]);
+        $this->producerUser->update(['email' => User::anonymizedEmailFor($this->producerUser->id)]);
         $this->travelPastDeadline();
         $this->assertSame(2500, app(PlatformRevenueService::class)->fromMissions());
         Log::spy();
@@ -175,7 +175,7 @@ class UgcCommissionAfterClosureTest extends TestCase
     public function test_a_commission_due_without_a_known_transaction_can_still_be_settled(): void
     {
         $mission = $this->productMission(['status' => MissionStatus::Closed, 'fedapay_transaction_id' => null]);
-        $this->producerUser->update(['email' => 'deleted-1'.User::ANONYMIZED_EMAIL_DOMAIN]);
+        $this->producerUser->update(['email' => User::anonymizedEmailFor($this->producerUser->id)]);
         $this->travelPastDeadline();
         Log::spy();
 

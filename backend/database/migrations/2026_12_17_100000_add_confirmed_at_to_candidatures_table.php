@@ -15,9 +15,11 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('candidatures', function (Blueprint $table) {
-            $table->timestamp('confirmed_at')->nullable()->after('accepted_at');
-        });
+        if (! Schema::hasColumn('candidatures', 'confirmed_at')) {
+            Schema::table('candidatures', function (Blueprint $table) {
+                $table->timestamp('confirmed_at')->nullable()->after('accepted_at');
+            });
+        }
 
         CandidatureConfirmationBackfill::run();
     }

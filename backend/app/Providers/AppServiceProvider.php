@@ -10,11 +10,14 @@ use App\Models\Notification;
 use App\Models\PersonalAccessToken;
 use App\Observers\MissionObserver;
 use App\Observers\NotificationObserver;
+use App\Services\Mail\CurrentQueueJob;
 use Carbon\Carbon;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Queue\Events\JobAttempted;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,6 +33,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // Enveloppe chaque transport d'e-mail réel pour détecter les pannes d'envoi (alerte web push admin).
         $this->app->extend('mail.manager', fn ($manager, $app) => new OutageAwareMailManager($app));
+
+        $this->app->singleton(CurrentQueueJob::class);
     }
 
     /**
@@ -59,6 +64,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Aucun e-mail vers l'adresse neutralisée d'un compte supprimé.
         Event::listen(MessageSending::class, [SkipMailToDeletedAccounts::class, 'handle']);
+
+        // Job en cours : permet de reconnaître un même e-mail réessayé par la file (MailOutageTracker).
+        Event::listen(JobProcessing::class, [CurrentQueueJob::class, 'started']);
+        Event::listen(JobAttempted::class, [CurrentQueueJob::class, 'ended']);
 
         // Set Carbon locale globally for French date formatting
         Carbon::setLocale('fr');

@@ -295,6 +295,7 @@ describe('GoogleCallbackPage', () => {
     it.each([
       ['GOOGLE_EMAIL_UNVERIFIED', "Votre adresse Google n'est pas vérifiée."],
       ['ACCOUNT_DEACTIVATED', 'Ce compte a été désactivé.'],
+      ['EMAIL_NOT_ALLOWED', 'Cette adresse email ne peut pas être utilisée.'],
       ['registration_disabled', 'Les inscriptions sont temporairement suspendues.'],
       ['OAUTH_STATE_INVALID', 'Lien de connexion expiré ou invalide.'],
       ['GOOGLE_HANDSHAKE_FAILED', 'La connexion avec Google a échoué. Veuillez réessayer.'],

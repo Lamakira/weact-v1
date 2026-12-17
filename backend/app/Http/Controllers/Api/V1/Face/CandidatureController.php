@@ -395,6 +395,7 @@ class CandidatureController extends Controller
                     'data' => [
                         'message' => $face->prenom.' a confirmé sa participation à la mission "'.$mission->titre.'".',
                         'mission_id' => $mission->id,
+                        'candidature_id' => $candidature->id,
                         'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
                     ],
                 ]);

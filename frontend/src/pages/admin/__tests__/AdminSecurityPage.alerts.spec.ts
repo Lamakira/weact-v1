@@ -113,7 +113,7 @@ describe('AdminSecurityPage - carte Alertes', () => {
     expect(wrapper.get('[data-testid="alerts-mail-outage"]').text()).toBe('En panne depuis le 11 déc. à 21:12')
     expect(wrapper.get('[data-testid="alerts-mail-outage"]').find('svg').exists()).toBe(true)
     expect(wrapper.get('[data-testid="alerts-mail-last-failure"]').text()).toBe(
-      'Dernier refus le 12 déc. à 08:05. 3 e-mails refusés.',
+      'Dernier refus le 12 déc. à 08:05. 3 tentatives refusées.',
     )
     const error = wrapper.get('[data-testid="alerts-mail-error-detail"]')
     expect(error.text()).toBe(OUTAGE.mail.last_error)
@@ -124,7 +124,7 @@ describe('AdminSecurityPage - carte Alertes', () => {
   it('panne avec un seul refus : singulier', async () => {
     ctx.getStatus.mockResolvedValue({ ...OUTAGE, mail: { ...OUTAGE.mail, failure_count: 1 } })
     const wrapper = await mountPage()
-    expect(wrapper.get('[data-testid="alerts-mail-last-failure"]').text()).toContain('1 e-mail refusé.')
+    expect(wrapper.get('[data-testid="alerts-mail-last-failure"]').text()).toContain('1 tentative refusée.')
   })
 
   it('chargement : ligne squelette', async () => {

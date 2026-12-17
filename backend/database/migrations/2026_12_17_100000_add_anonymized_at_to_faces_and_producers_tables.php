@@ -33,7 +33,7 @@ return new class extends Migration
             DB::table($name)
                 ->join('users', fn ($join) => $join->on('users.userable_id', '=', "{$name}.id")->where('users.userable_type', $type))
                 ->whereNull("{$name}.anonymized_at")
-                ->where('users.email', 'like', '%@anonymized.weact.bj')
+                ->whereRaw("users.email = CONCAT('deleted_', users.id, '@anonymized.weact.bj')")
                 ->update(["{$name}.anonymized_at" => DB::raw('COALESCE(users.updated_at, users.created_at, CURRENT_TIMESTAMP)')]);
         }
     }

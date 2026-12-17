@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
 use App\Services\Account\OpenPaymentCheck;
+use App\Services\Account\SmallBalanceWaiver;
 
 /**
  * Source unique des raisons pour lesquelles un compte (User + Face/Producer)
@@ -45,7 +46,8 @@ final class AccountDeletionGuard
         $blockers = [];
 
         $balance = (int) $user->balance;
-        if ($balance > 0) {
+        // Sous le minimum de retrait, la personne peut y renoncer : SmallBalanceWaiver, après toutes ces raisons.
+        if ($balance > 0 && SmallBalanceWaiver::offer($user) === null) {
             $blockers[] = 'Votre portefeuille contient encore '.\App\Support\Money::format($balance).' : retirez-les avant de supprimer votre compte.';
         }
 

@@ -166,14 +166,14 @@ describe('AdminUgcDisputesPage : liste et détail', () => {
   })
 
   it('un message effacé est remplacé par une phrase, le reste du litige reste lisible', async () => {
-    serverHolds([makeDispute({ message: null, message_erased: true, opened_by: 'face', opened_by_name: 'Supprimé Utilisateur', type: 'product_not_received', type_label: 'Produit non reçu', reason_label: 'Produit non reçu' })])
+    serverHolds([makeDispute({ message: null, message_erased: true, opened_by: 'face', opened_by_name: 'Utilisateur supprimé', type: 'product_not_received', type_label: 'Produit non reçu', reason_label: 'Produit non reçu' })])
     const page = await openPage()
     const text = detail(page).text().replace(/[\u00A0\u202F]/g, ' ')
 
     expect(text).toContain('Motif et message de la Face')
     expect(text).toContain('Produit non reçu')
     expect(text).toContain('Message effacé : son auteur a supprimé son compte.')
-    expect(text).toContain('Ouvert par Supprimé Utilisateur')
+    expect(text).toContain('Ouvert par Utilisateur supprimé')
     expect(page.findAll('p').find((p) => p.text().startsWith('Message effacé'))?.classes()).toContain('text-ink-2')
   })
 

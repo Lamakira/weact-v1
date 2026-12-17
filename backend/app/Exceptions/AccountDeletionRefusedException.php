@@ -17,6 +17,8 @@ final class AccountDeletionRefusedException extends \RuntimeException implements
         string $message,
         private readonly string $errorCode = 'ACCOUNT_DELETION_BLOCKED',
         private readonly int $status = 409,
+        /** @var array<string, mixed>|null */
+        private readonly ?array $details = null,
     ) {
         parent::__construct($message);
     }
@@ -37,6 +39,7 @@ final class AccountDeletionRefusedException extends \RuntimeException implements
             'error' => [
                 'code' => $this->errorCode,
                 'message' => $this->getMessage(),
+                ...($this->details === null ? [] : ['details' => $this->details]),
             ],
         ], $this->status);
     }

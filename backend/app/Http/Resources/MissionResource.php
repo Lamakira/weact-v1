@@ -60,6 +60,11 @@ class MissionResource extends JsonResource
             'montant_remuneration' => $this->montant_remuneration,
             'commission_ugc' => $this->when(! $requesterIsFace, $this->commission_ugc),
             'commission_paid_at' => $this->when(! $requesterIsFace, fn () => $this->commission_paid_at?->toIso8601String()),
+            'commission_refund' => $this->when(! $requesterIsFace, fn () => match (true) {
+                $this->commission_refunded_at !== null => 'done',
+                $this->commission_refund_requested_at !== null => 'requested',
+                default => null,
+            }),
             // Photos produit UGC (spec photos produit) — whenLoaded : la clé est OMISE
             // sur les listes qui ne chargent pas la relation, présente sur les détails
             // et sur la découverte UGC (vitrine des cartes, écran 6A).

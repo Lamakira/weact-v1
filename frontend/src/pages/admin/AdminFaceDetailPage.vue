@@ -34,8 +34,12 @@ import {
   ACCOUNT_DELETION_FAILURE,
   ACCOUNT_DELETION_SUCCESS,
   ACCOUNT_DELETION_TITLE,
+  ACCOUNT_UPDATE_FAILURE,
   accountDeletionMessage,
+  accountToggleFailure,
 } from '@/features/admin/utils/accountDeletion'
+import { useAdminAccountError } from '@/features/admin/composables/useAdminAccountError'
+import AdminActionError from '@/features/admin/components/AdminActionError.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import AdminFaceSubscriptionSection from '@/features/admin/components/AdminFaceSubscriptionSection.vue'
 import { useToast } from '@/composables/useToast'
@@ -52,6 +56,8 @@ const portfolioVideos = computed(() => labelledPortfolioVideos(face.value?.video
 const isEditing = ref(false)
 const editForm = ref<UpdateAdminFaceForm>({})
 const editErrors = ref<Record<string, string[]>>({})
+/** Champs du formulaire qui affichent leur erreur sous la saisie. */
+const FIELDS_WITH_ERROR = ['prenom', 'nom', 'username', 'is_exclusive', 'bio', 'ville', 'pays']
 const isToggling = ref(false)
 
 // L'exclusivité ne compte que si la Face est encore Élite : un drapeau resté
@@ -87,7 +93,7 @@ const exclusiveHelp = computed(() => {
 const showToggleModal = ref(false)
 const showDeleteModal = ref(false)
 const isDeleting = ref(false)
-const deleteError = ref<string | null>(null)
+const { accountError, clearAccountError, showAccountError } = useAdminAccountError(() => fetchFace(faceId.value))
 
 // Lightbox state
 const lightboxModalRef = ref<HTMLDivElement | null>(null)
@@ -193,16 +199,19 @@ function startEdit(): void {
     is_exclusive: face.value.is_exclusive,
   }
   editErrors.value = {}
+  clearAccountError()
   isEditing.value = true
 }
 
 function cancelEdit(): void {
   isEditing.value = false
   editErrors.value = {}
+  clearAccountError()
 }
 
 async function saveEdit(): Promise<void> {
   editErrors.value = {}
+  clearAccountError()
 
   const result = await updateFace(faceId.value, buildUpdatePayload())
   if (result.success) {
@@ -218,12 +227,17 @@ async function saveEdit(): Promise<void> {
       face.value = { ...face.value, exclusive_slots_taken: face.value.exclusive_slots_max ?? 4 }
       editForm.value.is_exclusive = false
       delete editErrors.value.is_exclusive
+      return
     }
+    if (result.code === 'account_deleted') isEditing.value = false
+    await showAccountError(result, ACCOUNT_UPDATE_FAILURE, FIELDS_WITH_ERROR)
   }
 }
 
 async function confirmToggleActive(): Promise<void> {
   showToggleModal.value = false
+  clearAccountError()
+  const wasActive = face.value?.is_active !== false
   isToggling.value = true
   const result = await toggleActive(faceId.value)
   isToggling.value = false
@@ -231,6 +245,8 @@ async function confirmToggleActive(): Promise<void> {
   if (result.success) {
     const action = face.value?.is_active !== false ? 'activé' : 'désactivé'
     toast.success(result.message ?? `Compte ${action}`)
+  } else {
+    await showAccountError(result, accountToggleFailure(wasActive))
   }
 }
 
@@ -238,17 +254,17 @@ const deletionName = computed(() => `${face.value?.prenom ?? ''} ${face.value?.n
 
 async function confirmDelete(): Promise<void> {
   showDeleteModal.value = false
-  deleteError.value = null
+  clearAccountError()
   isDeleting.value = true
   const result = await deleteFace(faceId.value)
   isDeleting.value = false
 
   if (result.success) {
     toast.success(result.message ?? ACCOUNT_DELETION_SUCCESS)
+    if (result.warning) toast.warning(result.warning, { duration: 7000 })
     router.push({ name: 'admin-faces-list' })
   } else {
-    // Le refus du serveur dit quoi régler d'abord : il reste à l'écran, contrairement à un toast.
-    deleteError.value = result.message ?? ACCOUNT_DELETION_FAILURE
+    await showAccountError(result, ACCOUNT_DELETION_FAILURE)
   }
 }
 
@@ -443,19 +459,10 @@ function closeVideoModal(): void {
         </div>
       </div>
 
-      <!-- Suppression refusée -->
-      <div
-        v-if="deleteError"
-        class="rounded-lg bg-red-50 border border-red-200 p-4 flex items-start gap-3"
-        role="alert"
-        data-testid="delete-error"
-      >
-        <AlertCircle class="h-5 w-5 text-red-500 mt-0.5 shrink-0" aria-hidden="true" />
-        <p class="text-sm text-red-700">{{ deleteError }}</p>
-      </div>
+      <AdminActionError :message="accountError" />
 
       <!-- Premium subscription management (FEATURE-FP-1.11) -->
-      <AdminFaceSubscriptionSection :face-id="faceId" />
+      <AdminFaceSubscriptionSection :face-id="faceId" :account-deleted="Boolean(face.anonymized_at)" />
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Section 1: Personal Info -->
@@ -889,7 +896,7 @@ function closeVideoModal(): void {
             <div class="flex justify-between">
               <dt class="text-sm text-gray-500">Stature</dt>
               <dd class="text-sm font-medium text-gray-900">
-                {{ face.taille ? `${face.taille} cm` : 'Non renseigné' }}
+                {{ face.taille ? `${face.taille} cm` : 'Non renseignée' }}
               </dd>
             </div>
             <div class="flex justify-between">

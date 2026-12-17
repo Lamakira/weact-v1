@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Auth;
 
+use App\Rules\NotAnonymizedEmail;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -49,6 +50,7 @@ class ChangeEmailRequest extends FormRequest
                 'string',
                 'email',
                 Rule::unique('users', 'email')->ignore($this->user()?->id),
+                new NotAnonymizedEmail,
             ],
             'password' => ['required', 'string'],
         ];

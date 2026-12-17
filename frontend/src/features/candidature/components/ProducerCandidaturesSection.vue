@@ -612,7 +612,7 @@ watch(
       <h3 class="text-xl font-bold text-foreground">Aucun résultat</h3>
       <p class="mt-2 max-w-xs text-muted-foreground">
         Aucune candidature avec le statut
-        <span class="font-semibold">"{{ statusFilterLabel }}"</span>
+        <span class="font-semibold">«&nbsp;{{ statusFilterLabel }}&nbsp;»</span>
         trouvée.
       </p>
       <button

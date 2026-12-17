@@ -13,6 +13,7 @@ use App\Models\Face;
 use App\Models\User;
 use App\Services\Account\AccountErasure;
 use App\Services\Account\OpenPaymentCheck;
+use App\Services\Account\SmallBalanceWaiver;
 use App\Services\FaceExclusivityService;
 use App\Support\AccountDeletionGuard;
 use App\Support\AdminAccountWrite;
@@ -28,7 +29,7 @@ class FaceController extends Controller
      */
     public function index(Request $request, FaceExclusivityService $exclusivity): JsonResponse
     {
-        $query = Face::with(['user', 'activeSubscription'])->withoutDeletedAccounts()->withRatingAggregates()->withActingVideoFlag()->orderBy('created_at', 'desc');
+        $query = Face::with(['user', 'activeSubscription', 'activeUgcSuspension'])->withoutDeletedAccounts()->withRatingAggregates()->withActingVideoFlag()->orderBy('created_at', 'desc');
 
         // Search by nom, prenom, username, or user email
         if ($request->filled('search') && is_string($request->query('search'))) {
@@ -140,7 +141,7 @@ class FaceController extends Controller
 
     /**
      * Supprime le compte d'une Face : identité effacée, paiements gardés (AccountErasure). Un compte
-     * déjà supprimé ne change pas et rend la même réponse.
+     * déjà supprimé ne change pas et rend la même réponse ; un fichier resté est effacé à ce moment.
      */
     public function destroy(Face $face, AccountErasure $erasure, OpenPaymentCheck $openPayments): JsonResponse
     {
@@ -154,13 +155,15 @@ class FaceController extends Controller
             $this->refuseWhileCandidaturesAreActive($face);
         }
 
-        $erasure->erase($face, function (?User $locked) use ($face): void {
+        $failures = $erasure->erase($face, function (?User $locked) use ($face): void {
             $this->refuseWhileMoneyIsAtStake($face, $locked);
             $this->refuseWhileCandidaturesAreActive($face);
+            SmallBalanceWaiver::refuseForAdmin($locked);
         });
 
         return response()->json([
             'message' => 'Compte supprimé',
+            'warning' => $failures === [] ? null : AccountErasure::FILES_LEFT_WARNING,
         ]);
     }
 
@@ -212,7 +215,7 @@ class FaceController extends Controller
 
     private function loadDetailRelations(Face $face): Face
     {
-        $face->load(['user', 'photos', 'videos', 'experiences', 'ratingsReceived', 'activeSubscription']);
+        $face->load(['user', 'photos', 'videos', 'experiences', 'ratingsReceived', 'activeSubscription', 'activeUgcSuspension']);
         $face->loadCount(['candidatures', 'photos', 'experiences']);
 
         return $face;

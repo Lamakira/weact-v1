@@ -13,12 +13,14 @@ use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
+use App\Models\Face;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\UgcSuspension;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Services\Account\DeletedNameInNotifications;
 use App\Services\PlatformRevenueService;
 use App\Services\Ugc\UgcSuspensionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -93,6 +95,20 @@ class AbandonedUgcPlaceReleaseTest extends TestCase
         );
         $this->assertStringNotContainsStringIgnoringCase('susp', (string) json_encode($toProducer->data));
         $this->assertSame(1, Notification::query()->where('user_id', $this->faceUser->id)->where('type', 'mission_candidature_slot_released')->count());
+    }
+
+    /** La mission garde une autre Face vivante : c'est la candidature qui désigne celle qui est partie. */
+    public function test_the_notice_loses_the_name_of_a_face_who_then_deletes_her_account(): void
+    {
+        $place = $this->suspendedPlace('paid_mission');
+        Candidature::factory()->create(['mission_id' => $place->mission_id, 'face_id' => Face::factory()->create()->id]);
+        Notification::query()->delete();
+        $this->passWindow();
+
+        app(DeletedNameInNotifications::class)->replace($this->faceUser);
+
+        $message = Notification::query()->where('user_id', $this->producerUser->id)->sole()->data['message'];
+        $this->assertStringStartsWith("Utilisateur supprimé n'a pas terminé ses vidéos pour la mission « Appel UGC : coffret karité ».", $message);
     }
 
     /** Les places de production : suspension déjà levée, envoi resté suspendu. */

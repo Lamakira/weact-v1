@@ -14,26 +14,27 @@ use Illuminate\Support\Facades\DB;
  */
 return new class extends Migration
 {
-    private const DELETED_ADDRESS = '%@anonymized.weact.bj';
+    /** Même règle que User::scopeDeletedAccounts. */
+    private const DELETED_ACCOUNT = "users.email = CONCAT('deleted_', users.id, '@anonymized.weact.bj')";
 
     public function up(): void
     {
         DB::table('faces')->whereNotNull('anonymized_at')->where('is_exclusive', true)->update(['is_exclusive' => false]);
 
         DB::table('users')
-            ->where('email', 'like', self::DELETED_ADDRESS)
+            ->whereRaw(self::DELETED_ACCOUNT)
             ->update(['whatsapp_opt_in_at' => null, 'whatsapp_opt_in_number' => null]);
 
         // Sans compte : l'ancienne suppression par l'admin retirait la ligne `users`, le journal restait.
         DB::table('whatsapp_messages')
             ->where(fn ($q) => $q
                 ->whereNull('user_id')
-                ->orWhereIn('user_id', DB::table('users')->where('email', 'like', self::DELETED_ADDRESS)->select('id')))
+                ->orWhereIn('user_id', DB::table('users')->whereRaw(self::DELETED_ACCOUNT)->select('id')))
             ->update(['to' => '[supprimé]', 'wamid' => null, 'error_message' => null]);
 
         DB::table('signature_challenges')
             ->whereNull('consumed_at')
-            ->whereIn('user_id', DB::table('users')->where('email', 'like', self::DELETED_ADDRESS)->select('id'))
+            ->whereIn('user_id', DB::table('users')->whereRaw(self::DELETED_ACCOUNT)->select('id'))
             ->delete();
     }
 

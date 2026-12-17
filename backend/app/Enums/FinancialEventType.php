@@ -15,6 +15,7 @@ enum FinancialEventType: string
     case Withdrawal = 'withdrawal';
     case Commission = 'commission';
     case PaymentDetached = 'payment_detached';
+    case BalanceWaived = 'balance_waived';
 
     public function label(): string
     {
@@ -28,6 +29,7 @@ enum FinancialEventType: string
             self::Withdrawal => 'Retrait',
             self::Commission => 'Commission',
             self::PaymentDetached => 'Paiement détaché',
+            self::BalanceWaived => 'Solde abandonné',
         };
     }
 }
