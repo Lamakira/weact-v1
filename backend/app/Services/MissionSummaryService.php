@@ -95,6 +95,8 @@ class MissionSummaryService
             ],
             'attendance' => $isPaid ? $this->attendance($mission, $entries) : null,
             'ugc_deliverables' => $isUgc ? $this->ugcDeliverables($mission) : null,
+            // Même règle que le filtre « À traiter » (Mission::scopeToProcessForProducer).
+            'ugc_shipments_to_send' => $isUgc ? Candidature::query()->whereBelongsTo($mission)->awaitingProducerShipment()->count() : 0,
             'ugc_places' => $isUgc && $mission->type_compensation === CompensationType::Hybrid
                 ? $this->ugcPlaces($mission)
                 : null,

@@ -422,25 +422,7 @@ class Mission extends Model
                 // Envoi du produit à confirmer (to-do Producteur `ugc_shipment`) : mission UGC sans remboursement
                 // de commission, au moins une Face confirmée sans colis, paiement réglé (hybride = escrow Locked
                 // de cette Face, produit seul = commission payée).
-                ->orWhere(fn (Builder $b) => $b
-                    ->where('type_mission', $ugc)
-                    ->whereNull('commission_refund_requested_at')
-                    ->whereNull('commission_refunded_at')
-                    ->where(fn (Builder $paid) => $paid
-                        ->where(fn (Builder $hybrid) => $hybrid
-                            ->where('type_compensation', CompensationType::Hybrid->value)
-                            ->whereHas('candidatures', fn (Builder $c) => $c
-                                ->where('status', CandidatureStatus::Confirmed->value)
-                                ->whereDoesntHave('shipment')
-                                ->whereHas('paymentEntry', fn (Builder $e) => $e->where('escrow_status', EscrowStatus::Locked->value))))
-                        ->orWhere(fn (Builder $productOnly) => $productOnly
-                            ->where(fn (Builder $t) => $t
-                                ->whereNull('type_compensation')
-                                ->orWhere('type_compensation', '!=', CompensationType::Hybrid->value))
-                            ->whereNotNull('commission_paid_at')
-                            ->whereHas('candidatures', fn (Builder $c) => $c
-                                ->where('status', CandidatureStatus::Confirmed->value)
-                                ->whereDoesntHave('shipment')))));
+                ->orWhere(fn (Builder $b) => $b->whereHas('candidatures', fn (Builder $c) => $c->scopes('awaitingProducerShipment')));
         });
     }
 

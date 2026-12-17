@@ -63,6 +63,7 @@ const mission = (overrides: Json = {}): Json => ({
     payment: { status: null, expires_at: null, paid_at: null, montant_total_producteur: null },
     attendance: null,
     ugc_deliverables: { to_review: 0, validated: 0, retouche_requested: 0 },
+    ugc_shipments_to_send: 0,
     completion_blocker: null,
     faces_to_rate: 0,
     all_places_refunded: false,

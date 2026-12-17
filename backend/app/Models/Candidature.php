@@ -436,6 +436,30 @@ class Candidature extends Model
     }
 
     /**
+     * Place UGC dont le Producteur doit envoyer le produit : Face confirmée sans colis, paiement réglé
+     * (payante = séquestre bloqué de cette place, produit seul = commission payée), commission non remboursée.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeAwaitingProducerShipment(Builder $query): Builder
+    {
+        $hybrid = CompensationType::Hybrid->value;
+
+        return $query->where('status', CandidatureStatus::Confirmed->value)
+            ->whereDoesntHave('shipment')
+            ->whereHas('mission', fn (Builder $m) => $m->where('type_mission', MissionType::Ugc->value)
+                ->whereNull('commission_refund_requested_at')
+                ->whereNull('commission_refunded_at'))
+            ->where(fn (Builder $paid) => $paid
+                ->where(fn (Builder $place) => $place
+                    ->whereHas('mission', fn (Builder $m) => $m->where('type_compensation', $hybrid))
+                    ->whereHas('paymentEntry', fn (Builder $e) => $e->where('escrow_status', EscrowStatus::Locked->value)))
+                ->orWhereHas('mission', fn (Builder $m) => $m
+                    ->where(fn (Builder $t) => $t->whereNull('type_compensation')->orWhere('type_compensation', '!=', $hybrid))
+                    ->whereNotNull('commission_paid_at')));
+    }
+
+    /**
      * Check if this candidature has an active conversation.
      */
     public function hasConversation(): bool

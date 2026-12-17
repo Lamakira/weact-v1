@@ -317,6 +317,38 @@ class ProducerMissionSummaryTest extends TestCase
         );
     }
 
+    public function test_a_confirmed_place_without_a_parcel_is_to_send_while_the_mission_still_recruits(): void
+    {
+        $mission = $this->paidUgcMission();
+        $this->ugcPlace($mission, CandidatureStatus::Accepted, EscrowStatus::Locked);
+        $this->assertSame(0, $this->summary($mission)['ugc_shipments_to_send']);
+
+        $this->ugcPlace($mission, CandidatureStatus::Confirmed, EscrowStatus::Locked);
+        $this->assertSame(1, $this->summary($mission)['ugc_shipments_to_send']);
+        $this->assertTrue(Mission::query()->toProcessForProducer($this->producer->id)->whereKey($mission->id)->exists());
+
+        $mission->candidatures()->where('status', CandidatureStatus::Confirmed)->firstOrFail()->shipment()->create([
+            'transporteur' => 'Gozem', 'numero_suivi' => 'GZ-1', 'tunnel_status' => 'shipped', 'shipped_at' => now(), 'destinataire_nom' => 'Face Test',
+        ]);
+        $this->assertSame(0, $this->summary($mission)['ugc_shipments_to_send']);
+    }
+
+    public function test_a_product_only_place_is_to_send_until_the_commission_is_given_back(): void
+    {
+        $mission = $this->mission(MissionStatus::Closed, ['type_mission' => 'ugc', 'type_compensation' => 'product', 'commission_ugc' => 2500, 'commission_paid_at' => now()]);
+        $this->candidature($mission, CandidatureStatus::Confirmed);
+        $url = "/api/v1/producer/missions/{$mission->uuid}";
+        $this->assertSame(1, $this->summary($mission)['ugc_shipments_to_send']);
+        $this->actingAs($this->producerUser)->getJson($url)->assertJsonPath('data.commission_refund', null);
+
+        $mission->update(['commission_refund_requested_at' => now()]);
+        $this->assertSame(0, $this->summary($mission)['ugc_shipments_to_send']);
+        $this->actingAs($this->producerUser)->getJson($url)->assertJsonPath('data.commission_refund', 'requested');
+
+        $mission->update(['commission_refunded_at' => now()]);
+        $this->actingAs($this->producerUser)->getJson($url)->assertJsonPath('data.commission_refund', 'done');
+    }
+
     /** Paiement arrivé trop tard : tout est rendu, rien n'est réglé. Place libérée : WeAct garde sa part, le total reste. */
     public function test_a_payment_given_back_in_full_leaves_the_total_paid(): void
     {

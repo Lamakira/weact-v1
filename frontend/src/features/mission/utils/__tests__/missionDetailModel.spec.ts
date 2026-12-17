@@ -19,6 +19,7 @@ function makeSummary(step: MissionSummaryStep, overrides: Partial<MissionSummary
     payment: { status: null, expires_at: null, paid_at: null, montant_total_producteur: null },
     attendance: null,
     ugc_deliverables: null,
+    ugc_shipments_to_send: 0,
     completion_blocker: null,
     faces_to_rate: 0,
     all_places_refunded: false,
@@ -380,6 +381,35 @@ describe('« Et ensuite ? »', () => {
     expect(runningBlock.headline).toBe('Le tunnel est en cours')
     expect(runningBlock.text).toContain('2 livrables validés')
     expect(runningBlock.who).toBe('Les Faces doivent agir')
+  })
+
+  it.each(['recruiting', 'tunnel'] as const)('UGC, %s : une Face déjà engagée passe avant les candidatures', (step) => {
+    const mission = makeMission({ type_mission: 'ugc', type_compensation: 'hybrid' } as Partial<Mission>)
+    const withPending = { candidatures: { ...makeSummary(step).candidatures, pending: 4 } }
+    const toSend = buildNextBlock(ctx(mission, makeSummary(step, { ...withPending, ugc_shipments_to_send: 1 })))
+    expect(toSend.headline).toBe('1 produit à envoyer')
+    expect(toSend.text).toContain('la Face l\'attend pour commencer')
+    expect(toSend.who).toBe('À vous d\'agir')
+    expect(buildNextBlock(ctx(mission, makeSummary(step, { ugc_shipments_to_send: 2 }))).headline).toBe('2 produits à envoyer')
+
+    const review = makeSummary(step, {
+      ugc_shipments_to_send: 1,
+      ugc_deliverables: { to_review: 1, validated: 0, retouche_requested: 0 },
+    })
+    expect(buildNextBlock(ctx(mission, review)).headline).toBe('1 livrable à valider')
+    expect(resolvePrimaryAction(ctx(mission, review))?.key).toBe('review-deliverables')
+  })
+
+  it.each([
+    ['done', 'Commission remboursée'],
+    ['requested', 'Remboursement en cours'],
+    [null, 'Commission payée'],
+  ] as const)('UGC produit seul : statut de la commission (%s)', (commission_refund, label) => {
+    const mission = makeMission({
+      type_mission: 'ugc', type_compensation: 'product', commission_ugc: 2500, status: 'closed',
+      commission_paid_at: '2026-12-07T10:00:00+00:00', commission_refund,
+    } as Partial<Mission>)
+    expect(buildPaymentCard(mission, makeSummary('closed')).status.label).toBe(label)
   })
 
   it('terminée', () => {
