@@ -249,6 +249,12 @@ class UgcCommissionPaymentService
                 return $booking;
             }
 
+            // Commission déjà enregistrée : `transferred` arrive après `approved`, quand le deal a pu avancer.
+            // Ce n'est pas un second paiement à rembourser.
+            if ($booking->commission_paid_at !== null && $booking->status !== BookingStatus::Pending) {
+                return $booking;
+            }
+
             if ($booking->status !== BookingStatus::Pending) {
                 // Statut terminal (annulé/expiré/refusé) mais un paiement est tout de
                 // même arrivé. NE PAS throw : l'exception s'échapperait de
@@ -357,7 +363,7 @@ class UgcCommissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $booking->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $this->lastCommissionPaymentStatus = 'paid';
 
             return $this->markBookingCommissionPaid($booking, (string) ($transaction->reference ?? 'fedapay_poll'));
@@ -416,7 +422,7 @@ class UgcCommissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $booking->fedapay_transaction_id),
         );
 
-        if (in_array($transaction->status, ['approved', 'transferred'], true)) {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $settled = $this->markBookingCommissionPaid($booking, (string) ($transaction->reference ?? 'fedapay_poll'));
 
             if ($settled->commission_refund_reason === $lateReason) {
@@ -740,6 +746,12 @@ class UgcCommissionPaymentService
                 return $mission;
             }
 
+            // Commission déjà enregistrée : `transferred` arrive après `approved`, quand la mission a pu avancer.
+            // Ce n'est pas un second paiement à rembourser.
+            if ($mission->commission_paid_at !== null && $mission->status !== MissionStatus::PendingPayment) {
+                return $mission;
+            }
+
             if ($mission->status !== MissionStatus::PendingPayment) {
                 // Statut terminal : paiement arrivé sur une mission non-publiable.
                 // NE PAS throw (poison webhook) — journaliser pour l'ops (refund = 2.5).
@@ -802,7 +814,7 @@ class UgcCommissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $mission->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $this->lastCommissionPaymentStatus = 'paid';
 
             return $this->markMissionCommissionPaid($mission, (string) ($transaction->reference ?? 'fedapay_poll'));

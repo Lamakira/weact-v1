@@ -292,7 +292,8 @@ class SubscriptionPaymentWebhookTest extends TestCase
             ->once();
     }
 
-    public function test_webhook_transferred_logs_critical_and_does_not_revoke_active_subscription(): void
+    /** `transferred` suit `approved` sur un paiement encaissé : l'abonnement actif ne change pas, rien à vérifier. */
+    public function test_webhook_transferred_leaves_an_active_subscription_untouched(): void
     {
         Log::spy();
 
@@ -300,7 +301,7 @@ class SubscriptionPaymentWebhookTest extends TestCase
             'face_id' => $this->face->id,
             'provider_reference' => '555222',
         ]);
-        $beforeStatus = $activeSubscription->status;
+        $before = $activeSubscription->fresh()->getAttributes();
 
         $this->dispatchWebhook('evt_transfer_001', 'transaction.transferred', [
             'id' => 'evt_transfer_001',
@@ -311,15 +312,8 @@ class SubscriptionPaymentWebhookTest extends TestCase
             ],
         ]);
 
-        $this->assertSame($beforeStatus, $activeSubscription->fresh()->status);
-
-        Log::shouldHaveReceived('critical')
-            ->withArgs(function (string $message, array $context) use ($activeSubscription): bool {
-                return $message === 'Fedapay webhook: face subscription refund/transfer requires manual admin review'
-                    && ($context['event'] ?? null) === 'transaction.transferred'
-                    && ($context['face_subscription_id'] ?? null) === $activeSubscription->id;
-            })
-            ->once();
+        $this->assertSame($before, $activeSubscription->fresh()->getAttributes());
+        Log::shouldNotHaveReceived('critical');
     }
 
     // -----------------------------------------------------------------------

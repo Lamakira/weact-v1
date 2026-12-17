@@ -505,7 +505,7 @@ class MissionPaymentService
             if ($payment->fedapay_transaction_id !== null) {
                 $existing = $this->fedapayService->retrieveTransaction((int) $payment->fedapay_transaction_id);
 
-                if ($existing->status === 'approved') {
+                if (FedapayService::isPaid((string) $existing->status)) {
                     // Self-healing: the FedaPay webhook never landed (or is delayed) but the
                     // remote side says the transaction is approved. We reconcile local state
                     // here, nested inside initiatePayment()'s DB::transaction and
@@ -1835,7 +1835,7 @@ class MissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $entry->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $this->markUgcMissionCandidaturePaid(
                 $entry,
                 (string) ($transaction->reference ?? 'fedapay_poll'),
@@ -2194,7 +2194,7 @@ class MissionPaymentService
                 return self::SELECTION_UNVERIFIABLE;
             }
 
-            if (in_array($fedapayStatus, ['approved', 'transferred'], true)) {
+            if (FedapayService::isPaid($fedapayStatus)) {
                 $this->markAsPaid($payment, $reference);
 
                 // Disparue : une Face de la sélection a supprimé son compte, l'argent a été rendu.
@@ -2350,7 +2350,7 @@ class MissionPaymentService
             $transaction = $this->fedapayService->retrieveTransaction($transactionId);
             $status = (string) $transaction->status;
 
-            if (in_array($status, ['approved', 'transferred'], true)) {
+            if (FedapayService::isPaid($status)) {
                 $this->markAsPaid($payment, (string) ($transaction->reference ?? $transactionId));
 
                 // Annulée et rendue au lieu d'être réglée (Face supprimée) : plus de sélection en cours.
