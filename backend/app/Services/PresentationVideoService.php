@@ -121,6 +121,20 @@ class PresentationVideoService
     }
 
     /**
+     * La vidéo, sa version légère et sa miniature, chemins sur le disque « public ».
+     *
+     * @return list<string>
+     */
+    public static function files(Face $face): array
+    {
+        return array_values(array_filter([
+            $face->presentation_video ? self::STORAGE_PATH.'/'.$face->presentation_video : null,
+            $face->presentation_video_light ? self::STORAGE_PATH.'/'.$face->presentation_video_light : null,
+            $face->presentation_video_thumbnail ? self::THUMBNAIL_PATH.'/'.$face->presentation_video_thumbnail : null,
+        ]));
+    }
+
+    /**
      * Delete presentation video (incl. light version) and thumbnail for a Face.
      */
     public function deletePresentationVideo(Face $face): bool
@@ -136,11 +150,7 @@ class PresentationVideoService
             // GenerateLightVideo depuis le chargement du modèle (même verrou que le job).
             $current = Face::query()->whereKey($face->getKey())->lockForUpdate()->firstOrFail();
 
-            $paths = array_filter([
-                $current->presentation_video ? self::STORAGE_PATH.'/'.$current->presentation_video : null,
-                $current->presentation_video_light ? self::STORAGE_PATH.'/'.$current->presentation_video_light : null,
-                $current->presentation_video_thumbnail ? self::THUMBNAIL_PATH.'/'.$current->presentation_video_thumbnail : null,
-            ]);
+            $paths = self::files($current);
 
             // Clear database fields first (within transaction)
             $current->update([

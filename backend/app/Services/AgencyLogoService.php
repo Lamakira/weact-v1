@@ -53,6 +53,28 @@ class AgencyLogoService
     }
 
     /**
+     * Le logo et sa vignette, chemins sur le disque « public ».
+     *
+     * @return list<string>
+     */
+    public static function files(Producer $producer): array
+    {
+        $files = [];
+
+        if ($producer->agency_logo) {
+            // Nom dérivé de la vignette (même uuid, .jpg) : supprimé même si la colonne est encore null.
+            $files[] = self::THUMBNAIL_PATH.'/'.pathinfo((string) $producer->agency_logo, PATHINFO_FILENAME).'.jpg';
+            $files[] = self::STORAGE_PATH.'/'.$producer->agency_logo;
+        }
+
+        if ($producer->agency_logo_thumbnail) {
+            $files[] = self::THUMBNAIL_PATH.'/'.$producer->agency_logo_thumbnail;
+        }
+
+        return $files;
+    }
+
+    /**
      * Delete logo and thumbnail for a Producer.
      */
     public function deleteLogo(Producer $producer): bool
@@ -66,25 +88,9 @@ class AgencyLogoService
             $producer->refresh();
         }
 
-        if ($producer->agency_logo) {
-            // Nom dérivé de la vignette (même uuid, .jpg) : supprimé même si la colonne est encore null.
-            $derived = self::THUMBNAIL_PATH.'/'.pathinfo((string) $producer->agency_logo, PATHINFO_FILENAME).'.jpg';
-            if ($disk->exists($derived)) {
-                $disk->delete($derived);
-                $deleted = true;
-            }
-
-            $logoPath = self::STORAGE_PATH.'/'.$producer->agency_logo;
-            if ($disk->exists($logoPath)) {
-                $disk->delete($logoPath);
-                $deleted = true;
-            }
-        }
-
-        if ($producer->agency_logo_thumbnail) {
-            $thumbnailPath = self::THUMBNAIL_PATH.'/'.$producer->agency_logo_thumbnail;
-            if ($disk->exists($thumbnailPath)) {
-                $disk->delete($thumbnailPath);
+        foreach (self::files($producer) as $path) {
+            if ($disk->exists($path)) {
+                $disk->delete($path);
                 $deleted = true;
             }
         }

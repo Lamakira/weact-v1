@@ -140,7 +140,7 @@ class FaceController extends Controller
 
     /**
      * Supprime le compte d'une Face : identité effacée, paiements gardés (AccountErasure). Un compte
-     * déjà supprimé ne change pas et rend la même réponse.
+     * déjà supprimé ne change pas et rend la même réponse ; un fichier resté est effacé à ce moment.
      */
     public function destroy(Face $face, AccountErasure $erasure, OpenPaymentCheck $openPayments): JsonResponse
     {
@@ -154,13 +154,14 @@ class FaceController extends Controller
             $this->refuseWhileCandidaturesAreActive($face);
         }
 
-        $erasure->erase($face, function (?User $locked) use ($face): void {
+        $failures = $erasure->erase($face, function (?User $locked) use ($face): void {
             $this->refuseWhileMoneyIsAtStake($face, $locked);
             $this->refuseWhileCandidaturesAreActive($face);
         });
 
         return response()->json([
             'message' => 'Compte supprimé',
+            'warning' => $failures === [] ? null : AccountErasure::FILES_LEFT_WARNING,
         ]);
     }
 

@@ -26,4 +26,16 @@ trait HasAnonymization
         $query->whereNull($this->qualifyColumn('anonymized_at'))
             ->whereDoesntHave('user', fn (Builder $user) => $user->deletedAccounts());
     }
+
+    /**
+     * Les comptes supprimés seulement : l'inverse exact de withoutDeletedAccounts.
+     *
+     * @param  Builder<static>  $query
+     */
+    public function scopeDeletedAccounts(Builder $query): void
+    {
+        $query->where(fn (Builder $deleted) => $deleted
+            ->whereNotNull($this->qualifyColumn('anonymized_at'))
+            ->orWhereHas('user', fn (Builder $user) => $user->deletedAccounts()));
+    }
 }
