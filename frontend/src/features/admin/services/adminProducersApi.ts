@@ -126,7 +126,7 @@ export const adminProducersApi = {
   },
 
   /**
-   * Delete a producer and its associated user
+   * Delete an account: personal data is erased, payments are kept
    */
   async deleteProducer(id: string): Promise<{ message: string }> {
     const response = await adminApiClient.delete<{ message: string }>(`/admin/producers/${id}`)

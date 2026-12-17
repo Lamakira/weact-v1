@@ -28,6 +28,13 @@ import { getCategoryLabels, getNicheLabels } from '@/features/admin/utils/faceLa
 import { labelledPortfolioVideos } from '@/features/face/lib/portfolioVideos'
 import VideoPlayer from '@/components/media/VideoPlayer.vue'
 import { TIER_PRESENTATION } from '@/features/face/tierPresentation'
+import {
+  ACCOUNT_DELETION_CONFIRM,
+  ACCOUNT_DELETION_FAILURE,
+  ACCOUNT_DELETION_SUCCESS,
+  ACCOUNT_DELETION_TITLE,
+  accountDeletionMessage,
+} from '@/features/admin/utils/accountDeletion'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import AdminFaceSubscriptionSection from '@/features/admin/components/AdminFaceSubscriptionSection.vue'
 import { useToast } from '@/composables/useToast'
@@ -78,6 +85,8 @@ const exclusiveHelp = computed(() => {
 })
 const showToggleModal = ref(false)
 const showDeleteModal = ref(false)
+const isDeleting = ref(false)
+const deleteError = ref<string | null>(null)
 
 // Lightbox state
 const lightboxModalRef = ref<HTMLDivElement | null>(null)
@@ -224,14 +233,21 @@ async function confirmToggleActive(): Promise<void> {
   }
 }
 
+const deletionName = computed(() => `${face.value?.prenom ?? ''} ${face.value?.nom ?? ''}`.trim() || (face.value?.username ?? ''))
+
 async function confirmDelete(): Promise<void> {
   showDeleteModal.value = false
+  deleteError.value = null
+  isDeleting.value = true
   const result = await deleteFace(faceId.value)
+  isDeleting.value = false
+
   if (result.success) {
-    toast.success(result.message ?? 'Profil supprimé avec succès')
+    toast.success(result.message ?? ACCOUNT_DELETION_SUCCESS)
     router.push({ name: 'admin-faces-list' })
   } else {
-    toast.error(result.message ?? 'Erreur lors de la suppression')
+    // Le refus du serveur dit quoi régler d'abord : il reste à l'écran, contrairement à un toast.
+    deleteError.value = result.message ?? ACCOUNT_DELETION_FAILURE
   }
 }
 
@@ -387,10 +403,12 @@ function closeVideoModal(): void {
             </button>
             <button
               @click="showDeleteModal = true"
-              class="inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors"
+              :disabled="isDeleting"
+              class="inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors disabled:opacity-50"
               data-testid="delete-button"
             >
-              <Trash2 class="h-4 w-4" />
+              <Loader2 v-if="isDeleting" class="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Trash2 v-else class="h-4 w-4" aria-hidden="true" />
               Supprimer
             </button>
           </template>
@@ -414,6 +432,17 @@ function closeVideoModal(): void {
             </button>
           </template>
         </div>
+      </div>
+
+      <!-- Suppression refusée -->
+      <div
+        v-if="deleteError"
+        class="rounded-lg bg-red-50 border border-red-200 p-4 flex items-start gap-3"
+        role="alert"
+        data-testid="delete-error"
+      >
+        <AlertCircle class="h-5 w-5 text-red-500 mt-0.5 shrink-0" aria-hidden="true" />
+        <p class="text-sm text-red-700">{{ deleteError }}</p>
       </div>
 
       <!-- Premium subscription management (FEATURE-FP-1.11) -->
@@ -1050,9 +1079,9 @@ function closeVideoModal(): void {
     <ConfirmModal
       v-if="face"
       :is-open="showDeleteModal"
-      :title="'Supprimer ce profil'"
-      :message="`Êtes-vous sûr de vouloir supprimer le profil de ${face.prenom} ${face.nom} ? Cette action est irréversible.`"
-      confirm-text="Supprimer"
+      :title="ACCOUNT_DELETION_TITLE"
+      :message="accountDeletionMessage(deletionName)"
+      :confirm-text="ACCOUNT_DELETION_CONFIRM"
       variant="danger"
       @confirm="confirmDelete"
       @cancel="showDeleteModal = false"

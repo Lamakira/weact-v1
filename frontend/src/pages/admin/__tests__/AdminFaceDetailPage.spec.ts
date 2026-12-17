@@ -105,6 +105,9 @@ async function mountPage(face: AdminFaceData) {
       plugins: [router],
       stubs: {
         ConfirmModal: {
+          name: 'ConfirmModal',
+          props: ['isOpen', 'title', 'message', 'confirmText', 'variant'],
+          emits: ['confirm', 'cancel'],
           template: '<div><slot /></div>',
         },
         AdminFaceSubscriptionSection: {
@@ -500,5 +503,55 @@ describe('AdminFaceDetailPage', () => {
     const { wrapper } = await mountPage(makeFace({ videos: [] }))
 
     expect(wrapper.get('[data-testid="portfolio-videos"]').text()).toContain('Pas de vidéo')
+  })
+
+  describe('suppression du compte', () => {
+    const message =
+      'Les informations personnelles de Awa Test seront effacées et la connexion à ce compte sera impossible. Ses paiements restent dans la comptabilité, sans son nom. Cette action est irréversible.'
+
+    async function confirmDeletion() {
+      const { wrapper, router } = await mountPage(makeFace({ prenom: 'Awa', nom: 'Test' }))
+      await wrapper.get('[data-testid="delete-button"]').trigger('click')
+      const modal = wrapper.findAllComponents({ name: 'ConfirmModal' }).find((m) => m.props('variant') === 'danger')!
+      return { wrapper, router, modal }
+    }
+
+    it('shows what is erased and what stays before deleting', async () => {
+      const { modal } = await confirmDeletion()
+
+      expect(modal.props()).toMatchObject({
+        isOpen: true,
+        title: 'Supprimer ce compte\u00A0?',
+        message,
+        confirmText: 'Supprimer le compte',
+      })
+      expect(mockDeleteFace).not.toHaveBeenCalled()
+    })
+
+    it('goes back to the list once the account is deleted', async () => {
+      mockDeleteFace.mockResolvedValue({ success: true, message: 'Compte supprimé' })
+      const { router, modal } = await confirmDeletion()
+
+      modal.vm.$emit('confirm')
+      await flushPromises()
+
+      expect(mockToastSuccess).toHaveBeenCalledWith('Compte supprimé')
+      expect(router.currentRoute.value.name).toBe('admin-faces-list')
+    })
+
+    it('keeps the reason given by the server on screen when the deletion is refused', async () => {
+      const reason = 'Un litige UGC est ouvert sur un deal de ce compte\u00A0: tranchez-le avant de supprimer le profil.'
+      mockDeleteFace.mockResolvedValue({ success: false, message: reason })
+      const { wrapper, router, modal } = await confirmDeletion()
+
+      modal.vm.$emit('confirm')
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="delete-error"]').element.textContent).toContain(reason)
+      expect(wrapper.get('[data-testid="delete-error"]').attributes('role')).toBe('alert')
+      expect(wrapper.get('[data-testid="delete-button"]').attributes('disabled')).toBeUndefined()
+      expect(router.currentRoute.value.name).toBe('admin-face-detail')
+      expect(mockToastSuccess).not.toHaveBeenCalled()
+    })
   })
 })

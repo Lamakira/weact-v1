@@ -164,7 +164,7 @@ export const adminFacesApi = {
   },
 
   /**
-   * Delete a face and its associated user
+   * Delete an account: personal data is erased, payments are kept
    */
   async deleteFace(id: string): Promise<{ message: string }> {
     const response = await adminApiClient.delete<{ message: string }>(`/admin/faces/${id}`)
