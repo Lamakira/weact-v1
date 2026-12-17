@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Admin;
 
 use App\Enums\AdminRole;
+use App\Rules\NotAnonymizedEmail;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
@@ -31,7 +32,7 @@ class UpdateAdminRequest extends FormRequest
 
         return [
             'name' => ['sometimes', 'string', 'max:255'],
-            'email' => ['sometimes', 'string', 'email', Rule::unique('admins', 'email')->ignore($adminId)],
+            'email' => ['sometimes', 'string', 'email', Rule::unique('admins', 'email')->ignore($adminId), new NotAnonymizedEmail],
             'role' => ['sometimes', new Enum(AdminRole::class)],
         ];
     }

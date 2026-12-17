@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Concerns;
 
-use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -25,6 +24,6 @@ trait HasAnonymization
     public function scopeWithoutDeletedAccounts(Builder $query): void
     {
         $query->whereNull($this->qualifyColumn('anonymized_at'))
-            ->whereDoesntHave('user', fn (Builder $user) => $user->where('email', 'like', '%'.User::ANONYMIZED_EMAIL_DOMAIN));
+            ->whereDoesntHave('user', fn (Builder $user) => $user->deletedAccounts());
     }
 }

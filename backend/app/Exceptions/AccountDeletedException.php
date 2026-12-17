@@ -8,7 +8,8 @@ use Illuminate\Contracts\Debug\ShouldntReport;
 use Illuminate\Http\JsonResponse;
 
 /**
- * Écriture de l'admin refusée sur un compte supprimé. Levée sous verrou par AdminAccountWrite.
+ * Écriture refusée sur un compte supprimé. Levée sous verrou par AdminAccountWrite (admin) et par le
+ * changement d'adresse (EmailChangeController).
  */
 final class AccountDeletedException extends \RuntimeException implements ShouldntReport
 {

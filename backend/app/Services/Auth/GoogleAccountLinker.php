@@ -6,6 +6,7 @@ namespace App\Services\Auth;
 
 use App\Models\User;
 use App\Notifications\GoogleAccountLinkedNotification;
+use App\Rules\NotAnonymizedEmail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -48,6 +49,16 @@ class GoogleAccountLinker
                 'outcome' => self::OUTCOME_ERROR,
                 'code' => 'GOOGLE_EMAIL_UNVERIFIED',
                 'message' => "Votre adresse Google n'est pas vérifiée. Vérifiez-la chez Google, puis réessayez.",
+                'status' => 422,
+            ];
+        }
+
+        // Reserved for deleted accounts: never linked, never registered.
+        if (NotAnonymizedEmail::matches($identity['email'])) {
+            return [
+                'outcome' => self::OUTCOME_ERROR,
+                'code' => 'EMAIL_NOT_ALLOWED',
+                'message' => NotAnonymizedEmail::MESSAGE,
                 'status' => 422,
             ];
         }

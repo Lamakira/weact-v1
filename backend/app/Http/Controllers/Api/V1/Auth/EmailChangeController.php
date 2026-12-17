@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Auth;
 
+use App\Exceptions\AccountDeletedException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\ChangeEmailRequest;
 use App\Models\User;
 use App\Notifications\EmailChangeRequestedNotification;
 use App\Notifications\VerifyEmailChangeNotification;
+use App\Rules\NotAnonymizedEmail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,7 +29,16 @@ class EmailChangeController extends Controller
         $user = $request->user();
         $newEmail = $request->validated('email');
 
-        $user->update(['pending_email' => $newEmail]);
+        // Sous le verrou de la suppression de compte : la vraie adresse ne revient pas sur un compte effacé.
+        DB::transaction(function () use ($user, $newEmail): void {
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->first();
+
+            if ($locked === null || $locked->hasAnonymizedEmail()) {
+                throw new AccountDeletedException;
+            }
+
+            $locked->update(['pending_email' => $newEmail]);
+        });
 
         // Send verification to NEW email (not the user's current email)
         // After the response, never queued: the signed link must not be written to `jobs`.
@@ -75,9 +87,18 @@ class EmailChangeController extends Controller
             return $this->invalidLinkResponse();
         }
 
-        $user = User::find($id);
+        return DB::transaction(fn (): JsonResponse => $this->confirmUnderLock($id, $hash));
+    }
 
-        if (! $user) {
+    /**
+     * L'adresse en attente est lue et écrite sous le verrou que la suppression de compte prend aussi
+     * (AccountErasure) : la vraie adresse ne revient jamais sur un compte effacé.
+     */
+    private function confirmUnderLock(int $id, string $hash): JsonResponse
+    {
+        $user = User::query()->whereKey($id)->lockForUpdate()->first();
+
+        if (! $user || $user->hasAnonymizedEmail()) {
             return $this->invalidLinkResponse();
         }
 
@@ -91,6 +112,11 @@ class EmailChangeController extends Controller
         }
 
         if (! hash_equals(sha1($user->pending_email), $hash)) {
+            return $this->invalidLinkResponse();
+        }
+
+        // Demande faite avant que ce domaine soit refusé à la saisie.
+        if (NotAnonymizedEmail::matches($user->pending_email)) {
             return $this->invalidLinkResponse();
         }
 

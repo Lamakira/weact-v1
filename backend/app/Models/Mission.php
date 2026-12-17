@@ -1042,7 +1042,7 @@ class Mission extends Model
         // Déjà chargé : pas de requête par ligne dans une liste (scopeWithFreePlaceFacts).
         if ($this->relationLoaded('producer') && $this->producer?->relationLoaded('user')) {
             return $this->producer->anonymized_at !== null
-                || User::isAnonymizedEmail((string) $this->producer->user?->email);
+                || $this->producer->user?->hasAnonymizedEmail() === true;
         }
 
         return User::isDeletedProfile(Producer::class, $this->producer_id);

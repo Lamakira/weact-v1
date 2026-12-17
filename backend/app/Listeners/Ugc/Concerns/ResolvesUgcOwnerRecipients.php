@@ -78,7 +78,7 @@ trait ResolvesUgcOwnerRecipients
 
     private function reachable(?User $user): ?User
     {
-        return $user === null || User::isAnonymizedEmail((string) $user->email) ? null : $user;
+        return $user?->hasAnonymizedEmail() === true ? null : $user;
     }
 
     protected function faceEmailFor(Booking|Candidature|null $owner): string

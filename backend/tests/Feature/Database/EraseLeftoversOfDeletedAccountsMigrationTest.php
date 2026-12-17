@@ -22,12 +22,14 @@ class EraseLeftoversOfDeletedAccountsMigrationTest extends TestCase
     public function test_only_deleted_accounts_are_cleaned_and_the_migration_can_run_again(): void
     {
         $this->freezeSecond();
-        $deleted = $this->account('deleted_1@anonymized.weact.bj', ['anonymized_at' => now()->subMonth()]);
+        $deleted = $this->account(null, ['anonymized_at' => now()->subMonth()]);
         $active = $this->account('active@example.com');
         $deactivated = $this->account('inactive@example.com', [], ['is_active' => false]);
+        // Compte vivant inscrit avec une adresse du domaine réservé.
+        $lookalike = $this->account('deleted_0@anonymized.weact.bj');
         // Compte retiré de la base par l'ancienne suppression de l'admin : sa ligne de journal n'a plus de compte.
         $orphan = $this->whatsappMessage(null);
-        $kept = fn (): array => [$this->rows($active), $this->rows($deactivated)];
+        $kept = fn (): array => [$this->rows($active), $this->rows($deactivated), $this->rows($lookalike)];
         $before = $kept();
         $deletedBefore = $this->rows($deleted);
 
@@ -43,7 +45,7 @@ class EraseLeftoversOfDeletedAccountsMigrationTest extends TestCase
         $this->assertSame($erasedMessage, $orphan->fresh()?->only(array_keys($erasedMessage)));
         $this->assertSame($before, $kept());
 
-        $late = $this->account('deleted_2@anonymized.weact.bj', ['anonymized_at' => now()]);
+        $late = $this->account(null, ['anonymized_at' => now()]);
         $first = $this->rows($deleted);
         $this->runMigration();
 
@@ -52,7 +54,7 @@ class EraseLeftoversOfDeletedAccountsMigrationTest extends TestCase
         $this->assertSame($first, $this->rows($deleted));
         $this->assertSame($before, $kept());
         $this->assertStringNotContainsString(self::NUMBER, (string) json_encode(
-            DB::table('whatsapp_messages')->whereNotIn('user_id', [$active->id, $deactivated->id])->orWhereNull('user_id')->get(),
+            DB::table('whatsapp_messages')->whereNotIn('user_id', [$active->id, $deactivated->id, $lookalike->id])->orWhereNull('user_id')->get(),
         ));
     }
 
@@ -62,20 +64,23 @@ class EraseLeftoversOfDeletedAccountsMigrationTest extends TestCase
     }
 
     /**
+     * @param  string|null  $email  Null : l'adresse d'un compte supprimé
      * @param  array<string, mixed>  $face
      * @param  array<string, mixed>  $account
      */
-    private function account(string $email, array $face = [], array $account = []): User
+    private function account(?string $email, array $face = [], array $account = []): User
     {
         $profile = Face::factory()->create(['is_exclusive' => true]);
         $profile->forceFill($face)->save();
-        $user = User::factory()->create(['email' => $email, 'userable_type' => Face::class, 'userable_id' => $profile->id, ...$account]);
-        $user->forceFill(['whatsapp_opt_in_at' => now(), 'whatsapp_opt_in_number' => self::NUMBER])->save();
+        $user = User::factory()->create(['email' => $email ?? 'avant@example.com', 'userable_type' => Face::class, 'userable_id' => $profile->id, ...$account]);
+        $user->forceFill([
+            'email' => $email ?? User::anonymizedEmailFor($user->id), 'whatsapp_opt_in_at' => now(), 'whatsapp_opt_in_number' => self::NUMBER,
+        ])->save();
         DB::table('users')->where('id', $user->id)->update(['updated_at' => now()->subMonth()]);
         $this->whatsappMessage($user);
         foreach ([null, now()] as $usedAt) {
             SignatureChallenge::create([
-                'user_id' => $user->id, 'purpose' => 'booking_request', 'email' => $email, 'code_hash' => 'empreinte',
+                'user_id' => $user->id, 'purpose' => 'booking_request', 'email' => $user->email, 'code_hash' => 'empreinte',
                 'expires_at' => now(), 'attempts' => 0, 'consumed_at' => $usedAt,
             ]);
         }

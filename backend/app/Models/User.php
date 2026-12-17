@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Notifications\ResetPasswordNotification;
 use App\Notifications\VerifyEmailNotification;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -95,10 +96,41 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public const ANONYMIZED_EMAIL_DOMAIN = '@anonymized.weact.bj';
 
-    /** Adresse posée par la suppression de compte (AccountErasure) : plus personne ne la lit. */
+    /** Adresse posée par la suppression du compte (AccountErasure) : plus personne ne la lit. */
+    public static function anonymizedEmailFor(int $userId): string
+    {
+        return "deleted_{$userId}".self::ANONYMIZED_EMAIL_DOMAIN;
+    }
+
+    /**
+     * Forme d'une adresse de compte supprimé, quand l'id du compte n'est pas connu (e-mail déjà en
+     * file). Avec le compte sous la main, demander hasAnonymizedEmail : elle vérifie l'id.
+     */
     public static function isAnonymizedEmail(string $email): bool
     {
-        return str_ends_with($email, self::ANONYMIZED_EMAIL_DOMAIN);
+        return preg_match('/\Adeleted_\d+'.preg_quote(self::ANONYMIZED_EMAIL_DOMAIN, '/').'\z/', $email) === 1;
+    }
+
+    /** Ce compte est-il supprimé ? Seule son adresse à lui compte, pas n'importe quelle adresse du domaine. */
+    public function hasAnonymizedEmail(): bool
+    {
+        return $this->email === self::anonymizedEmailFor($this->id);
+    }
+
+    /**
+     * Même règle que hasAnonymizedEmail, en SQL.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeDeletedAccounts(Builder $query): void
+    {
+        $query->whereRaw("users.email = CONCAT('deleted_', users.id, ?)", [self::ANONYMIZED_EMAIL_DOMAIN]);
+    }
+
+    /** @param  Builder<self>  $query */
+    public function scopeWithoutDeletedAccounts(Builder $query): void
+    {
+        $query->whereRaw("users.email != CONCAT('deleted_', users.id, ?)", [self::ANONYMIZED_EMAIL_DOMAIN]);
     }
 
     /**
@@ -111,7 +143,7 @@ class User extends Authenticatable implements MustVerifyEmail
     public static function isDeletedAccount(?int $userId, bool $lock = false): bool
     {
         return $userId !== null
-            && self::isAnonymizedEmail((string) self::query()->whereKey($userId)->when($lock, fn ($q) => $q->lockForUpdate())->value('email'));
+            && self::query()->whereKey($userId)->when($lock, fn ($q) => $q->lockForUpdate())->value('email') === self::anonymizedEmailFor($userId);
     }
 
     /**
@@ -126,20 +158,20 @@ class User extends Authenticatable implements MustVerifyEmail
             return false;
         }
 
-        $email = self::query()
+        $user = self::query()
             ->where('userable_type', $type)
             ->where('userable_id', $profileId)
             ->when($lock, fn ($q) => $q->lockForUpdate())
-            ->value('email');
+            ->first(['id', 'email']);
 
-        if (self::isAnonymizedEmail((string) $email)) {
+        if ($user?->hasAnonymizedEmail() === true) {
             return true;
         }
 
         // Sans compte utilisateur, la ligne du profil est la seule que la suppression verrouille.
         return $type::query()
             ->whereKey($profileId)
-            ->when($lock && $email === null, fn ($q) => $q->lockForUpdate())
+            ->when($lock && $user === null, fn ($q) => $q->lockForUpdate())
             ->value('anonymized_at') !== null;
     }
 

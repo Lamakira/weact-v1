@@ -88,7 +88,7 @@ final class NotifyLegalTermsUpdateCommand extends Command
         return User::query()
             ->whereIn('userable_type', [Face::class, Producer::class])
             // Comptes supprimés : l'insertion en lot contourne la règle de NotificationObserver.
-            ->where('email', 'not like', '%'.User::ANONYMIZED_EMAIL_DOMAIN)
+            ->withoutDeletedAccounts()
             ->where(function (Builder $query) use ($version): void {
                 $query->whereNull('consent_version')
                     ->orWhere('consent_version', '<', $version);

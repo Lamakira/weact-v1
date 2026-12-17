@@ -81,7 +81,7 @@ final class AccountErasure
             $lockedProfile = $profile === null ? null : $profile::query()->whereKey($profile->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedProfile?->anonymized_at !== null
-                || ($lockedUser !== null && User::isAnonymizedEmail((string) $lockedUser->email))) {
+                || $lockedUser?->hasAnonymizedEmail() === true) {
                 return false;
             }
 
@@ -238,7 +238,7 @@ final class AccountErasure
 
         // Anonymize the user record
         $user->update([
-            'email' => 'deleted_'.$user->id.User::ANONYMIZED_EMAIL_DOMAIN,
+            'email' => User::anonymizedEmailFor($user->id),
             'password' => Hash::make(Str::random(40)),
             'pending_email' => null,
             'consent_ip' => null,
