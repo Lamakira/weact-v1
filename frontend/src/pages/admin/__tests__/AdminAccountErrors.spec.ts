@@ -183,7 +183,7 @@ describe.each(pages)('fiche %s : une action qui échoue le dit', (_name, page, a
 it('les deux fiches passent par le bandeau partagé', () => {
   for (const page of ['AdminFaceDetailPage', 'AdminProducerDetailPage']) {
     const source = readFileSync(resolve(__dirname, `../${page}.vue`), 'utf8')
-    expect(source).toContain('<AdminAccountError :message="accountError" />')
+    expect(source).toContain('<AdminActionError :message="accountError" />')
     expect(source).not.toContain('data-testid="delete-error"')
   }
 })

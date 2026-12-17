@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Refus ou échec d'une action sur la fiche d'un compte (activer, désactiver, modifier, supprimer).
+ * Refus ou échec d'une action de l'admin (activer, publier, modifier, supprimer).
  * Reste à l'écran, contrairement à un toast : le serveur y dit quoi régler d'abord.
  */
 import { AlertCircle } from 'lucide-vue-next'

@@ -29,7 +29,7 @@ import {
   accountToggleFailure,
 } from '@/features/admin/utils/accountDeletion'
 import { useAdminAccountError } from '@/features/admin/composables/useAdminAccountError'
-import AdminAccountError from '@/features/admin/components/AdminAccountError.vue'
+import AdminActionError from '@/features/admin/components/AdminActionError.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { useToast } from '@/composables/useToast'
 
@@ -289,7 +289,7 @@ function getMissionStatusClass(status: string): string {
         </div>
       </div>
 
-      <AdminAccountError :message="accountError" />
+      <AdminActionError :message="accountError" />
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Identity Info -->

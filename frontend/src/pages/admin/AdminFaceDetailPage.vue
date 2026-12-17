@@ -39,7 +39,7 @@ import {
   accountToggleFailure,
 } from '@/features/admin/utils/accountDeletion'
 import { useAdminAccountError } from '@/features/admin/composables/useAdminAccountError'
-import AdminAccountError from '@/features/admin/components/AdminAccountError.vue'
+import AdminActionError from '@/features/admin/components/AdminActionError.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import AdminFaceSubscriptionSection from '@/features/admin/components/AdminFaceSubscriptionSection.vue'
 import { useToast } from '@/composables/useToast'
@@ -459,7 +459,7 @@ function closeVideoModal(): void {
         </div>
       </div>
 
-      <AdminAccountError :message="accountError" />
+      <AdminActionError :message="accountError" />
 
       <!-- Premium subscription management (FEATURE-FP-1.11) -->
       <AdminFaceSubscriptionSection :face-id="faceId" />
