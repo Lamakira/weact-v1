@@ -1283,15 +1283,16 @@ class BookingService
                 return $booking->fresh();
             }
 
+            // Guard: prevent duplicate PaymentConfirmed FinancialEvent. Avant le statut : `transferred` arrive
+            // après `approved`, quand le booking a pu avancer, et ne doit ni régler ni alerter.
+            if ($this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)) {
+                return $booking;
+            }
+
             if ($booking->status !== BookingStatus::Accepted) {
                 throw ValidationException::withMessages([
                     'status' => ['Ce booking ne peut pas passer au statut payé.'],
                 ]);
-            }
-
-            // Guard: prevent duplicate PaymentConfirmed FinancialEvent
-            if ($this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)) {
-                return $booking;
             }
 
             $booking->update(['status' => BookingStatus::Paid]);
@@ -1463,7 +1464,7 @@ class BookingService
             fn () => $this->fedapayService->retrieveTransaction($booking->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             return $this->markAsPaid($booking, $transaction->reference ?? 'fedapay_poll');
         }
 

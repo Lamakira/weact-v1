@@ -9,11 +9,13 @@ use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
+use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Models\Candidature;
 use App\Models\Deliverable;
+use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\Producer;
@@ -221,33 +223,39 @@ class MissionSummaryService
      * chaque place se règle à l'acceptation d'une Face, par une entry sans parent. Un checkout
      * ouvert mais pas encore approuvé (entry `pending`) n'est pas une place réglée.
      *
-     * `total_regle` = ce que le Producteur a payé (places remboursées comprises). L'entry ne garde
-     * que le net de la Face : le montant payé se recalcule depuis la rémunération, car les frais
+     * `total_regle` = ce que le Producteur a payé, place libérée comprise : WeAct y garde sa part. Un
+     * paiement arrivé trop tard est rendu en entier et n'y figure pas (montant rendu lu dans le
+     * journal, comme PlatformRevenueService). L'entry ne garde que le net de la Face : le montant payé se recalcule depuis la rémunération, car les frais
      * Producteur ne dépendent pas du palier de la Face.
      *
      * @return array{locked: int, released: int, refunded: int, cout_par_face: int, total_regle: int}
      */
     private function ugcPlaces(Mission $mission): array
     {
+        $coutParFace = (new BookingPricing((int) $mission->montant_remuneration, 0.0))->totalProducerPays;
+        $refundKey = FinancialEvent::missionPlaceKeyPrefix(FinancialEventType::Refund);
         $rows = DB::table('mission_payment_candidatures as e')
             ->join('candidatures as c', 'c.id', '=', 'e.candidature_id')
+            ->leftJoin('financial_events as refunds', fn ($join) => $join
+                ->whereRaw('refunds.idempotency_key = CONCAT(?, e.id)', [$refundKey]))
             ->where('c.mission_id', $mission->id)
             ->whereNull('e.mission_payment_id')
-            ->selectRaw('e.escrow_status, COUNT(*) as total')
+            ->selectRaw('e.escrow_status, COUNT(*) as total, SUM(refunds.amount >= ?) as given_back', [$coutParFace])
             ->groupBy('e.escrow_status')
-            ->pluck('total', 'escrow_status');
+            ->get()
+            ->keyBy('escrow_status');
 
-        $locked = (int) ($rows[EscrowStatus::Locked->value] ?? 0);
-        $released = (int) ($rows[EscrowStatus::Released->value] ?? 0);
-        $refunded = (int) ($rows[EscrowStatus::Refunded->value] ?? 0);
-        $coutParFace = (new BookingPricing((int) $mission->montant_remuneration, 0.0))->totalProducerPays;
+        $locked = (int) ($rows->get(EscrowStatus::Locked->value)->total ?? 0);
+        $released = (int) ($rows->get(EscrowStatus::Released->value)->total ?? 0);
+        $refunded = (int) ($rows->get(EscrowStatus::Refunded->value)->total ?? 0);
+        $givenBack = (int) ($rows->get(EscrowStatus::Refunded->value)->given_back ?? 0);
 
         return [
             'locked' => $locked,
             'released' => $released,
             'refunded' => $refunded,
             'cout_par_face' => $coutParFace,
-            'total_regle' => ($locked + $released + $refunded) * $coutParFace,
+            'total_regle' => ($locked + $released + $refunded - $givenBack) * $coutParFace,
         ];
     }
 

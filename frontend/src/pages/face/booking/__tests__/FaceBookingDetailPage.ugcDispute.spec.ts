@@ -531,7 +531,9 @@ describe('Face', () => {
     )
 
     expect(card().find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(false)
-    expect(read(card().text())).toContain('Vos délais continuent.')
+    expect(read(card().text())).toContain('conteste votre réception')
+    // Aucun délai ne court pendant la validation : celui de l'Avis part quand l'Unboxing est validé.
+    expect(read(card().text())).not.toContain('Vos délais continuent')
     expect(read(card().text())).not.toContain('Envoyez votre vidéo')
   })
 

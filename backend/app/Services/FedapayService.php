@@ -31,6 +31,14 @@ class FedapayService
     public const TERMINAL_FAILED_STATUSES = ['declined', 'canceled', 'refunded', 'expired'];
 
     /**
+     * Statuts FedaPay d'un paiement encaissé : `approved`, puis `transferred` quand FedaPay le reverse à
+     * WeAct. Seule définition de « payé » : lire par isPaid() ou isPaidEvent(), jamais comparer un statut.
+     *
+     * @var list<string>
+     */
+    private const PAID_STATUSES = ['approved', 'transferred'];
+
+    /**
      * Timeouts applied ONLY around the status reads of the polled endpoints
      * (SDK defaults: 80 s read / 30 s connect). Writes — transaction create,
      * token, payouts, refunds — keep the SDK defaults: a payout executed
@@ -39,6 +47,18 @@ class FedapayService
     public const HTTP_TIMEOUT_SECONDS = 10;
 
     public const HTTP_CONNECT_TIMEOUT_SECONDS = 5;
+
+    /** Statut lu chez FedaPay : le paiement est-il encaissé ? */
+    public static function isPaid(?string $status): bool
+    {
+        return in_array($status, self::PAID_STATUSES, true);
+    }
+
+    /** Événement de webhook (`transaction.<statut>`) : annonce-t-il un paiement encaissé ? */
+    public static function isPaidEvent(string $eventName): bool
+    {
+        return str_starts_with($eventName, 'transaction.') && self::isPaid(substr($eventName, strlen('transaction.')));
+    }
 
     public function __construct()
     {

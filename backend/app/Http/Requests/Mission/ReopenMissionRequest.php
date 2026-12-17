@@ -104,6 +104,13 @@ class ReopenMissionRequest extends FormRequest
 
                 return;
             }
+
+            // Commission rendue : rouvrir republierait la mission gratuitement.
+            if ($mission->commissionGivenBack()) {
+                $validator->errors()->add('status', Mission::COMMISSION_GIVEN_BACK_MESSAGE);
+
+                return;
+            }
         });
     }
 }

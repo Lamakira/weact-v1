@@ -578,7 +578,40 @@ class Mission extends Model
     {
         return $this->type_mission === MissionType::Ugc
             && in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
-            && $this->commission_refunded_at === null;
+            && ! $this->commissionGivenBack();
+    }
+
+    public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
+
+    public const COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle n'accepte plus de Face. Créez une nouvelle mission pour recruter.";
+
+    /**
+     * Commission de publication rendue, ou en cours de remboursement : WeAct ne gagne plus rien sur
+     * cette mission UGC, qui ne recrute donc plus.
+     */
+    public function commissionGivenBack(): bool
+    {
+        return $this->type_mission === MissionType::Ugc
+            && ($this->commission_refund_requested_at !== null || $this->commission_refunded_at !== null);
+    }
+
+    /**
+     * Le Producteur peut-il rouvrir cette mission ? Mêmes règles que ReopenMissionRequest.
+     *
+     * Sans requête si la mission vient de withProducerFacts, ou si son paiement chargé répond déjà.
+     */
+    public function canReopen(): bool
+    {
+        if ($this->status !== MissionStatus::Closed || $this->commissionGivenBack()) {
+            return false;
+        }
+
+        if ($this->relationLoaded('payment')
+            && in_array($this->payment?->status, [MissionPaymentStatus::Pending, MissionPaymentStatus::Paid], true)) {
+            return false;
+        }
+
+        return ! $this->producerFact('has_cash_payment');
     }
 
     /**
@@ -716,8 +749,21 @@ class Mission extends Model
     }
 
     /**
+     * Mission UGC clôturée sans aucune Face engagée : plus rien à suivre. Seule règle qui la retire du
+     * filtre « En cours » du Producteur et la range dans « Terminées », avec son badge « Clôturée ».
+     */
+    public function scopeUgcClosedWithoutFace(Builder $query): Builder
+    {
+        return $query
+            ->where('type_mission', MissionType::Ugc->value)
+            ->where('status', MissionStatus::Closed->value)
+            ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()));
+    }
+
+    /**
      * Missions UGC publiées, date limite passée, dont aucune Face n'est engagée ni n'a terminé et dont
-     * au moins une place est close par litige : plus rien ne peut les terminer.
+     * au moins une place est close par litige, ou libérée après une suspension jamais reprise
+     * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer.
      */
     public function scopeUgcEndedInDispute(Builder $query): Builder
     {
@@ -726,7 +772,11 @@ class Mission extends Model
             ->where('status', MissionStatus::Published->value)
             ->whereDate('date_limite_candidature', '<', self::businessToday())
             ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()))
-            ->whereHas('candidatures.shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value));
+            ->whereHas('candidatures', fn ($place) => $place
+                ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
+                ->orWhere(fn ($abandoned) => $abandoned
+                    ->where('status', CandidatureStatus::Cancelled->value)
+                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value))));
     }
 
     /** Dernier jour de candidature dépassé (fuseau métier). Faux sans date limite. */
@@ -737,7 +787,7 @@ class Mission extends Model
     }
 
     /**
-     * Faits lus par les actions du Producteur (supprimer, clôturer), un `exists` par fait.
+     * Faits lus par les actions du Producteur (supprimer, clôturer, rouvrir, terminer), un `exists` par fait.
      *
      * @return array<string, \Closure(Builder<Model>): mixed>
      */
@@ -761,6 +811,8 @@ class Mission extends Model
                 ->whereNull('mission_payment_id')
                 ->whereIn('escrow_status', $settled)),
             'candidatures as has_confirmed_ugc_face' => fn ($q) => $q->scopes('confirmedByUgcFace'),
+            'candidatures as has_active_face' => fn ($q) => $q->whereIn('status', self::UGC_ACTIVE_CANDIDATURE_STATUSES),
+            'candidatures as has_completed_face' => fn ($q) => $q->where('status', CandidatureStatus::Completed->value),
         ];
     }
 
@@ -976,18 +1028,11 @@ class Mission extends Model
             return ['status', $onlyClosed];
         }
 
-        $hasActiveFaces = $this->candidatures()
-            ->whereIn('status', array_map(
-                static fn (CandidatureStatus $status): string => $status->value,
-                self::UGC_ACTIVE_CANDIDATURE_STATUSES,
-            ))
-            ->exists();
-
-        if ($hasActiveFaces) {
+        if ($this->producerFact('has_active_face')) {
             return ['candidatures', 'Toutes les Faces engagées doivent avoir terminé leur livraison (ou quitté la mission) avant de terminer la mission.'];
         }
 
-        if (! $this->candidatures()->where('status', CandidatureStatus::Completed->value)->exists()) {
+        if (! $this->producerFact('has_completed_face')) {
             return ['candidatures', "Cette mission n'a aucune livraison terminée."];
         }
 
@@ -1020,6 +1065,7 @@ class Mission extends Model
         $deadline = $this->date_limite_candidature;
         if (! in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
             || $this->closed_by_producer_at !== null
+            || $this->commissionGivenBack()
             || $deadline === null
             || $deadline->toDateString() < self::businessToday()) {
             return null;

@@ -25,8 +25,10 @@ final class ManualRefundLedger
      * dans la transaction qui constate le paiement ; l'alerte part après le commit.
      *
      * @param  array<string, mixed>  $context  ids de l'objet payé
+     * @param  bool  $knownTransaction  faux si aucune transaction FedaPay n'est connue : $transactionId est
+     *                                  alors une clé à nous, à passer telle quelle à markRefunded()
      */
-    public function record(string $transactionId, int $amount, string $fedapayRef, array $context, ?int $bookingId = null): void
+    public function record(string $transactionId, int $amount, string $fedapayRef, array $context, ?int $bookingId = null, bool $knownTransaction = true): void
     {
         $event = FinancialEvent::firstOrCreate(
             ['idempotency_key' => self::STATUS_DUE.":{$transactionId}"],
@@ -38,7 +40,7 @@ final class ManualRefundLedger
                 'status' => self::STATUS_DUE,
                 'metadata' => [
                     ...$context,
-                    'fedapay_transaction_id' => $transactionId,
+                    'fedapay_transaction_id' => $knownTransaction ? $transactionId : null,
                     'fedapay_reference' => $fedapayRef,
                     'reason' => 'producer_account_deleted',
                 ],
@@ -46,6 +48,15 @@ final class ManualRefundLedger
         );
 
         if (! $event->wasRecentlyCreated) {
+            return;
+        }
+
+        if (! $knownTransaction) {
+            DB::afterCommit(fn () => Log::critical(
+                'Argent dû à un Producteur au compte supprimé, sans transaction FedaPay connue — à rembourser par dépôt Mobile Money, puis à noter avec markRefunded (runbook remboursement commission UGC, § 8). Rien n\'a été crédité.',
+                ['ligne_a_cloturer' => $transactionId, 'montant' => $amount, 'booking_id' => $bookingId, ...$context],
+            ));
+
             return;
         }
 

@@ -456,7 +456,7 @@ class MissionService
 
     /**
      * Clôture par le système une mission UGC dont la date limite est passée et dont toutes les places
-     * engagées ont fini en litige : jamais « terminée », aucun argent ne bouge. Règle relue sous
+     * engagées ont fini en litige ou ont été abandonnées : jamais « terminée », aucun argent ne bouge. Règle relue sous
      * verrou. Retourne vrai si la mission vient d'être clôturée.
      */
     public function closeUgcMissionEndedInDispute(Mission $mission): bool
@@ -519,15 +519,27 @@ class MissionService
 
     /**
      * Reopen a closed mission to accept candidatures again.
-     * Only closed missions can be reopened.
+     * Only closed missions can be reopened. Règle relue sous verrou : le cron peut clôturer et rendre
+     * la commission entre la requête et l'écriture.
      *
      * @return Mission The reopened mission (fresh from database)
+     *
+     * @throws ValidationException si la mission ne peut plus être rouverte
      */
     public function reopenMission(Mission $mission): Mission
     {
-        $mission->update([
-            'status' => MissionStatus::Published,
-        ]);
+        DB::transaction(function () use ($mission): void {
+            /** @var Mission $locked */
+            $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);
+
+            if (! $locked->canReopen()) {
+                throw ValidationException::withMessages(['status' => [$locked->commissionGivenBack()
+                    ? Mission::COMMISSION_GIVEN_BACK_MESSAGE
+                    : 'Cette mission ne peut pas être réouverte dans son état actuel.']]);
+            }
+
+            $locked->update(['status' => MissionStatus::Published]);
+        }, 3);
 
         /** @var Mission $freshMission */
         $freshMission = $mission->fresh();

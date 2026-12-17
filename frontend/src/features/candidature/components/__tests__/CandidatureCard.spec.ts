@@ -61,6 +61,14 @@ describe('CandidatureCard', () => {
     expect(block.find('button').exists()).toBe(false)
   })
 
+  it('place libérée faute de vidéo : « Annulée » seul, sans « Suspendu »', () => {
+    const shipment = { ...makeShipment(), tunnel_status: 'suspended', tunnel_status_label: 'Suspendu' }
+    const wrapper = mountCard(makeCandidature({ status: 'cancelled', status_label: 'Annulée', shipment }))
+
+    expect(wrapper.text()).toContain('Annulée')
+    expect(wrapper.text()).not.toContain('Suspendu')
+  })
+
   it('omits the tracking block when there is no shipment', () => {
     const wrapper = mountCard(makeCandidature())
 

@@ -121,6 +121,23 @@ describe('deriveFaceHubState — mission standard', () => {
     expect(s.stopped).toBe(true)
   })
 
+  it('place UGC libérée faute de vidéo : dit pourquoi, sans rien proposer à terminer', () => {
+    const s = deriveFaceHubState(
+      mission(),
+      cand({ status: 'cancelled', shipment: { tunnel_status: 'suspended' } as MissionCandidature['shipment'] }),
+      ugc,
+    )
+
+    expect(s.pill).toEqual({ tone: 'mute', label: 'Annulée' })
+    expect(s.currentStep).toBe(3)
+    expect(s.stopped).toBe(true)
+    expect(s.action.key).toBe('browse')
+    expect(s.next).toMatchObject({
+      headline: 'Votre place a été libérée',
+      text: 'Le délai pour envoyer vos vidéos est passé. D’autres missions vous attendent.',
+    })
+  })
+
   it('cancelled : grise, interrompue', () => {
     const s = deriveFaceHubState(mission(), cand({ status: 'cancelled' }), std)
     expect(s.pill).toEqual({ tone: 'mute', label: 'Annulée' })

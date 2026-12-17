@@ -14,14 +14,15 @@ use Illuminate\Support\Facades\Log;
  * (a) lève toute suspension active vieille d'au moins N jours (reactivate gère la clôture du
  * deal et l'event FaceUgcReactivated) ;
  * (b) retire les candidatures UGC `pending` des Faces encore suspendues (rattrape une suspension
- * antérieure au retrait automatique et toute candidature créée en course).
+ * antérieure au retrait automatique et toute candidature créée en course) ;
+ * (c) libère la place de mission d'une Face qui n'a pas repris son deal dans ce délai.
  * Idempotente. No-throw par suspension.
  */
 class EnforceUgcSuspensionsCommand extends Command
 {
     protected $signature = 'ugc:enforce-suspensions';
 
-    protected $description = 'Lift UGC suspensions older than the configured duration and withdraw pending UGC candidatures of still-suspended Faces';
+    protected $description = 'Lift UGC suspensions older than the configured duration, withdraw pending UGC candidatures of still-suspended Faces and free the mission places never resumed';
 
     public function __construct(
         private readonly UgcSuspensionService $suspensions,
@@ -72,7 +73,22 @@ class EnforceUgcSuspensionsCommand extends Command
             }
         }
 
-        $this->info("Done. Suspensions lifted: {$lifted}. Pending candidatures withdrawn: {$withdrawn}.".($failures > 0 ? " Failures: {$failures}." : ''));
+        // Après (a) : une reprise inachevée vient de repasser en « suspendu ».
+        $released = 0;
+
+        foreach ($this->suspensions->suspendedPlaceShipments() as $shipment) {
+            try {
+                $released += (int) $this->suspensions->releaseAbandonedPlace($shipment);
+            } catch (\Throwable $e) {
+                $failures++;
+                Log::critical('Libération de la place d\'un deal UGC abandonné échouée', [
+                    'shipment_id' => $shipment->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $this->info("Done. Suspensions lifted: {$lifted}. Pending candidatures withdrawn: {$withdrawn}. Abandoned places freed: {$released}.".($failures > 0 ? " Failures: {$failures}." : ''));
 
         return $failures > 0 ? self::FAILURE : self::SUCCESS;
     }

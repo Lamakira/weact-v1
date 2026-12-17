@@ -161,7 +161,8 @@ export interface MissionSummary {
   } | null
   /**
    * Places d'une mission UGC payante (null sinon) : chacune se règle à l'acceptation d'une Face,
-   * sans commission de publication ni `payment`. `total_regle` inclut les places remboursées.
+   * sans commission de publication ni `payment`. `total_regle` inclut les places libérées
+   * (WeAct garde sa part), pas un paiement rendu en entier.
    */
   ugc_places?: {
     locked: number
@@ -226,6 +227,8 @@ export interface Mission {
   can_complete?: boolean
   // Espace Producteur : miroir serveur de DELETE (un paiement seulement ouvert se vérifie au clic).
   can_delete?: boolean
+  // Espace Producteur : miroir serveur de POST /reopen (faux si la commission a été rendue).
+  can_reopen?: boolean
   // Commission de publication que la date limite peut encore rendre ; null s'il n'y a rien à rendre.
   publication_commission?: MissionPublicationCommission | null
   // Lot B4 : places libérées (détail Producer) — remplaçante possible jusqu'au début du tournage

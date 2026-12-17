@@ -130,7 +130,7 @@ class MissionPaymentController extends Controller
                     fn () => $this->fedapayService->retrieveTransaction((int) $payment->fedapay_transaction_id),
                 );
 
-                if ($transaction->status === 'approved') {
+                if (FedapayService::isPaid((string) $transaction->status)) {
                     $payment = $this->missionPaymentService->markAsPaid(
                         $payment,
                         (string) ($transaction->reference ?? $payment->fedapay_transaction_id)
