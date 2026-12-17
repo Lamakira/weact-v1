@@ -85,6 +85,9 @@ async function mountPage(producer: AdminProducerData) {
       plugins: [router],
       stubs: {
         ConfirmModal: {
+          name: 'ConfirmModal',
+          props: ['isOpen', 'title', 'message', 'confirmText', 'variant'],
+          emits: ['confirm', 'cancel'],
           template: '<div><slot /></div>',
         },
       },
@@ -184,5 +187,77 @@ describe('AdminProducerDetailPage', () => {
 
     expect(emailLink.exists()).toBe(true)
     expect(section.text()).toContain('Jeanne')
+  })
+
+  describe('suppression du compte', () => {
+    const message =
+      'Les informations personnelles de Awa Test seront effacées et la connexion à ce compte sera impossible. Ses paiements restent dans la comptabilité, sans son nom. Cette action est irréversible.'
+
+    async function confirmDeletion() {
+      const { wrapper, router } = await mountPage(makeProducer({ display_name: 'Awa Test' }))
+      await wrapper.get('[data-testid="delete-button"]').trigger('click')
+      const modal = wrapper.findAllComponents({ name: 'ConfirmModal' }).find((m) => m.props('variant') === 'danger')!
+      return { wrapper, router, modal }
+    }
+
+    it('shows what is erased and what stays before deleting', async () => {
+      const { modal } = await confirmDeletion()
+
+      expect(modal.props()).toMatchObject({
+        isOpen: true,
+        title: 'Supprimer ce compte\u00A0?',
+        message,
+        confirmText: 'Supprimer le compte',
+      })
+      expect(mockDeleteProducer).not.toHaveBeenCalled()
+    })
+
+    it('goes back to the list once the account is deleted', async () => {
+      mockDeleteProducer.mockResolvedValue({ success: true, message: 'Compte supprimé' })
+      const { router, modal } = await confirmDeletion()
+
+      modal.vm.$emit('confirm')
+      await flushPromises()
+
+      expect(mockToastSuccess).toHaveBeenCalledWith('Compte supprimé')
+      expect(router.currentRoute.value.name).toBe('admin-producers-list')
+    })
+
+    it('keeps the reason given by the server on screen when the deletion is refused', async () => {
+      const reason = 'Un litige UGC est ouvert sur un deal de ce compte\u00A0: tranchez-le avant de supprimer le profil.'
+      mockDeleteProducer.mockResolvedValue({ success: false, message: reason })
+      const { wrapper, router, modal } = await confirmDeletion()
+
+      modal.vm.$emit('confirm')
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="delete-error"]').element.textContent).toContain(reason)
+      expect(wrapper.get('[data-testid="delete-error"]').attributes('role')).toBe('alert')
+      expect(wrapper.get('[data-testid="delete-button"]').attributes('disabled')).toBeUndefined()
+      expect(router.currentRoute.value.name).toBe('admin-producer-detail')
+      expect(mockToastSuccess).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('compte déjà supprimé', () => {
+    const actions = ['toggle-active-button', 'edit-button', 'delete-button']
+
+    it('says the account is deleted instead of offering to change it', async () => {
+      const { wrapper } = await mountPage(makeProducer({ anonymized_at: '2026-12-01T10:00:00Z', is_active: true }))
+
+      expect(wrapper.get('[data-testid="account-deleted"]').text()).toBe('Compte supprimé')
+      for (const action of [...actions, 'status-badge']) {
+        expect(wrapper.find(`[data-testid="${action}"]`).exists()).toBe(false)
+      }
+    })
+
+    it('keeps the actions on an account that is not deleted', async () => {
+      const { wrapper } = await mountPage(makeProducer({ anonymized_at: null, is_active: false }))
+
+      expect(wrapper.find('[data-testid="account-deleted"]').exists()).toBe(false)
+      for (const action of [...actions, 'status-badge']) {
+        expect(wrapper.find(`[data-testid="${action}"]`).exists()).toBe(true)
+      }
+    })
   })
 })

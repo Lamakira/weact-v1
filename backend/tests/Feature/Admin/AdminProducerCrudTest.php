@@ -246,7 +246,7 @@ class AdminProducerCrudTest extends TestCase
 
     // ─── DESTROY ──────────────────────────────────────────────────
 
-    public function test_delete_producer_and_associated_user(): void
+    public function test_delete_producer_anonymizes_the_profile_and_its_user(): void
     {
         $producer = Producer::factory()->create();
         $user = User::factory()->create([
@@ -258,10 +258,10 @@ class AdminProducerCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/producers/{$producer->uuid}");
 
         $response->assertOk()
-            ->assertJsonPath('message', 'Profil Producteur supprimé avec succès');
+            ->assertJsonPath('message', 'Compte supprimé');
 
-        $this->assertDatabaseMissing('producers', ['id' => $producer->id]);
-        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertNotNull($producer->fresh()->anonymized_at);
+        $this->assertTrue(User::isDeletedAccount($user->id));
     }
 
     public function test_delete_blocked_by_active_missions(): void
@@ -330,7 +330,7 @@ class AdminProducerCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/producers/{$producer->uuid}");
 
         $response->assertOk();
-        $this->assertDatabaseMissing('producers', ['id' => $producer->id]);
+        $this->assertNotNull($producer->fresh()->anonymized_at);
     }
 
     // ─── DESTROY : GARDE ESCROW (spec-admin-delete-escrow-guard) ──
@@ -468,10 +468,10 @@ class AdminProducerCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/producers/{$producer->uuid}");
 
         $response->assertOk()
-            ->assertJsonPath('message', 'Profil Producteur supprimé avec succès');
+            ->assertJsonPath('message', 'Compte supprimé');
 
-        $this->assertDatabaseMissing('producers', ['id' => $producer->id]);
-        $this->assertDatabaseMissing('users', ['id' => $producerUser->id]);
+        $this->assertNotNull($producer->fresh()->anonymized_at);
+        $this->assertTrue(User::isDeletedAccount($producerUser->id));
     }
 
     // ─── SHOW DETAIL (Story 13-7) ────────────────────────────────

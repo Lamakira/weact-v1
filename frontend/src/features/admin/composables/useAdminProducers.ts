@@ -114,7 +114,7 @@ export function useAdminProducers() {
   }
 
   /**
-   * Delete a producer and its associated user
+   * Delete an account: personal data is erased, payments are kept
    */
   async function deleteProducer(id: string): Promise<AdminProducerActionResult> {
     isLoading.value = true

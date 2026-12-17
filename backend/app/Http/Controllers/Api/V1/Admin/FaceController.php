@@ -5,31 +5,30 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\CandidatureStatus;
+use App\Exceptions\AccountDeletionRefusedException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateAdminFaceRequest;
 use App\Http\Resources\FaceResource;
 use App\Models\Face;
+use App\Models\User;
+use App\Services\Account\AccountErasure;
 use App\Services\Account\OpenPaymentCheck;
 use App\Services\FaceExclusivityService;
-use App\Services\PresentationVideoService;
-use App\Services\Ugc\UgcDisputeErasure;
-use App\Services\Ugc\UgcMediaCleanupService;
 use App\Support\AccountDeletionGuard;
+use App\Support\AdminAccountWrite;
 use App\Support\LockedEscrowGuard;
 use App\Support\Sql;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class FaceController extends Controller
 {
     /**
-     * List all faces with pagination, search, and filters.
+     * List all faces with pagination, search, and filters. Deleted accounts are left out.
      */
     public function index(Request $request, FaceExclusivityService $exclusivity): JsonResponse
     {
-        $query = Face::with(['user', 'activeSubscription'])->withRatingAggregates()->withActingVideoFlag()->orderBy('created_at', 'desc');
+        $query = Face::with(['user', 'activeSubscription'])->withoutDeletedAccounts()->withRatingAggregates()->withActingVideoFlag()->orderBy('created_at', 'desc');
 
         // Search by nom, prenom, username, or user email
         if ($request->filled('search') && is_string($request->query('search'))) {
@@ -103,25 +102,34 @@ class FaceController extends Controller
      */
     public function toggleActive(Face $face): JsonResponse
     {
-        $user = $face->user;
+        $newStatus = AdminAccountWrite::run($face, function () use ($face): ?bool {
+            /** @var User|null $user */
+            $user = $face->user()->first();
 
-        if (! $user) {
+            if (! $user) {
+                return null;
+            }
+
+            $newStatus = ! $user->is_active;
+            $user->is_active = $newStatus;
+            $user->save();
+
+            // Revoke all tokens when deactivating
+            if (! $newStatus) {
+                $user->tokens()->delete();
+                $user->pushSubscriptions()->delete();
+            }
+
+            return $newStatus;
+        });
+
+        if ($newStatus === null) {
             return response()->json([
                 'error' => [
                     'code' => 'no_user_account',
                     'message' => 'Aucun compte utilisateur associé à ce profil.',
                 ],
             ], 422);
-        }
-
-        $newStatus = ! $user->is_active;
-        $user->is_active = $newStatus;
-        $user->save();
-
-        // Revoke all tokens when deactivating
-        if (! $newStatus) {
-            $user->tokens()->delete();
-            $user->pushSubscriptions()->delete();
         }
 
         return response()->json([
@@ -131,43 +139,59 @@ class FaceController extends Controller
     }
 
     /**
-     * Delete a face and its associated user account.
+     * Supprime le compte d'une Face : identité effacée, paiements gardés (AccountErasure). Un compte
+     * déjà supprimé ne change pas et rend la même réponse.
      */
-    public function destroy(Face $face): JsonResponse
+    public function destroy(Face $face, AccountErasure $erasure, OpenPaymentCheck $openPayments): JsonResponse
     {
-        // Garde escrow (lecture pure, en amont) : refuser tant que des fonds sont
-        // réellement bloqués en séquestre (candidature OU booking hybride). Rendre
-        // l'invariant explicite — un escrow resté `Locked` à tort sur un statut
-        // terminal passerait au travers de la garde candidatures-actives ci-dessous
-        // et l'argent disparaîtrait à la cascade. Aucun mouvement d'argent ici.
+        if (! User::isDeletedProfile(Face::class, $face->id)) {
+            $user = $face->user;
+            $this->refuseWhileMoneyIsAtStake($face, $user);
+
+            $openPayment = $user !== null ? $openPayments->blocker($user) : null;
+            AccountDeletionRefusedException::throwIfBlocked($openPayment !== null ? [$openPayment] : []);
+
+            $this->refuseWhileCandidaturesAreActive($face);
+        }
+
+        $erasure->erase($face, function (?User $locked) use ($face): void {
+            $this->refuseWhileMoneyIsAtStake($face, $locked);
+            $this->refuseWhileCandidaturesAreActive($face);
+        });
+
+        return response()->json([
+            'message' => 'Compte supprimé',
+        ]);
+    }
+
+    /**
+     * @throws AccountDeletionRefusedException
+     */
+    private function refuseWhileMoneyIsAtStake(Face $face, ?User $user): void
+    {
+        // Garde escrow (lecture pure) : refuser tant que des fonds sont réellement
+        // bloqués en séquestre (candidature OU booking hybride). Rendre l'invariant
+        // explicite — un escrow resté `Locked` à tort sur un statut terminal passerait
+        // au travers de la garde candidatures-actives. Aucun mouvement d'argent ici.
         if (LockedEscrowGuard::forFace($face)) {
-            return response()->json([
-                'error' => [
-                    'code' => 'locked_escrow',
-                    'message' => 'Impossible de supprimer ce profil : des fonds sont encore bloqués en séquestre. Dénouez le(s) deal(s) concerné(s) avant suppression.',
-                ],
-            ], 422);
+            throw new AccountDeletionRefusedException(
+                'Impossible de supprimer ce profil : des fonds sont encore bloqués en séquestre. Dénouez le(s) deal(s) concerné(s) avant suppression.',
+                'locked_escrow',
+                422,
+            );
         }
 
         // Même garde que la suppression self-service (source unique) : solde,
         // retrait en cours, séquestre/paiement en vol, commission UGC non clôturée.
-        // S'y ajoute un litige UGC ouvert, dont les preuves partiraient avec le profil.
-        $user = $face->user;
-        $blockers = $user !== null ? AccountDeletionGuard::adminBlockers($user) : [];
-        $openPayment = $user !== null && $blockers === [] ? app(OpenPaymentCheck::class)->blocker($user) : null;
-        if ($openPayment !== null) {
-            $blockers = [$openPayment];
-        }
-        if ($blockers !== []) {
-            return response()->json([
-                'error' => [
-                    'code' => 'ACCOUNT_DELETION_BLOCKED',
-                    'message' => implode(' ', $blockers),
-                ],
-            ], 409);
-        }
+        // S'y ajoute un litige UGC ouvert, que l'admin tranche d'abord.
+        AccountDeletionRefusedException::throwIfBlocked($user !== null ? AccountDeletionGuard::adminBlockers($user) : []);
+    }
 
-        // Check for active candidatures
+    /**
+     * @throws AccountDeletionRefusedException
+     */
+    private function refuseWhileCandidaturesAreActive(Face $face): void
+    {
         $activeCandidatures = $face->candidatures()
             ->whereIn('status', [
                 CandidatureStatus::Pending,
@@ -178,68 +202,12 @@ class FaceController extends Controller
             ->exists();
 
         if ($activeCandidatures) {
-            return response()->json([
-                'error' => [
-                    'code' => 'active_candidatures',
-                    'message' => 'Impossible de supprimer ce profil. Des candidatures actives existent.',
-                ],
-            ], 422);
+            throw new AccountDeletionRefusedException(
+                'Impossible de supprimer ce profil. Des candidatures actives existent.',
+                'active_candidatures',
+                422,
+            );
         }
-
-        [$videoPaths, $deleteUgcFiles] = DB::transaction(function () use ($face): array {
-            // Fichiers vidéo (portfolio + présentation) : noms relus sous verrou, car
-            // GenerateLightVideo a pu réclamer une version légère depuis le chargement
-            // du modèle (même verrou que le job). Effacés du disque après le commit.
-            $paths = [];
-            $videos = $face->videos()->lockForUpdate()->get();
-            foreach ($videos as $video) {
-                $directory = $video->storageDirectory();
-                $paths[] = $directory.'/'.$video->filename;
-                if ($video->light_filename) {
-                    $paths[] = $directory.'/'.$video->light_filename;
-                }
-                if ($video->thumbnail) {
-                    $paths[] = $directory.'/thumbnails/'.$video->thumbnail;
-                }
-            }
-
-            $current = Face::query()->whereKey($face->getKey())->lockForUpdate()->firstOrFail();
-            if ($current->presentation_video) {
-                $paths[] = PresentationVideoService::STORAGE_PATH.'/'.$current->presentation_video;
-            }
-            if ($current->presentation_video_light) {
-                $paths[] = PresentationVideoService::STORAGE_PATH.'/'.$current->presentation_video_light;
-            }
-            if ($current->presentation_video_thumbnail) {
-                $paths[] = PresentationVideoService::STORAGE_PATH.'/thumbnails/'.$current->presentation_video_thumbnail;
-            }
-
-            // Médias UGC (bookings de la Face + shipments/livrables/photos de
-            // réception des candidatures) : rows AVANT la cascade — les tables enfants
-            // morph n'ont pas de FK (orphelinage disque + DB sinon). Fichiers après le commit.
-            $deleteUgcFiles = app(UgcMediaCleanupService::class)->purgeForFaceUserDeferringFiles($face->user);
-
-            // Les messages de litige de la Face partent AVANT la suppression du compte : après,
-            // opened_by_user_id est null et plus rien ne les relie à elle.
-            if ($face->user !== null) {
-                UgcDisputeErasure::messagesWrittenBy($face->user);
-            }
-
-            // Delete associated user first
-            $face->user?->tokens()->delete();
-            $face->user?->pushSubscriptions()->delete();
-            $face->user?->delete();
-            $face->delete();
-
-            return [$paths, $deleteUgcFiles];
-        });
-
-        Storage::disk('public')->delete($videoPaths);
-        $deleteUgcFiles();
-
-        return response()->json([
-            'message' => 'Profil Face supprimé avec succès',
-        ]);
     }
 
     private function loadDetailRelations(Face $face): Face

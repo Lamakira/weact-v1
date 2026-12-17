@@ -6,7 +6,6 @@ namespace Tests\Feature\Ugc;
 
 use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
-use App\Enums\FinancialEventType;
 use App\Enums\MissionStatus;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
@@ -14,8 +13,10 @@ use App\Mail\UgcDisputeMail;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
-use App\Models\FinancialEvent;
+use App\Models\Face;
 use App\Models\Notification;
+use App\Models\Producer;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -27,9 +28,9 @@ use Tests\Feature\Ugc\Concerns\DecidesUgcDisputes;
 use Tests\TestCase;
 
 /**
- * Supprimer un compte pendant un litige UGC. Par l'admin, la suppression emporte les photos du
- * deal : refusée tant que le litige est ouvert, et sans perte de fichier si elle échoue. Par
- * l'utilisateur, elle n'efface que ses données : le litige reste à trancher.
+ * Supprimer un compte pendant un litige UGC. Par l'admin : refusée tant que le litige est ouvert,
+ * il le tranche d'abord. Par l'utilisateur : acceptée, le litige reste à trancher. Dans les deux
+ * cas, les photos du deal restent.
  */
 class UgcDisputeAccountDeletionTest extends TestCase
 {
@@ -85,7 +86,7 @@ class UgcDisputeAccountDeletionTest extends TestCase
         return $cases;
     }
 
-    // --- Suppression par l'admin : elle efface les photos du deal ---
+    // --- Suppression par l'admin ---
 
     /**
      * Le litige vient d'une partie ou de l'autre : les deux comptes sont retenus.
@@ -209,26 +210,25 @@ class UgcDisputeAccountDeletionTest extends TestCase
     // --- Suppression annulée ---
 
     /**
-     * Un événement financier interdit d'effacer son booking (restrictOnDelete) : la suppression
-     * est annulée en entier, fichiers compris.
+     * Une erreur au milieu de la suppression l'annule en entier, fichiers compris.
      */
     #[DataProvider('adminDeletions')]
     public function test_a_rolled_back_admin_deletion_loses_no_file(string $path): void
     {
         $booking = $this->finishedDealWithReceptionPhoto('product_booking');
         $this->finishedDealWithReceptionPhoto('product_mission', 'products/mission.webp');
-        FinancialEvent::create([
-            'type' => FinancialEventType::PaymentConfirmed,
-            'booking_id' => $booking->id,
-            'amount' => 3000,
-            'idempotency_key' => 'litige-suppression-compte',
-            'status' => 'confirmed',
-        ]);
+        Storage::disk('public')->put('avatars/faces/photo.jpg', 'photo');
+        Storage::disk('public')->put('avatars/producers/photo.jpg', 'photo');
+        $this->face->update(['profile_photo' => 'photo.jpg']);
+        $this->producer->update(['profile_photo' => 'photo.jpg']);
+        User::updated(fn () => throw new \RuntimeException('Panne pendant la suppression'));
 
         $this->deleteThrough($path)->assertStatus(500);
 
-        $this->assertModelExists($this->faceUser);
-        $this->assertModelExists($this->producerUser);
+        $this->assertFalse(User::isDeletedProfile(Face::class, $this->face->id));
+        $this->assertFalse(User::isDeletedProfile(Producer::class, $this->producer->id));
+        $this->assertSame(['Dossou', 'Nala Cosmétiques'], [$this->face->fresh()->nom, $this->producer->fresh()->agency_name]);
+        Storage::disk('public')->assertExists(['avatars/faces/photo.jpg', 'avatars/producers/photo.jpg']);
         $this->assertModelExists($booking->shipment);
         $this->assertDatabaseCount('product_photos', 2);
         Storage::disk('local')->assertExists([self::RECEPTION_FILE, 'products/mission.webp']);

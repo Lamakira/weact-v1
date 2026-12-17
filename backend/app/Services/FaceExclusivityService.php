@@ -6,11 +6,12 @@ namespace App\Services;
 
 use App\Enums\ErrorCodes;
 use App\Enums\FaceSubscriptionTier;
+use App\Exceptions\AccountDeletedException;
 use App\Exceptions\CodedValidationException;
 use App\Models\Face;
+use App\Support\AdminAccountWrite;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
@@ -129,9 +130,11 @@ class FaceExclusivityService
      * under the global lock, in the same transaction as the write; the Élite
      * and capacity checks apply unless the Face is already exclusive (read
      * under the lock). Any other update (including revoking) is written as is.
+     * A deleted account accepts neither.
      *
      * @param  array<string, mixed>  $validated
      *
+     * @throws AccountDeletedException
      * @throws ValidationException when the grant is refused
      */
     public function applyAdminUpdate(Face $face, array $validated): void
@@ -142,7 +145,7 @@ class FaceExclusivityService
             && filter_var($validated['is_exclusive'], FILTER_VALIDATE_BOOLEAN);
 
         if (! $requestsTrue) {
-            $face->update($validated);
+            AdminAccountWrite::run($face, fn (): bool => Face::query()->findOrFail($face->id)->update($validated));
 
             return;
         }
@@ -150,7 +153,7 @@ class FaceExclusivityService
         try {
             Cache::lock(self::LOCK_KEY, self::LOCK_TTL_SECONDS)->block(
                 self::LOCK_WAIT_SECONDS,
-                fn () => DB::transaction(function () use ($face, $validated): void {
+                fn () => AdminAccountWrite::run($face, function () use ($face, $validated): void {
                     /** @var Face $locked */
                     $locked = Face::query()->lockForUpdate()->findOrFail($face->id);
 

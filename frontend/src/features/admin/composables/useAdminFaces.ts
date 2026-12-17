@@ -116,7 +116,7 @@ export function useAdminFaces() {
   }
 
   /**
-   * Delete a face and its associated user
+   * Delete an account: personal data is erased, payments are kept
    */
   async function deleteFace(id: string): Promise<AdminFaceActionResult> {
     isLoading.value = true

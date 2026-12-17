@@ -71,6 +71,8 @@ export interface AdminFaceData {
   updated_at: string
   email?: string
   is_active?: boolean
+  /** Date de suppression du compte, null tant qu'il existe (admin seulement). */
+  anonymized_at?: string | null
 }
 
 /**
@@ -164,7 +166,7 @@ export const adminFacesApi = {
   },
 
   /**
-   * Delete a face and its associated user
+   * Delete an account: personal data is erased, payments are kept
    */
   async deleteFace(id: string): Promise<{ message: string }> {
     const response = await adminApiClient.delete<{ message: string }>(`/admin/faces/${id}`)

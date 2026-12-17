@@ -308,14 +308,14 @@ describe('useAdminFaces - deleteFace', () => {
 
   it('deletes face successfully', async () => {
     mockDeleteFace.mockResolvedValue({
-      message: 'Profil Face supprimé avec succès',
+      message: 'Compte supprimé',
     })
 
     const { deleteFace } = useAdminFaces()
     const result = await deleteFace(1)
 
     expect(result.success).toBe(true)
-    expect(result.message).toBe('Profil Face supprimé avec succès')
+    expect(result.message).toBe('Compte supprimé')
     expect(mockDeleteFace).toHaveBeenCalledWith(1)
   })
 
@@ -353,7 +353,7 @@ describe('useAdminFaces - deleteFace', () => {
 
     expect(isLoading.value).toBe(true)
 
-    resolvePromise!({ message: 'Profil Face supprimé avec succès' })
+    resolvePromise!({ message: 'Compte supprimé' })
 
     await deletePromise
 

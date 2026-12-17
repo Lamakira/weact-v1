@@ -14,6 +14,7 @@ use App\Models\Admin;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\FaceSubscriptionAudit;
+use App\Support\AdminAccountWrite;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +29,7 @@ class FaceSubscriptionAdminService
         ?CarbonInterface $startsAt,
         int $durationDays,
     ): FaceSubscription {
-        return DB::transaction(function () use ($face, $admin, $notes, $plan, $startsAt, $durationDays): FaceSubscription {
+        return AdminAccountWrite::run($face, function () use ($face, $admin, $notes, $plan, $startsAt, $durationDays): FaceSubscription {
             // Serialize concurrent activations on the same Face — without this, the predicate
             // SELECT FOR UPDATE below can return zero rows and (under READ COMMITTED or with
             // an inadequate gap lock) let two parallel admins both insert an Active row.
@@ -97,7 +98,7 @@ class FaceSubscriptionAdminService
         string $notes,
         int $additionalDays,
     ): FaceSubscription {
-        return DB::transaction(function () use ($subscription, $admin, $notes, $additionalDays): FaceSubscription {
+        return AdminAccountWrite::run($subscription->face, function () use ($subscription, $admin, $notes, $additionalDays): FaceSubscription {
             /** @var FaceSubscription $locked */
             $locked = FaceSubscription::lockForUpdate()->findOrFail($subscription->id);
 
@@ -130,6 +131,7 @@ class FaceSubscriptionAdminService
         Admin $admin,
         string $notes,
     ): FaceSubscription {
+        // Pas de refus sur un compte supprimé : annuler ne donne rien, et ferme ce que la suppression aurait laissé ouvert.
         return DB::transaction(function () use ($subscription, $admin, $notes): FaceSubscription {
             /** @var FaceSubscription $locked */
             $locked = FaceSubscription::lockForUpdate()->findOrFail($subscription->id);
@@ -170,7 +172,7 @@ class FaceSubscriptionAdminService
         ?CarbonInterface $newStartsAt,
         ?CarbonInterface $newExpiresAt,
     ): FaceSubscription {
-        return DB::transaction(function () use ($subscription, $admin, $notes, $newStartsAt, $newExpiresAt): FaceSubscription {
+        return AdminAccountWrite::run($subscription->face, function () use ($subscription, $admin, $notes, $newStartsAt, $newExpiresAt): FaceSubscription {
             /** @var FaceSubscription $locked */
             $locked = FaceSubscription::lockForUpdate()->findOrFail($subscription->id);
 
@@ -202,7 +204,7 @@ class FaceSubscriptionAdminService
         string $notes,
         FaceSubscriptionPlan $newPlan,
     ): FaceSubscription {
-        return DB::transaction(function () use ($subscription, $admin, $notes, $newPlan): FaceSubscription {
+        return AdminAccountWrite::run($subscription->face, function () use ($subscription, $admin, $notes, $newPlan): FaceSubscription {
             /** @var FaceSubscription $locked */
             $locked = FaceSubscription::lockForUpdate()->findOrFail($subscription->id);
 

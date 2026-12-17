@@ -82,9 +82,8 @@ final class AccountDeletionGuard
     }
 
     /**
-     * Raisons de refuser la suppression d'un profil par l'admin. Elle efface les deals et leurs
-     * photos, donc les preuves d'un litige ouvert ; la suppression self-service anonymise le
-     * compte et les garde, le litige reste alors à trancher.
+     * Raisons de refuser la suppression d'un profil par l'admin : celles de la suppression
+     * self-service, plus un litige UGC ouvert, que l'admin peut trancher lui-même avant.
      *
      * @return list<string>
      */

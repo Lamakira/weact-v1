@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $template
  * @property string $to
  * @property string|null $context
- * @property string|null $wamid
+ * @property string|null $wamid identifiant de Meta : le numéro du destinataire y est encodé
  * @property string $status
  * @property string|null $error_code
  * @property string|null $error_message
@@ -23,6 +23,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class WhatsappMessage extends Model
 {
+    /** À la place du numéro d'un compte supprimé (colonne NOT NULL). */
+    public const ERASED_NUMBER = '[supprimé]';
+
     public const QUEUED = 'queued';
 
     public const SENT = 'sent';

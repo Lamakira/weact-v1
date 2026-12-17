@@ -669,7 +669,7 @@ class AdminFaceCrudTest extends TestCase
 
     // ─── DESTROY ──────────────────────────────────────────────────
 
-    public function test_delete_face_and_associated_user(): void
+    public function test_delete_face_anonymizes_the_profile_and_its_user(): void
     {
         $face = Face::factory()->create();
         $user = User::factory()->create([
@@ -681,10 +681,10 @@ class AdminFaceCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/faces/{$face->uuid}");
 
         $response->assertOk()
-            ->assertJsonPath('message', 'Profil Face supprimé avec succès');
+            ->assertJsonPath('message', 'Compte supprimé');
 
-        $this->assertDatabaseMissing('faces', ['id' => $face->id]);
-        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertNotNull($face->fresh()->anonymized_at);
+        $this->assertTrue(User::isDeletedAccount($user->id));
     }
 
     public function test_delete_face_removes_all_video_files_from_disk(): void
@@ -783,7 +783,7 @@ class AdminFaceCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/faces/{$face->uuid}");
 
         $response->assertOk();
-        $this->assertDatabaseMissing('faces', ['id' => $face->id]);
+        $this->assertNotNull($face->fresh()->anonymized_at);
     }
 
     // ─── DESTROY : GARDE ESCROW (spec-admin-delete-escrow-guard) ──
@@ -923,10 +923,10 @@ class AdminFaceCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/faces/{$face->uuid}");
 
         $response->assertOk()
-            ->assertJsonPath('message', 'Profil Face supprimé avec succès');
+            ->assertJsonPath('message', 'Compte supprimé');
 
-        $this->assertDatabaseMissing('faces', ['id' => $face->id]);
-        $this->assertDatabaseMissing('users', ['id' => $faceUser->id]);
+        $this->assertNotNull($face->fresh()->anonymized_at);
+        $this->assertTrue(User::isDeletedAccount($faceUser->id));
     }
 
     // ─── AUTH GUARDS ──────────────────────────────────────────────

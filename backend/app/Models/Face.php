@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\HasAnonymization;
 use App\Concerns\HasImageVariantUrls;
 use App\Concerns\HasRatingAggregates;
 use App\Concerns\HasRouteUuid;
@@ -52,6 +53,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property \Carbon\CarbonInterface|null $date_naissance
  * @property bool $is_available
  * @property \Illuminate\Support\Carbon|null $last_page1_exposed_at
+ * @property \Illuminate\Support\Carbon|null $anonymized_at
  * @property-read int|null $age
  * @property-read string $display_name
  * @property-read string|null $profile_photo_url
@@ -81,7 +83,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  */
 class Face extends Model
 {
-    use HasFactory, HasImageVariantUrls, HasRatingAggregates, HasRouteUuid;
+    use HasAnonymization, HasFactory, HasImageVariantUrls, HasRatingAggregates, HasRouteUuid;
 
     /**
      * The attributes that are mass assignable.
@@ -144,6 +146,7 @@ class Face extends Model
         'pointure' => 'integer',
         'rating_penalty' => 'float',
         'last_page1_exposed_at' => 'datetime',
+        'anonymized_at' => 'datetime',
     ];
 
     /**

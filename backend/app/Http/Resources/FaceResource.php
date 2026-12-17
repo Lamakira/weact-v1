@@ -115,6 +115,7 @@ class FaceResource extends JsonResource
             'ugc_paid_only_min_amount' => (int) config('ugc.paid_only_min_amount'),
             'has_elite_badge' => $capabilities->hasEliteBadge,
             ...($viewer === 'admin' ? [
+                'anonymized_at' => $this->anonymized_at?->toIso8601String(),
                 'is_exclusive' => $this->is_exclusive,
                 'subscription_tier' => $capabilities->tier->value,
                 'exclusive_slots_taken' => $this->exclusiveSlotsTaken ?? app(FaceExclusivityService::class)->slotsTaken(),
