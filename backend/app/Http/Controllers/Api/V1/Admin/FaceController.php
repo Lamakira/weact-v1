@@ -15,6 +15,7 @@ use App\Services\Account\AccountErasure;
 use App\Services\Account\OpenPaymentCheck;
 use App\Services\FaceExclusivityService;
 use App\Support\AccountDeletionGuard;
+use App\Support\AdminAccountWrite;
 use App\Support\LockedEscrowGuard;
 use App\Support\Sql;
 use Illuminate\Http\JsonResponse;
@@ -101,25 +102,34 @@ class FaceController extends Controller
      */
     public function toggleActive(Face $face): JsonResponse
     {
-        $user = $face->user;
+        $newStatus = AdminAccountWrite::run($face, function () use ($face): ?bool {
+            /** @var User|null $user */
+            $user = $face->user()->first();
 
-        if (! $user) {
+            if (! $user) {
+                return null;
+            }
+
+            $newStatus = ! $user->is_active;
+            $user->is_active = $newStatus;
+            $user->save();
+
+            // Revoke all tokens when deactivating
+            if (! $newStatus) {
+                $user->tokens()->delete();
+                $user->pushSubscriptions()->delete();
+            }
+
+            return $newStatus;
+        });
+
+        if ($newStatus === null) {
             return response()->json([
                 'error' => [
                     'code' => 'no_user_account',
                     'message' => 'Aucun compte utilisateur associé à ce profil.',
                 ],
             ], 422);
-        }
-
-        $newStatus = ! $user->is_active;
-        $user->is_active = $newStatus;
-        $user->save();
-
-        // Revoke all tokens when deactivating
-        if (! $newStatus) {
-            $user->tokens()->delete();
-            $user->pushSubscriptions()->delete();
         }
 
         return response()->json([

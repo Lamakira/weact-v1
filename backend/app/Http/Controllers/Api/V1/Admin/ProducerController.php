@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\Account\AccountErasure;
 use App\Services\Account\OpenPaymentCheck;
 use App\Support\AccountDeletionGuard;
+use App\Support\AdminAccountWrite;
 use App\Support\LockedEscrowGuard;
 use App\Support\Sql;
 use Illuminate\Http\JsonResponse;
@@ -79,7 +80,7 @@ class ProducerController extends Controller
     {
         $validated = $request->validated();
 
-        $producer->update($validated);
+        AdminAccountWrite::run($producer, fn (): bool => Producer::query()->findOrFail($producer->id)->update($validated));
 
         return response()->json([
             'data' => new ProducerResource($this->loadDetailRelations($producer->refresh())),
@@ -92,26 +93,34 @@ class ProducerController extends Controller
      */
     public function toggleActive(Producer $producer): JsonResponse
     {
-        /** @var User|null $user */
-        $user = $producer->user;
+        $newStatus = AdminAccountWrite::run($producer, function () use ($producer): ?bool {
+            /** @var User|null $user */
+            $user = $producer->user()->first();
 
-        if (! $user) {
+            if (! $user) {
+                return null;
+            }
+
+            $newStatus = ! $user->is_active;
+            $user->is_active = $newStatus;
+            $user->save();
+
+            // Revoke all tokens when deactivating
+            if (! $newStatus) {
+                $user->tokens()->delete();
+                $user->pushSubscriptions()->delete();
+            }
+
+            return $newStatus;
+        });
+
+        if ($newStatus === null) {
             return response()->json([
                 'error' => [
                     'code' => 'no_user_account',
                     'message' => 'Aucun compte utilisateur associé à ce profil.',
                 ],
             ], 422);
-        }
-
-        $newStatus = ! $user->is_active;
-        $user->is_active = $newStatus;
-        $user->save();
-
-        // Revoke all tokens when deactivating
-        if (! $newStatus) {
-            $user->tokens()->delete();
-            $user->pushSubscriptions()->delete();
         }
 
         return response()->json([
