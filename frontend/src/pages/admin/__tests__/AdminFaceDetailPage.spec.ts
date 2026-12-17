@@ -294,6 +294,12 @@ describe('AdminFaceDetailPage', () => {
     expect(mockUpdateFace).toHaveBeenLastCalledWith('1', { prenom: 'Nouveau prénom' })
   })
 
+  it('accorde « Stature » au féminin quand elle manque', async () => {
+    const { wrapper } = await mountPage(makeFace({ taille: null }))
+
+    expect(wrapper.text()).toMatch(/Stature\s*Non renseignée/)
+  })
+
   it('labels the disabled exclusivity box without an opacity class and aligns the availability box at the start', async () => {
     const { wrapper } = await mountPage(makeFace({ exclusive_slots_taken: 4 }))
     await wrapper.get('[data-testid="edit-button"]').trigger('click')
