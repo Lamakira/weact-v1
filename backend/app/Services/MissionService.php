@@ -420,11 +420,13 @@ class MissionService
      * Close a mission to stop accepting new candidatures.
      * Only published missions can be closed.
      *
+     * @param  bool  $byProducer  clôture décidée par le Producteur : une place libérée ne rouvre pas
+     *                            la mission. Faux pour toute clôture du système.
      * @return Mission The closed mission (fresh from database)
      */
-    public function closeMission(Mission $mission): Mission
+    public function closeMission(Mission $mission, bool $byProducer = false): Mission
     {
-        DB::transaction(function () use ($mission): void {
+        DB::transaction(function () use ($mission, $byProducer): void {
             // Sous verrou : un close ne doit jamais convertir une mission en attente de validation
             // des présences (ou portant un escrow cash) en Closed — cela contournerait la fenêtre
             // de contestation 72 h au moment du complete.
@@ -441,6 +443,7 @@ class MissionService
 
             $locked->update([
                 'status' => MissionStatus::Closed,
+                ...($byProducer ? ['closed_by_producer_at' => now()] : []),
             ]);
         }, 3);
 

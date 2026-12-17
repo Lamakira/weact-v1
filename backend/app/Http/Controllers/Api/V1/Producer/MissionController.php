@@ -247,7 +247,7 @@ class MissionController extends Controller
      */
     public function close(CloseMissionRequest $request, Mission $mission): JsonResponse
     {
-        $closedMission = $this->missionService->closeMission($mission);
+        $closedMission = $this->missionService->closeMission($mission, byProducer: true);
 
         return response()->json([
             'data' => new MissionResource($closedMission->loadProducerFacts()->load('producer')),

@@ -414,6 +414,26 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
         $this->assertMissionStatus(MissionStatus::from($after), $deal);
     }
 
+    /** Décision du 2026-12-17 (#289) : la page, la décision et le message au Producteur disent la même chose. */
+    public function test_a_mission_closed_by_its_producer_is_not_reopened_nor_announced_as_such(): void
+    {
+        $this->travelTo('2026-12-16 10:00:00');
+        $deal = $this->makeReceivedDeal('paid_mission');
+        $deal->mission->update(['date_limite_candidature' => '2026-12-20']);
+        $this->actingAs($this->producerUser)->postJson("/api/v1/producer/missions/{$deal->mission->uuid}/close")->assertOk();
+
+        $option = $this->readable($this->producerOption($dispute = $this->makeDispute($deal)));
+        $this->resolve($dispute, expectedRefund: 36000)->assertOk();
+
+        $this->assertSame(['place', null, 'Place non rouverte'], $option['summary'][3]);
+        $this->assertSame(['place', null, 'La place n\'est pas rouverte aux candidatures.'], $option['confirm']['consequences'][3]);
+        $this->assertNull($dispute->fresh()->place_reopened_until);
+        $this->assertMissionStatus(MissionStatus::Closed, $deal);
+        $this->assertStringNotContainsString('rouverte', (string) json_encode(
+            \App\Models\Notification::query()->where('user_id', $this->producerUser->id)->pluck('data'),
+        ));
+    }
+
     public function test_another_face_takes_the_reopened_place_and_the_first_one_cannot_come_back(): void
     {
         $deal = $this->makeReceivedDeal('product_mission');

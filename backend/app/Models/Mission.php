@@ -61,6 +61,7 @@ use Illuminate\Support\Str;
  * @property \Carbon\CarbonInterface|null $commission_paid_at
  * @property \Carbon\CarbonInterface|null $commission_refund_requested_at
  * @property \Carbon\CarbonInterface|null $commission_refunded_at
+ * @property \Carbon\CarbonInterface|null $closed_by_producer_at Clôturée par le Producteur lui-même (effacé par MissionObserver à la remise en ligne)
  * @property \App\Enums\UgcRefundReason|null $commission_refund_reason
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
@@ -170,6 +171,7 @@ class Mission extends Model
         'commission_paid_at',
         'commission_refund_requested_at',
         'commission_refunded_at',
+        'closed_by_producer_at',
         'commission_refund_reason',
     ];
 
@@ -201,6 +203,7 @@ class Mission extends Model
             'commission_paid_at' => 'datetime',
             'commission_refund_requested_at' => 'datetime',
             'commission_refunded_at' => 'datetime',
+            'closed_by_producer_at' => 'datetime',
             'commission_refund_reason' => UgcRefundReason::class,
         ];
     }
@@ -985,7 +988,7 @@ class Mission extends Model
      * Jusqu'à quand les Faces peuvent postuler à une place libre de cette mission UGC, ou null si
      * aucune place ne s'ouvre. Seule règle de réouverture : lue après le départ d'une Face pour
      * rouvrir la mission, et avant lui pour l'annoncer (`$leaving` = places encore occupées que
-     * la décision va libérer).
+     * la décision va libérer). Une mission que le Producteur a clôturée lui-même reste fermée.
      *
      * Sans requête si la mission vient de withFreePlaceFacts.
      */
@@ -993,6 +996,7 @@ class Mission extends Model
     {
         $deadline = $this->date_limite_candidature;
         if (! in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
+            || $this->closed_by_producer_at !== null
             || $deadline === null
             || $deadline->toDateString() < self::businessToday()) {
             return null;
