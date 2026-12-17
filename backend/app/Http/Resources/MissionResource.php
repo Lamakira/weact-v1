@@ -31,6 +31,8 @@ class MissionResource extends JsonResource
             : \App\Models\MissionPayment::where('mission_id', $this->id)->where('status', 'paid')->exists();
         $displayStatus = $this->resource->displayStatus($hasPaidPayment);
 
+        $hasProducerFacts = ! $requesterIsFace && $this->resource->hasProducerFacts();
+
         return [
             'id' => $this->uuid,
             'titre' => $this->titre,
@@ -75,6 +77,9 @@ class MissionResource extends JsonResource
             'can_complete' => $this->when(! $requesterIsFace, fn () => array_key_exists('can_complete', $this->resource->getAttributes())
                 ? (bool) $this->resource->getAttribute('can_complete')
                 : $this->resource->canBeCompleted()),
+            // Espace Producteur (faits posés par Mission::withProducerFacts / loadProducerFacts).
+            'can_delete' => $this->when($hasProducerFacts, fn () => $this->resource->deletionBlocker() === null),
+            'publication_commission' => $this->when($hasProducerFacts, fn () => $this->resource->refundablePublicationCommission()),
             // Lot B4 : places libérées (détail Producer uniquement, posé par MissionController::show).
             'freed_places_count' => $this->when(
                 ! $requesterIsFace && array_key_exists('freed_places_count', $this->resource->getAttributes()),

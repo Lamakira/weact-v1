@@ -275,6 +275,11 @@ class MissionSummaryService
                 + $candidatureCounts[CandidatureStatus::Confirmed->value]
                 + $candidatureCounts[CandidatureStatus::InProgress->value];
 
+            // Clôturée sans deal en cours ni terminé : il n'y a pas de tunnel à suivre.
+            if ($status === MissionStatus::Closed && $engaged + $candidatureCounts[CandidatureStatus::Completed->value] === 0) {
+                return 'closed';
+            }
+
             if ($status === MissionStatus::Closed
                 || ($engaged > 0 && ! $mission->isAcceptingCandidatures())) {
                 return 'tunnel';

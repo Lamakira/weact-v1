@@ -22,31 +22,34 @@ const STANDARD_STEPS: StepDef[] = [
   { key: 'completed', label: 'Terminée' },
 ]
 
-const UGC_STEPS: StepDef[] = [
-  { key: 'commission', label: 'Commission' },
+/** UGC payant : publié sans commission, chaque place se règle à l'acceptation d'une Face. */
+const PAID_UGC_STEPS: StepDef[] = [
   { key: 'recruiting', label: 'Candidatures' },
   { key: 'tunnel', label: 'Tunnel' },
   { key: 'completed', label: 'Terminée' },
 ]
+
+/** UGC produit seul : la commission se règle avant la publication. */
+const PRODUCT_UGC_STEPS: StepDef[] = [{ key: 'commission', label: 'Commission' }, ...PAID_UGC_STEPS]
 
 export function isUgcMissionType(mission: Mission): boolean {
   // 'ugc' est hors de l'union TS `MissionTypeType` : comparaison volontairement en string.
   return (mission.type_mission as string) === 'ugc'
 }
 
-export function getMissionSteps(isUgc: boolean): StepDef[] {
-  return isUgc ? UGC_STEPS : STANDARD_STEPS
+export function getMissionSteps(mission: Mission): StepDef[] {
+  if (!isUgcMissionType(mission)) return STANDARD_STEPS
+  return mission.type_compensation === 'hybrid' ? PAID_UGC_STEPS : PRODUCT_UGC_STEPS
 }
 
-/** Index de l'étape courante dans `getMissionSteps` ; -1 pour un brouillon (hors barre). */
-export function getCurrentStepIndex(step: MissionSummaryStep, isUgc: boolean): number {
-  if (step === 'draft') return -1
-  if (isUgc) {
-    return { commission: 0, recruiting: 1, tunnel: 2, completed: UGC_STEPS.length }[step as string] ?? -1
-  }
-  return (
-    { recruiting: 0, payment: 1, confirmations: 2, ready: 3, attendance: 3, completed: STANDARD_STEPS.length }[step as string] ?? -1
-  )
+/**
+ * Index de l'étape courante dans `steps` (celles de `getMissionSteps`) ; -1 hors barre
+ * (brouillon, UGC clôturée sans Face engagée), `steps.length` pour une mission terminée (toutes les étapes sont cochées).
+ */
+export function getCurrentStepIndex(step: MissionSummaryStep, steps: StepDef[]): number {
+  if (step === 'completed') return steps.length
+  const key = step === 'ready' || step === 'attendance' ? 'shooting' : step
+  return steps.findIndex((s) => s.key === key)
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +318,13 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
             'Les Faces peuvent postuler à votre mission.',
             'Les Faces peuvent postuler',
           )
+    }
+    if (summary.step === 'closed') {
+      return block(
+        'Mission clôturée',
+        'Elle ne reçoit plus de candidatures et aucune Face n\'y est engagée.',
+        'Rien à faire',
+      )
     }
     // tunnel
     const deliverables = summary.ugc_deliverables

@@ -124,6 +124,7 @@ export type MissionSummaryStep =
   | 'attendance'
   | 'commission'
   | 'tunnel'
+  | 'closed' // UGC clôturée sans aucune Face engagée
   | 'completed'
 
 // Lot C1 : résumé du cycle de vie (détail Producer uniquement, absent des listes).
@@ -223,6 +224,10 @@ export interface Mission {
   has_paid_payment: boolean
   // Propriétaire seulement : miroir serveur des règles de POST /complete.
   can_complete?: boolean
+  // Espace Producteur : miroir serveur de DELETE (un paiement seulement ouvert se vérifie au clic).
+  can_delete?: boolean
+  // Commission de publication que la date limite peut encore rendre ; null s'il n'y a rien à rendre.
+  publication_commission?: MissionPublicationCommission | null
   // Lot B4 : places libérées (détail Producer) — remplaçante possible jusqu'au début du tournage
   freed_places_count?: number
   can_replace_freed_place?: boolean
@@ -243,6 +248,14 @@ export interface Mission {
   producer?: MissionProducer
   created_at: string
   updated_at: string
+}
+
+// Commission de publication d'une mission UGC produit seul, annoncée avant de clôturer
+export interface MissionPublicationCommission {
+  amount: number
+  /** Dernier jour de candidature (YYYY-MM-DD). */
+  deadline: string
+  face_confirmed: boolean
 }
 
 // Data for creating a new mission

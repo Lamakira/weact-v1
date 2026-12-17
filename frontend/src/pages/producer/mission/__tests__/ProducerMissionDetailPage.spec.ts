@@ -194,7 +194,7 @@ describe('ProducerMissionDetailPage — en-tête et étapes', () => {
     expect(w.text()).toContain('par Face')
   })
 
-  it('mission UGC : eyebrow UGC, étapes Commission / Candidatures / Tunnel / Terminée', async () => {
+  it('UGC produit seul : eyebrow UGC, étapes Commission / Candidatures / Tunnel / Terminée', async () => {
     const w = await mountPage(
       makeMission({ type_mission: 'ugc', type_compensation: 'product', nom_produit: 'Sneakers' } as Partial<Mission>, makeSummary('recruiting')),
     )
@@ -202,6 +202,23 @@ describe('ProducerMissionDetailPage — en-tête et étapes', () => {
     expect(w.get('[data-testid="mission-eyebrow"]').text()).toContain('Mission UGC')
     const labels = w.get('[data-testid="mission-step-bar"]').findAll('li').map((li) => li.text())
     expect(labels).toEqual(['Commission', '2Candidatures', '3Tunnel', '4Terminée'])
+  })
+
+  it.each([
+    ['recruiting', 'published', ['now', 'todo', 'todo'], ['1Candidatures', '2Tunnel', '3Terminée']],
+    ['tunnel', 'closed', ['done', 'now', 'todo'], ['Candidatures', '2Tunnel', '3Terminée']],
+    ['completed', 'completed', ['done', 'done', 'done'], ['Candidatures', 'Tunnel', 'Terminée']],
+  ] as const)('UGC payant à l’étape %s : trois étapes, jamais « Commission »', async (step, status, states, labels) => {
+    const w = await mountPage(
+      makeMission({ type_mission: 'ugc', type_compensation: 'hybrid', status } as unknown as Partial<Mission>, makeSummary(step)),
+    )
+
+    const items = w.get('[data-testid="mission-step-bar"]').findAll('li')
+    expect(items.map((li) => li.text())).toEqual(labels)
+    expect(items.map((li) => li.attributes('data-state'))).toEqual(states)
+    expect(items.map((li) => li.attributes('aria-current'))).toEqual(
+      states.map((state) => (state === 'now' ? 'step' : undefined)),
+    )
   })
 
   it.each([
@@ -515,6 +532,13 @@ describe('ProducerMissionDetailPage — menu « Plus »', () => {
   function menuLabels(): string[] {
     return Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent!.trim())
   }
+
+  it("pas de Supprimer quand le serveur refuserait (can_delete, #299)", async () => {
+    const w = await mountPage(makeMission({ can_delete: false }))
+    await openMenu(w)
+    expect(menuLabels()).toContain('Clôturer')
+    expect(menuLabels()).not.toContain('Supprimer')
+  })
 
   it('mission publiée modifiable : Modifier, Clôturer, Supprimer', async () => {
     const w = await mountPage(makeMission({}, makeSummary('recruiting', { can_edit: true })))

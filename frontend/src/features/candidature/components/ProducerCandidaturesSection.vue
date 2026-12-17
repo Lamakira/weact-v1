@@ -193,8 +193,7 @@ async function handleReject(candidatureId: string): Promise<void> {
 
 /**
  * Handle release candidature (UGC, 9-2, D-9.2.d) — calque exact de handleReject.
- * The producer manually frees a slot blocked by an accepted-but-never-reconfirmed
- * Face; the backend refunds the escrow + reopens the mission, then we refresh.
+ * The producer manually frees an accepted or confirmed place before the shipment; the backend refunds the escrow + reopens the mission, then we refresh.
  */
 async function handleRelease(candidatureId: string): Promise<void> {
   const result = await releaseCandidature(candidatureId)
@@ -212,6 +211,7 @@ async function handleRelease(candidatureId: string): Promise<void> {
         : 'La place a été libérée.'
     toast.success(successCopy)
     await refresh()
+    emit('capacity-changed')
   } else {
     toast.error(releaseError.value || 'Erreur lors de la libération')
   }

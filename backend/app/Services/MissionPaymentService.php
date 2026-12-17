@@ -1983,11 +1983,14 @@ class MissionPaymentService
      * `$ugcDisputeId` : place close par un litige UGC. Le crédit porte le libellé et l'audit du
      * litige, et aucune des deux notifications (4) ne part : la décision a les siennes.
      *
+     * `$onlyBeforeShipment` : libération demandée par le Producteur, refusée (`false`) dès que le
+     * produit est envoyé. Relu sous le verrou de la candidature, le premier que prend l'envoi.
+     *
      * @return bool true ssi un dénouement effectif a eu lieu.
      */
-    public function unwindUgcCandidatureSlot(Candidature $candidature, string $reason, ?int $ugcDisputeId = null): bool
+    public function unwindUgcCandidatureSlot(Candidature $candidature, string $reason, ?int $ugcDisputeId = null, bool $onlyBeforeShipment = false): bool
     {
-        return DB::transaction(function () use ($candidature, $reason, $ugcDisputeId): bool {
+        return DB::transaction(function () use ($candidature, $reason, $ugcDisputeId, $onlyBeforeShipment): bool {
             /** @var Candidature $locked */
             $locked = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
 
@@ -2002,6 +2005,10 @@ class MissionPaymentService
 
             $locked->loadMissing('mission');
             $mission = $locked->mission;
+
+            if ($onlyBeforeShipment && ! $locked->canBeReleasedByProducer()) {
+                return false;
+            }
 
             /** @var MissionPaymentCandidature|null $entry */
             $entry = $locked->paymentEntry; // HasOne, parentless si hybride

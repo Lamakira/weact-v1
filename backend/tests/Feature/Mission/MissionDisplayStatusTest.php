@@ -103,6 +103,10 @@ class MissionDisplayStatusTest extends TestCase
     public function test_label_on_show_and_list_without_changing_stored_status(MissionStatus $status, bool $ugc, bool $paid, string $display, string $label): void
     {
         $mission = $this->mission($status, $ugc, $paid);
+        if ($ugc && $status === MissionStatus::Closed) {
+            // « En cours » suppose un deal vivant (#290) ; sans lui : CloseDisputedOutUgcMissionTest.
+            \App\Models\Candidature::factory()->create(['mission_id' => $mission->id, 'status' => \App\Enums\CandidatureStatus::Confirmed]);
+        }
 
         $this->assertSame([$display, $label], $this->fromShow($mission));
         $this->assertSame([$display, $label], $this->fromList($mission));

@@ -19,12 +19,10 @@ use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
 use App\Models\Producer;
 use App\Models\User;
-use App\Services\FedapayService;
+use App\Services\FedapayCheckoutReader;
 use App\Services\MissionPaymentService;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Un compte ne se supprime pas pendant qu'un paiement FedaPay peut encore aboutir : l'argent
@@ -36,9 +34,9 @@ use Illuminate\Support\Facades\Log;
  */
 final class OpenPaymentCheck
 {
-    public const BLOCKING_HOURS = 24;
+    public const BLOCKING_HOURS = FedapayCheckoutReader::ABANDONED_AFTER_HOURS;
 
-    public function __construct(private readonly FedapayService $fedapay) {}
+    public function __construct(private readonly FedapayCheckoutReader $checkouts) {}
 
     /** Phrase à montrer si un paiement empêche la suppression, null sinon. */
     public function blocker(User $user): ?string
@@ -56,44 +54,13 @@ final class OpenPaymentCheck
 
     private function blockerFor(int $transactionId, ?CarbonInterface $openedAt): ?string
     {
-        try {
-            $transaction = $this->fedapay->retrieveTransaction($transactionId);
-        } catch (\Throwable $e) {
-            Log::warning('Suppression de compte : paiement FedaPay impossible à vérifier, refus par prudence', [
-                'transaction_id' => $transactionId,
-                'error' => $e->getMessage(),
-            ]);
-
+        return match ($this->checkouts->read($transactionId, $openedAt)) {
             // La ligne est écrite après l'ouverture du paiement : ancienne, le paiement l'est aussi.
-            if (! $this->isRecent($openedAt)) {
-                return null;
-            }
-
-            return "Impossible de vérifier un paiement en cours auprès de FedaPay\u{00A0}: réessayez dans quelques minutes.";
-        }
-
-        $status = (string) $transaction->status;
-
-        if (in_array($status, FedapayService::TERMINAL_FAILED_STATUSES, true)) {
-            return null;
-        }
-
-        if (in_array($status, ['approved', 'transferred'], true)) {
-            return "Un paiement vient d'être reçu et n'est pas encore enregistré\u{00A0}: réessayez dans quelques minutes. Si ce message reste, contactez le support.";
-        }
-
-        if (isset($transaction->created_at)) {
-            $openedAt = Carbon::parse((string) $transaction->created_at);
-        }
-
-        return $this->isRecent($openedAt)
-            ? "Un paiement est ouvert et concerne ce compte\u{00A0}: attendez qu'il aboutisse, ou réessayez dans 24 heures."
-            : null;
-    }
-
-    private function isRecent(?CarbonInterface $openedAt): bool
-    {
-        return $openedAt === null || $openedAt->gt(now()->subHours(self::BLOCKING_HOURS));
+            FedapayCheckoutReader::UNREACHABLE => FedapayCheckoutReader::isRecent($openedAt) ? FedapayCheckoutReader::UNREACHABLE_MESSAGE : null,
+            FedapayCheckoutReader::RECEIVED => "Un paiement vient d'être reçu et n'est pas encore enregistré\u{00A0}: réessayez dans quelques minutes. Si ce message reste, contactez le support.",
+            FedapayCheckoutReader::OPEN => "Un paiement est ouvert et concerne ce compte\u{00A0}: attendez qu'il aboutisse, ou réessayez dans 24 heures.",
+            default => null,
+        };
     }
 
     /**

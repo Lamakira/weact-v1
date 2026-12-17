@@ -388,6 +388,8 @@ describe('ProducerCandidaturesSection', () => {
 
       expect(mockReleaseCandidature).toHaveBeenCalledWith('cand-1')
       expect(mockRefresh).toHaveBeenCalledTimes(1)
+      // La mission a pu se rouvrir : la page la recharge (#299).
+      expect(wrapper.emitted('capacity-changed')).toHaveLength(1)
     })
 
     function mountUgcReleaseSection(ugcCompensationType: string) {

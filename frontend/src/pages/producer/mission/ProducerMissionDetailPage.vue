@@ -154,8 +154,8 @@ const detailContext = computed<DetailContext | null>(() => {
   }
 })
 
-const steps = computed(() => getMissionSteps(isUgc.value))
-const currentStep = computed(() => (summary.value ? getCurrentStepIndex(summary.value.step, isUgc.value) : -1))
+const steps = computed(() => (mission.value ? getMissionSteps(mission.value) : []))
+const currentStep = computed(() => (summary.value ? getCurrentStepIndex(summary.value.step, steps.value) : -1))
 const stepWhens = computed<(string | null)[]>(() => {
   if (!mission.value) return []
   if (isUgc.value) return steps.value.map(() => null)
@@ -869,6 +869,7 @@ function goToEdit(): void {
     <CloseMissionDialog
       :is-open="isCloseDialogOpen"
       :mission-title="mission?.titre || ''"
+      :commission="mission?.publication_commission"
       :is-loading="isClosing"
       @cancel="isCloseDialogOpen = false"
       @confirm="confirmClose"

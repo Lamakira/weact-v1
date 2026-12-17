@@ -58,15 +58,31 @@ function ctx(
 }
 
 describe('étapes', () => {
-  it('liste les étapes standard et UGC', () => {
-    expect(getMissionSteps(false).map((s) => s.label)).toEqual([
+  const STANDARD = makeMission()
+  const UGC_PRODUIT_SEUL = makeMission({ type_mission: 'ugc' as never, type_compensation: 'product' })
+  const UGC_PAYANT = makeMission({ type_mission: 'ugc' as never, type_compensation: 'hybrid' })
+
+  it('mission standard : cinq étapes', () => {
+    expect(getMissionSteps(STANDARD).map((s) => s.label)).toEqual([
       'Candidatures',
       'Paiement',
       'Confirmations',
       'Tournage',
       'Terminée',
     ])
-    expect(getMissionSteps(true).map((s) => s.label)).toEqual(['Commission', 'Candidatures', 'Tunnel', 'Terminée'])
+  })
+
+  it('UGC produit seul : la commission se règle avant la publication, elle reste une étape', () => {
+    expect(getMissionSteps(UGC_PRODUIT_SEUL).map((s) => s.label)).toEqual([
+      'Commission',
+      'Candidatures',
+      'Tunnel',
+      'Terminée',
+    ])
+  })
+
+  it('UGC payant : publiée sans commission, donc aucune étape « Commission »', () => {
+    expect(getMissionSteps(UGC_PAYANT).map((s) => s.label)).toEqual(['Candidatures', 'Tunnel', 'Terminée'])
   })
 
   it.each([
@@ -78,7 +94,7 @@ describe('étapes', () => {
     ['completed', 5],
     ['draft', -1],
   ] as const)('mission standard : summary.step %s -> index %i', (step, index) => {
-    expect(getCurrentStepIndex(step, false)).toBe(index)
+    expect(getCurrentStepIndex(step, getMissionSteps(STANDARD))).toBe(index)
   })
 
   it.each([
@@ -86,9 +102,19 @@ describe('étapes', () => {
     ['recruiting', 1],
     ['tunnel', 2],
     ['completed', 4],
+    ['closed', -1],
     ['draft', -1],
-  ] as const)('mission UGC : summary.step %s -> index %i', (step, index) => {
-    expect(getCurrentStepIndex(step, true)).toBe(index)
+  ] as const)('UGC produit seul : summary.step %s -> index %i', (step, index) => {
+    expect(getCurrentStepIndex(step, getMissionSteps(UGC_PRODUIT_SEUL))).toBe(index)
+  })
+
+  it.each([
+    ['recruiting', 0],
+    ['tunnel', 1],
+    ['completed', 3],
+    ['draft', -1],
+  ] as const)('UGC payant : summary.step %s -> index %i', (step, index) => {
+    expect(getCurrentStepIndex(step, getMissionSteps(UGC_PAYANT))).toBe(index)
   })
 })
 
@@ -382,6 +408,20 @@ describe('« Et ensuite ? »', () => {
     expect(block.text).toContain('noter vos 3 Faces')
     expect(block.text).toContain('facultatif')
     expect(block.who).toBe('Rien d\'obligatoire')
+  })
+})
+
+describe('mission UGC clôturée sans Face engagée (#290)', () => {
+  it("ne dit plus que le tunnel est en cours, ni que le Producteur l'a clôturée", () => {
+    const mission = makeMission({ status: 'closed', type_mission: 'ugc' as never })
+    const summary = makeSummary('closed')
+
+    expect(buildNextBlock(ctx(mission, summary))).toMatchObject({
+      headline: 'Mission clôturée',
+      text: "Elle ne reçoit plus de candidatures et aucune Face n'y est engagée.",
+      who: 'Rien à faire',
+    })
+    expect(resolvePrimaryAction(ctx(mission, summary))).toBeNull()
   })
 })
 

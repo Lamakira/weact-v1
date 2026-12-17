@@ -240,6 +240,7 @@ class MissionImageContractLifecycleTest extends TestCase
         $candidature->update(['status' => CandidatureStatus::Confirmed]);
         $contract = $this->makeCandidatureContract($candidature);
 
+        $mission->update(['commission_paid_at' => null]); // payée, elle ne se supprime plus (#299)
         app(MissionService::class)->deleteMission($mission);
 
         $this->assertNull(Mission::find($mission->id));
@@ -255,6 +256,7 @@ class MissionImageContractLifecycleTest extends TestCase
         $candidature->update(['status' => CandidatureStatus::Confirmed]);
         $contract = $this->makeCandidatureContract($candidature, ['effective_at' => now()]);
 
+        $mission->update(['commission_paid_at' => null]); // payée, elle ne se supprime plus (#299)
         app(MissionService::class)->deleteMission($mission);
 
         $fresh = $contract->fresh();

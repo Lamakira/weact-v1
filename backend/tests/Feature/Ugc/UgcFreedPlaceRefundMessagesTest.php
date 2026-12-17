@@ -122,19 +122,11 @@ class UgcFreedPlaceRefundMessagesTest extends TestCase
         );
     }
 
-    public function test_the_other_refunds_of_a_place_have_their_label_and_audit(): void
+    public function test_the_suspension_refund_of_a_place_has_its_label_and_audit(): void
     {
         $suspended = $this->makeReceivedDeal('paid_mission', ['recu_le' => now()->subDays(30)]);
         $this->artisan('ugc:process-deadlines')->assertSuccessful();
         $this->assertRefunded($suspended, 'ugc_suspension', label: 'Remboursement : vidéo UGC non livrée dans les délais');
-
-        WalletTransaction::query()->delete();
-        FinancialEvent::query()->delete();
-        $deleted = $this->acceptedPlace(paid: true);
-        $deleted->mission->update(['status' => MissionStatus::Published]);
-        $entryId = $deleted->paymentEntry->id;
-        $this->actingAs($this->producerUser)->deleteJson("/api/v1/producer/missions/{$deleted->mission->uuid}")->assertSuccessful();
-        $this->assertRefunded($deleted, 'mission_deleted', $entryId);
     }
 
     /** Candidature acceptée il y a 9 jours, seule place d'une mission pleine et fermée. */
@@ -159,7 +151,6 @@ class UgcFreedPlaceRefundMessagesTest extends TestCase
     private function assertRefunded(
         Candidature $candidature,
         string $reason,
-        ?int $entryId = null,
         string $label = 'Mission : remboursement absence Face — Appel UGC : coffret karité',
     ): void {
         $credit = WalletTransaction::query()->sole();
@@ -171,7 +162,7 @@ class UgcFreedPlaceRefundMessagesTest extends TestCase
         $event = FinancialEvent::query()->sole();
         $this->assertSame(['refund', 36000], [$event->type->value, $event->amount]);
         $this->assertEquals([
-            'mission_payment_candidature_id' => $entryId ?? $candidature->paymentEntry()->firstOrFail()->id,
+            'mission_payment_candidature_id' => $candidature->paymentEntry()->firstOrFail()->id,
             'mission_payment_id' => null,
             'face_id' => $this->face->id,
             'reason' => $reason,

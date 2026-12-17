@@ -127,6 +127,12 @@ class CandidatureController extends Controller
                         && ! in_array($candidature->face_id, $suspendedFaceIds, true),
                 ),
             );
+
+            // Libérer une place rouvre-t-il la mission ? Même règle que la réouverture elle-même.
+            $reopens = $mission->status === MissionStatus::Closed && $mission->freePlaceOpenUntil(leaving: 1) !== null;
+            $candidatures->getCollection()->each(
+                fn (Candidature $candidature) => $candidature->setAttribute('release_reopens_mission', $reopens),
+            );
         }
 
         return ProducerCandidatureResource::collection($candidatures);
@@ -343,14 +349,15 @@ class CandidatureController extends Controller
     }
 
     /**
-     * Release (unwind) an accepted UGC candidature's slot at the Producer's initiative (ugc-9-1, D-9.1.h).
+     * Release (unwind) an accepted or confirmed UGC candidature's slot at the Producer's initiative
+     * (ugc-9-1, D-9.1.h), until the product is shipped (re-checked under the shipment's lock).
      *
-     * Frees a slot blocked by a Face who ghosted after acceptance: refunds the hybrid escrow
-     * to the Producer (net), cancels the candidature, reopens the mission if a slot is freed.
+     * Refunds the hybrid escrow to the Producer (net), cancels the candidature, reopens the
+     * mission if a slot is freed.
      * The deadline sweep (ugc:expire-unreconfirmed-candidatures) does this automatically after
      * 48h; this endpoint is the manual lever. Reuses MissionPaymentService::unwindUgcCandidatureSlot.
      * Ownership-guarded (producer → mission → candidature, calque accept:87-99) and status-guarded
-     * (only `accepted`, 400 INVALID_STATUS — calque reject:321-327).
+     * (Candidature::canBeReleasedByProducer, 400 INVALID_STATUS).
      *
      * POST /api/v1/producer/candidatures/{candidature}/release
      */
@@ -378,19 +385,18 @@ class CandidatureController extends Controller
             ), 422);
         }
 
-        // Seule une candidature acceptée peut être libérée (escrow intact sinon).
-        if ($candidature->status !== CandidatureStatus::Accepted) {
-            return response()->json([
-                'error' => [
-                    'code' => 'INVALID_STATUS',
-                    'message' => 'Seule une candidature acceptée peut être libérée.',
-                ],
-            ], 400);
+        if (! $candidature->canBeReleasedByProducer()) {
+            return $this->releaseRefused($candidature);
         }
 
-        $this->missionPayments->unwindUgcCandidatureSlot($candidature, 'producer_released');
+        $released = $this->missionPayments->unwindUgcCandidatureSlot($candidature, 'producer_released', onlyBeforeShipment: true);
 
         $fresh = $candidature->fresh() ?? $candidature;
+
+        // Produit envoyé entre-temps. Une place déjà libérée (double clic) reste un succès.
+        if (! $released && $fresh->status !== CandidatureStatus::Cancelled) {
+            return $this->releaseRefused($fresh);
+        }
 
         return response()->json([
             'data' => [
@@ -398,6 +404,18 @@ class CandidatureController extends Controller
                 'message' => 'La place a été libérée et le règlement remboursé.',
             ],
         ]);
+    }
+
+    private function releaseRefused(Candidature $candidature): JsonResponse
+    {
+        return response()->json([
+            'error' => [
+                'code' => 'INVALID_STATUS',
+                'message' => $candidature->shipment !== null
+                    ? "Le produit a déjà été envoyé à cette Face\u{00A0}: sa place ne peut plus être libérée."
+                    : 'Seule une place acceptée ou confirmée peut être libérée.',
+            ],
+        ], 400);
     }
 
     /**

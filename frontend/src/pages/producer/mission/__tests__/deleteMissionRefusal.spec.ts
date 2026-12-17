@@ -43,8 +43,8 @@ const mission = {
   created_at: '2026-01-01T00:00:00Z',
 } as unknown as Mission
 
-function refusal(): AxiosError {
-  const details = { mission: [REFUSAL] }
+function refusal(text = REFUSAL): AxiosError {
+  const details = { mission: [text] }
   const message = 'Les données fournies ne sont pas valides'
   return new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined, {
     status: 422,
@@ -81,6 +81,22 @@ describe('refus de suppression après l’envoi du produit', () => {
     expect(spies.toastError).toHaveBeenCalledExactlyOnceWith(REFUSAL)
     expect(spies.toastSuccess).not.toHaveBeenCalled()
     expect(spies.push).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['déjà payé', 'Vous avez déjà payé sur cette mission\u00A0: elle ne peut plus être supprimée. Vous pouvez la clôturer pour ne plus recevoir de candidatures.'],
+    ['paiement en cours', 'Un paiement est en cours sur cette mission. Attendez son résultat avant de la supprimer.'],
+  ])('affiche mot pour mot le refus « %s » (#299)', async (_name, text) => {
+    vi.mocked(missionApi.deleteMission).mockRejectedValue(refusal(text))
+    const wrapper = shallowMount(MissionsListPage)
+    await flushPromises()
+    wrapper.findComponent(MissionsTable).vm.$emit('delete', 'm1')
+    await flushPromises()
+    wrapper.findComponent(DeleteMissionDialog).vm.$emit('confirm')
+    await flushPromises()
+
+    expect(spies.toastError).toHaveBeenCalledExactlyOnceWith(text)
     wrapper.unmount()
   })
 })

@@ -33,6 +33,11 @@ class MissionObserver
             $mission->status = MissionStatus::Closed;
         }
 
+        // De nouveau en ligne : la clôture décidée par le Producteur ne vaut plus.
+        if ($mission->status === MissionStatus::Published) {
+            $mission->closed_by_producer_at = null;
+        }
+
         if ($mission->status === MissionStatus::Published && $mission->published_at === null) {
             $mission->published_at = now();
             $pending = self::pending();

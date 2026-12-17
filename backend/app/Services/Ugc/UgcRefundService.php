@@ -15,6 +15,9 @@ use App\Events\UgcCommissionRefunded;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Mission;
+use App\Models\Producer;
+use App\Models\User;
+use App\Services\Account\ManualRefundLedger;
 use App\Services\WalletService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -333,25 +336,35 @@ class UgcRefundService
         }
     }
 
+    /**
+     * Mission produit seul dont la date limite est passée sans Face engagée ni confirmée : la mission
+     * se ferme si elle était publiée, et la commission de publication est rendue, une seule fois. Une
+     * mission déjà clôturée (à la main, ou pleine) est réglée de la même façon.
+     *
+     * @return bool la mission vient d'être fermée ou réglée
+     */
     public function closeMissionPastDeadlineWithoutEngagement(Mission $mission): bool
     {
         try {
             $settled = null;
 
             $closed = DB::transaction(function () use ($mission, &$settled): bool {
+                // Avant le verrou de la mission : la suppression du compte verrouille dans cet ordre.
+                $producerDeleted = User::isDeletedProfile(Producer::class, $mission->producer_id, lock: true);
+
                 /** @var Mission $locked */
                 $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);
 
                 if ($locked->type_mission !== MissionType::Ugc
-                    || $locked->status !== MissionStatus::Published
+                    || ! in_array($locked->status, [MissionStatus::Published, MissionStatus::Closed], true)
                     || $locked->commission_paid_at === null
                     || $locked->commission_refunded_at !== null
-                    || $locked->isAcceptingCandidatures()) {
+                    || ! $locked->candidatureDeadlinePassed()) {
                     // déjà réglée hors-cron → ne pas re-clôturer ni re-créditer (symétrie booking)
                     return false;
                 }
 
-                // Mêmes états engagés que la capacité 2.4, plus les places closes par litige ;
+                // États engagés, confirmations passées et places closes par litige ;
                 // re-compté sous lock mission (sérialisé avec Producer\CandidatureController::accept
                 // et avec la décision d'un litige, qui lockent aussi).
                 $engaged = Candidature::where('mission_id', $locked->id)
@@ -362,7 +375,20 @@ class UgcRefundService
                     return false; // engagement partiel : commission consommée (D-2.5.d)
                 }
 
+                $wasPublished = $locked->status === MissionStatus::Published;
                 $locked->update(['status' => MissionStatus::Closed]);
+
+                // Portefeuille que plus personne ne lit : l'admin rembourse à la main (runbook § 8).
+                if ($producerDeleted) {
+                    app(ManualRefundLedger::class)->record(
+                        (string) ($locked->fedapay_transaction_id ?? "mission-{$locked->id}"),
+                        (int) $locked->commission_ugc,
+                        (string) $locked->fedapay_transaction_id,
+                        ['mission_id' => $locked->id],
+                    );
+
+                    return $wasPublished;
+                }
 
                 // Settlement ATOMIQUE dans la MÊME transaction (revue 2.6 #1) : si le
                 // crédit wallet jette, la clôture est annulée (rollback) → le cron
@@ -370,7 +396,7 @@ class UgcRefundService
                 // orphelin → null (clôture conservée, refund différé à la réconciliation, AC2).
                 $settled = $this->settleLockedMission($locked, UgcRefundReason::MissionDeadlineExpired);
 
-                return true;
+                return $wasPublished || $settled !== null;
             });
 
             if ($settled) {

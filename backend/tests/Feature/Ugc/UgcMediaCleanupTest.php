@@ -130,6 +130,7 @@ class UgcMediaCleanupTest extends TestCase
     public function test_delete_mission_purges_full_subtree_before_cascade(): void
     {
         $mission = $this->makeUgcMission();
+        $mission->update(['commission_paid_at' => null]); // payée, elle ne se supprime plus (#299)
         $this->seedProductPhoto($mission, 'public', 'product', 1);
 
         // Candidature Rejected → cancelActiveCandidatesOnDelete est un no-op (isole
