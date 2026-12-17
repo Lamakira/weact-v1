@@ -27,12 +27,15 @@ class NotifyPartyOnBookingCancelled
         $booking->loadMissing('face.userable', 'producer.userable');
 
         $cancelledByFace = $booking->status === BookingStatus::CancelledByFace;
+        $accountDeleted = $booking->cancellation_reason === Booking::ACCOUNT_DELETED_REASON;
 
         if ($cancelledByFace) {
             $faceName = (string) data_get($booking, 'face.userable.display_name', 'La Face');
             $recipientUserId = $booking->producer_id;
             $notificationData = [
-                'message' => "{$faceName} a annulé le booking.",
+                'message' => $accountDeleted
+                    ? "Votre booking a été annulé\u{00A0}: la Face a supprimé son compte."
+                    : "{$faceName} a annulé le booking.",
                 'booking_id' => $booking->id,
                 'url' => "/producer/bookings/{$booking->uuid}",
             ];
@@ -46,6 +49,9 @@ class NotifyPartyOnBookingCancelled
             $message = $booking->settlement_due_at !== null && $booking->dispute_resolved_at === null
                 ? "Votre booking a été annulé par {$producerName}. Vous pouvez contester jusqu'au {$dueLabel}. Vous n'êtes pas pénalisé."
                 : "Votre booking a été annulé par {$producerName}. Vous n'êtes pas pénalisé.";
+            if ($accountDeleted) {
+                $message = "Votre booking a été annulé\u{00A0}: le Producteur a supprimé son compte. Vous n'êtes pas pénalisé.";
+            }
             $notificationData = [
                 'message' => $message,
                 'booking_id' => $booking->id,

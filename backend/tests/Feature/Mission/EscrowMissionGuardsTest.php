@@ -844,6 +844,7 @@ class EscrowMissionGuardsTest extends TestCase
             app(\App\Services\FedapayService::class),
             app(\App\Services\WalletService::class),
             app(\App\Services\FaceEntitlementService::class),
+            app(\App\Services\Account\ManualRefundLedger::class),
         ])->makePartial();
         $racing->shouldReceive('markAsPaid')->andThrow(new \Illuminate\Database\Eloquent\ModelNotFoundException);
         $this->instance(MissionPaymentService::class, $racing);

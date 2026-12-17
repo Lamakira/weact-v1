@@ -153,7 +153,7 @@ WHERE m.type_mission = 'ugc'
   );
 ```
 
-**Refund FedaPay hors-procédure détecté** (`Log::critical` « refund UGC inattendu — les refunds UGC se règlent désormais via wallet ») : un `transaction.refunded` est arrivé sur un owner UGC alors que les refunds passent désormais par le wallet. Le webhook a **refusé** de régler (pas de double crédit). Investiguer **pourquoi** un refund FedaPay a été déclenché manuellement (geste ops au dashboard à proscrire) et documenter dans le ticket.
+**Refund FedaPay hors-procédure détecté** (`Log::critical` « refund UGC inattendu — les refunds UGC se règlent désormais via wallet ») : un `transaction.refunded` est arrivé sur un owner UGC alors que les refunds passent désormais par le wallet. Le webhook a **refusé** de régler (pas de double crédit). Exception attendue, sans alerte : le remboursement d'un Producteur au compte supprimé (§8). Sinon, investiguer **pourquoi** un refund FedaPay a été déclenché manuellement (geste ops au dashboard à proscrire) et documenter dans le ticket.
 
 ## 6. Paiements orphelins (Log::critical de la story 1.5)
 
@@ -184,6 +184,39 @@ WHERE commission_refund_requested_at IS NOT NULL AND commission_refunded_at IS N
 
 - **Attendu ≈ 0** : le refund 2.5 n'a jamais été exécuté en prod (confirmé PO, 2026-06-13).
 - **Si > 0** : pour chaque deal, soit le régler une fois via crédit wallet (`settleRefundForBooking`/`settleRefundForMission` via tinker, §4 — idempotent, pose le crédit), soit, **s'il a déjà été remboursé au dashboard FedaPay sous l'ancien flux**, poser uniquement `commission_refunded_at = NOW()` à la main (et créditer le wallet **seulement si** l'argent n'a pas déjà été renvoyé, pour ne pas rembourser deux fois). Consigner le décompte et le traitement dans le ticket de déploiement.
+
+## 8. Paiement d'un Producteur au compte supprimé (remboursement manuel)
+
+Concerne **tous** les paiements d'un Producteur, pas seulement la commission UGC : booking classique, sélection de mission, place de mission UGC payante.
+
+Un compte ne peut pas être supprimé tant qu'un paiement ouvert depuis moins de 24 h peut aboutir. Au-delà, un paiement abandonné ne bloque plus ; s'il aboutit malgré tout après la suppression, **rien n'est crédité et rien ne s'ouvre**. L'encaissement est noté (`financial_events`, statut `manual_refund_due`) et l'admin reçoit une alerte « Paiement reçu d'un Producteur au compte supprimé » avec la transaction et le montant.
+
+**À rembourser** (doit être vide) :
+
+```sql
+SELECT due.id, due.fedapay_ref AS transaction_fedapay, due.amount, due.booking_id, due.metadata, due.created_at
+FROM financial_events due
+WHERE due.status = 'manual_refund_due'
+  AND NOT EXISTS (
+      SELECT 1 FROM financial_events done
+      WHERE done.status = 'manual_refund_done' AND done.fedapay_ref = due.fedapay_ref
+  );
+```
+
+Procédure :
+
+1. Ouvrir la transaction dans le dashboard FedaPay et lire le moyen de paiement et le numéro payeur (WeAct n'a plus les coordonnées du Producteur).
+2. **MTN Mobile Money** : bouton « Rembourser » de la transaction. Le webhook `transaction.refunded` note alors `manual_refund_done` tout seul.
+3. **Autre moyen** (Moov, carte…) : FedaPay ne sait pas rembourser. Faire un dépôt vers le numéro Mobile Money du payeur (cette fonction s'active auprès du support FedaPay). Aucun webhook ne relie ce dépôt au paiement ; le noter soi-même :
+
+```php
+// php artisan tinker
+app(App\Services\Account\ManualRefundLedger::class)->markRefunded('<transaction_fedapay>'); // true si la transaction était à rembourser
+```
+
+**Abonnement d'une Face au compte supprimé** : même principe, par le chemin existant des abonnements. La suppression annule l'abonnement pas encore payé ; un paiement tardif ne l'active pas et envoie l'alerte « approved payment arrived after local face subscription failure ». Rembourser de la même façon ; aucune ligne `manual_refund_due` n'est écrite.
+
+Ne jamais créditer le portefeuille du compte supprimé : plus personne ne peut en retirer l'argent.
 
 ---
 

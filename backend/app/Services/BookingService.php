@@ -32,6 +32,7 @@ use App\Models\Face;
 use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\User;
+use App\Services\Account\ManualRefundLedger;
 use App\Services\Agenda\FaceAgendaService;
 use App\Services\ImageContract\ImageContractService;
 use App\Services\Ugc\UgcCommissionService;
@@ -74,6 +75,7 @@ class BookingService
         private readonly ProductPhotoService $productPhotoService,
         private readonly ImageContractService $imageContractService,
         private readonly FaceAgendaService $faceAgendaService,
+        private readonly ManualRefundLedger $manualRefunds,
     ) {}
 
     /**
@@ -390,6 +392,11 @@ class BookingService
                     ->all();
             }
 
+            // Après le verrou de la Face (invariant ci-dessus). Un deal UGC déjà réglé n'est pas concerné.
+            if ($booking->status === BookingStatus::Pending) {
+                $this->ensureNoDeletedParty($booking);
+            }
+
             // Autorisation d'image : la signature de la Face se vérifie ICI, après les lectures
             // protégées par le verrou de la Face (invariant ci-dessus) et avant toute écriture.
             // Aucun statut ne change si le code est faux ; seul le compteur de tentatives persiste.
@@ -672,6 +679,47 @@ class BookingService
         }
 
         return $cancelledBooking;
+    }
+
+    /**
+     * Annule un booking pas encore payé dont une partie vient de supprimer son compte, et prévient
+     * l'autre. Aucune pénalité, aucun délai. Un deal UGC réglé (payé puis accepté) continue : no-op.
+     */
+    public function cancelForDeletedAccount(Booking $booking, User $deleted): void
+    {
+        $cancelled = DB::transaction(function () use ($booking, $deleted): ?Booking {
+            /** @var Booking $locked */
+            $locked = Booking::query()->lockForUpdate()->findOrFail($booking->id);
+
+            $unpaid = $locked->status === BookingStatus::Pending
+                || ($locked->status === BookingStatus::Accepted && $locked->type_contenu !== 'UGC');
+
+            if (! $unpaid) {
+                return null;
+            }
+
+            $locked->update([
+                'status' => $locked->face_id === $deleted->id
+                    ? BookingStatus::CancelledByFace
+                    : BookingStatus::CancelledByProducer,
+                'cancellation_reason' => Booking::ACCOUNT_DELETED_REASON,
+            ]);
+
+            return $locked->fresh();
+        });
+
+        if ($cancelled === null) {
+            return;
+        }
+
+        try {
+            BookingCancelled::dispatch($cancelled);
+        } catch (\Throwable $e) {
+            Log::warning('BookingCancelled broadcast failed', [
+                'booking_id' => $cancelled->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
@@ -1015,6 +1063,7 @@ class BookingService
 
                 $this->ensureBookingPaymentIsSupported($lockedBooking);
                 $this->ensurePaymentWindowIsOpen($lockedBooking);
+                $this->ensureNoDeletedParty($lockedBooking);
 
                 if ($lockedBooking->fedapay_transaction_id !== null) {
                     return [
@@ -1156,6 +1205,37 @@ class BookingService
             // Idempotent: already paid, skip
             if ($booking->status === BookingStatus::Paid) {
                 return $booking;
+            }
+
+            // Compte du Producteur supprimé : rien ne s'ouvre, rien n'est crédité, l'admin rembourse.
+            // Un booking déjà encaissé garde son propre chemin ci-dessous.
+            if (! $this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)
+                && ! $booking->escrowTransaction()->exists()
+                && User::isDeletedAccount($booking->producer_id, lock: true)) {
+                $this->manualRefunds->record(
+                    (string) $booking->fedapay_transaction_id,
+                    (int) $booking->montant_total_producteur,
+                    $fedapayRef,
+                    [],
+                    $booking->id,
+                );
+
+                if ($booking->status === BookingStatus::Accepted) {
+                    $booking->update([
+                        'status' => BookingStatus::CancelledByProducer,
+                        'cancellation_reason' => Booking::ACCOUNT_DELETED_REASON,
+                    ]);
+                }
+
+                return $booking->fresh();
+            }
+
+            // Compte de la Face supprimé : le booking s'annule, le paiement revient au Producteur plus bas.
+            if ($booking->status === BookingStatus::Accepted && User::isDeletedAccount($booking->face_id)) {
+                $booking->update([
+                    'status' => BookingStatus::CancelledByFace,
+                    'cancellation_reason' => Booking::ACCOUNT_DELETED_REASON,
+                ]);
             }
 
             // Lot B11 : paiement approuvé après l'expiration (checkout ouvert avant les 24 h,
@@ -1733,6 +1813,16 @@ class BookingService
         }
 
         return 0;
+    }
+
+    /** @throws ValidationException */
+    private function ensureNoDeletedParty(Booking $booking): void
+    {
+        if ($booking->hasDeletedParty()) {
+            throw ValidationException::withMessages([
+                'status' => ["L'autre personne a supprimé son compte\u{00A0}: ce booking ne peut plus être accepté ni payé."],
+            ]);
+        }
     }
 
     /**

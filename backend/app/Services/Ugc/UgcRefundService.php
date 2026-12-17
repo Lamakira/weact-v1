@@ -97,9 +97,9 @@ class UgcRefundService
      * Producteur. Sous le lock booking de l'appelant, dans sa transaction ; l'appelant pose
      * commission_paid_at et dispatche UgcCommissionRefunded après le commit. NE catch PAS.
      */
-    public function settleLatePaymentOnExpiredBooking(Booking $locked): ?Booking
+    public function settleLatePaymentOnClosedBooking(Booking $locked, UgcRefundReason $reason): ?Booking
     {
-        return $this->settleLockedBooking($locked, UgcRefundReason::CommissionPaidAfterExpiry);
+        return $this->settleLockedBooking($locked, $reason);
     }
 
     /**

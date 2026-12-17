@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Account;
+
+use App\Enums\FinancialEventType;
+use App\Models\FinancialEvent;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Argent payé par un Producteur dont le compte a été supprimé entre-temps. Son portefeuille n'est
+ * plus lu par personne : rien n'est crédité, rien ne s'ouvre. L'encaissement est noté ici, l'admin
+ * reçoit une alerte et rembourse à la main (docs/runbook-ugc-commission-refund.md, § 8).
+ */
+final class ManualRefundLedger
+{
+    public const STATUS_DUE = 'manual_refund_due';
+
+    public const STATUS_DONE = 'manual_refund_done';
+
+    /**
+     * Note l'encaissement et alerte l'admin, une seule fois par transaction FedaPay. À appeler
+     * dans la transaction qui constate le paiement ; l'alerte part après le commit.
+     *
+     * @param  array<string, mixed>  $context  ids de l'objet payé
+     */
+    public function record(string $transactionId, int $amount, string $fedapayRef, array $context, ?int $bookingId = null): void
+    {
+        $event = FinancialEvent::firstOrCreate(
+            ['idempotency_key' => self::STATUS_DUE.":{$transactionId}"],
+            [
+                'type' => FinancialEventType::PaymentConfirmed,
+                'booking_id' => $bookingId,
+                'amount' => $amount,
+                'fedapay_ref' => $transactionId,
+                'status' => self::STATUS_DUE,
+                'metadata' => [
+                    ...$context,
+                    'fedapay_transaction_id' => $transactionId,
+                    'fedapay_reference' => $fedapayRef,
+                    'reason' => 'producer_account_deleted',
+                ],
+            ],
+        );
+
+        if (! $event->wasRecentlyCreated) {
+            return;
+        }
+
+        DB::afterCommit(fn () => Log::critical(
+            'Paiement reçu d\'un Producteur au compte supprimé — à rembourser à la main : bouton « Rembourser » de FedaPay si le paiement vient de MTN, dépôt Mobile Money sinon. Rien n\'a été crédité ni ouvert.',
+            [
+                'transaction_fedapay' => $transactionId,
+                'reference_fedapay' => $fedapayRef,
+                'montant' => $amount,
+                'booking_id' => $bookingId,
+                ...$context,
+            ],
+        ));
+    }
+
+    public function isRecorded(string $transactionId): bool
+    {
+        return FinancialEvent::existsForKey(self::STATUS_DUE.":{$transactionId}");
+    }
+
+    /** Le remboursement fait dans FedaPay est confirmé par son webhook. Faux si rien n'était à rembourser. */
+    public function markRefunded(string $transactionId): bool
+    {
+        $due = FinancialEvent::query()->withIdempotencyKey(self::STATUS_DUE.":{$transactionId}")->first();
+
+        if ($due === null) {
+            return false;
+        }
+
+        FinancialEvent::firstOrCreate(
+            ['idempotency_key' => self::STATUS_DONE.":{$transactionId}"],
+            [
+                'type' => FinancialEventType::Refund,
+                'booking_id' => $due->booking_id,
+                'amount' => $due->amount,
+                'fedapay_ref' => $transactionId,
+                'status' => self::STATUS_DONE,
+                'metadata' => $due->metadata,
+            ],
+        );
+
+        return true;
+    }
+}

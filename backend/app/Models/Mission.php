@@ -885,13 +885,24 @@ class Mission extends Model
         // Aucun MissionPayment : aucun argent de mission cash à chercher.
         $withoutCash = $this->relationLoaded('payment') && $this->getRelation('payment') === null;
 
-        return $withoutCash || ! $this->hasCashEscrow() ? $deadline : null;
+        return ($withoutCash || ! $this->hasCashEscrow()) && ! $this->producerAccountDeleted() ? $deadline : null;
+    }
+
+    /** Le Producteur a supprimé son compte (voir User::isDeletedAccount). */
+    public function producerAccountDeleted(): bool
+    {
+        // Déjà chargé : pas de requête par ligne dans une liste (scopeWithFreePlaceFacts).
+        if ($this->relationLoaded('producer') && $this->producer?->relationLoaded('user')) {
+            return User::isAnonymizedEmail((string) $this->producer->user?->email);
+        }
+
+        return User::isDeletedProfile(Producer::class, $this->producer_id);
     }
 
     /** Précharge ce que lit freePlaceOpenUntil, pour une liste. */
     public function scopeWithFreePlaceFacts(Builder $query): Builder
     {
-        return $query->with('payment')->withCount([
+        return $query->with(['payment', 'producer.user'])->withCount([
             'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
         ]);
     }

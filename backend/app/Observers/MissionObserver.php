@@ -27,6 +27,12 @@ class MissionObserver
 
     public function saving(Mission $mission): void
     {
+        // Une mission ne revient jamais en ligne pour un Producteur au compte supprimé (place libérée,
+        // sélection pas payée) : plus personne ne pourrait y répondre.
+        if ($mission->isDirty('status') && $mission->status === MissionStatus::Published && $mission->producerAccountDeleted()) {
+            $mission->status = MissionStatus::Closed;
+        }
+
         if ($mission->status === MissionStatus::Published && $mission->published_at === null) {
             $mission->published_at = now();
             $pending = self::pending();
