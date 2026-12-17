@@ -27,6 +27,7 @@ use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
 use App\Services\Account\AccountErasure;
 use App\Services\Account\OpenPaymentCheck;
+use App\Services\Account\SmallBalanceWaiver;
 use App\Services\Auth\GoogleOAuthService;
 use App\Support\AccountDeletionGuard;
 use App\Support\MessageLocation;
@@ -315,6 +316,7 @@ class UserDataController extends Controller
      * booking awaiting settlement or dispute, paid UGC commission not closed) or while
      * a FedaPay payment opened less than 24 h ago may still go through (OpenPaymentCheck). The
      * guard is checked early (reauth ticket ordering) and again under the user row lock.
+     * A balance below the withdrawal minimum can be waived, for its exact amount (SmallBalanceWaiver).
      *
      * Personal data is erased or neutralized (profile, contact details, consent IP,
      * authored messages replaced by a placeholder, withdrawal phone numbers masked).
@@ -330,12 +332,17 @@ class UserDataController extends Controller
     {
         $user = $request->user();
 
+        // Montant affiché à côté de la case cochée : comparé au solde, jamais cru sur parole.
+        $waived = $request->validate(['waived_balance' => ['nullable', 'integer', 'min:1']])['waived_balance'] ?? null;
+        $waived = $waived === null ? null : (int) $waived;
+
         // Money guard, BEFORE any credential check or ticket consumption: anonymizing
         // an account that still holds or is owed money would strand funds the
         // platform must be able to attribute and pay out.
         AccountDeletionRefusedException::throwIfBlocked(AccountDeletionGuard::blockers($user));
         $openPayment = app(OpenPaymentCheck::class)->blocker($user);
         AccountDeletionRefusedException::throwIfBlocked($openPayment !== null ? [$openPayment] : []);
+        SmallBalanceWaiver::assertAccepted($user, $waived);
 
         // Erasure (Art. 443) is confirmed either with the password, or — for an
         // account created through Google, which has none — with a fresh
@@ -383,6 +390,7 @@ class UserDataController extends Controller
         $cleanupFailures = app(AccountErasure::class)->erase(
             $user,
             fn (?User $locked) => AccountDeletionRefusedException::throwIfBlocked(AccountDeletionGuard::blockers($locked ?? $user)),
+            $waived,
         );
 
         // Clear any lingering stateful session so a deleted browser session

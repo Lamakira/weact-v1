@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Services\Account\SmallBalanceWaiver;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -23,6 +24,8 @@ class WalletResource extends JsonResource
 
         return [
             'balance' => $data['balance'],
+            // Solde trop petit pour être retiré : la personne peut y renoncer en supprimant son compte.
+            'waivable_balance' => SmallBalanceWaiver::offer($request->user()),
             'pending_escrow' => $data['pending_escrow'],
             'held_in_dispute' => $data['held_in_dispute'],
             'withdrawal_mode' => config('app.withdrawal_mode', 'manual'),

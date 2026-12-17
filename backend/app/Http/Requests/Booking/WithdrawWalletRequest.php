@@ -11,7 +11,7 @@ use Illuminate\Foundation\Http\FormRequest;
 class WithdrawWalletRequest extends FormRequest
 {
     /** Minimum withdrawal amount in XOF. */
-    private const MIN_AMOUNT = 500;
+    public const MIN_AMOUNT = 500;
 
     /**
      * ARCEP Bénin — official 4-digit EZAB prefixes per operator.

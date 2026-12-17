@@ -13,6 +13,7 @@ use App\Models\Face;
 use App\Models\User;
 use App\Services\Account\AccountErasure;
 use App\Services\Account\OpenPaymentCheck;
+use App\Services\Account\SmallBalanceWaiver;
 use App\Services\FaceExclusivityService;
 use App\Support\AccountDeletionGuard;
 use App\Support\AdminAccountWrite;
@@ -157,6 +158,7 @@ class FaceController extends Controller
         $failures = $erasure->erase($face, function (?User $locked) use ($face): void {
             $this->refuseWhileMoneyIsAtStake($face, $locked);
             $this->refuseWhileCandidaturesAreActive($face);
+            SmallBalanceWaiver::refuseForAdmin($locked);
         });
 
         return response()->json([

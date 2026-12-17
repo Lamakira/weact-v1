@@ -62,6 +62,7 @@ final class AccountErasure
         private readonly DeletedAccountCleanup $cleanup,
         private readonly MissionService $missions,
         private readonly DeletedNameInNotifications $names,
+        private readonly SmallBalanceWaiver $waiver,
     ) {}
 
     /**
@@ -70,18 +71,19 @@ final class AccountErasure
      *
      * @param  \Closure(User|null): void  $assertDeletable  Contrôles refaits sous verrou : lève
      *                                                      AccountDeletionRefusedException, et rien n'est modifié. Reçoit le compte verrouillé.
+     * @param  int|null  $waivedBalance  Solde auquel la personne renonce (SmallBalanceWaiver)
      * @return list<string> Fichiers qui n'ont pas pu être effacés
      *
      * @throws AccountDeletionRefusedException
      */
-    public function erase(User|Face|Producer $account, \Closure $assertDeletable): array
+    public function erase(User|Face|Producer $account, \Closure $assertDeletable, ?int $waivedBalance = null): array
     {
         $user = $account instanceof User ? $account : $account->user;
         $profile = $account instanceof User ? $account->userable : $account;
 
         // Anonymize DB first (atomic), then delete media files after success.
         // This avoids partial-failure data loss: if DB fails, media is untouched.
-        DB::transaction(function () use ($user, $profile, $assertDeletable): void {
+        DB::transaction(function () use ($user, $profile, $assertDeletable, $waivedBalance): void {
             // Authoritative guard, under the user row lock (the callers' early checks run
             // outside): a credit or payment landing between the two checks must not be
             // anonymized away.
@@ -94,6 +96,11 @@ final class AccountErasure
             }
 
             $assertDeletable($lockedUser);
+
+            // Filet commun : aucun compte n'est supprimé avec un solde, même si l'appelant l'a oublié.
+            if ($lockedUser !== null) {
+                $this->waiver->settle($lockedUser, $waivedBalance);
+            }
 
             // Relus à chaque essai : après un essai annulé, les modèles en mémoire se croient déjà
             // anonymisés et n'écriraient plus rien.

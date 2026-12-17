@@ -6,11 +6,13 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\BookingStatus;
 use App\Enums\EscrowStatus;
+use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\EscrowTransaction;
 use App\Models\Face;
+use App\Models\FinancialEvent;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
 use App\Models\Producer;
@@ -60,13 +62,13 @@ class AdminFinanceController extends Controller
         $missionVolume = (int) MissionPayment::where('status', MissionPaymentStatus::Paid)->sum('montant_total_producteur');
 
         // ── Withdrawals ──────────────────────────────────────────────────────
-        $totalWithdrawals = (int) WalletTransaction::where('type', 'debit')
-            ->where('status', 'completed')
+        $totalWithdrawals = (int) WalletTransaction::query()->completedWithdrawals()
             ->sum('amount');
 
-        $withdrawalsCount = WalletTransaction::where('type', 'debit')
-            ->where('status', 'completed')
+        $withdrawalsCount = WalletTransaction::query()->completedWithdrawals()
             ->count();
+
+        $waived = FinancialEvent::query()->where('type', FinancialEventType::BalanceWaived);
 
         return response()->json([
             'data' => [
@@ -98,6 +100,11 @@ class AdminFinanceController extends Controller
                     'total_amount' => $totalWithdrawals,
                     'count' => $withdrawalsCount,
                 ],
+                // Soldes de moins que le minimum de retrait, abandonnés à la suppression du compte.
+                'waived_balances' => [
+                    'total_amount' => (int) (clone $waived)->sum('amount'),
+                    'count' => (clone $waived)->count(),
+                ],
                 'withdrawal_requests' => [
                     'pending_count' => WithdrawalRequest::where('status', 'pending')->count(),
                     'pending_amount' => (int) WithdrawalRequest::where('status', 'pending')->sum('amount'),
@@ -113,8 +120,7 @@ class AdminFinanceController extends Controller
      */
     public function recentWithdrawals(): JsonResponse
     {
-        $withdrawals = WalletTransaction::where('type', 'debit')
-            ->where('status', 'completed')
+        $withdrawals = WalletTransaction::query()->completedWithdrawals()
             ->with('user:id,email,userable_type,userable_id')
             ->latest()
             ->take(20)

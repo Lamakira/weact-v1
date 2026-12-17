@@ -14,6 +14,7 @@ use App\Models\Producer;
 use App\Models\User;
 use App\Services\Account\AccountErasure;
 use App\Services\Account\OpenPaymentCheck;
+use App\Services\Account\SmallBalanceWaiver;
 use App\Support\AccountDeletionGuard;
 use App\Support\AdminAccountWrite;
 use App\Support\LockedEscrowGuard;
@@ -148,6 +149,7 @@ class ProducerController extends Controller
         $failures = $erasure->erase($producer, function (?User $locked) use ($producer): void {
             $this->refuseWhileMoneyIsAtStake($producer, $locked);
             $this->refuseWhileMissionsAreActive($producer);
+            SmallBalanceWaiver::refuseForAdmin($locked);
         });
 
         return response()->json([

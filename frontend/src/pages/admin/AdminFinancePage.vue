@@ -243,6 +243,10 @@ function handleRefresh(): void {
             <span class="font-semibold text-gray-700">{{ overview.withdrawals.count }}</span>
             retrait{{ overview.withdrawals.count > 1 ? 's' : '' }} complété{{ overview.withdrawals.count > 1 ? 's' : '' }}
           </p>
+          <p v-if="overview.waived_balances.count > 0" class="mt-1 text-xs text-gray-500" data-testid="waived-balances">
+            À part&nbsp;: <span class="font-semibold text-gray-700">{{ formatMoney(overview.waived_balances.total_amount) }}</span>
+            de petits soldes abandonnés à la suppression d'un compte
+          </p>
         </div>
       </div>
 
