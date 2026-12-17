@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Producer;
 
+use App\Enums\CandidatureStatus;
 use App\Enums\DateChangeReason;
 use App\Enums\MissionStatus;
+use App\Enums\MissionType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Mission\AddMissionPlacesRequest;
 use App\Http\Requests\Mission\CloseMissionRequest;
@@ -26,6 +28,7 @@ use App\Services\MissionService;
 use App\Services\MissionSummaryService;
 use App\Support\DateChangePayload;
 use App\Support\LifecycleSort;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -66,7 +69,10 @@ class MissionController extends Controller
             $query->whereIn('status', array_map(
                 fn (MissionStatus $status): string => $status->value,
                 IndexProducerMissionsRequest::ACTIVE_STATUSES,
-            ));
+            ))->whereNot(fn (Builder $over) => $over // UGC clôturée sans aucune Face engagée
+                ->where('type_mission', MissionType::Ugc->value)
+                ->where('status', MissionStatus::Closed->value)
+                ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged())));
         } elseif ($request->filled('status')) {
             $query->where('status', $request->validated('status'));
         }

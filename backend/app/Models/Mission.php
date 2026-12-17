@@ -68,6 +68,7 @@ use Illuminate\Support\Str;
  * @property int|null $candidatures_count
  * @property int|null $new_candidatures_count Candidatures created in the last 24 h (ProducerDashboardService::activeMissions)
  * @property int|null $confirmed_count Confirmed / in-progress / completed candidatures (ProducerDashboardService::activeMissions)
+ * @property bool|null $has_engaged_candidature Pre-loaded by scopeWithPaidPaymentFlag (displayStatus)
  * @property bool|null $has_paid_payment Pre-loaded by scopeWithPaidPaymentFlag (MissionResource, ProducerDashboardService::activeMissions)
  * @property-read \App\Models\Producer|null $producer
  * @property-read \App\Models\MissionPayment|null $payment
@@ -289,13 +290,20 @@ class Mission extends Model
     }
 
     /**
-     * Pre-load the `has_paid_payment` flag read by MissionResource (no per-row query).
+     * Pre-load the flags read by MissionResource and displayStatus (no per-row query).
      */
     public function scopeWithPaidPaymentFlag(Builder $query): Builder
     {
         return $query->withExists([
             'payment as has_paid_payment' => fn ($q) => $q->where('status', MissionPaymentStatus::Paid),
+            'candidatures as has_engaged_candidature' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
         ]);
+    }
+
+    /** Une Face au moins est engagée ou a terminé. Sans requête après scopeWithPaidPaymentFlag. */
+    private function hasEngagedCandidature(): bool
+    {
+        return (bool) ($this->getAttributes()['has_engaged_candidature'] ?? $this->engagedCandidaturesCount() > 0);
     }
 
     /**
@@ -588,8 +596,9 @@ class Mission extends Model
     /**
      * Lot C3 : statut affiché (le statut stocké reste inchangé).
      *  - pending_payment : UGC => « Commission à payer », standard => « Paiement en cours »
-     *  - closed          : UGC => « En cours » (recrutement clos, tunnel actif) ; standard payée =>
-     *                      « Payée, en préparation » ; standard sans paiement (clôture manuelle) => « Clôturée »
+     *  - closed          : UGC => « En cours » (recrutement clos, tunnel actif), « Clôturée » si aucune
+     *                      Face n'est engagée ; standard payée => « Payée, en préparation » ; standard sans
+     *                      paiement (clôture manuelle) => « Clôturée »
      *  - autres          : libellé du statut stocké.
      */
     public function displayStatus(bool $hasPaidPayment): MissionDisplayStatus
@@ -601,7 +610,7 @@ class Mission extends Model
             MissionStatus::Published => MissionDisplayStatus::Published,
             MissionStatus::PendingPayment => $isUgc ? MissionDisplayStatus::CommissionDue : MissionDisplayStatus::PaymentInProgress,
             MissionStatus::Closed => match (true) {
-                $isUgc => MissionDisplayStatus::InProgress,
+                $isUgc => $this->hasEngagedCandidature() ? MissionDisplayStatus::InProgress : MissionDisplayStatus::Closed,
                 $hasPaidPayment => MissionDisplayStatus::PaidPreparing,
                 default => MissionDisplayStatus::Closed,
             },
@@ -704,6 +713,20 @@ class Mission extends Model
             'deadline' => $this->date_limite_candidature->toDateString(),
             'face_confirmed' => $this->producerFact('has_confirmed_ugc_face'),
         ];
+    }
+
+    /**
+     * Missions UGC publiées, date limite passée, dont aucune Face n'est engagée ni n'a terminé et dont
+     * au moins une place est close par litige : plus rien ne peut les terminer.
+     */
+    public function scopeUgcEndedInDispute(Builder $query): Builder
+    {
+        return $query
+            ->where('type_mission', MissionType::Ugc->value)
+            ->where('status', MissionStatus::Published->value)
+            ->whereDate('date_limite_candidature', '<', self::businessToday())
+            ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()))
+            ->whereHas('candidatures.shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value));
     }
 
     /** Dernier jour de candidature dépassé (fuseau métier). Faux sans date limite. */

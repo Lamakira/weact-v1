@@ -643,6 +643,8 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
             $this->artisan($command)->assertSuccessful();
         }
 
+        // Date limite passée, plus aucune place engagée : la mission se clôture (#290), rien d'autre ne bouge.
+        $before['mission'] = [...$before['mission'], 'status' => 'closed', 'updated_at' => $deal->mission()->firstOrFail()->getAttributes()['updated_at']];
         $this->assertSame($before, $this->moneyAndStates($deal));
         $this->assertDatabaseCount('ugc_suspensions', 0);
     }
@@ -682,8 +684,8 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
         $this->assertSame($money, $this->moneyAndStates($deal)['balances']);
     }
 
-    /** Aucune livraison terminée : règle existante, la mission n'est pas dite terminée et rien ne casse. */
-    public function test_a_mission_whose_places_are_all_closed_by_dispute_is_not_called_finished(): void
+    /** Aucune livraison terminée : la mission est clôturée (#290), jamais dite terminée. */
+    public function test_a_mission_whose_places_are_all_closed_by_dispute_is_closed_not_finished(): void
     {
         $deal = $this->makeReceivedDeal('paid_mission');
         $this->fillMission($deal);
@@ -692,7 +694,7 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
         $this->travel(15)->days();
         $this->artisan('missions:complete-finished-ugc')->assertSuccessful();
 
-        $this->assertMissionStatus(MissionStatus::Published, $deal);
+        $this->assertMissionStatus(MissionStatus::Closed, $deal);
         $this->assertClosedByDispute($deal);
     }
 

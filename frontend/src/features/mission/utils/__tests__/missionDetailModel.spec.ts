@@ -86,6 +86,7 @@ describe('étapes', () => {
     ['recruiting', 1],
     ['tunnel', 2],
     ['completed', 4],
+    ['closed', -1],
     ['draft', -1],
   ] as const)('mission UGC : summary.step %s -> index %i', (step, index) => {
     expect(getCurrentStepIndex(step, true)).toBe(index)
@@ -382,6 +383,20 @@ describe('« Et ensuite ? »', () => {
     expect(block.text).toContain('noter vos 3 Faces')
     expect(block.text).toContain('facultatif')
     expect(block.who).toBe('Rien d\'obligatoire')
+  })
+})
+
+describe('mission UGC clôturée sans Face engagée (#290)', () => {
+  it("ne dit plus que le tunnel est en cours, ni que le Producteur l'a clôturée", () => {
+    const mission = makeMission({ status: 'closed', type_mission: 'ugc' as never })
+    const summary = makeSummary('closed')
+
+    expect(buildNextBlock(ctx(mission, summary))).toMatchObject({
+      headline: 'Mission clôturée',
+      text: "Elle ne reçoit plus de candidatures et aucune Face n'y est engagée.",
+      who: 'Rien à faire',
+    })
+    expect(resolvePrimaryAction(ctx(mission, summary))).toBeNull()
   })
 })
 

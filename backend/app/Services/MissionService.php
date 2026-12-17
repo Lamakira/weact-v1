@@ -455,9 +455,33 @@ class MissionService
     }
 
     /**
-     * Notify faces with pending candidatures when a mission is manually closed.
+     * Clôture par le système une mission UGC dont la date limite est passée et dont toutes les places
+     * engagées ont fini en litige : jamais « terminée », aucun argent ne bouge. Règle relue sous
+     * verrou. Retourne vrai si la mission vient d'être clôturée.
      */
-    private function notifyPendingCandidatesOnClose(Mission $mission): void
+    public function closeUgcMissionEndedInDispute(Mission $mission): bool
+    {
+        $closed = DB::transaction(function () use ($mission): ?Mission {
+            Mission::query()->lockForUpdate()->findOrFail($mission->id);
+            $locked = Mission::query()->ugcEndedInDispute()->lockForUpdate()->find($mission->id);
+            $locked?->update(['status' => MissionStatus::Closed]);
+
+            return $locked;
+        }, 3);
+
+        if ($closed === null) {
+            return false;
+        }
+
+        $this->notifyPendingCandidatesOnClose($closed, "La mission « {$closed->titre} » est clôturée.");
+
+        return true;
+    }
+
+    /**
+     * Notify faces with pending candidatures when a mission is closed.
+     */
+    private function notifyPendingCandidatesOnClose(Mission $mission, ?string $message = null): void
     {
         $pendingCandidatures = $mission->candidatures()
             ->where('status', CandidatureStatus::Pending->value)
@@ -477,7 +501,7 @@ class MissionService
                     'user_id' => $userId,
                     'type' => 'mission_closed_pending_candidature',
                     'data' => [
-                        'message' => "La mission « {$mission->titre} » a été clôturée par le Producteur.",
+                        'message' => $message ?? "La mission « {$mission->titre} » a été clôturée par le Producteur.",
                         'mission_id' => $mission->id,
                         'candidature_id' => $candidature->id,
                         'url' => "/face/missions/{$mission->uuid}", // /face/candidatures/{uuid} n'existe pas côté SPA

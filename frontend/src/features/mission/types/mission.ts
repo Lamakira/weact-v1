@@ -124,6 +124,7 @@ export type MissionSummaryStep =
   | 'attendance'
   | 'commission'
   | 'tunnel'
+  | 'closed' // UGC clôturée sans aucune Face engagée
   | 'completed'
 
 // Lot C1 : résumé du cycle de vie (détail Producer uniquement, absent des listes).

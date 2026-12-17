@@ -38,7 +38,7 @@ export function getMissionSteps(isUgc: boolean): StepDef[] {
   return isUgc ? UGC_STEPS : STANDARD_STEPS
 }
 
-/** Index de l'étape courante dans `getMissionSteps` ; -1 pour un brouillon (hors barre). */
+/** Index de l'étape courante dans `getMissionSteps` ; -1 hors barre (brouillon, UGC clôturée sans Face engagée). */
 export function getCurrentStepIndex(step: MissionSummaryStep, isUgc: boolean): number {
   if (step === 'draft') return -1
   if (isUgc) {
@@ -315,6 +315,13 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
             'Les Faces peuvent postuler à votre mission.',
             'Les Faces peuvent postuler',
           )
+    }
+    if (summary.step === 'closed') {
+      return block(
+        'Mission clôturée',
+        'Elle ne reçoit plus de candidatures et aucune Face n\'y est engagée.',
+        'Rien à faire',
+      )
     }
     // tunnel
     const deliverables = summary.ugc_deliverables
