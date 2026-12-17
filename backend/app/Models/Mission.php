@@ -598,13 +598,20 @@ class Mission extends Model
     /**
      * Le Producteur peut-il rouvrir cette mission ? Mêmes règles que ReopenMissionRequest.
      *
-     * Sans requête si la mission vient de withProducerFacts.
+     * Sans requête si la mission vient de withProducerFacts, ou si son paiement chargé répond déjà.
      */
     public function canReopen(): bool
     {
-        return $this->status === MissionStatus::Closed
-            && ! $this->commissionGivenBack()
-            && ! $this->producerFact('has_cash_payment');
+        if ($this->status !== MissionStatus::Closed || $this->commissionGivenBack()) {
+            return false;
+        }
+
+        if ($this->relationLoaded('payment')
+            && in_array($this->payment?->status, [MissionPaymentStatus::Pending, MissionPaymentStatus::Paid], true)) {
+            return false;
+        }
+
+        return ! $this->producerFact('has_cash_payment');
     }
 
     /**
@@ -763,7 +770,7 @@ class Mission extends Model
     }
 
     /**
-     * Faits lus par les actions du Producteur (supprimer, clôturer), un `exists` par fait.
+     * Faits lus par les actions du Producteur (supprimer, clôturer, rouvrir, terminer), un `exists` par fait.
      *
      * @return array<string, \Closure(Builder<Model>): mixed>
      */
@@ -787,6 +794,8 @@ class Mission extends Model
                 ->whereNull('mission_payment_id')
                 ->whereIn('escrow_status', $settled)),
             'candidatures as has_confirmed_ugc_face' => fn ($q) => $q->scopes('confirmedByUgcFace'),
+            'candidatures as has_active_face' => fn ($q) => $q->whereIn('status', self::UGC_ACTIVE_CANDIDATURE_STATUSES),
+            'candidatures as has_completed_face' => fn ($q) => $q->where('status', CandidatureStatus::Completed->value),
         ];
     }
 
@@ -1002,18 +1011,11 @@ class Mission extends Model
             return ['status', $onlyClosed];
         }
 
-        $hasActiveFaces = $this->candidatures()
-            ->whereIn('status', array_map(
-                static fn (CandidatureStatus $status): string => $status->value,
-                self::UGC_ACTIVE_CANDIDATURE_STATUSES,
-            ))
-            ->exists();
-
-        if ($hasActiveFaces) {
+        if ($this->producerFact('has_active_face')) {
             return ['candidatures', 'Toutes les Faces engagées doivent avoir terminé leur livraison (ou quitté la mission) avant de terminer la mission.'];
         }
 
-        if (! $this->candidatures()->where('status', CandidatureStatus::Completed->value)->exists()) {
+        if (! $this->producerFact('has_completed_face')) {
             return ['candidatures', "Cette mission n'a aucune livraison terminée."];
         }
 
