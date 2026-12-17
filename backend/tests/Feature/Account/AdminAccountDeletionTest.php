@@ -37,8 +37,10 @@ use App\Services\FaceExclusivityService;
 use App\Services\FedapayService;
 use Carbon\CarbonInterface;
 use FedaPay\Transaction;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -349,14 +351,14 @@ class AdminAccountDeletionTest extends TestCase
         ];
     }
 
-    /** L'arrivée a lieu pendant la question à FedaPay : après les premiers contrôles, avant le verrou. */
+    /** L'arrivée a lieu après tous les premiers contrôles, juste avant le verrou. */
     #[DataProvider('arrivalsDuringDeletion')]
     public function test_an_arrival_during_the_admin_deletion_refuses_it_and_changes_nothing(string $type, string $arrival, string $code): void
     {
         $deal = $this->finish($this->makeReceivedDeal('product_booking'));
-        $this->duringTheOpenPaymentCheck($type, fn () => $this->arrive($arrival, $type, $deal));
         $user = $this->userOf($type);
         $user->createToken('auth-token');
+        $this->whenTheErasureStarts(fn () => $this->arrive($arrival, $type, $deal));
         $before = [$user->fresh()->makeHidden('balance')->toArray(), $this->profileOf($user)->getAttributes()];
 
         $this->deleteByAdmin($type)
@@ -370,7 +372,7 @@ class AdminAccountDeletionTest extends TestCase
     #[DataProvider('accounts')]
     public function test_a_credit_during_the_deletion_by_the_person_refuses_it(string $type): void
     {
-        $this->duringTheOpenPaymentCheck($type, fn () => $this->arrive('credit', $type, null));
+        $this->whenTheErasureStarts(fn () => $this->arrive('credit', $type, null));
 
         $this->deleteBySelf($this->userOf($type))->assertConflict()->assertJsonPath('error.code', 'ACCOUNT_DELETION_BLOCKED');
 
@@ -760,25 +762,25 @@ class AdminAccountDeletionTest extends TestCase
         ]);
     }
 
-    private function fedapayReports(string $status, CarbonInterface $openedAt, ?\Closure $meanwhile = null): void
+    private function fedapayReports(string $status, CarbonInterface $openedAt): void
     {
         $transaction = new Transaction;
         $transaction->status = $status;
         $transaction->created_at = $openedAt->toIso8601String();
 
-        $this->mock(FedapayService::class)->shouldReceive('retrieveTransaction')->andReturnUsing(function () use ($transaction, $meanwhile): Transaction {
-            if ($meanwhile !== null) {
-                $meanwhile();
-            }
-
-            return $transaction;
-        });
+        $this->mock(FedapayService::class)->shouldReceive('retrieveTransaction')->andReturn($transaction);
     }
 
-    private function duringTheOpenPaymentCheck(string $type, \Closure $arrival): void
+    /** Une seule fois, à l'ouverture de la première transaction de la requête : celle de l'effacement. */
+    private function whenTheErasureStarts(\Closure $arrival): void
     {
-        $this->openPayment($type);
-        $this->fedapayReports('declined', now()->subHour(), $arrival);
+        $done = false;
+        Event::listen(TransactionBeginning::class, function () use (&$done, $arrival): void {
+            if (! $done) {
+                $done = true;
+                $arrival();
+            }
+        });
     }
 
     private function arrive(string $arrival, string $type, Booking|Candidature|null $deal): void
