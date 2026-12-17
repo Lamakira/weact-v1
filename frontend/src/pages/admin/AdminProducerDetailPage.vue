@@ -24,8 +24,12 @@ import {
   ACCOUNT_DELETION_FAILURE,
   ACCOUNT_DELETION_SUCCESS,
   ACCOUNT_DELETION_TITLE,
+  ACCOUNT_UPDATE_FAILURE,
   accountDeletionMessage,
+  accountToggleFailure,
 } from '@/features/admin/utils/accountDeletion'
+import { useAdminAccountError } from '@/features/admin/composables/useAdminAccountError'
+import AdminAccountError from '@/features/admin/components/AdminAccountError.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { useToast } from '@/composables/useToast'
 
@@ -46,11 +50,13 @@ const whatsappLink = computed<string | null>(() => {
 const isEditing = ref(false)
 const editForm = ref<UpdateAdminProducerForm>({})
 const editErrors = ref<Record<string, string[]>>({})
+/** Champs du formulaire qui affichent leur erreur sous la saisie. */
+const FIELDS_WITH_ERROR = ['type', 'agency_name', 'first_name', 'last_name', 'bio']
 const isToggling = ref(false)
 const showToggleModal = ref(false)
 const showDeleteModal = ref(false)
 const isDeleting = ref(false)
-const deleteError = ref<string | null>(null)
+const { accountError, clearAccountError, showAccountError } = useAdminAccountError(() => fetchProducer(producerId.value))
 
 onMounted(() => {
   fetchProducer(producerId.value)
@@ -66,16 +72,19 @@ function startEdit(): void {
     bio: producer.value.bio,
   }
   editErrors.value = {}
+  clearAccountError()
   isEditing.value = true
 }
 
 function cancelEdit(): void {
   isEditing.value = false
   editErrors.value = {}
+  clearAccountError()
 }
 
 async function saveEdit(): Promise<void> {
   editErrors.value = {}
+  clearAccountError()
 
   const result = await updateProducer(producerId.value, editForm.value)
   if (result.success) {
@@ -83,11 +92,15 @@ async function saveEdit(): Promise<void> {
     toast.success(result.message ?? 'Profil mis à jour')
   } else {
     editErrors.value = result.errors ?? {}
+    if (result.code === 'account_deleted') isEditing.value = false
+    await showAccountError(result, ACCOUNT_UPDATE_FAILURE, FIELDS_WITH_ERROR)
   }
 }
 
 async function confirmToggleActive(): Promise<void> {
   showToggleModal.value = false
+  clearAccountError()
+  const wasActive = producer.value?.is_active !== false
   isToggling.value = true
   const result = await toggleActive(producerId.value)
   isToggling.value = false
@@ -95,22 +108,24 @@ async function confirmToggleActive(): Promise<void> {
   if (result.success) {
     const action = producer.value?.is_active !== false ? 'activé' : 'désactivé'
     toast.success(result.message ?? `Compte ${action}`)
+  } else {
+    await showAccountError(result, accountToggleFailure(wasActive))
   }
 }
 
 async function confirmDelete(): Promise<void> {
   showDeleteModal.value = false
-  deleteError.value = null
+  clearAccountError()
   isDeleting.value = true
   const result = await deleteProducer(producerId.value)
   isDeleting.value = false
 
   if (result.success) {
     toast.success(result.message ?? ACCOUNT_DELETION_SUCCESS)
+    if (result.warning) toast.warning(result.warning, { duration: 7000 })
     router.push({ name: 'admin-producers-list' })
   } else {
-    // Le refus du serveur dit quoi régler d'abord : il reste à l'écran, contrairement à un toast.
-    deleteError.value = result.message ?? ACCOUNT_DELETION_FAILURE
+    await showAccountError(result, ACCOUNT_DELETION_FAILURE)
   }
 }
 
@@ -274,16 +289,7 @@ function getMissionStatusClass(status: string): string {
         </div>
       </div>
 
-      <!-- Suppression refusée -->
-      <div
-        v-if="deleteError"
-        class="rounded-lg bg-red-50 border border-red-200 p-4 flex items-start gap-3"
-        role="alert"
-        data-testid="delete-error"
-      >
-        <AlertCircle class="h-5 w-5 text-red-500 mt-0.5 shrink-0" aria-hidden="true" />
-        <p class="text-sm text-red-700">{{ deleteError }}</p>
-      </div>
+      <AdminAccountError :message="accountError" />
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Identity Info -->

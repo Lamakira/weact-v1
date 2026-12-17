@@ -6,11 +6,15 @@ import {
   type UpdateAdminProducerForm,
 } from '../services/adminProducersApi'
 import { getApiErrorDetails, getApiErrorMessage } from '../services/adminAuthApi'
+import { getApiErrorCode } from '@/services/errorFormatter'
 
 interface AdminProducerActionResult {
   success: boolean
   errors?: Record<string, string[]>
   message?: string
+  code?: string | null
+  /** Suppression faite, mais des fichiers restent à effacer */
+  warning?: string | null
 }
 
 interface PaginationMeta {
@@ -84,7 +88,7 @@ export function useAdminProducers() {
     } catch (err) {
       const errors = getApiErrorDetails(err)
       const message = getApiErrorMessage(err)
-      return { success: false, errors, message }
+      return { success: false, errors, message, code: getApiErrorCode(err) }
     } finally {
       isLoading.value = false
     }
@@ -107,7 +111,7 @@ export function useAdminProducers() {
       return { success: true, message: response.message }
     } catch (err) {
       const message = getApiErrorMessage(err)
-      return { success: false, message }
+      return { success: false, message, code: getApiErrorCode(err) }
     } finally {
       isLoading.value = false
     }
@@ -121,10 +125,10 @@ export function useAdminProducers() {
 
     try {
       const response = await adminProducersApi.deleteProducer(id)
-      return { success: true, message: response.message }
+      return { success: true, message: response.message, warning: response.warning }
     } catch (err) {
       const message = getApiErrorMessage(err)
-      return { success: false, message }
+      return { success: false, message, code: getApiErrorCode(err) }
     } finally {
       isLoading.value = false
     }
