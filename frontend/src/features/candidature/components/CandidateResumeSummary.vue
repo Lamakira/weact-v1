@@ -71,7 +71,7 @@ const fields = computed((): ResumeField[] => [
   {
     label: 'Stature',
     value: tailleDisplay.value,
-    fallback: 'Non renseigné',
+    fallback: 'Non renseignée',
     icon: Ruler,
     testId: 'resume-taille',
   },

@@ -130,7 +130,7 @@ onUnmounted(() => {
 
             <!-- Warning Text -->
             <p class="text-sm text-muted-foreground text-center" :class="commissionText ? 'mb-3' : 'mb-6'">
-              Cette action empêchera les nouveaux Faces de postuler à cette mission.
+              Cette action empêchera les nouvelles Faces de postuler à cette mission.
               Vous pourrez toujours consulter les candidatures existantes.
             </p>
             <p
