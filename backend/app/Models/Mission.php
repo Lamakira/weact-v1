@@ -578,7 +578,31 @@ class Mission extends Model
     {
         return $this->type_mission === MissionType::Ugc
             && in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
-            && $this->commission_refunded_at === null;
+            && ! $this->commissionGivenBack();
+    }
+
+    public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
+
+    /**
+     * Commission de publication rendue, ou en cours de remboursement : WeAct ne gagne plus rien sur
+     * cette mission UGC, qui ne recrute donc plus.
+     */
+    public function commissionGivenBack(): bool
+    {
+        return $this->type_mission === MissionType::Ugc
+            && ($this->commission_refund_requested_at !== null || $this->commission_refunded_at !== null);
+    }
+
+    /**
+     * Le Producteur peut-il rouvrir cette mission ? Mêmes règles que ReopenMissionRequest.
+     *
+     * Sans requête si la mission vient de withProducerFacts.
+     */
+    public function canReopen(): bool
+    {
+        return $this->status === MissionStatus::Closed
+            && ! $this->commissionGivenBack()
+            && ! $this->producerFact('has_cash_payment');
     }
 
     /**
@@ -1020,6 +1044,7 @@ class Mission extends Model
         $deadline = $this->date_limite_candidature;
         if (! in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
             || $this->closed_by_producer_at !== null
+            || $this->commissionGivenBack()
             || $deadline === null
             || $deadline->toDateString() < self::businessToday()) {
             return null;

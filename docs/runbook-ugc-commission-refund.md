@@ -47,8 +47,9 @@ commission_paid_at  →  [ commission_refund_requested_at + reason + commission_
   - confirmée un jour par la Face : `candidatures.confirmed_at` non nul, **quelle que soit la suite** (place libérée, candidature annulée) ;
   - close par litige : envoi `closed_by_dispute`.
 - Une Face acceptée qui n'a pas encore répondu à la deadline retient la commission jusqu'à sa réponse ou l'expiration de son délai ; le passage suivant du cron règle alors.
-- Clôturer une mission avant sa deadline ne fait plus perdre la commission : elle est rendue à la deadline, pas avant. Rouvrir la mission entre-temps ne change rien.
-- Mission d'un Producteur au compte supprimé : rien n'est crédité, la commission due est notée `manual_refund_due` (voir §8).
+- Clôturer une mission avant sa deadline ne fait plus perdre la commission : elle est rendue à la deadline, pas avant. Rouvrir la mission avant cette date ne change rien.
+- Mission d'un Producteur au compte supprimé : rien n'est crédité, la commission due est notée `manual_refund_due` (voir §8). `commission_refund_requested_at` et la raison sont posés, `commission_refunded_at` reste null : la mission sort du cron et la commission sort des revenus.
+- Une mission dont la commission est rendue ou en cours de remboursement ne se rouvre plus, n'accepte plus de Face et ne reçoit plus de places (règle unique : `Mission::commissionGivenBack`).
 - Asymétrie d'audit (D-2.6.g) : `FinancialEvent refund` côté **booking** uniquement ; la mission est auditée par ses colonnes `commission_refund*`.
 
 ## 3. Cas nominal — rien à faire (monitoring)
@@ -153,6 +154,7 @@ WHERE m.type_mission = 'ugc'
   AND m.status IN ('published', 'closed')
   AND m.commission_paid_at IS NOT NULL
   AND m.commission_refunded_at IS NULL
+  AND m.commission_refund_requested_at IS NULL -- sinon : remboursement manuel (§8) ou ancien flux 2.5 (§7)
   AND m.date_limite_candidature < DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+01:00')) -- jour au Bénin
   AND NOT EXISTS (
       SELECT 1 FROM candidatures c
@@ -197,7 +199,8 @@ FROM missions
 WHERE commission_refund_requested_at IS NOT NULL AND commission_refunded_at IS NULL;
 ```
 
-- **Attendu ≈ 0** : le refund 2.5 n'a jamais été exécuté en prod (confirmé PO, 2026-06-13).
+- Depuis décembre 2026, une **mission** compte aussi ici quand son Producteur a supprimé son compte : c'est normal, elle se traite par le §8, **jamais** par un crédit de portefeuille.
+- **Attendu ≈ 0** (hors ce cas) : le refund 2.5 n'a jamais été exécuté en prod (confirmé PO, 2026-06-13).
 - **Si > 0** : pour chaque deal, soit le régler une fois via crédit wallet (`settleRefundForBooking`/`settleRefundForMission` via tinker, §4 — idempotent, pose le crédit), soit, **s'il a déjà été remboursé au dashboard FedaPay sous l'ancien flux**, poser uniquement `commission_refunded_at = NOW()` à la main (et créditer le wallet **seulement si** l'argent n'a pas déjà été renvoyé, pour ne pas rembourser deux fois). Consigner le décompte et le traitement dans le ticket de déploiement.
 
 ## 8. Paiement d'un Producteur au compte supprimé (remboursement manuel)
@@ -206,7 +209,7 @@ Concerne **tous** les paiements d'un Producteur, pas seulement la commission UGC
 
 Un compte ne peut pas être supprimé tant qu'un paiement ouvert depuis moins de 24 h peut aboutir. Au-delà, un paiement abandonné ne bloque plus ; s'il aboutit malgré tout après la suppression, **rien n'est crédité et rien ne s'ouvre**. L'encaissement est noté (`financial_events`, statut `manual_refund_due`) et l'admin reçoit une alerte « Paiement reçu d'un Producteur au compte supprimé » avec la transaction et le montant.
 
-La commission de publication d'une mission clôturée suit le même chemin : si elle devient due après la suppression du compte, elle est notée `manual_refund_due` au lieu d'être créditée (même alerte).
+La commission de publication d'une mission clôturée suit le même chemin : si elle devient due après la suppression du compte, elle est notée `manual_refund_due` au lieu d'être créditée (même alerte). Si aucune transaction FedaPay n'est connue pour cette mission, l'alerte dit « sans transaction FedaPay connue » et donne `ligne_a_cloturer` (`mission-<id>`) : rembourser par dépôt Mobile Money, puis passer cette valeur à `markRefunded` (étape 3).
 
 **À rembourser** (doit être vide) :
 

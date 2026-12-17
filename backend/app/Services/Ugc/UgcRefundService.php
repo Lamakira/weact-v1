@@ -358,9 +358,10 @@ class UgcRefundService
                 if ($locked->type_mission !== MissionType::Ugc
                     || ! in_array($locked->status, [MissionStatus::Published, MissionStatus::Closed], true)
                     || $locked->commission_paid_at === null
-                    || $locked->commission_refunded_at !== null
+                    || $locked->commissionGivenBack()
                     || ! $locked->candidatureDeadlinePassed()) {
-                    // déjà réglée hors-cron → ne pas re-clôturer ni re-créditer (symétrie booking)
+                    // déjà réglée hors-cron, ou déjà notée à rembourser à la main → ne pas re-clôturer ni
+                    // re-créditer (symétrie booking)
                     return false;
                 }
 
@@ -378,13 +379,19 @@ class UgcRefundService
                 $wasPublished = $locked->status === MissionStatus::Published;
                 $locked->update(['status' => MissionStatus::Closed]);
 
-                // Portefeuille que plus personne ne lit : l'admin rembourse à la main (runbook § 8).
+                // Portefeuille que plus personne ne lit : l'admin rembourse à la main (runbook § 8). La demande
+                // datée sans règlement sort la mission du cron et la commission des revenus.
                 if ($producerDeleted) {
+                    $locked->update([
+                        'commission_refund_requested_at' => now(),
+                        'commission_refund_reason' => UgcRefundReason::MissionDeadlineExpired,
+                    ]);
                     app(ManualRefundLedger::class)->record(
-                        (string) ($locked->fedapay_transaction_id ?? "mission-{$locked->id}"),
+                        (string) ($locked->fedapay_transaction_id ?: "mission-{$locked->id}"),
                         (int) $locked->commission_ugc,
                         (string) $locked->fedapay_transaction_id,
                         ['mission_id' => $locked->id],
+                        knownTransaction: (bool) $locked->fedapay_transaction_id,
                     );
 
                     return $wasPublished;
