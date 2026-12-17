@@ -11,6 +11,7 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\Shipment;
+use App\Models\User;
 use App\Services\ProductPhotoService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -67,6 +68,11 @@ class UgcShipmentService
                 ]);
 
                 return ['outcome' => 'invalid_status'];
+            }
+
+            // Son adresse est effacée : le colis n'arriverait à personne.
+            if (User::isDeletedProfile(Face::class, $face->id)) {
+                return ['outcome' => 'face_deleted'];
             }
 
             try {

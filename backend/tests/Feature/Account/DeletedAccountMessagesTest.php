@@ -60,6 +60,7 @@ class DeletedAccountMessagesTest extends TestCase
         'producerClosesMission',
         'producerDeletesMission',
         'candidatureExpiresUnanswered',
+        'producerReleasesUgcPlace',
     ];
 
     /** Ne peut plus arriver à un compte supprimé : accepter ou payer sa place, republier sa mission, créditer son portefeuille. */
