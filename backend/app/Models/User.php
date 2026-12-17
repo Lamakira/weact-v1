@@ -95,14 +95,14 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public const ANONYMIZED_EMAIL_DOMAIN = '@anonymized.weact.bj';
 
-    /** Adresse posée par la suppression de compte (UserDataController) : plus personne ne la lit. */
+    /** Adresse posée par la suppression de compte (AccountErasure) : plus personne ne la lit. */
     public static function isAnonymizedEmail(string $email): bool
     {
         return str_ends_with($email, self::ANONYMIZED_EMAIL_DOMAIN);
     }
 
     /**
-     * Le compte a-t-il été supprimé par son propriétaire ? À ne pas confondre avec `is_active` :
+     * Le compte a-t-il été supprimé, par son propriétaire ou par l'admin ? À ne pas confondre avec `is_active` :
      * un compte désactivé par l'admin peut revenir. Ligne absente : faux.
      *
      * $lock : dans un règlement d'argent, attend une suppression en cours (elle verrouille la même
@@ -115,17 +115,32 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Même question à partir du profil (faces.id ou producers.id).
+     * Même question à partir du profil (faces.id ou producers.id). Même règle que
+     * HasAnonymization::scopeWithoutDeletedAccounts, à modifier ensemble.
      *
      * @param  class-string<Face>|class-string<Producer>  $type
      */
     public static function isDeletedProfile(string $type, ?int $profileId, bool $lock = false): bool
     {
-        return $profileId !== null && self::isAnonymizedEmail((string) self::query()
+        if ($profileId === null) {
+            return false;
+        }
+
+        $email = self::query()
             ->where('userable_type', $type)
             ->where('userable_id', $profileId)
             ->when($lock, fn ($q) => $q->lockForUpdate())
-            ->value('email'));
+            ->value('email');
+
+        if (self::isAnonymizedEmail((string) $email)) {
+            return true;
+        }
+
+        // Sans compte utilisateur, la ligne du profil est la seule que la suppression verrouille.
+        return $type::query()
+            ->whereKey($profileId)
+            ->when($lock && $email === null, fn ($q) => $q->lockForUpdate())
+            ->value('anonymized_at') !== null;
     }
 
     /**

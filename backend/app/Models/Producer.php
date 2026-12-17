@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\HasAnonymization;
 use App\Concerns\HasImageVariantUrls;
 use App\Concerns\HasRatingAggregates;
 use App\Concerns\HasRouteUuid;
@@ -30,6 +31,7 @@ use Illuminate\Support\Str;
  * @property string|null $bio
  * @property string|null $whatsapp_number
  * @property string|null $slug
+ * @property \Illuminate\Support\Carbon|null $anonymized_at
  * @property-read User|null $user
  * @property-read string $display_name
  * @property-read string|null $profile_photo_url
@@ -51,7 +53,7 @@ use Illuminate\Support\Str;
  */
 class Producer extends Model
 {
-    use HasFactory, HasImageVariantUrls, HasRatingAggregates, HasRouteUuid;
+    use HasAnonymization, HasFactory, HasImageVariantUrls, HasRatingAggregates, HasRouteUuid;
 
     /**
      * Boot the model.
@@ -168,6 +170,7 @@ class Producer extends Model
     {
         return [
             'type' => ProducerType::class,
+            'anonymized_at' => 'datetime',
         ];
     }
 
