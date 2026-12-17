@@ -9,6 +9,7 @@ use App\Enums\UgcSuspensionAppealStatus;
 use App\Enums\UgcSuspensionReason;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * Suspension douce UGC d'une Face (épic 5, story 5.1) — coupe l'accès UGC + gèle
@@ -56,6 +57,12 @@ class UgcSuspension extends Model
             'suspended_at' => 'datetime',
             'reactivated_at' => 'datetime',
         ];
+    }
+
+    /** Dernier instant pour « Terminer en retard ». Au-delà, une place de mission jamais reprise est libérée. */
+    public function resumeDeadline(): Carbon
+    {
+        return $this->suspended_at->copy()->addDays((int) config('ugc.suspension_days', 7));
     }
 
     public function face(): BelongsTo

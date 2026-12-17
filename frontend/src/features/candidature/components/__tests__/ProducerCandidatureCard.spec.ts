@@ -164,6 +164,21 @@ describe('ProducerCandidatureCard', () => {
     })
   })
 
+  it('place libérée faute de vidéo : le suivi ne dit pas « Suspendu » au Producteur', () => {
+    const shipment = { ...makeShipment(), tunnel_status: 'suspended', tunnel_status_label: 'Suspendu' }
+    const wrapper = mount(ProducerCandidatureCard, {
+      props: {
+        candidature: { ...pendingCandidature, status: 'cancelled', status_label: 'Annulée', shipment },
+        isUgcMission: true,
+      },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>', props: ['to'] }, Teleport: true } },
+    })
+
+    expect(wrapper.text()).toContain('Annulée')
+    expect(wrapper.text()).not.toContain('Suspendu')
+    expect(wrapper.find('[data-testid="candidature-shipment-info"]').text()).toContain('Gozem')
+  })
+
   describe('UGC accept (8.3)', () => {
     function mountCard(isUgcMission?: boolean, ugcCompensationType?: string | null) {
       return mount(ProducerCandidatureCard, {

@@ -8,6 +8,7 @@ use App\Enums\BookingStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
+use App\Exceptions\UgcDisputeSettlementRefused;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\ImageContract;
@@ -100,12 +101,14 @@ class UgcDisputeSettlement
      * Renvoie ce que la décision a réellement fait, à enregistrer sur le litige.
      *
      * @return array{refunded_amount: int, place_reopened_until: CarbonInterface|null}
+     *
+     * @throws UgcDisputeSettlementRefused si la clôture ne peut pas faire ce qui est annoncé
      */
     public function close(Booking|Candidature $deal, UgcDispute $dispute): array
     {
         $plan = $this->plan($deal, $dispute->type);
         if (in_array($plan['case'], [self::DEAL_ENDED, self::MONEY_MISSING], true)) {
-            throw new \LogicException("Clôture par litige impossible ({$dispute->owner_type} {$deal->id}, {$plan['case']}).");
+            throw new UgcDisputeSettlementRefused("Clôture par litige impossible ({$dispute->owner_type} {$deal->id}, {$plan['case']}).");
         }
 
         $due = $plan['case'] === self::DUE;
@@ -113,7 +116,7 @@ class UgcDisputeSettlement
             ? $this->closeBooking($deal, $dispute, $due)
             : $this->closePlace($deal, $dispute, $due);
         if ($credited !== $plan['refund']) {
-            throw new \RuntimeException("Litige UGC {$dispute->id} : {$plan['refund']} F annoncés, {$credited} F crédités.");
+            throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : {$plan['refund']} F annoncés, {$credited} F crédités.");
         }
 
         $deal->shipment?->update(['tunnel_status' => UgcTunnelStatus::ClosedByDispute]);
@@ -162,7 +165,7 @@ class UgcDisputeSettlement
     private function closePlace(Candidature $deal, UgcDispute $dispute, bool $due): int
     {
         if (! $this->missions->unwindUgcCandidatureSlot($deal, 'ugc_dispute', $dispute->id)) {
-            throw new \RuntimeException("Litige UGC {$dispute->id} : la place (candidature {$deal->id}) n'a pas été libérée.");
+            throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : la place (candidature {$deal->id}) n'a pas été libérée.");
         }
 
         // Le dénouement écrit sur ses propres instances : candidature, mission et séquestre sont relus.

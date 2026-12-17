@@ -67,7 +67,7 @@ class UgcFreedPlaceRefundMessagesTest extends TestCase
                 'reason' => $reason,
             ]],
             [$this->producerUser->id, 'mission_candidature_refunded', [
-                'message' => 'Le règlement séquestré vous a été remboursé.',
+                'message' => \App\Support\Money::format(36000)." ont été crédités sur votre portefeuille pour la place libérée sur la mission « {$mission->titre} ».",
                 'mission_id' => $mission->id,
                 'candidature_id' => $candidature->id,
                 'montant' => 36000,

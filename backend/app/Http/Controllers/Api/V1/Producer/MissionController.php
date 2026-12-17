@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Producer;
 
-use App\Enums\CandidatureStatus;
 use App\Enums\DateChangeReason;
 use App\Enums\MissionStatus;
-use App\Enums\MissionType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Mission\AddMissionPlacesRequest;
 use App\Http\Requests\Mission\CloseMissionRequest;
@@ -69,10 +67,12 @@ class MissionController extends Controller
             $query->whereIn('status', array_map(
                 fn (MissionStatus $status): string => $status->value,
                 IndexProducerMissionsRequest::ACTIVE_STATUSES,
-            ))->whereNot(fn (Builder $over) => $over // UGC clôturée sans aucune Face engagée
-                ->where('type_mission', MissionType::Ugc->value)
-                ->where('status', MissionStatus::Closed->value)
-                ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged())));
+            ))->whereNot(fn (Builder $over) => $over->scopes('ugcClosedWithoutFace'));
+        } elseif ($request->validated('status') === MissionStatus::Completed->value) {
+            // « Terminées » : la mission clôturée qui a quitté « En cours » se range ici (même règle).
+            $query->where(fn (Builder $ended) => $ended
+                ->where('status', MissionStatus::Completed->value)
+                ->orWhere(fn (Builder $over) => $over->scopes('ugcClosedWithoutFace')));
         } elseif ($request->filled('status')) {
             $query->where('status', $request->validated('status'));
         }

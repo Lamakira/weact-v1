@@ -57,7 +57,7 @@ final class FedapayCheckoutReader
             return self::DEAD;
         }
 
-        if (in_array($status, ['approved', 'transferred'], true)) {
+        if (FedapayService::isPaid($status)) {
             return self::RECEIVED;
         }
 

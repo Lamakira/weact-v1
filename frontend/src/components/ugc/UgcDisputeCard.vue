@@ -121,7 +121,7 @@ const secondaryButton =
       <p class="mt-1 whitespace-pre-line break-words text-sm leading-5 text-gray-700">{{ dispute.admin_note }}</p>
     </div>
 
-    <ul v-if="isContested && (isProducer || isActive)" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
+    <ul v-if="isContested && (isProducer || (isActive && reader.uploadDeadlineAt))" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
       <template v-if="isProducer">
         <li v-if="isActive" class="flex items-start gap-2.5">
           <Check class="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
@@ -136,7 +136,7 @@ const secondaryButton =
         <Clock class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
         <span class="min-w-0">
           <strong class="font-bold text-gray-900">Vos délais continuent.</strong>
-          <template v-if="reader.uploadDeadlineAt"> Envoyez votre vidéo à temps pour éviter la suspension.</template>
+          Envoyez votre vidéo à temps pour éviter la suspension.
         </span>
       </li>
     </ul>

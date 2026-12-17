@@ -15,6 +15,7 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\FaceSubscription;
+use App\Models\FedapayWebhookEvent;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\MissionPayment;
@@ -454,6 +455,70 @@ class DeletedAccountLeftoversTest extends TestCase
         $this->assertSame(22000, (int) $this->producerUser->fresh()->balance);
         $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
         Log::shouldNotHaveReceived('critical');
+    }
+
+    /** @return array<string, array{0: MissionPaymentStatus, 1: string}> */
+    public static function selectionsNoLongerPending(): array
+    {
+        return [
+            'échouée, Face partie' => [MissionPaymentStatus::Failed, 'face'],
+            'échouée, Producteur parti' => [MissionPaymentStatus::Failed, 'producer'],
+            'remboursée, Face partie' => [MissionPaymentStatus::Refunded, 'face'],
+            'remboursée, Producteur parti' => [MissionPaymentStatus::Refunded, 'producer'],
+        ];
+    }
+
+    /** Il n'y a plus de sélection en attente à annuler, mais l'argent reçu laisse toujours une trace. */
+    #[DataProvider('selectionsNoLongerPending')]
+    public function test_money_paid_on_a_selection_no_longer_pending_is_never_lost(MissionPaymentStatus $status, string $leaver): void
+    {
+        [, $payment] = $this->pendingSelection(self::TRANSACTION);
+        $payment->update(['status' => $status]);
+        $this->anonymize($leaver === 'face' ? $this->faceUser : $this->producerUser);
+
+        $this->approve(22000);
+        $this->dispatchWebhook('transaction.transferred', self::TRANSACTION, 'ref_paiement', amount: 22000);
+
+        $this->assertNothingOpened();
+        $this->assertSame($status, $payment->fresh()->status);
+        $this->assertSame($leaver === 'face' ? 22000 : 0, (int) $this->producerUser->fresh()->balance);
+        if ($leaver === 'face') {
+            Log::shouldNotHaveReceived('critical');
+
+            return;
+        }
+        $this->assertSame(22000, FinancialEvent::query()->where('status', 'manual_refund_due')->sole()->amount);
+        Log::shouldHaveReceived('critical')->once();
+    }
+
+    /** Argent déjà encaissé puis rendu : le même paiement réannoncé n'est pas crédité une seconde fois. */
+    public function test_a_payment_already_collected_then_refunded_is_not_credited_again(): void
+    {
+        [, $payment] = $this->pendingSelection(self::TRANSACTION);
+        $payment->update(['status' => MissionPaymentStatus::Refunded, 'paid_at' => now()->subDay()]);
+        $this->anonymize($this->faceUser);
+
+        $this->approve(22000);
+
+        $this->assertSame(0, (int) $this->producerUser->fresh()->balance);
+        Log::shouldHaveReceived('critical')->once();
+    }
+
+    /** Ni portefeuille à créditer ni compte supprimé à rembourser : l'alerte est la seule trace, et le webhook se termine. */
+    public function test_money_paid_by_a_producer_without_any_user_alerts_the_admin(): void
+    {
+        [, $payment] = $this->pendingSelection(self::TRANSACTION);
+        $payment->update(['status' => MissionPaymentStatus::Failed]);
+        $this->producer->forceFill(['anonymized_at' => now()])->save();
+        $this->producerUser->delete();
+
+        $this->approve(22000);
+
+        $this->assertNothingOpened();
+        $this->assertSame('processed', FedapayWebhookEvent::query()->sole()->status);
+        Log::shouldHaveReceived('critical')->once()->withArgs(
+            fn (string $message, array $context): bool => $context['fedapay_transaction_id'] === (string) self::TRANSACTION && $context['montant'] === 22000,
+        );
     }
 
     /**

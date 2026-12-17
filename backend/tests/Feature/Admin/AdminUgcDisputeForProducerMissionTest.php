@@ -10,6 +10,7 @@ use App\Enums\MissionStatus;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Events\UgcCommissionRefunded;
+use App\Exceptions\UgcDisputeSettlementRefused;
 use App\Mail\UgcDisputeMail;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -31,6 +32,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -257,6 +259,21 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
         $this->assertBalances(producer: $amount, face: 0);
     }
 
+    public function test_a_place_that_cannot_be_freed_cancels_the_whole_decision(): void
+    {
+        $deal = $this->makeReceivedDeal('product_mission');
+        $dispute = $this->makeDispute($deal);
+        $before = $this->moneyAndStates($deal);
+        $this->partialMock(MissionPaymentService::class)->shouldReceive('unwindUgcCandidatureSlot')->andReturnFalse();
+
+        $this->resolve($dispute, expectedRefund: 0)
+            ->assertUnprocessable()
+            ->assertJsonPath('error.message', UgcDisputeSettlementRefused::MESSAGE);
+
+        $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
+        $this->assertSame($before, $this->moneyAndStates($deal));
+    }
+
     /** Le remboursement d'une place sort en silence sans Producteur : la décision ne doit pas le croire fait. */
     public function test_a_credit_that_silently_does_nothing_cancels_the_whole_decision(): void
     {
@@ -264,8 +281,14 @@ class AdminUgcDisputeForProducerMissionTest extends TestCase
         $dispute = $this->makeDispute($deal);
         $this->producerUser->update(['userable_id' => 999999]);
         $before = $this->moneyAndStates($deal);
+        Log::spy();
 
-        $this->resolve($dispute, expectedRefund: 36000)->assertInternalServerError();
+        $this->resolve($dispute, expectedRefund: 36000)
+            ->assertUnprocessable()
+            ->assertJsonPath('error.message', UgcDisputeSettlementRefused::MESSAGE);
+
+        Log::shouldHaveReceived('critical')->once()->withArgs(fn (string $message, array $context): bool => $context['ugc_dispute_id'] === $dispute->id
+            && str_contains($context['error'], '36000 F annoncés, 0 F crédités'));
 
         $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
         $this->assertSame($before, $this->moneyAndStates($deal));

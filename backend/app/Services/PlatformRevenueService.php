@@ -75,7 +75,7 @@ class PlatformRevenueService
 
     /**
      * Les missions UGC n'ont pas de MissionPayment. Produit seul : la commission de publication, sauf
-     * si elle est rendue. Payante : pour chaque place payée, le montant réglé moins ce qui est
+     * si elle est rendue ou à rendre à la main. Payante : pour chaque place payée, le montant réglé moins ce qui est
      * réservé ou versé à la Face, ou rendu au Producteur.
      */
     private function fromUgcMissions(): int
@@ -83,6 +83,7 @@ class PlatformRevenueService
         $publicationCommissions = (int) Mission::query()
             ->where('type_mission', MissionType::Ugc->value)
             ->whereNotNull('commission_paid_at')
+            ->whereNull('commission_refund_requested_at')
             ->whereNull('commission_refunded_at')
             ->sum('commission_ugc');
 

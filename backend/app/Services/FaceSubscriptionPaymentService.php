@@ -772,7 +772,7 @@ class FaceSubscriptionPaymentService
         $fedapayRef = (string) ($transaction->reference ?? $pending->provider_reference);
         $providerReference = (string) $pending->provider_reference;
 
-        if ($fedapayStatus === 'approved') {
+        if (FedapayService::isPaid($fedapayStatus)) {
             $active = $this->markAsPaid(
                 $pending,
                 $fedapayRef,
@@ -928,7 +928,7 @@ class FaceSubscriptionPaymentService
         $remoteStatus = (string) ($transaction->status ?? '');
         $providerReference = (string) $subscription->provider_reference;
 
-        if ($remoteStatus === 'approved') {
+        if (FedapayService::isPaid($remoteStatus)) {
             return $this->markAsPaid(
                 $subscription,
                 $fedapayRef,

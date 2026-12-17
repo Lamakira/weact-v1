@@ -28,6 +28,8 @@ use App\Services\FaceEntitlementService;
 use App\Services\FreedPlaceService;
 use App\Services\MissionPaymentService;
 use App\Services\Ugc\UgcCommissionPaymentService;
+use App\Services\Ugc\UgcDisputeAmounts;
+use App\Support\Money;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
@@ -249,6 +251,9 @@ class CandidatureController extends Controller
                 'already' => response()->json(ErrorCodes::AlreadyAccepted->envelope(
                     'Cette candidature a déjà été traitée.'
                 ), 422),
+                'commission_given_back' => response()->json(ErrorCodes::InvalidStatus->envelope(
+                    Mission::COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE
+                ), 422),
             };
         }
 
@@ -257,6 +262,10 @@ class CandidatureController extends Controller
         $result = DB::transaction(function () use ($mission, $candidature): array {
             /** @var Mission $lockedMission */
             $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
+
+            if ($lockedMission->commissionGivenBack()) {
+                return ['outcome' => 'commission_given_back'];
+            }
 
             if ($lockedMission->status !== MissionStatus::Published) {
                 return ['outcome' => 'full']; // auto-fermée à capacité (Closed) ou état non engageable
@@ -345,6 +354,9 @@ class CandidatureController extends Controller
             'already' => response()->json(ErrorCodes::AlreadyAccepted->envelope(
                 'Cette candidature a déjà été traitée.'
             ), 422),
+            'commission_given_back' => response()->json(ErrorCodes::InvalidStatus->envelope(
+                Mission::COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE
+            ), 422),
         };
     }
 
@@ -401,9 +413,26 @@ class CandidatureController extends Controller
         return response()->json([
             'data' => [
                 'candidature_status' => $fresh->status->value,
-                'message' => 'La place a été libérée et le règlement remboursé.',
+                'message' => $this->releasedMessage($fresh),
             ],
         ]);
+    }
+
+    /** Place payée : ce qui est rendu et ce que WeAct garde. Produit seul : aucun argent ne bouge, rien n'en est dit. */
+    private function releasedMessage(Candidature $candidature): string
+    {
+        $amounts = app(UgcDisputeAmounts::class);
+        $returned = $amounts->returned($candidature);
+        if ($returned === 0) {
+            return 'La place a été libérée.';
+        }
+
+        $message = 'La place a été libérée. '.Money::format($returned).' ont été crédités sur votre portefeuille.';
+        $kept = (int) $amounts->kept($candidature);
+
+        return $kept > 0
+            ? $message.' WeAct garde '.Money::format($kept).' sur les '.Money::format($amounts->paid($candidature)).' payés.'
+            : $message;
     }
 
     private function releaseRefused(Candidature $candidature): JsonResponse

@@ -505,7 +505,7 @@ class MissionPaymentService
             if ($payment->fedapay_transaction_id !== null) {
                 $existing = $this->fedapayService->retrieveTransaction((int) $payment->fedapay_transaction_id);
 
-                if ($existing->status === 'approved') {
+                if (FedapayService::isPaid((string) $existing->status)) {
                     // Self-healing: the FedaPay webhook never landed (or is delayed) but the
                     // remote side says the transaction is approved. We reconcile local state
                     // here, nested inside initiatePayment()'s DB::transaction and
@@ -633,8 +633,7 @@ class MissionPaymentService
             // d'un paiement détaché (portefeuille du Producteur, ou remboursement manuel s'il est parti).
             $producerDeleted = User::isDeletedProfile(Producer::class, $payment->producer_id, lock: true);
             if ($producerDeleted || $payment->entries()->pluck('face_id')->contains(fn (int $faceId): bool => User::isDeletedProfile(Face::class, $faceId, lock: true))) {
-                $this->resetPendingSelection($payment, $producerDeleted ? self::PRODUCER_ACCOUNT_DELETED : 'face_withdrew_during_payment');
-                $this->creditDetachedPayment((string) $payment->fedapay_transaction_id, fn (): int => (int) $payment->montant_total_producteur, $fedapayRef);
+                $this->returnPaymentOfDroppedSelection($payment, $fedapayRef, $producerDeleted ? self::PRODUCER_ACCOUNT_DELETED : 'face_withdrew_during_payment');
 
                 return $payment;
             }
@@ -772,6 +771,53 @@ class MissionPaymentService
 
             return $freshPayment;
         });
+    }
+
+    /**
+     * Sélection payée qui ne s'ouvrira pas : elle tombe, et l'argent laisse toujours une trace (crédit
+     * du Producteur, registre de remboursement manuel, sinon alerte). Dans la transaction de l'appelant.
+     */
+    private function returnPaymentOfDroppedSelection(MissionPayment $payment, string $fedapayRef, string $reason): void
+    {
+        $transactionId = (string) $payment->fedapay_transaction_id;
+        $amount = (int) $payment->montant_total_producteur;
+
+        // Déjà encaissé puis remboursé : le même paiement réannoncé ne se crédite pas une seconde fois.
+        if ($payment->paid_at !== null) {
+            Log::critical('Paiement réannoncé pour une sélection déjà encaissée puis remboursée : à vérifier à la main', [
+                'payment_id' => $payment->id,
+                'fedapay_transaction_id' => $transactionId,
+                'montant' => $amount,
+            ]);
+
+            return;
+        }
+
+        // Paiement plus en attente (échoué, remboursé) : aucune sélection à annuler, donc aucun détachement
+        // noté, sans lequel rien n'est crédité.
+        if (! $this->resetPendingSelection($payment, $reason)) {
+            $this->recordDetachedPayment(
+                'mission_payment',
+                $payment->id,
+                $transactionId,
+                null,
+                $amount,
+                ['mission_id' => $payment->mission_id, 'producer_id' => $payment->producer_id, 'reason' => $reason],
+            );
+        }
+
+        $credited = $this->creditDetachedPayment($transactionId, fn (): int => $amount, $fedapayRef);
+
+        if ($credited === null && ! $this->manualRefunds->isRecorded($transactionId)) {
+            Log::critical('Paiement reçu pour une sélection annulée, sans portefeuille à créditer : à rembourser à la main', [
+                'payment_id' => $payment->id,
+                'mission_id' => $payment->mission_id,
+                'producer_id' => $payment->producer_id,
+                'fedapay_transaction_id' => $transactionId,
+                'fedapay_ref' => $fedapayRef,
+                'montant' => $amount,
+            ]);
+        }
     }
 
     /**
@@ -1835,7 +1881,7 @@ class MissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $entry->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $this->markUgcMissionCandidaturePaid(
                 $entry,
                 (string) ($transaction->reference ?? 'fedapay_poll'),
@@ -2067,7 +2113,7 @@ class MissionPaymentService
                     userId: $this->getUserIdForProducer($lockedMission->producer_id),
                     type: 'mission_candidature_refunded',
                     data: [
-                        'message' => 'Le règlement séquestré vous a été remboursé.',
+                        'message' => \App\Support\Money::format($refundedAmount)." ont été crédités sur votre portefeuille pour la place libérée sur la mission « {$lockedMission->titre} ».",
                         'mission_id' => $lockedMission->id,
                         'candidature_id' => $locked->id,
                         'montant' => $refundedAmount,
@@ -2194,7 +2240,7 @@ class MissionPaymentService
                 return self::SELECTION_UNVERIFIABLE;
             }
 
-            if (in_array($fedapayStatus, ['approved', 'transferred'], true)) {
+            if (FedapayService::isPaid($fedapayStatus)) {
                 $this->markAsPaid($payment, $reference);
 
                 // Disparue : une Face de la sélection a supprimé son compte, l'argent a été rendu.
@@ -2350,7 +2396,7 @@ class MissionPaymentService
             $transaction = $this->fedapayService->retrieveTransaction($transactionId);
             $status = (string) $transaction->status;
 
-            if (in_array($status, ['approved', 'transferred'], true)) {
+            if (FedapayService::isPaid($status)) {
                 $this->markAsPaid($payment, (string) ($transaction->reference ?? $transactionId));
 
                 // Annulée et rendue au lieu d'être réglée (Face supprimée) : plus de sélection en cours.

@@ -109,8 +109,8 @@ class UgcDisputeNotices
 
             return [
                 "{$producer} conteste votre réception",
-                "{$producer} conteste la réception de {$product}. Un administrateur compare les photos et va trancher. "
-                    ."Vos délais continuent\u{00A0}: envoyez votre vidéo à temps.",
+                "{$producer} conteste la réception de {$product}. Un administrateur compare les photos et va trancher."
+                    .$this->whileDeadlineRuns($deal, " Vos délais continuent\u{00A0}: envoyez votre vidéo à temps."),
             ];
         }
 
@@ -134,8 +134,8 @@ class UgcDisputeNotices
 
             return [
                 "{$producer} a retiré sa contestation",
-                "{$producer} a retiré sa contestation sur {$product}. Le litige est fermé et la réception reste confirmée. "
-                    .'Vos délais restent les mêmes.',
+                "{$producer} a retiré sa contestation sur {$product}. Le litige est fermé et la réception reste confirmée."
+                    .$this->whileDeadlineRuns($deal, ' Vos délais restent les mêmes.'),
             ];
         }
 
@@ -186,12 +186,20 @@ class UgcDisputeNotices
         }
 
         if ($dispute->type === UgcDisputeType::ReceptionContested) {
-            return [$subject, "{$verdict} La réception est confirmée et le deal continue. ".($toFace
-                ? 'Vos délais restent les mêmes.'
-                : 'Vous pouvez de nouveau valider la vidéo Avis.')];
+            return [$subject, "{$verdict} La réception est confirmée et le deal continue.".($toFace
+                ? $this->whileDeadlineRuns($deal, ' Vos délais restent les mêmes.')
+                : ' Vous pouvez de nouveau valider la vidéo Avis.')];
         }
 
         return $this->receptionRecorded($subject, $deal, $toFace);
+    }
+
+    /** La phrase sur les délais de la Face, seulement tant qu'elle a une vidéo à envoyer à temps. */
+    private function whileDeadlineRuns(Booking|Candidature $deal, string $sentence): string
+    {
+        $window = $deal->shipment === null ? null : $this->deadlines->chronoWindowFor($deal->shipment);
+
+        return $window !== null && $window['deadline']->isFuture() ? $sentence : '';
     }
 
     /**

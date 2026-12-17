@@ -387,7 +387,7 @@ class ResumePendingFaceSubscriptionTest extends TestCase
                 ->with(222)
                 ->andReturn(new Transaction([
                     'id' => 222,
-                    'status' => 'transferred',
+                    'status' => 'under_review',
                 ]));
 
             $mock->shouldNotReceive('regenerateTokenFromTransaction');
@@ -406,7 +406,7 @@ class ResumePendingFaceSubscriptionTest extends TestCase
             ->withArgs(function (string $message, array $context) use ($pending): bool {
                 return $message === 'Face subscription resume: unknown Fedapay status'
                     && ($context['face_subscription_id'] ?? null) === $pending->id
-                    && ($context['fedapay_status'] ?? null) === 'transferred';
+                    && ($context['fedapay_status'] ?? null) === 'under_review';
             })
             ->once();
     }

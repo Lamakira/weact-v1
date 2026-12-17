@@ -6,11 +6,14 @@ namespace Tests\Feature\Ugc;
 
 use App\Enums\CandidatureStatus;
 use App\Enums\MissionStatus;
+use App\Enums\UgcRefundReason;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Candidature;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\User;
+use App\Services\Account\ManualRefundLedger;
+use App\Services\PlatformRevenueService;
 use App\Services\Ugc\UgcRefundService;
 use App\Support\CandidatureConfirmationBackfill;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -151,16 +154,39 @@ class UgcCommissionAfterClosureTest extends TestCase
         $mission = $this->productMission(['status' => MissionStatus::Closed, 'fedapay_transaction_id' => 910]);
         $this->producerUser->update(['email' => User::anonymizedEmailFor($this->producerUser->id)]);
         $this->travelPastDeadline();
+        $this->assertSame(2500, app(PlatformRevenueService::class)->fromMissions());
         Log::spy();
 
         $this->sweep();
-        $this->sweep();
+
+        $this->assertSame(0, app(PlatformRevenueService::class)->fromMissions(), 'Argent à rendre, plus un revenu.');
+        $this->assertNotNull($mission->fresh()->commission_refund_requested_at);
+        $this->assertSame(UgcRefundReason::MissionDeadlineExpired, $mission->fresh()->commission_refund_reason);
+        $this->artisan('ugc:expire-unaccepted-deals')->expectsOutputToContain('Found 0 UGC mission(s)')->assertSuccessful();
 
         $this->assertSame(0, $this->balance());
         $this->assertNull($mission->fresh()->commission_refunded_at);
         $due = FinancialEvent::query()->sole();
         $this->assertSame(['manual_refund_due', 2500, '910'], [$due->status, (int) $due->amount, $due->fedapay_ref]);
         Log::shouldHaveReceived('critical')->once();
+    }
+
+    /** Sans transaction FedaPay connue, l'alerte dit quoi rendre et la ligne se clôture quand même. */
+    public function test_a_commission_due_without_a_known_transaction_can_still_be_settled(): void
+    {
+        $mission = $this->productMission(['status' => MissionStatus::Closed, 'fedapay_transaction_id' => null]);
+        $this->producerUser->update(['email' => 'deleted-1'.User::ANONYMIZED_EMAIL_DOMAIN]);
+        $this->travelPastDeadline();
+        Log::spy();
+
+        $this->sweep();
+
+        $key = "mission-{$mission->id}";
+        $this->assertSame($key, FinancialEvent::query()->sole()->fedapay_ref);
+        Log::shouldHaveReceived('critical')->once()->withArgs(fn (string $message, array $context): bool => str_contains($message, 'sans transaction FedaPay connue')
+            && $context['ligne_a_cloturer'] === $key && $context['mission_id'] === $mission->id && ! array_key_exists('transaction_fedapay', $context));
+        $this->assertTrue(app(ManualRefundLedger::class)->markRefunded($key));
+        $this->assertSame(1, FinancialEvent::query()->where('status', 'manual_refund_done')->count());
     }
 
     /** Une mission clôturée reste en base : une anomalie ne doit pas alerter à chaque passage horaire. */

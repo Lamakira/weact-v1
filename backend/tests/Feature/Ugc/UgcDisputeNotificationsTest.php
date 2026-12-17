@@ -291,6 +291,48 @@ class UgcDisputeNotificationsTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{0: string, 1: UgcTunnelStatus, 2: int}> */
+    public static function dealsWithoutARunningDeadline(): iterable
+    {
+        foreach (['paid_booking', 'paid_mission'] as $form) {
+            yield "{$form}, vidéo déjà envoyée" => [$form, UgcTunnelStatus::UnboxingInReview, 2];
+            yield "{$form}, délai dépassé" => [$form, UgcTunnelStatus::Received, 30];
+        }
+    }
+
+    /** La Face n'a plus rien à envoyer à temps : aucun message ne lui parle de délais. Le push reprend le texte de l'app. */
+    #[DataProvider('dealsWithoutARunningDeadline')]
+    public function test_without_a_running_deadline_no_message_mentions_one(string $form, UgcTunnelStatus $status, int $receivedDaysAgo): void
+    {
+        $deal = $this->makeReceivedDeal($form, ['tunnel_status' => $status, 'recu_le' => now()->subDays($receivedDaysAgo)]);
+        $dispute = $this->makeDispute($deal);
+
+        UgcDisputeOpened::dispatch($dispute);
+        $dispute->update(['status' => UgcDisputeStatus::Withdrawn, 'withdrawn_at' => now()]);
+        UgcDisputeWithdrawn::dispatch($dispute);
+        $dispute->update(['status' => UgcDisputeStatus::Resolved, 'outcome' => DisputeResolutionOutcome::FavorFace, 'admin_note' => self::NOTE, 'resolved_at' => now()]);
+        UgcDisputeResolved::dispatch($dispute);
+
+        $messages = Notification::query()->where('user_id', $this->faceUser->id)->get()->pluck('data.message');
+        $this->assertCount(3, $messages);
+        $mails = Mail::queued(UgcDisputeMail::class, fn (UgcDisputeMail $mail): bool => $mail->hasTo($this->faceUser->email));
+        $this->assertCount(3, $mails);
+        foreach ([...$messages, ...$mails->map(fn (UgcDisputeMail $mail): string => html_entity_decode($mail->render(), ENT_QUOTES))] as $text) {
+            $this->assertStringNotContainsString('délais', $text);
+            $this->assertStringNotContainsString('à temps', $text);
+        }
+    }
+
+    #[DataProvider('ugcDealForms')]
+    public function test_a_withdrawal_reminds_a_running_deadline(string $form): void
+    {
+        $dispute = $this->makeDispute($this->makeReceivedDeal($form));
+
+        $this->actingAs($this->producerUser)->postJson("/api/v1/producer/disputes/{$dispute->uuid}/withdraw")->assertOk();
+
+        $this->assertStringEndsWith('Vos délais restent les mêmes.', $this->soleNotification($this->faceUser, 'ugc_dispute_withdrawn')->data['message']);
+    }
+
     public function test_a_product_declared_not_received_closes_the_deal_for_both(): void
     {
         $deal = $this->makeReceivedDeal('paid_booking', ['recu_le' => null]);

@@ -229,6 +229,19 @@ export function deriveFaceHubState(
     }
   }
 
+  // Deal resté suspendu, jamais repris dans les 7 jours : le serveur a libéré la place.
+  if (status === 'cancelled' && candidature.shipment?.tunnel_status === 'suspended') {
+    return {
+      steps, currentStep: 3, stopped: true, chatOpen,
+      pill: { tone: 'mute', label: 'Annulée' },
+      action: browseAction,
+      next: closed(
+        'Votre place a été libérée',
+        'Le délai pour envoyer vos vidéos est passé. D’autres missions vous attendent.',
+      ),
+    }
+  }
+
   if (status === 'cancelled') {
     return {
       steps, currentStep: 1, stopped: true, chatOpen,
