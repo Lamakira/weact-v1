@@ -161,7 +161,8 @@ export interface MissionSummary {
   } | null
   /**
    * Places d'une mission UGC payante (null sinon) : chacune se règle à l'acceptation d'une Face,
-   * sans commission de publication ni `payment`. `total_regle` inclut les places remboursées.
+   * sans commission de publication ni `payment`. `total_regle` inclut les places libérées
+   * (WeAct garde sa part), pas un paiement rendu en entier.
    */
   ugc_places?: {
     locked: number

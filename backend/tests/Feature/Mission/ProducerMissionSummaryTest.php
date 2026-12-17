@@ -7,11 +7,13 @@ namespace Tests\Feature\Mission;
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
+use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Models\Candidature;
 use App\Models\Deliverable;
 use App\Models\Face;
+use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
@@ -311,6 +313,28 @@ class ProducerMissionSummaryTest extends TestCase
 
         $this->assertSame(
             ['locked' => 0, 'released' => 1, 'refunded' => 1, 'cout_par_face' => 55000, 'total_regle' => 110000],
+            $this->summary($mission)['ugc_places'],
+        );
+    }
+
+    /** Paiement arrivé trop tard : tout est rendu, rien n'est réglé. Place libérée : WeAct garde sa part, le total reste. */
+    public function test_a_payment_given_back_in_full_leaves_the_total_paid(): void
+    {
+        $mission = $this->paidUgcMission();
+        $this->ugcPlace($mission, CandidatureStatus::Cancelled, EscrowStatus::Refunded);
+        $this->ugcPlace($mission, CandidatureStatus::Cancelled, EscrowStatus::Refunded);
+        [$late, $released] = MissionPaymentCandidature::query()->whereNull('mission_payment_id')->orderBy('id')->get()->all();
+        foreach ([[$late, 55000], [$released, $released->montant_face_recoit]] as [$entry, $amount]) {
+            FinancialEvent::create([
+                'type' => FinancialEventType::Refund,
+                'amount' => $amount,
+                'status' => 'completed',
+                'idempotency_key' => FinancialEvent::missionPlaceKeyPrefix(FinancialEventType::Refund).$entry->id,
+            ]);
+        }
+
+        $this->assertSame(
+            ['locked' => 0, 'released' => 0, 'refunded' => 2, 'cout_par_face' => 55000, 'total_regle' => 55000],
             $this->summary($mission)['ugc_places'],
         );
     }

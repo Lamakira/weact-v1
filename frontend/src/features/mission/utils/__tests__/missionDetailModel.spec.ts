@@ -564,6 +564,15 @@ describe('carte Paiement', () => {
       expect(buildPaymentCard(makeMission(paidUgc), summary).status.label).toBe('À régler à l\'acceptation')
     })
 
+    it('paiement arrivé trop tard et rendu en entier : remboursé, sans « Total réglé »', () => {
+      const summary = makeSummary('closed', { ugc_places: places({ refunded: 1, total_regle: 0 }) })
+      const card = buildPaymentCard(makeMission({ ...paidUgc, status: 'closed', is_accepting_candidatures: false }), summary)
+
+      expect(card.status).toEqual({ label: 'Remboursé', tone: 'mute' })
+      expect(rowsOf(card)).toMatchObject({ 'Places réglées': '0 / 3', 'Places remboursées': '1' })
+      expect(rowsOf(card)).not.toHaveProperty('Total réglé')
+    })
+
     it('jamais « Commission à régler », même si l\'API ne renvoie pas encore `ugc_places`', () => {
       const card = buildPaymentCard(makeMission(paidUgc), makeSummary('recruiting'))
 
