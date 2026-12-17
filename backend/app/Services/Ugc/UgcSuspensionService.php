@@ -308,10 +308,7 @@ class UgcSuspensionService
      */
     public function reactivate(UgcSuspension $suspension): void
     {
-        /** @var UgcSuspension|null $reactivated */
-        $reactivated = null;
-
-        DB::transaction(function () use ($suspension, &$reactivated): void {
+        DB::transaction(function () use ($suspension): void {
             /** @var UgcSuspension|null $locked */
             $locked = UgcSuspension::query()->lockForUpdate()->find($suspension->getKey());
             if ($locked === null || $locked->reactivated_at !== null) {
@@ -342,13 +339,10 @@ class UgcSuspensionService
                 }
             }
 
-            $reactivated = $locked;
+            // Après le commit, y compris celui de l'appelant (AdminAccountWrite) : un essai annulé ne doit
+            // pas avoir notifié.
+            DB::afterCommit(fn () => FaceUgcReactivated::dispatch($locked));
         });
-
-        // Après commit : un rollback tardif ne doit pas avoir notifié (calque suspendForOverdueShipment).
-        if ($reactivated !== null) {
-            FaceUgcReactivated::dispatch($reactivated);
-        }
     }
 
     /** Cycle d'appel — la Face ouvre un appel : None → Pending (revue admin). */

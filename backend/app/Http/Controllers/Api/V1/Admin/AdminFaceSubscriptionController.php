@@ -20,6 +20,7 @@ use App\Models\FaceSubscription;
 use App\Services\FaceSubscriptionAdminService;
 use App\Support\Sql;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -148,8 +149,11 @@ class AdminFaceSubscriptionController extends Controller
         // et $now (UTC) reste la référence des comparaisons actives/expirations.
         $businessNow = $now->copy()->setTimezone((string) config('app.business_timezone'));
 
+        // Un abonnement encore actif d'une Face supprimée n'est plus servi à personne ; ses paiements restent
+        // dans les revenus.
         $activeByPlan = FaceSubscription::query()
             ->active($now)
+            ->whereHas('face', fn (Builder $face) => $face->scopes('withoutDeletedAccounts'))
             ->selectRaw('plan, COUNT(*) as count')
             ->groupBy('plan')
             ->pluck('count', 'plan')
@@ -171,6 +175,7 @@ class AdminFaceSubscriptionController extends Controller
         // expiring at this exact instant is excluded from both counts.
         $expiringWithin30Days = FaceSubscription::query()
             ->active($now)
+            ->whereHas('face', fn (Builder $face) => $face->scopes('withoutDeletedAccounts'))
             ->where('expires_at', '<=', $now->copy()->addDays(30))
             ->count();
 

@@ -10,6 +10,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminUgcSuspensionResource;
 use App\Models\UgcSuspension;
 use App\Services\Ugc\UgcSuspensionService;
+use App\Support\AdminAccountWrite;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -33,6 +35,7 @@ class AdminUgcSuspensionController extends Controller
         $suspensions = UgcSuspension::query()
             ->whereNull('reactivated_at')
             ->where('appeal_status', UgcSuspensionAppealStatus::Pending)
+            ->whereHas('face', fn (Builder $face) => $face->scopes('withoutDeletedAccounts'))
             ->with(['face', 'shipment.owner'])
             ->orderBy('updated_at')
             ->orderBy('id')
@@ -59,7 +62,7 @@ class AdminUgcSuspensionController extends Controller
             );
         }
 
-        $this->service->reactivate($ugcSuspension);
+        AdminAccountWrite::run($ugcSuspension->face, fn () => $this->service->reactivate($ugcSuspension));
         $ugcSuspension->refresh()->loadMissing(['face', 'shipment.owner']);
 
         // OWASP A09 (L-9): attribute the sensitive admin action (non-repudiation / audit trail).
@@ -77,7 +80,7 @@ class AdminUgcSuspensionController extends Controller
 
     public function rejectAppeal(Request $request, UgcSuspension $ugcSuspension): JsonResponse
     {
-        $outcome = $this->service->rejectAppeal($ugcSuspension);
+        $outcome = AdminAccountWrite::run($ugcSuspension->face, fn (): string => $this->service->rejectAppeal($ugcSuspension));
 
         if ($outcome === 'rejected') {
             // OWASP A09 (L-9): attribute the sensitive admin action.

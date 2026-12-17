@@ -106,7 +106,7 @@ class AdminDashboardService
         }
 
         // Latest user registrations
-        $recentUsers = User::with('userable')
+        $recentUsers = User::query()->withoutDeletedAccounts()->with('userable')
             ->whereNotNull('userable_type')
             ->orderBy('created_at', 'desc')
             ->limit(5)
