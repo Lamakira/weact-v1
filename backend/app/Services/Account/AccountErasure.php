@@ -16,8 +16,10 @@ use App\Models\FaceVideo;
 use App\Models\Message;
 use App\Models\Mission;
 use App\Models\Producer;
+use App\Models\SignatureChallenge;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Models\WhatsappMessage;
 use App\Models\WithdrawalRequest;
 use App\Services\AgencyLogoService;
 use App\Services\FaceVideoService;
@@ -145,7 +147,7 @@ final class AccountErasure
             'tarif_horaire' => null,
             'tarif_journalier' => null,
             'is_available' => false,
-            // Exclusivité Élite : la place est rendue tout de suite, l'admin peut la redonner.
+            // Exclusivité Élite : la place est rendue tout de suite, pour une autre Face.
             'is_exclusive' => false,
             'anonymized_at' => now(),
         ])->save();
@@ -221,6 +223,19 @@ final class AccountErasure
             ->where('description', 'like', 'Retrait%')
             ->update(['description' => 'Retrait — numéro supprimé']);
 
+        // Le journal des envois reste ; le numéro part, aussi dans l'identifiant de Meta et dans ses textes d'erreur.
+        WhatsappMessage::query()
+            ->where('user_id', $user->id)
+            ->update(['to' => WhatsappMessage::ERASED_NUMBER, 'wamid' => null, 'error_message' => null]);
+
+        // Codes de signature jamais utilisés. Un code utilisé a signé un contrat : il reste avec lui.
+        SignatureChallenge::query()->where('user_id', $user->id)->whereNull('consumed_at')->delete();
+
+        // Liens de réinitialisation, rangés par adresse : à faire avant de la remplacer.
+        DB::table((string) config('auth.passwords.users.table', 'password_reset_tokens'))
+            ->whereIn('email', array_filter([$user->email, $user->pending_email]))
+            ->delete();
+
         // Anonymize the user record
         $user->update([
             'email' => 'deleted_'.$user->id.User::ANONYMIZED_EMAIL_DOMAIN,
@@ -230,12 +245,18 @@ final class AccountErasure
             'is_active' => false,
         ]);
 
-        // Unlink the Google identity. The rewritten email already makes the
+        // Unlink the Google identity and the WhatsApp opt-in. The rewritten email already makes the
         // email-matching branch miss this row, but google_id is matched FIRST:
         // without this, re-signing in with the same Google account would land
         // straight back on the deleted row. forceFill because google_id is
         // deliberately not mass assignable.
-        $user->forceFill(['google_id' => null, 'google_linked_at' => null, 'remember_token' => null])->save();
+        $user->forceFill([
+            'google_id' => null,
+            'google_linked_at' => null,
+            'remember_token' => null,
+            'whatsapp_opt_in_at' => null,
+            'whatsapp_opt_in_number' => null,
+        ])->save();
 
         // Revoke all tokens
         $user->tokens()->delete();

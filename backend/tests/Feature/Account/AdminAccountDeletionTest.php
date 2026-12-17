@@ -29,8 +29,10 @@ use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
 use App\Models\Producer;
+use App\Models\SignatureChallenge;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Models\WhatsappMessage;
 use App\Models\WithdrawalRequest;
 use App\Services\Auth\GoogleAccountLinker;
 use App\Services\FaceExclusivityService;
@@ -42,6 +44,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -59,11 +62,48 @@ class AdminAccountDeletionTest extends TestCase
 
     private const TRANSACTION = 7300;
 
+    private const NUMBER = '2290197445566';
+
     /** Valeurs personnelles posées sur chaque compte : aucune ne doit survivre. */
     private const PERSONAL = [
         'Zinsou', 'Mahougnon', 'zinsou.compte', 'Bio de Zinsou', '97445566', '203.0.113.9', 'google-zinsou',
         'Porto-Novo', 'Texte de Zinsou', 'Motivation de Zinsou', 'Litige de Zinsou', 'zinsou.jpg', 'zinsou.mp4',
         'Rôle de Zinsou', '6.4969',
+    ];
+
+    /**
+     * Chaque colonne des trois tables d'un compte : « effacée » = vidée ou remplacée à la suppression,
+     * « gardée » = ni contact ni identité. Une colonne nouvelle se classe ici, et s'efface dans
+     * AccountErasure si elle dit qui est la personne ou comment la joindre.
+     */
+    private const COLUMNS = [
+        'users' => [
+            'effacée' => [
+                'email', 'pending_email', 'consent_ip', 'password', 'google_id', 'google_linked_at', 'is_active', 'remember_token',
+                'whatsapp_opt_in_at', 'whatsapp_opt_in_number',
+            ],
+            'gardée' => [
+                'id', 'balance', 'email_verified_at', 'consent_given_at', 'consent_version', 'userable_type', 'userable_id',
+                'created_at', 'updated_at', 'whatsapp_invite_dismissed_at',
+            ],
+        ],
+        'faces' => [
+            'effacée' => [
+                'nom', 'prenom', 'username', 'sexe', 'date_naissance', 'nationalite', 'langues', 'profile_photo', 'profile_photo_thumbnail',
+                'profile_photo_medium', 'profile_photo_grid', 'profile_photo_large', 'presentation_video', 'presentation_video_light',
+                'presentation_video_thumbnail', 'bio', 'ville', 'pays', 'whatsapp_number', 'taille', 'poids', 'taille_tshirt', 'taille_veste',
+                'taille_pantalon', 'pointure', 'categories', 'niches', 'tarif_horaire', 'tarif_journalier', 'is_available', 'is_exclusive',
+                'anonymized_at',
+            ],
+            'gardée' => ['id', 'uuid', 'ugc_paid_only', 'show_age', 'rating_penalty', 'created_at', 'updated_at', 'last_page1_exposed_at'],
+        ],
+        'producers' => [
+            'effacée' => [
+                'slug', 'agency_name', 'first_name', 'last_name', 'profile_photo', 'profile_photo_thumbnail', 'profile_photo_medium',
+                'profile_photo_grid', 'profile_photo_large', 'bio', 'whatsapp_number', 'agency_logo', 'agency_logo_thumbnail', 'anonymized_at',
+            ],
+            'gardée' => ['id', 'uuid', 'type', 'created_at', 'updated_at'],
+        ],
     ];
 
     private string $adminToken;
@@ -174,6 +214,82 @@ class AdminAccountDeletionTest extends TestCase
         $this->assertSame([], Storage::disk('public')->allFiles());
         $this->assertNotNull($this->profileOf($byAdmin)->anonymized_at);
         $this->assertTrue(User::isDeletedAccount($byAdmin->id));
+    }
+
+    /** Le test des deux chemins ne voit pas une colonne oubliée par les deux : celui-ci si. */
+    public function test_every_column_of_an_account_is_classified(): void
+    {
+        foreach (self::COLUMNS as $table => $classes) {
+            $this->assertEqualsCanonicalizing(
+                [...$classes['effacée'], ...$classes['gardée']],
+                Schema::getColumnListing($table),
+                "Colonne de {$table} à classer « effacée » ou « gardée » dans COLUMNS",
+            );
+        }
+    }
+
+    #[DataProvider('accountsByPath')]
+    public function test_every_column_ends_as_it_is_classified(string $type, string $path): void
+    {
+        $user = $this->accountWithPersonalData($type);
+        $rows = fn (): array => [
+            'users' => (array) DB::table('users')->find($user->id),
+            $type === 'face' ? 'faces' : 'producers' => (array) DB::table($type === 'face' ? 'faces' : 'producers')->find($user->userable_id),
+        ];
+        $before = $rows();
+
+        ($path === 'admin' ? $this->deleteByAdmin($type, $user) : $this->deleteBySelf($user))->assertOk();
+
+        foreach ($rows() as $table => $row) {
+            foreach (self::COLUMNS[$table]['effacée'] as $column) {
+                if ($column !== 'anonymized_at') {
+                    $this->assertNotNull($before[$table][$column], "Donnée de test absente : {$table}.{$column}");
+                }
+                $this->assertNotSame($before[$table][$column], $row[$column], "{$table}.{$column} n'est pas effacée");
+            }
+            foreach (self::COLUMNS[$table]['gardée'] as $column) {
+                $this->assertSame($before[$table][$column], $row[$column], "{$table}.{$column} a changé");
+            }
+        }
+    }
+
+    /** Le journal WhatsApp reste, sans le numéro : ni en clair, ni dans l'identifiant de Meta, ni dans un texte d'erreur. */
+    #[DataProvider('accountsByPath')]
+    public function test_the_whatsapp_log_stays_without_the_number(string $type, string $path): void
+    {
+        $user = $this->userOf($type);
+        $other = $this->userOf($type === 'face' ? 'producer' : 'face');
+        foreach ([$user, $other] as $recipient) {
+            $this->whatsappMessage($recipient);
+        }
+
+        $this->deleteThrough($path, $type)->assertOk();
+
+        $columns = ['to', 'wamid', 'error_message', 'error_code', 'status', 'template'];
+        $this->assertSame(
+            ['[supprimé]', null, null, '131026', 'failed', 'weact_unread_message'],
+            array_values(WhatsappMessage::query()->where('user_id', $user->id)->sole()->only($columns)),
+        );
+        $this->assertSame(self::NUMBER, WhatsappMessage::query()->where('user_id', $other->id)->sole()->to);
+    }
+
+    /** Un code déjà utilisé a signé un contrat : il reste, comme le contrat. */
+    #[DataProvider('accountsByPath')]
+    public function test_unused_codes_and_reset_links_are_erased_and_a_used_signature_stays(string $type, string $path): void
+    {
+        $user = $this->userOf($type);
+        $user->update(['pending_email' => 'nouvelle@example.com']);
+        $kept = $this->signatureCode($user, now());
+        $this->signatureCode($user, null);
+        foreach ([$user->email, 'nouvelle@example.com', 'autre@example.com'] as $email) {
+            DB::table('password_reset_tokens')->insert(['email' => $email, 'token' => 'jeton', 'created_at' => now()]);
+        }
+
+        $this->deleteThrough($path, $type)->assertOk();
+
+        $this->assertSame([$kept->id], SignatureChallenge::query()->pluck('id')->all());
+        $this->assertSame($kept->email, $kept->fresh()?->email);
+        $this->assertSame(['autre@example.com'], DB::table('password_reset_tokens')->pluck('email')->all());
     }
 
     #[DataProvider('accountsByPath')]
@@ -619,7 +735,10 @@ class AdminAccountDeletionTest extends TestCase
     /** Le même compte, rempli de données personnelles ; $suffix rend uniques l'adresse et les identifiants. */
     private function accountWithPersonalData(string $type, string $suffix = ''): User
     {
-        $photo = ['profile_photo' => "{$suffix}zinsou.jpg"];
+        $photo = array_fill_keys(
+            ['profile_photo', 'profile_photo_thumbnail', 'profile_photo_medium', 'profile_photo_grid', 'profile_photo_large'],
+            "{$suffix}zinsou.jpg",
+        );
         $profile = $type === 'face'
             ? Face::factory()->create([
                 'nom' => 'Zinsou', 'prenom' => 'Mahougnon', 'username' => "zinsou.compte{$suffix}", 'bio' => 'Bio de Zinsou',
@@ -627,17 +746,22 @@ class AdminAccountDeletionTest extends TestCase
                 'whatsapp_number' => '+22997445566', 'taille' => 171, 'poids' => 60, 'taille_tshirt' => 'M', 'taille_veste' => 'L',
                 'taille_pantalon' => 40, 'pointure' => 39, 'langues' => ['Fon'], 'categories' => ['acteur'], 'niches' => ['mode'],
                 'tarif_horaire' => 5000, 'tarif_journalier' => 30000, 'is_exclusive' => true,
-                'presentation_video' => "{$suffix}zinsou.mp4", 'presentation_video_light' => "{$suffix}zinsou.mp4-light", ...$photo,
+                'presentation_video' => "{$suffix}zinsou.mp4", 'presentation_video_light' => "{$suffix}zinsou.mp4-light",
+                'presentation_video_thumbnail' => "{$suffix}zinsou.jpg", 'is_available' => true, ...$photo,
             ])
             : Producer::factory()->agency()->create([
                 'agency_name' => 'Agence Zinsou', 'first_name' => 'Mahougnon', 'last_name' => 'Zinsou', 'bio' => 'Bio de Zinsou',
-                'whatsapp_number' => '+22997445566', 'agency_logo' => "{$suffix}zinsou.jpg", ...$photo,
+                'whatsapp_number' => '+22997445566', 'agency_logo' => "{$suffix}zinsou.jpg",
+                'agency_logo_thumbnail' => "{$suffix}zinsou.jpg", ...$photo,
             ]);
         $user = User::factory()->create([
             'email' => "zinsou.compte{$suffix}@example.com", 'pending_email' => "zinsou{$suffix}@example.org", 'consent_ip' => '203.0.113.9',
             'userable_type' => $profile::class, 'userable_id' => $profile->id, 'balance' => 0,
         ]);
-        $user->forceFill(['google_id' => "google-zinsou{$suffix}", 'google_linked_at' => now(), 'remember_token' => 'souvenir'])->save();
+        $user->forceFill(['google_id' => "google-zinsou{$suffix}", 'google_linked_at' => now(), 'remember_token' => 'souvenir',
+            'whatsapp_opt_in_at' => now(), 'whatsapp_opt_in_number' => self::NUMBER])->save();
+        $this->whatsappMessage($user);
+        $this->signatureCode($user, null);
         $user->createToken('auth-token');
         $user->updatePushSubscription("https://fcm.googleapis.com/fcm/send/{$user->id}", 'k', 'a');
         $this->webSession("session{$suffix}", $user->id);
@@ -708,6 +832,8 @@ class AdminAccountDeletionTest extends TestCase
             'disputes' => $rows('ugc_disputes', 'opened_by_user_id', $user->id, ['message', 'status']),
             'withdrawals' => $rows('withdrawal_requests', 'user_id', $user->id, ['phone_number', 'phone_country', 'amount']),
             'wallet' => $rows('wallet_transactions', 'user_id', $user->id, ['description', 'amount']),
+            'whatsapp' => $rows('whatsapp_messages', 'user_id', $user->id, ['to', 'wamid', 'error_message', 'status']),
+            'codes' => $rows('signature_challenges', 'user_id', $user->id, ['email', 'guardian_name']),
             'experiences' => $isFace ? $rows('experiences', 'face_id', $profile->id, ['titre']) : [],
             'photos' => $isFace ? $rows('face_photos', 'face_id', $profile->id, ['filename']) : [],
             'videos' => $isFace ? $rows('face_videos', 'face_id', $profile->id, ['filename']) : [],
@@ -740,6 +866,22 @@ class AdminAccountDeletionTest extends TestCase
     private function dump(?array $data): string
     {
         return (string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    private function whatsappMessage(User $recipient): void
+    {
+        WhatsappMessage::create([
+            'user_id' => $recipient->id, 'template' => 'weact_unread_message', 'to' => self::NUMBER, 'status' => WhatsappMessage::FAILED,
+            'wamid' => 'wamid.'.base64_encode(self::NUMBER.$recipient->id), 'error_code' => '131026', 'error_message' => 'Undeliverable to '.self::NUMBER,
+        ]);
+    }
+
+    private function signatureCode(User $user, ?CarbonInterface $usedAt): SignatureChallenge
+    {
+        return SignatureChallenge::create([
+            'user_id' => $user->id, 'purpose' => 'booking_request', 'email' => 'zinsou.parent@example.com', 'code_hash' => 'empreinte',
+            'expires_at' => now()->addMinutes(10), 'attempts' => 0, 'consumed_at' => $usedAt, 'guardian_name' => 'Parent de Zinsou',
+        ]);
     }
 
     private function webSession(string $id, int $userId): void
