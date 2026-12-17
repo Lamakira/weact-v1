@@ -34,6 +34,8 @@ export interface AdminProducerData {
   updated_at: string
   email?: string
   is_active?: boolean
+  /** Date de suppression du compte, null tant qu'il existe (admin seulement). */
+  anonymized_at?: string | null
 }
 
 /**

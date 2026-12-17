@@ -19,6 +19,7 @@ import { useAdminProducers } from '@/features/admin/composables/useAdminProducer
 import type { AdminProducerMission, UpdateAdminProducerForm } from '@/features/admin/services/adminProducersApi'
 import { getProducerTypeLabel, getProducerTypeColor } from '@/features/admin/utils/producerLabels'
 import {
+  ACCOUNT_DELETED_LABEL,
   ACCOUNT_DELETION_CONFIRM,
   ACCOUNT_DELETION_FAILURE,
   ACCOUNT_DELETION_SUCCESS,
@@ -203,6 +204,7 @@ function getMissionStatusClass(status: string): string {
                 {{ getProducerTypeLabel(producer.type) }}
               </span>
               <span
+                v-if="!producer.anonymized_at"
                 class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
                 :class="producer.is_active !== false ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
                 data-testid="status-badge"
@@ -213,7 +215,14 @@ function getMissionStatusClass(status: string): string {
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <template v-if="!isEditing">
+          <span
+            v-if="producer.anonymized_at"
+            class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-700"
+            data-testid="account-deleted"
+          >
+            {{ ACCOUNT_DELETED_LABEL }}
+          </span>
+          <template v-else-if="!isEditing">
             <button
               @click="showToggleModal = true"
               :disabled="isToggling"

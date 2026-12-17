@@ -29,6 +29,7 @@ import { labelledPortfolioVideos } from '@/features/face/lib/portfolioVideos'
 import VideoPlayer from '@/components/media/VideoPlayer.vue'
 import { TIER_PRESENTATION } from '@/features/face/tierPresentation'
 import {
+  ACCOUNT_DELETED_LABEL,
   ACCOUNT_DELETION_CONFIRM,
   ACCOUNT_DELETION_FAILURE,
   ACCOUNT_DELETION_SUCCESS,
@@ -372,6 +373,7 @@ function closeVideoModal(): void {
             <div class="flex items-center gap-2">
               <p class="text-sm text-gray-500">@{{ face.username }}</p>
               <span
+                v-if="!face.anonymized_at"
                 class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
                 :class="face.is_active !== false ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
                 data-testid="status-badge"
@@ -382,7 +384,14 @@ function closeVideoModal(): void {
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <template v-if="!isEditing">
+          <span
+            v-if="face.anonymized_at"
+            class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-700"
+            data-testid="account-deleted"
+          >
+            {{ ACCOUNT_DELETED_LABEL }}
+          </span>
+          <template v-else-if="!isEditing">
             <button
               @click="showToggleModal = true"
               :disabled="isToggling"

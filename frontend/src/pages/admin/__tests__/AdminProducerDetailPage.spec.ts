@@ -238,4 +238,26 @@ describe('AdminProducerDetailPage', () => {
       expect(mockToastSuccess).not.toHaveBeenCalled()
     })
   })
+
+  describe('compte déjà supprimé', () => {
+    const actions = ['toggle-active-button', 'edit-button', 'delete-button']
+
+    it('says the account is deleted instead of offering to change it', async () => {
+      const { wrapper } = await mountPage(makeProducer({ anonymized_at: '2026-12-01T10:00:00Z', is_active: true }))
+
+      expect(wrapper.get('[data-testid="account-deleted"]').text()).toBe('Compte supprimé')
+      for (const action of [...actions, 'status-badge']) {
+        expect(wrapper.find(`[data-testid="${action}"]`).exists()).toBe(false)
+      }
+    })
+
+    it('keeps the actions on an account that is not deleted', async () => {
+      const { wrapper } = await mountPage(makeProducer({ anonymized_at: null, is_active: false }))
+
+      expect(wrapper.find('[data-testid="account-deleted"]').exists()).toBe(false)
+      for (const action of [...actions, 'status-badge']) {
+        expect(wrapper.find(`[data-testid="${action}"]`).exists()).toBe(true)
+      }
+    })
+  })
 })
