@@ -583,6 +583,18 @@ class AdminAccountDeletionTest extends TestCase
 
     // ---------------------------------------------------------------- Outils
 
+    public function test_a_mission_knows_its_producer_is_deleted_even_without_a_user(): void
+    {
+        $producer = Producer::factory()->create();
+        $mission = Mission::factory()->create(['producer_id' => $producer->id]);
+        $this->assertFalse($mission->load('producer.user')->producerAccountDeleted());
+
+        $producer->forceFill(['anonymized_at' => now()])->save();
+
+        $this->assertTrue($mission->fresh()->producerAccountDeleted());
+        $this->assertTrue($mission->fresh()->load('producer.user')->producerAccountDeleted());
+    }
+
     private function admin(): static
     {
         return $this->withToken($this->adminToken);
