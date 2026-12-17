@@ -8,6 +8,7 @@ use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Exceptions\AccountDeletionRefusedException;
 use App\Models\Admin;
+use App\Models\Booking;
 use App\Models\BookingMessage;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -17,6 +18,7 @@ use App\Models\Message;
 use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\Producer;
+use App\Models\Shipment;
 use App\Models\SignatureChallenge;
 use App\Models\User;
 use App\Models\WalletTransaction;
@@ -31,6 +33,7 @@ use App\Services\ProducerProfilePhotoService;
 use App\Services\ProfilePhotoService;
 use App\Services\Ugc\UgcDisputeErasure;
 use App\Support\ImageVariantGenerator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -147,10 +150,30 @@ final class AccountErasure
         if ($user !== null) {
             $this->deleteNotifications($user);
             $this->cleanup->run($user);
+            $this->eraseRecipientOfParcels($user);
             $this->replaceNameForOthers($user);
         }
 
         return $failures;
+    }
+
+    /** Nom, ville et pays recopiés sur les colis reçus par la Face : l'autre partie les voit toujours. */
+    private function eraseRecipientOfParcels(User $user): void
+    {
+        if ($user->userable_type !== Face::class) {
+            return;
+        }
+
+        Shipment::query()
+            ->where('destinataire_nom', '!=', DeletedNameInNotifications::REPLACEMENT)
+            ->where(fn (Builder $parcels) => $parcels
+                ->whereHasMorph('owner', [Booking::class], fn (Builder $booking) => $booking->where('face_id', $user->id))
+                ->orWhereHasMorph('owner', [Candidature::class], fn (Builder $place) => $place->where('face_id', $user->userable_id)))
+            ->update([
+                'destinataire_nom' => DeletedNameInNotifications::REPLACEMENT,
+                'destinataire_ville' => null,
+                'destinataire_pays' => null,
+            ]);
     }
 
     /** Un échec est repris la nuit suivante : il n'empêche ni la suppression ni les autres étapes. */

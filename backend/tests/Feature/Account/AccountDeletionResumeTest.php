@@ -205,6 +205,23 @@ class AccountDeletionResumeTest extends TestCase
         $this->assertSame([$this->userOf($type === 'face' ? 'producer' : 'face')->id], Notification::query()->pluck('user_id')->all());
     }
 
+    /** Le colis garde son suivi ; celui d'une autre Face et celui d'un compte vivant ne changent pas. */
+    #[DataProvider('ugcDealForms')]
+    public function test_the_name_of_a_deleted_face_leaves_its_parcels(string $form): void
+    {
+        $parcel = $this->makeReceivedDeal($form)->shipment;
+        $parcel->update(['destinataire_nom' => 'Aïcha Bello', 'destinataire_ville' => 'Cotonou', 'destinataire_pays' => 'BJ']);
+
+        $this->artisan('accounts:finish-deletions')->assertSuccessful();
+        $this->assertSame('Aïcha Bello', $parcel->fresh()->destinataire_nom);
+
+        app(AccountErasure::class)->erase($this->face, function (): void {});
+
+        $parcel->refresh();
+        $this->assertSame(['Utilisateur supprimé', null, null], [$parcel->destinataire_nom, $parcel->destinataire_ville, $parcel->destinataire_pays]);
+        $this->assertNotEmpty($parcel->numero_suivi);
+    }
+
     public function test_the_command_runs_every_night_without_overlapping(): void
     {
         $event = collect(app(Schedule::class)->events())
