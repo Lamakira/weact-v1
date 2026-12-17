@@ -13,6 +13,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'save', data: PhysicalCharacteristicsPayload): void
+  (e: 'retry'): void
 }>()
 
 const form = reactive({
@@ -46,7 +47,13 @@ watch(
   { immediate: true },
 )
 
+// Avant le chargement, ou après son échec, les champs vides ne disent rien du profil : les enregistrer
+// effacerait le poids et les tailles.
+const isLoaded = computed(() => props.physicalCharacteristicsInfo !== null)
+
 const handleSubmit = () => {
+  if (!isLoaded.value) return
+
   emit('save', {
     taille: form.taille === '' ? null : Number(form.taille),
     poids: form.poids === '' ? null : Number(form.poids),
@@ -80,10 +87,23 @@ const handleSubmit = () => {
         />
       </svg>
       <span class="text-sm text-red-700 font-medium">{{ error }}</span>
+      <button
+        v-if="!isLoaded"
+        type="button"
+        class="ml-auto shrink-0 rounded px-2 py-1 text-sm font-semibold text-red-700 underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+        data-testid="retry-button"
+        @click="emit('retry')"
+      >
+        Réessayer
+      </button>
     </div>
+    <p v-else-if="!isLoaded" class="text-sm text-gray-600" role="status" data-testid="loading-message">
+      Chargement de vos mensurations…
+    </p>
 
     <!-- Physical Characteristics Grid -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <fieldset :disabled="!isLoaded" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <legend class="sr-only">Mensurations</legend>
       <FloatingField
         id="taille"
         v-model="form.taille"
@@ -106,10 +126,10 @@ const handleSubmit = () => {
         step="1"
         data-testid="poids-input"
       />
-    </div>
+    </fieldset>
 
     <!-- Tailles de vêtement : facultatives, visibles des producteurs connectés -->
-    <fieldset class="space-y-4 pt-2" data-testid="clothing-sizes">
+    <fieldset :disabled="!isLoaded" class="space-y-4 pt-2" data-testid="clothing-sizes">
       <legend class="text-sm font-semibold text-gray-900">Tailles de vêtement</legend>
       <p class="-mt-2 text-sm text-gray-500">
         Facultatif. Visible seulement par les producteurs connectés.
@@ -162,7 +182,7 @@ const handleSubmit = () => {
     <div class="pt-4 flex justify-end">
       <button
         type="submit"
-        :disabled="isSaving"
+        :disabled="isSaving || !isLoaded"
         class="inline-flex items-center justify-center px-6 py-2.5 bg-teal-600 text-white text-sm font-medium rounded-lg hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm"
         data-testid="save-button"
       >

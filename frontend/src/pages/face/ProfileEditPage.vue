@@ -1351,6 +1351,7 @@ async function handleCompletionItemClick(itemKey: string): Promise<void> {
                     :is-saving="isPhysicalCharacteristicsSaving"
                     :error="physicalCharacteristicsError"
                     @save="handlePhysicalCharacteristicsSave"
+                    @retry="fetchPhysicalCharacteristics"
                   />
                 </div>
               </Teleport>

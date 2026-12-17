@@ -19,8 +19,61 @@ describe('PhysicalCharacteristicsForm', () => {
     },
   }
 
+  const emptyPhysicalCharacteristicsInfo: PhysicalCharacteristicsInfo = {
+    ...mockPhysicalCharacteristicsInfo,
+    taille: null,
+    poids: null,
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  describe('tant que les données ne sont pas chargées', () => {
+    const mountUnloaded = (error: string | null) =>
+      mount(PhysicalCharacteristicsForm, {
+        props: { physicalCharacteristicsInfo: null, isSaving: false, error },
+      })
+
+    it.each([null, 'Impossible de se connecter au serveur.'])(
+      'ne peut rien enregistrer (erreur : %s)',
+      async (error) => {
+        const wrapper = mountUnloaded(error)
+
+        await wrapper.find('form').trigger('submit')
+
+        expect(wrapper.emitted('save')).toBeUndefined()
+        expect(wrapper.get('[data-testid="save-button"]').attributes('disabled')).toBeDefined()
+        for (const fields of wrapper.findAll('fieldset')) expect(fields.attributes('disabled')).toBeDefined()
+      },
+    )
+
+    it('dit que le chargement est en cours', () => {
+      const wrapper = mountUnloaded(null)
+
+      expect(wrapper.get('[role="status"]').text()).toBe('Chargement de vos mensurations…')
+      expect(wrapper.find('[data-testid="retry-button"]').exists()).toBe(false)
+    })
+
+    it('propose de réessayer après un échec, puis redevient enregistrable', async () => {
+      const wrapper = mountUnloaded('Impossible de se connecter au serveur.')
+
+      await wrapper.get('[data-testid="retry-button"]').trigger('click')
+      expect(wrapper.emitted('retry')).toHaveLength(1)
+
+      await wrapper.setProps({ physicalCharacteristicsInfo: mockPhysicalCharacteristicsInfo, error: null })
+      await wrapper.find('form').trigger('submit')
+      expect(wrapper.emitted('save')?.[0][0]).toMatchObject({ taille: 175, poids: 70 })
+    })
+  })
+
+  it('un échec d\'enregistrement ne propose pas de recharger', () => {
+    const wrapper = mount(PhysicalCharacteristicsForm, {
+      props: { physicalCharacteristicsInfo: mockPhysicalCharacteristicsInfo, isSaving: false, error: 'Poids invalide' },
+    })
+
+    expect(wrapper.find('[data-testid="retry-button"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="save-button"]').attributes('disabled')).toBeUndefined()
   })
 
   it('renders form with initial values from props', () => {
@@ -155,7 +208,7 @@ describe('PhysicalCharacteristicsForm', () => {
   it('emits save event with form data on submit', async () => {
     const wrapper = mount(PhysicalCharacteristicsForm, {
       props: {
-        physicalCharacteristicsInfo: null,
+        physicalCharacteristicsInfo: emptyPhysicalCharacteristicsInfo,
         isSaving: false,
         error: null,
       },
@@ -267,7 +320,7 @@ describe('PhysicalCharacteristicsForm', () => {
   it('emits save with only taille when poids is empty', async () => {
     const wrapper = mount(PhysicalCharacteristicsForm, {
       props: {
-        physicalCharacteristicsInfo: null,
+        physicalCharacteristicsInfo: emptyPhysicalCharacteristicsInfo,
         isSaving: false,
         error: null,
       },
@@ -293,7 +346,7 @@ describe('PhysicalCharacteristicsForm', () => {
   it('emits save with only poids when taille is empty', async () => {
     const wrapper = mount(PhysicalCharacteristicsForm, {
       props: {
-        physicalCharacteristicsInfo: null,
+        physicalCharacteristicsInfo: emptyPhysicalCharacteristicsInfo,
         isSaving: false,
         error: null,
       },
