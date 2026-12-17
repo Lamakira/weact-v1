@@ -583,6 +583,8 @@ class Mission extends Model
 
     public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
 
+    public const COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle n'accepte plus de Face. Créez une nouvelle mission pour recruter.";
+
     /**
      * Commission de publication rendue, ou en cours de remboursement : WeAct ne gagne plus rien sur
      * cette mission UGC, qui ne recrute donc plus.

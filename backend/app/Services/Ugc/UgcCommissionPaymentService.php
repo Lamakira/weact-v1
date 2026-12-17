@@ -459,10 +459,11 @@ class UgcCommissionPaymentService
      * Outcomes (the controller maps them, calque produit-seul accept) :
      *  - 'initiated' → 200 with checkout_url ;
      *  - 'full'      → 422 MISSION_FULL (capacité engagés + in-flight atteinte) ;
-     *  - 'already'   → 422 (candidature plus pending ou déjà réglée).
+     *  - 'already'   → 422 (candidature plus pending ou déjà réglée) ;
+     *  - 'commission_given_back' → 422 (commission rendue : la mission ne recrute plus).
      *
      * @return array{outcome: 'initiated', candidature: Candidature, checkout_url: string}
-     *                                                                                     |array{outcome: 'full'|'already'}
+     *                                                                                     |array{outcome: 'full'|'already'|'commission_given_back'}
      *
      * @throws ValidationException
      */
@@ -490,6 +491,10 @@ class UgcCommissionPaymentService
             $locked = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
             if ($locked->status !== CandidatureStatus::Pending) {
                 return ['outcome' => 'already'];
+            }
+
+            if ($lockedMission->commissionGivenBack()) {
+                return ['outcome' => 'commission_given_back'];
             }
 
             // Ré-initiation idempotente (double-clic avant le webhook) : la candidature a

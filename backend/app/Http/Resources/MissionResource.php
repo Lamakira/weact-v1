@@ -79,6 +79,7 @@ class MissionResource extends JsonResource
                 : $this->resource->canBeCompleted()),
             // Espace Producteur (faits posés par Mission::withProducerFacts / loadProducerFacts).
             'can_delete' => $this->when($hasProducerFacts, fn () => $this->resource->deletionBlocker() === null),
+            'can_reopen' => $this->when($hasProducerFacts, fn () => $this->resource->canReopen()),
             'publication_commission' => $this->when($hasProducerFacts, fn () => $this->resource->refundablePublicationCommission()),
             // Lot B4 : places libérées (détail Producer uniquement, posé par MissionController::show).
             'freed_places_count' => $this->when(

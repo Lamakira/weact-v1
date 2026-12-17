@@ -249,6 +249,9 @@ class CandidatureController extends Controller
                 'already' => response()->json(ErrorCodes::AlreadyAccepted->envelope(
                     'Cette candidature a déjà été traitée.'
                 ), 422),
+                'commission_given_back' => response()->json(ErrorCodes::InvalidStatus->envelope(
+                    Mission::COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE
+                ), 422),
             };
         }
 
@@ -257,6 +260,10 @@ class CandidatureController extends Controller
         $result = DB::transaction(function () use ($mission, $candidature): array {
             /** @var Mission $lockedMission */
             $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
+
+            if ($lockedMission->commissionGivenBack()) {
+                return ['outcome' => 'commission_given_back'];
+            }
 
             if ($lockedMission->status !== MissionStatus::Published) {
                 return ['outcome' => 'full']; // auto-fermée à capacité (Closed) ou état non engageable
@@ -344,6 +351,9 @@ class CandidatureController extends Controller
             ), 422),
             'already' => response()->json(ErrorCodes::AlreadyAccepted->envelope(
                 'Cette candidature a déjà été traitée.'
+            ), 422),
+            'commission_given_back' => response()->json(ErrorCodes::InvalidStatus->envelope(
+                Mission::COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE
             ), 422),
         };
     }
