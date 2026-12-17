@@ -2113,7 +2113,7 @@ class MissionPaymentService
                     userId: $this->getUserIdForProducer($lockedMission->producer_id),
                     type: 'mission_candidature_refunded',
                     data: [
-                        'message' => 'Le règlement séquestré vous a été remboursé.',
+                        'message' => \App\Support\Money::format($refundedAmount)." ont été crédités sur votre portefeuille pour la place libérée sur la mission « {$lockedMission->titre} ».",
                         'mission_id' => $lockedMission->id,
                         'candidature_id' => $locked->id,
                         'montant' => $refundedAmount,
