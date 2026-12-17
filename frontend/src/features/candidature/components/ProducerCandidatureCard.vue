@@ -101,24 +101,48 @@ const canConfirmShipment = computed(
 )
 
 /**
- * Computed: Can show the UGC "Libérer la place" button (9-2, D-9.2.b) — an
- * accepted candidature on a UGC mission (product-only OR hybrid : the backend
- * unwind handles both). NOT gated on compensation type, NOT shown on cash missions.
+ * Computed: Can show the UGC "Libérer la place" button (9-2, D-9.2.b) — an accepted or
+ * confirmed candidature on a UGC mission, until the product is shipped. The server decides
+ * (`release`); without the key, only an accepted place. NOT shown on cash missions.
  */
-const canRelease = computed(
-  () => props.isUgcMission === true && props.candidature.status === 'accepted',
-)
+const canRelease = computed(() => {
+  if (props.isUgcMission !== true) return false
+  const { release, status } = props.candidature
+  return release === undefined ? status === 'accepted' : release !== null
+})
 
 /**
  * Computed: dialog consequence copy (9-2, D-9.2.c — « copie honnête »). Le refund
  * escrow n'existe qu'en hybride : `unwindUgcCandidatureSlot` ne fait aucun mouvement
  * d'argent en produit-seul. La clause remboursement ne s'affiche donc que pour l'hybride.
  */
-const releaseDialogConsequence = computed(() =>
-  props.ugcCompensationType === 'hybrid'
-    ? 'Libérer sa place annulera sa candidature, vous remboursera le règlement séquestré et rouvrira la mission aux autres Faces.'
-    : 'Libérer sa place annulera sa candidature et rouvrira la mission aux autres Faces.',
-)
+const releaseDialogConsequence = computed(() => {
+  const effects = ['annulera sa candidature']
+  if (props.ugcCompensationType === 'hybrid') effects.push('vous remboursera le règlement séquestré')
+  // Une mission encore publiée, pleine autrement ou hors délai ne se rouvre pas.
+  if (props.candidature.release?.reopens_mission !== false) effects.push('rouvrira la mission aux autres Faces')
+  const last = effects.pop()
+  return `Libérer sa place ${effects.length > 0 ? `${effects.join(', ')} et ${last}` : last}.`
+})
+
+/** Face confirmée : ce que la libération rend et garde, aux montants du serveur (#299). */
+const confirmedReleaseText = computed(() => {
+  const release = props.candidature.release
+  const sentences = [
+    'Cette Face a confirmé sa participation. Sa candidature sera annulée et elle sera prévenue.',
+  ]
+  if (release?.amounts) {
+    const { refunded, kept, paid } = release.amounts
+    sentences.push(
+      `${formatMoney(refunded)} seront crédités sur votre portefeuille.`,
+      `WeAct garde ${formatMoney(kept)} sur les ${formatMoney(paid)} payés.`,
+    )
+  } else if (props.ugcCompensationType !== 'hybrid') {
+    sentences.push('Votre commission de publication ne sera pas rendue.')
+  }
+  if (release?.reopens_mission) sentences.push('La mission sera rouverte aux autres Faces.')
+  return sentences.join(' ')
+})
 
 /**
  * Computed: Can show the « Noter » button (lot C8) — completed candidature the Producer has
@@ -721,9 +745,12 @@ const categoryLabel = computed(() => {
             <h3 id="release-dialog-title" class="text-lg font-semibold text-foreground">
               Libérer la place de cette Face ?
             </h3>
-            <p class="mt-2 text-sm text-muted-foreground">
-              <span class="font-medium text-foreground">{{ candidature.face.display_name }}</span>
-              a été acceptée mais n'a pas reconfirmé sa participation. {{ releaseDialogConsequence }}
+            <p class="mt-2 text-sm text-muted-foreground" data-testid="release-dialog-text">
+              <template v-if="candidature.status === 'confirmed'">{{ confirmedReleaseText }}</template>
+              <template v-else>
+                <span class="font-medium text-foreground">{{ candidature.face.display_name }}</span>
+                a été acceptée mais n'a pas reconfirmé sa participation. {{ releaseDialogConsequence }}
+              </template>
             </p>
             <div class="mt-6 flex justify-end gap-3">
               <button

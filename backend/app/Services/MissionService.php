@@ -14,10 +14,10 @@ use App\Enums\MissionType;
 use App\Exceptions\SignatureCodeException;
 use App\Models\Candidature;
 use App\Models\Mission;
+use App\Models\MissionPaymentCandidature;
 use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\Shipment;
-use App\Models\UgcDispute;
 use App\Models\User;
 use App\Services\DateChange\DateChangeNotifier;
 use App\Services\ImageContract\ImageContractService;
@@ -36,6 +36,7 @@ class MissionService
         private readonly UgcMediaCleanupService $ugcMediaCleanupService,
         private readonly ImageContractService $imageContractService,
         private readonly DateChangeNotifier $dateChangeNotifier,
+        private readonly FedapayCheckoutReader $checkouts,
     ) {}
 
     /**
@@ -273,7 +274,9 @@ class MissionService
         // que les lectures qui suivent soient fraîches.
         $candidatureIds = $mission->candidatures()->pluck('id');
 
-        DB::transaction(function () use ($mission, $candidatureIds, &$deleteMediaFiles): void {
+        $deadPayments = $this->deadPlacePayments($mission);
+
+        DB::transaction(function () use ($mission, $candidatureIds, $deadPayments, &$deleteMediaFiles): void {
             // Envois verrouillés avant la mission (ordre du tunnel UGC) : aucun produit ne part, aucun
             // litige ne s'ouvre ou ne se tranche pendant la suppression.
             Shipment::query()
@@ -288,32 +291,24 @@ class MissionService
             /** @var Mission $locked */
             $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);
 
-            if (in_array($locked->status, [
-                MissionStatus::PendingAttendanceValidation,
-                MissionStatus::PendingPayment,
-                MissionStatus::Closed,
-                MissionStatus::Completed,
-            ], true)
-                || $locked->hasCashEscrow()
-                || $locked->payment()->whereIn('status', [MissionPaymentStatus::Pending->value, MissionPaymentStatus::Paid->value])->exists()) {
-                throw ValidationException::withMessages([
-                    'mission' => ['Une mission dont le paiement a été effectué ne peut pas être supprimée.'],
-                ]);
+            $placePayments = MissionPaymentCandidature::query()
+                ->whereNull('mission_payment_id')
+                ->whereIn('candidature_id', $locked->candidatures()->pluck('id'))
+                ->lockForUpdate()
+                ->get();
+
+            $blocker = $locked->deletionBlocker();
+            if ($blocker !== null) {
+                throw ValidationException::withMessages(['mission' => [$blocker]]);
             }
 
-            if ($locked->hasShippedProduct()) {
-                throw ValidationException::withMessages(['mission' => [Mission::PRODUCT_SHIPPED_MESSAGE]]);
-            }
-
-            // Supprimer rendrait le séquestre au Producteur et effacerait le deal avant la décision.
-            if (UgcDispute::query()
-                ->open()
-                ->where('owner_type', Candidature::class)
-                ->whereIn('owner_id', $candidatureIds)
-                ->exists()) {
-                throw ValidationException::withMessages([
-                    'mission' => ["Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin."],
-                ]);
+            // Plus aucune place réglée ici. Un paiement ouvert depuis la lecture chez FedaPay n'a pas été
+            // vérifié : refus. Les autres se détachent, un paiement tardif revient au Producteur.
+            foreach ($placePayments as $entry) {
+                if (($deadPayments[$entry->id] ?? null) !== (string) $entry->fedapay_transaction_id) {
+                    throw ValidationException::withMessages(['mission' => [Mission::PAYMENT_OPEN_MESSAGE]]);
+                }
+                $this->missionPaymentService->markUgcMissionCandidatureFailed($entry, 'mission_deleted');
             }
 
             $this->cancelActiveCandidatesOnDelete($mission);
@@ -335,12 +330,42 @@ class MissionService
     }
 
     /**
-     * Cancel all active candidatures and notify faces when a mission is deleted.
+     * Paiements de place ouverts qui ne retiennent plus la mission (refusés, annulés, expirés ou
+     * abandonnés), lus chez FedaPay : à appeler hors de toute transaction de base. Une entry sans
+     * transaction n'a jamais ouvert de paiement.
      *
-     * ugc-9-1 (D-9.1.i) : dénoue d'abord l'escrow hybride de chaque candidature engagée —
-     * refund au Producteur (entry Locked) / suppression de l'entry in-flight (Pending) — AVANT
-     * le flip Cancelled, le tout sous une DB::transaction (le refund DOIT être transactionnel)
-     * et AVANT le hard-delete (cascade FK) du caller deleteMission : 0 argent orphelin.
+     * @return array<int, string> id de l'entry => transaction vérifiée
+     *
+     * @throws ValidationException si un paiement peut encore aboutir, ou si FedaPay ne répond pas
+     */
+    private function deadPlacePayments(Mission $mission): array
+    {
+        $dead = [];
+        $open = MissionPaymentCandidature::query()
+            ->whereNull('mission_payment_id')
+            ->where('escrow_status', EscrowStatus::Pending->value)
+            ->whereIn('candidature_id', $mission->candidatures()->select('id'))
+            ->get();
+
+        foreach ($open as $entry) {
+            $state = $entry->fedapay_transaction_id === null
+                ? FedapayCheckoutReader::DEAD
+                : $this->checkouts->read((int) $entry->fedapay_transaction_id, $entry->created_at);
+
+            if (! in_array($state, [FedapayCheckoutReader::DEAD, FedapayCheckoutReader::ABANDONED], true)) {
+                throw ValidationException::withMessages(['mission' => [$state === FedapayCheckoutReader::UNREACHABLE
+                    ? FedapayCheckoutReader::UNREACHABLE_MESSAGE
+                    : Mission::PAYMENT_OPEN_MESSAGE]]);
+            }
+
+            $dead[$entry->id] = (string) $entry->fedapay_transaction_id;
+        }
+
+        return $dead;
+    }
+
+    /**
+     * Cancel all active candidatures and notify faces when a mission is deleted.
      */
     private function cancelActiveCandidatesOnDelete(Mission $mission): void
     {
@@ -350,20 +375,12 @@ class MissionService
                 CandidatureStatus::Cancelled->value,
                 CandidatureStatus::Expired->value,
             ])
-            ->with(['face', 'paymentEntry'])
+            ->with('face')
             ->get();
 
         DB::transaction(function () use ($mission, $activeCandidatures): void {
             foreach ($activeCandidatures as $candidature) {
                 /** @var Candidature $candidature */
-                // Dénouement escrow hybride AVANT le flip Cancelled et la cascade FK (D-9.1.i).
-                $entry = $candidature->paymentEntry;
-                if ($entry !== null && $entry->escrow_status === EscrowStatus::Locked) {
-                    $this->missionPaymentService->refundUgcCandidatureEscrow($candidature, 'mission_deleted');
-                } elseif ($entry !== null && $entry->escrow_status === EscrowStatus::Pending) {
-                    $this->missionPaymentService->markUgcMissionCandidatureFailed($entry, 'mission_deleted');
-                }
-
                 $candidature->update(['status' => CandidatureStatus::Cancelled]);
 
                 $faceId = $candidature->face_id;
@@ -403,11 +420,13 @@ class MissionService
      * Close a mission to stop accepting new candidatures.
      * Only published missions can be closed.
      *
+     * @param  bool  $byProducer  clôture décidée par le Producteur : une place libérée ne rouvre pas
+     *                            la mission. Faux pour toute clôture du système.
      * @return Mission The closed mission (fresh from database)
      */
-    public function closeMission(Mission $mission): Mission
+    public function closeMission(Mission $mission, bool $byProducer = false): Mission
     {
-        DB::transaction(function () use ($mission): void {
+        DB::transaction(function () use ($mission, $byProducer): void {
             // Sous verrou : un close ne doit jamais convertir une mission en attente de validation
             // des présences (ou portant un escrow cash) en Closed — cela contournerait la fenêtre
             // de contestation 72 h au moment du complete.
@@ -424,6 +443,7 @@ class MissionService
 
             $locked->update([
                 'status' => MissionStatus::Closed,
+                ...($byProducer ? ['closed_by_producer_at' => now()] : []),
             ]);
         }, 3);
 
@@ -435,9 +455,33 @@ class MissionService
     }
 
     /**
-     * Notify faces with pending candidatures when a mission is manually closed.
+     * Clôture par le système une mission UGC dont la date limite est passée et dont toutes les places
+     * engagées ont fini en litige : jamais « terminée », aucun argent ne bouge. Règle relue sous
+     * verrou. Retourne vrai si la mission vient d'être clôturée.
      */
-    private function notifyPendingCandidatesOnClose(Mission $mission): void
+    public function closeUgcMissionEndedInDispute(Mission $mission): bool
+    {
+        $closed = DB::transaction(function () use ($mission): ?Mission {
+            Mission::query()->lockForUpdate()->findOrFail($mission->id);
+            $locked = Mission::query()->ugcEndedInDispute()->lockForUpdate()->find($mission->id);
+            $locked?->update(['status' => MissionStatus::Closed]);
+
+            return $locked;
+        }, 3);
+
+        if ($closed === null) {
+            return false;
+        }
+
+        $this->notifyPendingCandidatesOnClose($closed, "La mission « {$closed->titre} » est clôturée.");
+
+        return true;
+    }
+
+    /**
+     * Notify faces with pending candidatures when a mission is closed.
+     */
+    private function notifyPendingCandidatesOnClose(Mission $mission, ?string $message = null): void
     {
         $pendingCandidatures = $mission->candidatures()
             ->where('status', CandidatureStatus::Pending->value)
@@ -457,7 +501,7 @@ class MissionService
                     'user_id' => $userId,
                     'type' => 'mission_closed_pending_candidature',
                     'data' => [
-                        'message' => "La mission « {$mission->titre} » a été clôturée par le Producteur.",
+                        'message' => $message ?? "La mission « {$mission->titre} » a été clôturée par le Producteur.",
                         'mission_id' => $mission->id,
                         'candidature_id' => $candidature->id,
                         'url' => "/face/missions/{$mission->uuid}", // /face/candidatures/{uuid} n'existe pas côté SPA

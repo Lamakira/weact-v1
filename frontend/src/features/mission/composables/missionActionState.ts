@@ -17,6 +17,7 @@ export interface MissionActionState {
  * - UGC is detected from `type_mission === 'ugc'` (a hybrid UGC mission has no `commission_ugc`).
  * - « Terminer » is only offered when the server says it would accept it (`can_complete`,
  *   same rules as CompleteMissionRequest).
+ * - « Supprimer » follows the server too (`can_delete`): a UGC mission the producer paid for stays.
  * - UGC missions are never editable (backend `UpdateMissionRequest` rejects type_mission='ugc').
  * - A STANDARD mission also sits in `pending_payment` during its escrow checkout, so the
  *   commission CTA must be guarded on `isUgc` (otherwise it 403s server-side).
@@ -33,7 +34,8 @@ export function getMissionActionState(mission: Mission, emailVerified: boolean):
       emailVerified &&
       (mission.summary?.can_edit ?? (['draft', 'published'].includes(mission.status) && !isUgc)),
     canPayCommission: emailVerified && mission.status === 'pending_payment' && isUgc,
-    canDelete: ['draft', 'published'].includes(mission.status),
+    // Règle serveur (argent, produit envoyé, litige) ; repli sur le statut si la clé est absente.
+    canDelete: mission.can_delete ?? ['draft', 'published'].includes(mission.status),
     canClose: emailVerified && mission.status === 'published',
     canReopen: emailVerified && mission.status === 'closed' && !mission.has_paid_payment,
     canComplete: emailVerified && mission.can_complete === true,

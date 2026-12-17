@@ -20,6 +20,8 @@ const { success, error: toastError } = useToast()
 const { isLoading, isSubmitting, error, mission, loadMission, updateMission } = useMissionEdit()
 const { isDeleting, deleteMission } = useDeleteMission()
 
+const canDelete = computed(() => (mission.value ? getMissionActionState(mission.value, true).canDelete : false))
+
 const isDeleteDialogOpen = ref(false)
 
 const missionId = computed(() => route.params.id as string)
@@ -125,7 +127,7 @@ async function handleDeleteConfirm(): Promise<void> {
     <!-- Form with delete action (jamais pour une mission non modifiable : redirigée vers le détail) -->
     <template v-else-if="mission && initialValues && isEditable">
       <!-- Delete action bar -->
-      <div class="flex justify-end mb-6">
+      <div v-if="canDelete" class="flex justify-end mb-6">
         <Button
           variant="outline"
           class="text-destructive border-destructive hover:bg-destructive/10"

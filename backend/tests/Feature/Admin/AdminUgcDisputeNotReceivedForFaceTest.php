@@ -503,6 +503,10 @@ class AdminUgcDisputeNotReceivedForFaceTest extends TestCase
             }
         }
 
+        // Date limite passée, plus aucune place engagée : la mission se clôture (#290), rien d'autre ne bouge.
+        if ($deal instanceof Candidature) {
+            $before['mission'] = [...$before['mission'], 'status' => 'closed', 'updated_at' => $deal->mission()->firstOrFail()->getAttributes()['updated_at']];
+        }
         $this->assertSame($before, $this->moneyAndStates($deal));
         $this->assertDatabaseCount('ugc_suspensions', 0);
     }

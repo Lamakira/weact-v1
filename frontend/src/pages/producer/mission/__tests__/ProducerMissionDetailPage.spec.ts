@@ -533,6 +533,13 @@ describe('ProducerMissionDetailPage — menu « Plus »', () => {
     return Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent!.trim())
   }
 
+  it("pas de Supprimer quand le serveur refuserait (can_delete, #299)", async () => {
+    const w = await mountPage(makeMission({ can_delete: false }))
+    await openMenu(w)
+    expect(menuLabels()).toContain('Clôturer')
+    expect(menuLabels()).not.toContain('Supprimer')
+  })
+
   it('mission publiée modifiable : Modifier, Clôturer, Supprimer', async () => {
     const w = await mountPage(makeMission({}, makeSummary('recruiting', { can_edit: true })))
     await openMenu(w)

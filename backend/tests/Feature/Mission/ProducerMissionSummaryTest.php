@@ -395,7 +395,11 @@ class ProducerMissionSummaryTest extends TestCase
     {
         $this->assertSame('commission', $this->summary($this->ugcMission(MissionStatus::PendingPayment))['step']);
         $this->assertSame('recruiting', $this->summary($this->ugcMission(MissionStatus::Published))['step']);
-        $this->assertSame('tunnel', $this->summary($this->ugcMission(MissionStatus::Closed))['step']);
+        // Sans aucune Face engagée, pas de tunnel (#290).
+        $this->assertSame('closed', $this->summary($this->ugcMission(MissionStatus::Closed))['step']);
+        $closed = $this->ugcMission(MissionStatus::Closed);
+        $this->candidature($closed, CandidatureStatus::Confirmed);
+        $this->assertSame('tunnel', $this->summary($closed)['step']);
 
         // Recrutement fini (date limite passée) avec une Face engagée : tunnel.
         $over = $this->ugcMission(MissionStatus::Published);

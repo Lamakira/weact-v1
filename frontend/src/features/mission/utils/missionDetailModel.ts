@@ -43,8 +43,8 @@ export function getMissionSteps(mission: Mission): StepDef[] {
 }
 
 /**
- * Index de l'étape courante dans `steps` (celles de `getMissionSteps`) ; -1 pour un brouillon (hors barre),
- * `steps.length` pour une mission terminée (toutes les étapes sont cochées).
+ * Index de l'étape courante dans `steps` (celles de `getMissionSteps`) ; -1 hors barre
+ * (brouillon, UGC clôturée sans Face engagée), `steps.length` pour une mission terminée (toutes les étapes sont cochées).
  */
 export function getCurrentStepIndex(step: MissionSummaryStep, steps: StepDef[]): number {
   if (step === 'completed') return steps.length
@@ -318,6 +318,13 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
             'Les Faces peuvent postuler à votre mission.',
             'Les Faces peuvent postuler',
           )
+    }
+    if (summary.step === 'closed') {
+      return block(
+        'Mission clôturée',
+        'Elle ne reçoit plus de candidatures et aucune Face n\'y est engagée.',
+        'Rien à faire',
+      )
     }
     // tunnel
     const deliverables = summary.ugc_deliverables

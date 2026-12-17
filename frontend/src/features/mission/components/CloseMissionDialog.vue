@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
+import { formatMoney } from '@/utils/money'
+import type { MissionPublicationCommission } from '../types'
 
 interface Props {
   isOpen: boolean
   missionTitle: string
   isLoading?: boolean
+  /** Mission UGC produit seul : ce que devient la commission de publication (donné par le serveur). */
+  commission?: MissionPublicationCommission | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
   isLoading: false,
+  commission: null,
 })
 
 const emit = defineEmits<{
@@ -44,6 +49,21 @@ const truncatedTitle = computed(() => {
     return props.missionTitle.substring(0, 50) + '...'
   }
   return props.missionTitle
+})
+
+const NBSP = '\u00A0'
+
+const commissionText = computed(() => {
+  if (!props.commission) return null
+  if (props.commission.face_confirmed) {
+    return `Une Face a confirmé sa participation${NBSP}: votre commission de publication ne sera pas rendue.`
+  }
+  // Jour civil, sans conversion de fuseau.
+  const [y = 1970, m = 1, d = 1] = props.commission.deadline.split('-').map(Number)
+  const deadline = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(
+    new Date(y, m - 1, d),
+  )
+  return `Si aucune Face ne confirme d'ici la date limite, votre commission de ${formatMoney(props.commission.amount)} sera créditée sur votre portefeuille après le ${deadline}.`
 })
 
 // Keyboard accessibility - Escape key to close
@@ -109,9 +129,16 @@ onUnmounted(() => {
             </p>
 
             <!-- Warning Text -->
-            <p class="text-sm text-muted-foreground text-center mb-6">
+            <p class="text-sm text-muted-foreground text-center" :class="commissionText ? 'mb-3' : 'mb-6'">
               Cette action empêchera les nouveaux Faces de postuler à cette mission.
               Vous pourrez toujours consulter les candidatures existantes.
+            </p>
+            <p
+              v-if="commissionText"
+              class="text-sm font-medium text-foreground text-center mb-6"
+              data-testid="close-dialog-commission"
+            >
+              {{ commissionText }}
             </p>
 
             <!-- Buttons -->

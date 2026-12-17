@@ -25,7 +25,8 @@ use Tests\TestCase;
  *
  * Le Producteur libère manuellement une candidature acceptée jamais reconfirmée :
  * refund de l'escrow hybride (net) + candidature Cancelled + slot libéré + réouverture.
- * Gardes : ownership (403 non-propriétaire), statut (400 INVALID_STATUS si non-accepted).
+ * Gardes : ownership (403 non-propriétaire), statut (400 INVALID_STATUS). Place confirmée :
+ * ProducerReleaseConfirmedPlaceTest.
  *
  * Élite (5 %) : net escrow 14250.
  */
@@ -77,14 +78,14 @@ class ProducerReleaseCandidatureTest extends TestCase
         $this->assertSame(CandidatureStatus::Accepted, $candidature->fresh()->status);
     }
 
-    public function test_release_rejects_non_accepted_candidature(): void
+    public function test_release_rejects_a_candidature_already_in_the_tunnel(): void
     {
         [$producer, $producerUser] = $this->makeProducerWithUser();
         [$face] = $this->makeSubscribedFace('elite');
         $mission = $this->makePublishedHybridMission($producer, ['nombre_faces_voulu' => 1]);
         $candidature = $this->makePendingCandidature($mission, $face);
-        // Confirmed (en tunnel) avec escrow Locked : non libérable par release.
-        $candidature->update(['status' => CandidatureStatus::Confirmed]);
+        // In_progress (produit parti) avec escrow Locked : non libérable par release.
+        $candidature->update(['status' => CandidatureStatus::InProgress]);
         $this->lockHybridEscrow($candidature);
 
         $before = (int) $producerUser->fresh()->balance;
@@ -96,7 +97,7 @@ class ProducerReleaseCandidatureTest extends TestCase
 
         // Escrow intact, candidature inchangée, aucun crédit.
         $this->assertSame(EscrowStatus::Locked, $candidature->fresh()->paymentEntry?->escrow_status);
-        $this->assertSame(CandidatureStatus::Confirmed, $candidature->fresh()->status);
+        $this->assertSame(CandidatureStatus::InProgress, $candidature->fresh()->status);
         $this->assertSame($before, (int) $producerUser->fresh()->balance);
     }
 

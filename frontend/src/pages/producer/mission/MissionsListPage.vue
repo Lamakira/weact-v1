@@ -486,6 +486,7 @@ async function confirmComplete(): Promise<void> {
     <CloseMissionDialog
       :is-open="isCloseDialogOpen"
       :mission-title="selectedMission?.titre || ''"
+      :commission="selectedMission?.publication_commission"
       :is-loading="isClosing"
       @cancel="closeCloseDialog"
       @confirm="confirmClose"
