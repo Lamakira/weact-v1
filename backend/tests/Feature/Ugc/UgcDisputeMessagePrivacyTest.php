@@ -166,7 +166,7 @@ class UgcDisputeMessagePrivacyTest extends TestCase
 
     // --- Suppression par l'admin ---
 
-    public function test_an_admin_deleting_a_face_erases_its_messages_before_the_author_key_is_lost(): void
+    public function test_an_admin_deleting_a_face_erases_its_messages_and_keeps_the_producers(): void
     {
         [$deal, $byProducer, $byFace] = $this->dealWithBothDisputes();
         $this->finish($deal);
@@ -175,15 +175,13 @@ class UgcDisputeMessagePrivacyTest extends TestCase
 
         $this->withToken($token)->deleteJson("/api/v1/admin/faces/{$this->face->uuid}")->assertOk();
 
-        $this->assertDatabaseMissing('users', ['id' => $this->faceUser->id]);
-        $this->assertNull($byFace->fresh()->opened_by_user_id);
+        $this->assertSame($this->faceUser->id, $byFace->fresh()->opened_by_user_id);
         $this->assertNull($byFace->fresh()->message);
-        // Le deal est purgé avec la Face : la ligne orpheline ne garde aucun message.
-        $this->assertNull($byProducer->fresh()->message);
+        $this->assertSame(self::PRODUCER_MESSAGE, $byProducer->fresh()->message);
         $this->assertSame(UgcDisputeStatus::Withdrawn, $byFace->fresh()->status);
     }
 
-    public function test_an_admin_deleting_a_producer_erases_its_messages_and_those_of_the_orphaned_deal(): void
+    public function test_an_admin_deleting_a_producer_erases_its_messages_and_keeps_the_faces(): void
     {
         [$bookingDeal, $bookingByProducer, $bookingByFace] = $this->dealWithBothDisputes('product_booking');
         [$missionDeal, $missionByProducer, $missionByFace] = $this->dealWithBothDisputes('product_mission');
@@ -195,8 +193,11 @@ class UgcDisputeMessagePrivacyTest extends TestCase
 
         $this->withToken($token)->deleteJson("/api/v1/admin/producers/{$this->producer->uuid}")->assertOk();
 
-        foreach ([$bookingByProducer, $bookingByFace, $missionByProducer, $missionByFace] as $dispute) {
+        foreach ([$bookingByProducer, $missionByProducer] as $dispute) {
             $this->assertNull($dispute->fresh()->message, "Message gardé : {$dispute->uuid}");
+        }
+        foreach ([$bookingByFace, $missionByFace] as $dispute) {
+            $this->assertSame(self::FACE_MESSAGE, $dispute->fresh()->message);
         }
         $this->assertSame(4, UgcDispute::query()->where('status', UgcDisputeStatus::Withdrawn)->count());
     }

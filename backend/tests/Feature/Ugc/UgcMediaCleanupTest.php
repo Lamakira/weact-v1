@@ -10,7 +10,6 @@ use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\MissionStatus;
 use App\Enums\UgcTunnelStatus;
-use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -31,13 +30,12 @@ use Tests\TestCase;
 /**
  * Nettoyage des médias UGC orphelins (spec spec-ugc-media-orphan-cleanup).
  *
- * Couvre le service explicite UgcMediaCleanupService (les 3 entrées : Mission /
- * Face-user / Producer-user, fichiers + rows privés/publics, idempotence), les 3
- * chemins de hard-delete (MissionService::deleteMission + admin Face/Producer
- * nettoient tout leur sous-arbre AVANT la cascade), et la commande de
- * réconciliation du backlog ugc:purge-orphan-media (orphelins nettoyés, re-run 0,
- * photos de réception transitivement orphelines en une passe, --dry-run, owner
- * vivant intact, échec par-row → FAILURE).
+ * Couvre le service explicite UgcMediaCleanupService (fichiers + rows privés/publics,
+ * idempotence), le hard-delete d'une mission (MissionService::deleteMission nettoie tout son
+ * sous-arbre AVANT la cascade), et la commande de réconciliation du backlog
+ * ugc:purge-orphan-media (orphelins nettoyés, re-run 0, photos de réception transitivement
+ * orphelines en une passe, --dry-run, owner vivant intact, échec par-row → FAILURE). Une
+ * suppression de compte garde ces médias : voir AdminAccountDeletionTest.
  */
 class UgcMediaCleanupTest extends TestCase
 {
@@ -50,8 +48,6 @@ class UgcMediaCleanupTest extends TestCase
     private Face $face;
 
     private User $faceUser;
-
-    private string $adminToken;
 
     protected function setUp(): void
     {
@@ -73,12 +69,10 @@ class UgcMediaCleanupTest extends TestCase
             'userable_type' => Face::class,
             'userable_id' => $this->face->id,
         ]);
-
-        $this->adminToken = Admin::factory()->create()->createToken('admin-token', ['2fa'])->plainTextToken;
     }
 
     // =========================================================================
-    // Service : les 3 entrées
+    // Service
     // =========================================================================
 
     public function test_purge_for_mission_removes_mission_photos_and_candidature_subtree(): void
@@ -108,91 +102,21 @@ class UgcMediaCleanupTest extends TestCase
         Storage::disk('local')->assertExists('products/'.$survivorPhoto->filename);
     }
 
-    public function test_purge_for_face_user_removes_bookings_and_candidatures(): void
-    {
-        // Booking dont cette Face est la Face (bookings.face_id = users.id).
-        $booking = $this->makeUgcBooking();
-        $this->seedBookingMedia($booking);
-
-        // Candidature du profil Face (candidatures.face_id = faces.id).
-        $mission = $this->makeUgcMission();
-        $missionPhoto = $this->seedProductPhoto($mission, 'public', 'product', 1);
-        $candidature = Candidature::create([
-            'face_id' => $this->face->id,
-            'mission_id' => $mission->id,
-            'status' => CandidatureStatus::Completed,
-        ]);
-        $this->seedCandidatureMedia($candidature);
-
-        // Contrôle : le booking d'une autre Face survit.
-        $otherFace = Face::factory()->create();
-        $otherFaceUser = User::factory()->create([
-            'userable_type' => Face::class,
-            'userable_id' => $otherFace->id,
-        ]);
-        $otherBooking = $this->makeUgcBooking($otherFaceUser);
-        $this->seedProductPhoto($otherBooking, 'local', 'product', 1);
-
-        app(UgcMediaCleanupService::class)->purgeForFaceUser($this->faceUser);
-
-        // Restent : la photo de mission (Producteur, publique) + le booking de l'autre Face.
-        $this->assertSame(2, ProductPhoto::count());
-        $this->assertSame(0, Shipment::count());
-        $this->assertSame(0, Deliverable::count());
-        // La photo de mission appartient au Producteur, pas à la Face supprimée :
-        // intacte (original + grid + large = 3 fichiers).
-        $this->assertCount(3, Storage::disk('public')->allFiles());
-        Storage::disk('public')->assertExists('products/'.$missionPhoto->filename);
-        // Sur le disque privé, il ne reste que la photo du booking de l'autre Face.
-        $this->assertCount(3, Storage::disk('local')->allFiles());
-    }
-
-    public function test_purge_for_producer_user_removes_bookings_and_missions_subtree(): void
-    {
-        // Booking dont ce Producteur est le Producteur (bookings.producer_id = users.id).
-        $booking = $this->makeUgcBooking();
-        $this->seedBookingMedia($booking);
-
-        // Mission du Producteur + sous-arbre candidature.
-        $mission = $this->makeUgcMission();
-        $this->seedProductPhoto($mission, 'public', 'product', 1);
-        $candidature = Candidature::create([
-            'face_id' => $this->face->id,
-            'mission_id' => $mission->id,
-            'status' => CandidatureStatus::Completed,
-        ]);
-        $this->seedCandidatureMedia($candidature);
-
-        // Contrôle : la mission d'un autre Producteur survit.
-        $otherProducer = Producer::factory()->create();
-        User::factory()->create([
-            'userable_type' => Producer::class,
-            'userable_id' => $otherProducer->id,
-        ]);
-        $otherMission = $this->makeUgcMission(MissionStatus::Published, $otherProducer);
-        $otherPhoto = $this->seedProductPhoto($otherMission, 'public', 'product', 1);
-
-        app(UgcMediaCleanupService::class)->purgeForProducerUser($this->producerUser);
-
-        $this->assertSame(1, ProductPhoto::count()); // la photo de l'autre Producteur
-        $this->assertSame(0, Shipment::count());
-        $this->assertSame(0, Deliverable::count());
-        // Photo de l'autre Producteur intacte (original + grid + large = 3 fichiers).
-        $this->assertCount(3, Storage::disk('public')->allFiles());
-        Storage::disk('public')->assertExists('products/'.$otherPhoto->filename);
-        $this->assertCount(0, Storage::disk('local')->allFiles());
-    }
-
     public function test_purge_is_idempotent_when_files_already_absent(): void
     {
-        $booking = $this->makeUgcBooking();
-        $this->seedBookingMedia($booking);
+        $mission = $this->makeUgcMission();
+        $candidature = Candidature::create([
+            'face_id' => $this->face->id,
+            'mission_id' => $mission->id,
+            'status' => CandidatureStatus::Completed,
+        ]);
+        $this->seedCandidatureMedia($candidature);
 
         // Les fichiers disparaissent sous les rows (disque vidé) : deleteFiles doit
         // ignorer les absents sans lever, et les rows sont supprimées quand même.
         Storage::fake('local');
 
-        app(UgcMediaCleanupService::class)->purgeForFaceUser($this->faceUser);
+        app(UgcMediaCleanupService::class)->purgeForMission($mission);
 
         $this->assertSame(0, ProductPhoto::count());
         $this->assertSame(0, Shipment::count());
@@ -200,7 +124,7 @@ class UgcMediaCleanupTest extends TestCase
     }
 
     // =========================================================================
-    // Les 3 chemins de hard-delete
+    // Le chemin de hard-delete
     // =========================================================================
 
     public function test_delete_mission_purges_full_subtree_before_cascade(): void
@@ -221,57 +145,6 @@ class UgcMediaCleanupTest extends TestCase
         app(MissionService::class)->deleteMission($mission);
 
         $this->assertDatabaseMissing('missions', ['id' => $mission->id]);
-        $this->assertSame(0, ProductPhoto::count());
-        $this->assertSame(0, Shipment::count());
-        $this->assertSame(0, Deliverable::count());
-        $this->assertCount(0, Storage::disk('public')->allFiles());
-        $this->assertCount(0, Storage::disk('local')->allFiles());
-    }
-
-    public function test_admin_delete_face_purges_bookings_and_candidature_media(): void
-    {
-        $booking = $this->makeUgcBooking();
-        $this->seedBookingMedia($booking);
-
-        $mission = $this->makeUgcMission();
-        $candidature = Candidature::create([
-            'face_id' => $this->face->id,
-            'mission_id' => $mission->id,
-            'status' => CandidatureStatus::Completed,
-        ]);
-        $this->seedCandidatureMedia($candidature);
-
-        $this->withToken($this->adminToken)
-            ->deleteJson("/api/v1/admin/faces/{$this->face->uuid}")
-            ->assertOk();
-
-        $this->assertDatabaseMissing('faces', ['id' => $this->face->id]);
-        $this->assertSame(0, ProductPhoto::count());
-        $this->assertSame(0, Shipment::count());
-        $this->assertSame(0, Deliverable::count());
-        $this->assertCount(0, Storage::disk('local')->allFiles());
-    }
-
-    public function test_admin_delete_producer_purges_bookings_and_mission_subtree(): void
-    {
-        $booking = $this->makeUgcBooking();
-        $this->seedBookingMedia($booking);
-
-        // Mission non publiée (sinon la garde active_missions bloque la suppression).
-        $mission = $this->makeUgcMission(MissionStatus::Completed);
-        $this->seedProductPhoto($mission, 'public', 'product', 1);
-        $candidature = Candidature::create([
-            'face_id' => $this->face->id,
-            'mission_id' => $mission->id,
-            'status' => CandidatureStatus::Completed,
-        ]);
-        $this->seedCandidatureMedia($candidature);
-
-        $this->withToken($this->adminToken)
-            ->deleteJson("/api/v1/admin/producers/{$this->producer->uuid}")
-            ->assertOk();
-
-        $this->assertDatabaseMissing('producers', ['id' => $this->producer->id]);
         $this->assertSame(0, ProductPhoto::count());
         $this->assertSame(0, Shipment::count());
         $this->assertSame(0, Deliverable::count());

@@ -35,8 +35,8 @@ class AdminDashboardController extends Controller
     public function stats(): JsonResponse
     {
         // User counts
-        $facesCount = Face::count();
-        $producersCount = Producer::count();
+        $facesCount = Face::withoutDeletedAccounts()->count();
+        $producersCount = Producer::withoutDeletedAccounts()->count();
         $adminsCount = Admin::count();
 
         // Mission counts by status
