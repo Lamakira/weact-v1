@@ -9,6 +9,7 @@ use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\RawMessage;
 
 /**
@@ -27,7 +28,7 @@ final class OutageReportingTransport implements TransportInterface
         try {
             $sent = $this->inner->send($message, $envelope);
         } catch (TransportExceptionInterface $e) {
-            $this->tracker->recordFailure($e);
+            $this->tracker->recordFailure($e, array_map(fn (Address $address) => $address->getAddress(), $envelope?->getRecipients() ?? []));
 
             throw $e;
         }

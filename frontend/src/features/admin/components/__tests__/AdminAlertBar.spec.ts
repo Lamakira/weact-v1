@@ -98,7 +98,7 @@ describe('AdminAlertBar', () => {
     expect(wrapper.get('[data-testid="account-alert-bar"]').attributes('data-tone')).toBe('danger')
     expect(content(wrapper)).toContain("Envoi d'e-mails en panne.")
     expect(content(wrapper)).toContain(
-      "Depuis le 11 déc. à 21:12, 3 e-mails refusés par le serveur d'envoi.",
+      "Depuis le 11 déc. à 21:12, 3 tentatives refusées par le serveur d'envoi.",
     )
     expect(action(wrapper).text()).toBe('Voir le détail')
   })
@@ -106,7 +106,7 @@ describe('AdminAlertBar', () => {
   it('panne : singulier pour un seul refus', async () => {
     state.mail.value = outage(1)
     const wrapper = await mountBar()
-    expect(content(wrapper)).toContain("Depuis le 11 déc. à 21:12, 1 e-mail refusé par le serveur d'envoi.")
+    expect(content(wrapper)).toContain("Depuis le 11 déc. à 21:12, 1 tentative refusée par le serveur d'envoi.")
   })
 
   it('« Voir le détail » mène à la carte Alertes de la page Sécurité', async () => {

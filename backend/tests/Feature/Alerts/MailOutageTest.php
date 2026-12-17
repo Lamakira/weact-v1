@@ -13,6 +13,7 @@ use App\Notifications\VerifyEmailNotification;
 use App\Services\Mail\MailOutageTracker;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
@@ -255,6 +256,143 @@ class MailOutageTest extends TestCase
         $this->assertNotNull($this->tracker->current());
     }
 
+    /** Vraie file `database`, vrai worker, vrai transport SMTP vers un port fermé. */
+    private function workQueue(int $attempts): void
+    {
+        for ($i = 0; $i < $attempts; $i++) {
+            $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--tries' => 3, '--backoff' => 0, '--sleep' => 0])->run();
+        }
+    }
+
+    public function test_one_email_refused_at_its_three_attempts_is_not_an_outage(): void
+    {
+        $this->useDeadSmtp();
+        config(['queue.default' => 'database']);
+
+        Mail::to('destinataire@example.test')->queue(new SignatureCodeMail('123456', 10, 'Test', false));
+        $this->workQueue(3);
+
+        $this->assertSame(1, DB::table('failed_jobs')->count(), 'Le job a été essayé trois fois puis abandonné');
+        $this->assertSame(0, DB::table('jobs')->count(), 'Aucun push en attente');
+        $this->assertSame(3, MailOutage::first()->failure_count);
+        $this->assertCount(1, MailOutage::first()->refused_messages);
+        $this->assertNull($this->tracker->current());
+    }
+
+    public function test_three_different_queued_emails_refused_are_an_outage(): void
+    {
+        $this->useDeadSmtp();
+        config(['queue.default' => 'database']);
+
+        foreach (range(1, 3) as $i) {
+            Mail::to('destinataire@example.test')->queue(new SignatureCodeMail('123456', 10, 'Test', false));
+        }
+        $this->workQueue(3);
+
+        $this->assertNotNull($this->tracker->current());
+        $this->assertStringNotContainsString('destinataire', (string) MailOutage::first()->getRawOriginal('refused_messages'));
+    }
+
+    public function test_one_job_writing_to_three_recipients_counts_three_messages(): void
+    {
+        $this->useDeadSmtp();
+
+        dispatch(function () {
+            foreach (['a', 'b', 'c', 'a'] as $name) {
+                try {
+                    Mail::to("{$name}@example.test")->send(new SignatureCodeMail('123456', 10, 'Test', false));
+                } catch (Throwable) {
+                    // Attendu : le serveur SMTP est injoignable.
+                }
+            }
+        });
+
+        $this->assertCount(3, MailOutage::first()->refused_messages);
+        $this->assertSame(4, MailOutage::first()->failure_count);
+    }
+
+    /** @return list<string> */
+    private function pushTitles(): array
+    {
+        return Queue::pushed(SendAdminWebPush::class)->map(fn (SendAdminWebPush $job) => $job->payload['title'])->values()->all();
+    }
+
+    public function test_an_oscillating_server_announces_one_outage_and_one_recovery_per_hour(): void
+    {
+        Queue::fake();
+
+        foreach (range(1, 5) as $i) {
+            $this->refuse(3);
+            $this->tracker->recordSuccess();
+            $this->travel(5)->minutes();
+        }
+
+        $this->assertSame(["Envoi d'e-mails en panne", "Envoi d'e-mails rétabli"], $this->pushTitles());
+        $this->assertSame(5, MailOutage::count());
+
+        // Les pannes jamais annoncées ne donnent pas de « rétabli » en retard.
+        $this->travel(2)->hours();
+        $this->artisan('mail:outage-remind')->assertSuccessful();
+        $this->assertCount(2, $this->pushTitles());
+    }
+
+    public function test_an_outage_held_back_is_announced_once_the_hour_has_passed(): void
+    {
+        Queue::fake();
+        $this->refuse(3);
+        $this->tracker->recordSuccess();
+        $this->travel(10)->minutes();
+        $this->refuse(3);
+
+        $this->artisan('mail:outage-remind')->assertSuccessful();
+        $this->assertCount(2, $this->pushTitles());
+
+        $this->travel(51)->minutes();
+        $this->artisan('mail:outage-remind')->assertSuccessful();
+        $this->artisan('mail:outage-remind')->assertSuccessful();
+
+        $this->assertSame(["Envoi d'e-mails en panne", "Envoi d'e-mails rétabli", "Envoi d'e-mails en panne"], $this->pushTitles());
+    }
+
+    public function test_a_recovery_held_back_is_announced_once_the_hour_has_passed(): void
+    {
+        Queue::fake();
+        $this->refuse(3);
+        $this->travel(30)->minutes();
+        $this->tracker->recordSuccess();
+        $this->travel(31)->minutes();
+        $this->refuse(3);
+        $this->tracker->recordSuccess();
+        $this->assertCount(3, $this->pushTitles(), 'Le second rétablissement attend');
+
+        $this->travel(40)->minutes();
+        $this->artisan('mail:outage-remind')->assertSuccessful();
+        $this->artisan('mail:outage-remind')->assertSuccessful();
+
+        $this->assertSame([
+            "Envoi d'e-mails en panne", "Envoi d'e-mails rétabli",
+            "Envoi d'e-mails en panne", "Envoi d'e-mails rétabli",
+        ], $this->pushTitles());
+    }
+
+    public function test_the_migration_marks_past_outages_as_already_announced(): void
+    {
+        Queue::fake();
+        $this->freezeSecond();
+        $past = ['started_at' => now()->subDays(3), 'last_failure_at' => now()->subDays(2), 'failure_count' => 9];
+        $resolved = MailOutage::create([...$past, 'detected_at' => now()->subDays(3), 'resolved_at' => now()->subDay()]);
+        $open = MailOutage::create([...$past, 'detected_at' => now()->subHours(2), 'open_key' => 1]);
+
+        (require database_path('migrations/2026_12_17_120000_add_refused_messages_to_mail_outages_table.php'))->up();
+
+        $this->assertTrue($resolved->resolved_at->equalTo($resolved->fresh()->restored_notified_at));
+        $this->assertTrue($open->detected_at->equalTo($open->fresh()->detected_notified_at));
+        $this->refuse(1);
+        Queue::assertNothingPushed();
+        $this->tracker->recordSuccess();
+        $this->assertSame(["Envoi d'e-mails rétabli"], $this->pushTitles());
+    }
+
     public function test_mail_fake_still_works(): void
     {
         Mail::fake();
@@ -283,7 +421,7 @@ class MailOutageTest extends TestCase
         $this->artisan('mail:outage-remind')->assertSuccessful();
         Queue::assertPushed(SendAdminWebPush::class, 2);
         Queue::assertPushed(SendAdminWebPush::class, fn (SendAdminWebPush $job) => $job->payload['title'] === "Envoi d'e-mails toujours en panne"
-            && str_contains($job->payload['body'], '3 e-mails refusés'));
+            && str_contains($job->payload['body'], "3 tentatives d'envoi refusées"));
 
         $this->travel(10)->hours();
         $this->artisan('mail:outage-remind')->assertSuccessful();
