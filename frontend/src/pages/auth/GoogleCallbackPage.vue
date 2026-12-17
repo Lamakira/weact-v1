@@ -64,6 +64,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   GOOGLE_OAUTH_DISABLED: 'La connexion avec Google est indisponible.',
   GOOGLE_ACCOUNT_NOT_LINKED:
     "Ce compte Google n'est associé à aucun compte WEACT. Connectez-vous d'abord.",
+  EMAIL_NOT_ALLOWED: "Cette adresse email ne peut pas être utilisée. Choisissez un autre compte Google.",
   GOOGLE_ACCOUNT_CONFLICT: 'Cette adresse est déjà associée à un autre compte Google.',
 }
 

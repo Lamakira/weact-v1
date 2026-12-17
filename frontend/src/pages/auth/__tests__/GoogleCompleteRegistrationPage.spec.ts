@@ -216,6 +216,7 @@ describe('GoogleCompleteRegistrationPage', () => {
   it.each([
     ['OAUTH_PENDING_INVALID', 'Votre inscription Google a expiré. Reprenez-la depuis la connexion.'],
     ['EMAIL_ALREADY_USED', 'Cette adresse email est déjà utilisée.'],
+    ['EMAIL_NOT_ALLOWED', 'Cette adresse email ne peut pas être utilisée.'],
   ])('drops the dead pending ticket on %s and links back to the login', async (errorCode, message) => {
     setPendingGoogleRegistration(pending())
     h.completeGoogleRegistration.mockResolvedValue({ success: false, errorCode, message })
