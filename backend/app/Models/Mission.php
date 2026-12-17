@@ -749,6 +749,18 @@ class Mission extends Model
     }
 
     /**
+     * Mission UGC clôturée sans aucune Face engagée : plus rien à suivre. Seule règle qui la retire du
+     * filtre « En cours » du Producteur et la range dans « Terminées », avec son badge « Clôturée ».
+     */
+    public function scopeUgcClosedWithoutFace(Builder $query): Builder
+    {
+        return $query
+            ->where('type_mission', MissionType::Ugc->value)
+            ->where('status', MissionStatus::Closed->value)
+            ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()));
+    }
+
+    /**
      * Missions UGC publiées, date limite passée, dont aucune Face n'est engagée ni n'a terminé et dont
      * au moins une place est close par litige, ou libérée après une suspension jamais reprise
      * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer.
