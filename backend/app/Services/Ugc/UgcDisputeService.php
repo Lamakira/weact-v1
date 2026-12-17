@@ -11,6 +11,7 @@ use App\Enums\UgcDisputeType;
 use App\Events\UgcDisputeOpened;
 use App\Events\UgcDisputeResolved;
 use App\Events\UgcDisputeWithdrawn;
+use App\Exceptions\UgcDisputeSettlementRefused;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -152,7 +153,8 @@ class UgcDisputeService
      * Tranche un litige ouvert : décision, argent et état du deal dans une seule transaction.
      * Issues : `resolved` ; `already_closed` (tranché ou retiré entre-temps : le litige renvoyé
      * porte la décision existante) ; `unavailable` (choix absent d'UgcDisputeOptions) ;
-     * `blocked` (choix offert mais deal à vérifier, argent introuvable par exemple : `reason` dit pourquoi) ;
+     * `blocked` (choix offert mais deal à vérifier, argent introuvable ou clôture refusée en cours de
+     * route par exemple : `reason` dit pourquoi) ;
      * `amount_changed` (le montant à rendre n'est plus `$expectedRefund`, celui qu'a lu
      * l'admin). Hors `resolved`, rien n'est enregistré.
      *
@@ -166,7 +168,7 @@ class UgcDisputeService
         string $note,
         int $expectedRefund = 0,
     ): array {
-        $result = DB::transaction(function () use ($dispute, $outcome, $admin, $note, $expectedRefund): array {
+        $decide = fn (): array => DB::transaction(function () use ($dispute, $outcome, $admin, $note, $expectedRefund): array {
             $shipment = $this->lockShipment($dispute->owner_type, $dispute->owner_id);
             $locked = UgcDispute::query()->lockForUpdate()->findOrFail($dispute->id);
 
@@ -206,6 +208,15 @@ class UgcDisputeService
             return ['outcome' => 'resolved', 'dispute' => $locked];
         }, 3); // Rejoue un interblocage avec un chemin qui verrouille la mission avant ses candidatures.
 
+        $error = null;
+        try {
+            $result = $decide();
+        } catch (UgcDisputeSettlementRefused $e) {
+            // Transaction annulée en entier : le litige est relu, toujours ouvert.
+            $error = $e->getMessage();
+            $result = ['outcome' => 'blocked', 'dispute' => $dispute->refresh(), 'reason' => UgcDisputeSettlementRefused::MESSAGE];
+        }
+
         if ($result['outcome'] === 'resolved') {
             Log::info('admin.ugc_dispute.resolved', [
                 'admin_id' => $admin->id,
@@ -225,6 +236,7 @@ class UgcDisputeService
                 'owner_id' => $result['dispute']->owner_id,
                 'outcome' => $outcome->value,
                 'reason' => $result['reason'],
+                ...($error === null ? [] : ['error' => $error]),
             ]);
         }
 
