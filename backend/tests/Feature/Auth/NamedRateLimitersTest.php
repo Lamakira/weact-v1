@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Auth;
 
 use App\Models\Admin;
+use App\Models\Face;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
@@ -65,6 +66,40 @@ class NamedRateLimitersTest extends TestCase
             $this->postJson('/api/v1/auth/register/face', [])->assertStatus(422);
         }
         $this->postJson('/api/v1/auth/register/face', [])->assertStatus(429);
+    }
+
+    /** Une petite limite au compteur commun est épuisée par les pages ouvertes juste avant. */
+    public function test_small_inline_limits_have_their_own_counter(): void
+    {
+        $shared = [];
+        foreach (Route::getRoutes() as $route) {
+            foreach ($route->gatherMiddleware() as $middleware) {
+                if (is_string($middleware) && preg_match('/^throttle:(\d+),\d+$/', $middleware, $found) && (int) $found[1] < 30) {
+                    $shared[] = implode('|', $route->methods()).' '.$route->uri()." ({$middleware})";
+                }
+            }
+        }
+
+        $this->assertSame([], $shared, 'Ajouter un troisième paramètre : throttle:5,60,nom-du-compteur');
+    }
+
+    public function test_opening_pages_does_not_stop_someone_from_deleting_their_account(): void
+    {
+        $user = User::factory()->create(['userable_type' => Face::class, 'userable_id' => Face::factory()->create()->id]);
+        for ($i = 0; $i < 12; $i++) {
+            $this->actingAs($user)->getJson('/api/v1/wallet')->assertOk();
+        }
+
+        $this->actingAs($user)->deleteJson('/api/v1/user/account', ['password' => 'password'])->assertOk();
+    }
+
+    public function test_public_browsing_does_not_consume_the_contact_allowance(): void
+    {
+        for ($i = 0; $i < 6; $i++) {
+            $this->getJson('/api/v1/public/faces')->assertSuccessful();
+        }
+
+        $this->postJson('/api/v1/public/contact', [])->assertStatus(422);
     }
 
     public function test_login_and_register_counters_are_isolated(): void

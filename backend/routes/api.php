@@ -92,21 +92,21 @@ Route::prefix('v1')->group(function (): void {
         // `google.enabled` (feature flag, 403 before validation) guards the three JSON
         // endpoints but NOT the callback, which must keep bouncing to the SPA.
         Route::get('/google/redirect', [GoogleAuthController::class, 'redirect'])
-            ->middleware(['google.enabled', 'throttle:10,1'])
+            ->middleware(['google.enabled', 'throttle:10,1,google-redirect'])
             ->name('auth.google.redirect');
 
         Route::get('/google/callback', [GoogleAuthController::class, 'callback'])
-            ->middleware('throttle:20,1')
+            ->middleware('throttle:20,1,google-callback')
             ->name('auth.google.callback');
 
         // Defence in depth: a 64-char random code is not guessable, this only caps
         // a cache sweep.
         Route::post('/google/exchange', [GoogleAuthController::class, 'exchange'])
-            ->middleware(['google.enabled', 'throttle:20,1'])
+            ->middleware(['google.enabled', 'throttle:20,1,google-exchange'])
             ->name('auth.google.exchange');
 
         Route::post('/google/complete-registration', [GoogleAuthController::class, 'completeRegistration'])
-            ->middleware(['google.enabled', 'throttle:5,1'])
+            ->middleware(['google.enabled', 'throttle:5,1,google-registration'])
             ->name('auth.google.complete-registration');
     });
 
@@ -173,12 +173,12 @@ Route::prefix('v1')->group(function (): void {
             ->name('user.data-export');
 
         Route::delete('/user/account', [UserDataController::class, 'destroy'])
-            ->middleware('throttle:5,60')
+            ->middleware('throttle:5,60,account-deletion')
             ->name('user.account.destroy');
 
         // Content reporting (Art. 498 Code du Numérique)
         Route::post('/reports', [ReportController::class, 'store'])
-            ->middleware('throttle:10,60')
+            ->middleware('throttle:10,60,reports')
             ->name('reports.store');
     });
 });
