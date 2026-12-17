@@ -633,8 +633,7 @@ class MissionPaymentService
             // d'un paiement détaché (portefeuille du Producteur, ou remboursement manuel s'il est parti).
             $producerDeleted = User::isDeletedProfile(Producer::class, $payment->producer_id, lock: true);
             if ($producerDeleted || $payment->entries()->pluck('face_id')->contains(fn (int $faceId): bool => User::isDeletedProfile(Face::class, $faceId, lock: true))) {
-                $this->resetPendingSelection($payment, $producerDeleted ? self::PRODUCER_ACCOUNT_DELETED : 'face_withdrew_during_payment');
-                $this->creditDetachedPayment((string) $payment->fedapay_transaction_id, fn (): int => (int) $payment->montant_total_producteur, $fedapayRef);
+                $this->returnPaymentOfDroppedSelection($payment, $fedapayRef, $producerDeleted ? self::PRODUCER_ACCOUNT_DELETED : 'face_withdrew_during_payment');
 
                 return $payment;
             }
@@ -772,6 +771,53 @@ class MissionPaymentService
 
             return $freshPayment;
         });
+    }
+
+    /**
+     * Sélection payée qui ne s'ouvrira pas : elle tombe, et l'argent laisse toujours une trace (crédit
+     * du Producteur, registre de remboursement manuel, sinon alerte). Dans la transaction de l'appelant.
+     */
+    private function returnPaymentOfDroppedSelection(MissionPayment $payment, string $fedapayRef, string $reason): void
+    {
+        $transactionId = (string) $payment->fedapay_transaction_id;
+        $amount = (int) $payment->montant_total_producteur;
+
+        // Déjà encaissé puis remboursé : le même paiement réannoncé ne se crédite pas une seconde fois.
+        if ($payment->paid_at !== null) {
+            Log::critical('Paiement réannoncé pour une sélection déjà encaissée puis remboursée : à vérifier à la main', [
+                'payment_id' => $payment->id,
+                'fedapay_transaction_id' => $transactionId,
+                'montant' => $amount,
+            ]);
+
+            return;
+        }
+
+        // Paiement plus en attente (échoué, remboursé) : aucune sélection à annuler, donc aucun détachement
+        // noté, sans lequel rien n'est crédité.
+        if (! $this->resetPendingSelection($payment, $reason)) {
+            $this->recordDetachedPayment(
+                'mission_payment',
+                $payment->id,
+                $transactionId,
+                null,
+                $amount,
+                ['mission_id' => $payment->mission_id, 'producer_id' => $payment->producer_id, 'reason' => $reason],
+            );
+        }
+
+        $credited = $this->creditDetachedPayment($transactionId, fn (): int => $amount, $fedapayRef);
+
+        if ($credited === null && ! $this->manualRefunds->isRecorded($transactionId)) {
+            Log::critical('Paiement reçu pour une sélection annulée, sans portefeuille à créditer : à rembourser à la main', [
+                'payment_id' => $payment->id,
+                'mission_id' => $payment->mission_id,
+                'producer_id' => $payment->producer_id,
+                'fedapay_transaction_id' => $transactionId,
+                'fedapay_ref' => $fedapayRef,
+                'montant' => $amount,
+            ]);
+        }
     }
 
     /**
