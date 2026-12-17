@@ -237,7 +237,7 @@ class UgcDisputeMessagePrivacyTest extends TestCase
         $erased = $items[$byFace->uuid];
         $this->assertNull($erased['message']);
         $this->assertTrue($erased['message_erased']);
-        $this->assertSame('Supprimé Utilisateur', $erased['opened_by_name']);
+        $this->assertSame('Utilisateur supprimé', $erased['opened_by_name']);
         $kept = $items->first(fn (array $item) => $item['id'] !== $byFace->uuid);
         $this->assertSame(self::PRODUCER_MESSAGE, $kept['message']);
         $this->assertFalse($kept['message_erased']);

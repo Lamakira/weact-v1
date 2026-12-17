@@ -195,8 +195,9 @@ final class AccountErasure
         $this->names->replaceWhereOnlyTheMissionIsKnown($face);
 
         $face->forceFill([
-            'nom' => 'Utilisateur',
-            'prenom' => 'Supprimé',
+            // Affiché « prénom nom » partout : Utilisateur supprimé.
+            'prenom' => 'Utilisateur',
+            'nom' => 'supprimé',
             'username' => 'deleted_'.($user !== null ? $user->id : "profil{$face->id}").'_'.Str::random(6),
             'bio' => null,
             'whatsapp_number' => null,
@@ -233,7 +234,7 @@ final class AccountErasure
         $producer->forceFill([
             'agency_name' => $producer->agency_name ? 'Compte supprimé' : null,
             'first_name' => $producer->first_name ? 'Utilisateur' : null,
-            'last_name' => $producer->last_name ? 'Supprimé' : null,
+            'last_name' => $producer->last_name ? 'supprimé' : null,
             'bio' => null,
             'whatsapp_number' => null,
             'anonymized_at' => now(),

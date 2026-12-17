@@ -462,7 +462,7 @@ function closeVideoModal(): void {
       <AdminActionError :message="accountError" />
 
       <!-- Premium subscription management (FEATURE-FP-1.11) -->
-      <AdminFaceSubscriptionSection :face-id="faceId" />
+      <AdminFaceSubscriptionSection :face-id="faceId" :account-deleted="Boolean(face.anonymized_at)" />
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Section 1: Personal Info -->
