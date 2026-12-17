@@ -61,6 +61,7 @@ final class AccountErasure
     public function __construct(
         private readonly DeletedAccountCleanup $cleanup,
         private readonly MissionService $missions,
+        private readonly DeletedNameInNotifications $names,
     ) {}
 
     /**
@@ -139,13 +140,30 @@ final class AccountErasure
         if ($user !== null) {
             $this->deleteNotifications($user);
             $this->cleanup->run($user);
+            $this->replaceNameForOthers($user);
         }
 
         return $failures;
     }
 
+    /** Un échec est repris la nuit suivante : il n'empêche ni la suppression ni les autres étapes. */
+    private function replaceNameForOthers(User $user): void
+    {
+        try {
+            $this->names->replace($user);
+        } catch (\Throwable $e) {
+            // Sans le message de l'erreur : il pourrait citer le texte d'une notification, donc un nom.
+            Log::critical('Suppression de compte : le nom reste dans des notifications, nouvel essai la nuit prochaine', [
+                'user_id' => $user->id,
+                'error' => $e::class,
+            ]);
+        }
+    }
+
     private function anonymizeFace(Face $face, ?User $user): void
     {
+        $this->names->replaceWhereOnlyTheMissionIsKnown($face);
+
         $face->forceFill([
             'nom' => 'Utilisateur',
             'prenom' => 'Supprimé',
