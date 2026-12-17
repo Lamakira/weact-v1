@@ -116,6 +116,7 @@ class DeletedNameInNotificationsTest extends TestCase
             'participation expirée' => ['mission_face_confirmation_expired', 'candidature_id', "{nom} n'a pas confirmé sa participation à « Pub » : sa place est libérée."],
             'départ' => ['mission_date_change_withdrawn', 'candidature_id', '{nom} a quitté la mission « Pub » après le changement de date.'],
             'absence contestée' => ['mission_attendance_disputed', 'entry_id', '{nom} conteste son absence à la mission « Pub ».'],
+            'vidéos non terminées' => ['candidature_withdrawn_unavailable', 'candidature_id', "{nom} n'a pas terminé ses vidéos pour la mission « Pub ». Sa place est libérée et rouverte aux candidatures jusqu'au 3 janvier 2027."],
             'raison donnée' => ['ugc_dispute_resolved', 'ugc_dispute_id', 'Un administrateur a donné raison à {nom} sur « Coffret ». Le deal est clos.'],
             'réception enregistrée' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur a donné raison à {nom} et a enregistré la réception de « Coffret ». {nom} a jusqu'au 3 janvier 2027 à 10:00 pour envoyer sa vidéo Unboxing."],
         ];

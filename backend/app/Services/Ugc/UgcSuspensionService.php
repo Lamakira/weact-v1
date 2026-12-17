@@ -452,6 +452,7 @@ class UgcSuspensionService
                     'message' => "{$this->faceSubjectFor($place)} n'a pas terminé ses vidéos pour la mission « {$mission->titre} ». Sa place est libérée"
                         .($until === null ? '.' : " et rouverte aux candidatures jusqu'au {$until}."),
                     'mission_id' => $mission->id,
+                    'candidature_id' => $place->id,
                     'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
                 ],
             ]);

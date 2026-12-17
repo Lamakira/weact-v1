@@ -63,6 +63,7 @@ final class DeletedNameInNotifications
         'mission_place_freed' => [['', ' n\'a pas confirmé sa participation ']],
         'mission_face_confirmation_expired' => [['', ' n\'a pas confirmé sa participation ']],
         'mission_date_change_withdrawn' => [['', ' a quitté la mission ']],
+        'candidature_withdrawn_unavailable' => [['', ' n\'a pas terminé ses vidéos ']],
         'mission_attendance_absent' => [['Le Producer ', ' vous a déclarée absente ']],
         'mission_attendance_disputed' => [['', ' conteste son absence ']],
         'face_confirmed_participation' => [['', ' a confirmé sa participation ']],

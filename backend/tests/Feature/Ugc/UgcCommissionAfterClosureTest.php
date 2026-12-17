@@ -175,7 +175,7 @@ class UgcCommissionAfterClosureTest extends TestCase
     public function test_a_commission_due_without_a_known_transaction_can_still_be_settled(): void
     {
         $mission = $this->productMission(['status' => MissionStatus::Closed, 'fedapay_transaction_id' => null]);
-        $this->producerUser->update(['email' => 'deleted-1'.User::ANONYMIZED_EMAIL_DOMAIN]);
+        $this->producerUser->update(['email' => User::anonymizedEmailFor($this->producerUser->id)]);
         $this->travelPastDeadline();
         Log::spy();
 
