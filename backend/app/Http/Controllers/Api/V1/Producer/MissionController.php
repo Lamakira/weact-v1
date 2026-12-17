@@ -55,6 +55,7 @@ class MissionController extends Controller
         $query = Mission::where('producer_id', $user->userable_id)
             ->with(['producer' => fn ($q) => $q->withRatingAggregates()])
             ->withPaidPaymentFlag()
+            ->withProducerFacts()
             ->withCount('candidatures');
 
         if ($request->validated('status') === IndexProducerMissionsRequest::TO_PROCESS) {
@@ -144,7 +145,7 @@ class MissionController extends Controller
         $mission->setAttribute('can_replace_freed_place', $freedPlaces->canReplaceNow($mission, $freedCount));
 
         // Lot C1 : résumé du cycle de vie (barre d'étapes), détail Producer uniquement.
-        $mission->load(['producer', 'productPhotos']);
+        $mission->loadProducerFacts()->load(['producer', 'productPhotos']);
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
         }
@@ -192,7 +193,7 @@ class MissionController extends Controller
             ? 'Mission UGC créée. Réglez la commission pour la publier.'
             : 'Mission publiée avec succès';
 
-        $mission->load('productPhotos');
+        $mission->loadProducerFacts()->load('productPhotos');
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
         }
@@ -216,7 +217,7 @@ class MissionController extends Controller
         );
 
         return response()->json([
-            'data' => new MissionResource($updatedMission->load('producer')),
+            'data' => new MissionResource($updatedMission->loadProducerFacts()->load('producer')),
             'message' => 'Mission modifiée avec succès',
         ]);
     }
@@ -249,7 +250,7 @@ class MissionController extends Controller
         $closedMission = $this->missionService->closeMission($mission);
 
         return response()->json([
-            'data' => new MissionResource($closedMission->load('producer')),
+            'data' => new MissionResource($closedMission->loadProducerFacts()->load('producer')),
             'message' => 'Mission clôturée avec succès',
         ]);
     }
@@ -266,7 +267,7 @@ class MissionController extends Controller
         $reopenedMission = $this->missionService->reopenMission($mission);
 
         return response()->json([
-            'data' => new MissionResource($reopenedMission->load('producer')),
+            'data' => new MissionResource($reopenedMission->loadProducerFacts()->load('producer')),
             'message' => 'Mission réouverte avec succès',
         ]);
     }
@@ -324,7 +325,7 @@ class MissionController extends Controller
         $completedMission = $this->missionService->completeMission($mission);
 
         return response()->json([
-            'data' => new MissionResource($completedMission->load('producer')),
+            'data' => new MissionResource($completedMission->loadProducerFacts()->load('producer')),
             'message' => 'Mission marquée comme terminée',
         ]);
     }

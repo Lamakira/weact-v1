@@ -20,7 +20,7 @@ use Tests\TestCase;
 
 /**
  * Dès l'envoi du produit, le Producteur ne peut plus supprimer sa mission UGC : la suppression lui
- * rendait le séquestre de la Face et effaçait le deal en cours. Avant l'envoi, rien ne change.
+ * rendait le séquestre de la Face et effaçait le deal en cours. Avant l'envoi : DeletePaidUgcMissionTest.
  */
 class DeleteShippedUgcMissionTest extends TestCase
 {
@@ -107,31 +107,17 @@ class DeleteShippedUgcMissionTest extends TestCase
         $this->assertDeletionRefused($this->deleteMission($mission), $mission, $candidature);
     }
 
-    public function test_hybrid_mission_stays_deletable_and_refunded_before_any_shipment(): void
-    {
-        $mission = $this->makeHybridMission($this->producerUser);
-        $candidature = $this->makeConfirmedCandidature($mission);
-        $this->lockEscrow($candidature);
-        $before = (int) $this->producerUser->fresh()->balance;
-
-        $this->deleteMission($mission)->assertOk();
-
-        $this->assertDatabaseMissing('missions', ['id' => $mission->id]);
-        $this->assertDatabaseMissing('candidatures', ['id' => $candidature->id]);
-        $this->assertSame($before + self::ESCROW_NET, (int) $this->producerUser->fresh()->balance);
-    }
-
-    public function test_shipment_of_a_cancelled_candidature_does_not_block_the_deletion(): void
+    public function test_shipment_of_a_cancelled_candidature_does_not_refuse_as_a_shipped_product(): void
     {
         $mission = $this->makeProductOnlyMission($this->producerUser);
         $candidature = $this->makeConfirmedCandidature($mission);
         $this->makeShippedShipment($candidature);
         $candidature->update(['status' => CandidatureStatus::Cancelled]);
 
-        $this->deleteMission($mission)->assertOk();
-
-        $this->assertDatabaseMissing('missions', ['id' => $mission->id]);
-        $this->assertDatabaseCount('shipments', 0);
+        // Le refus vient de la commission payée, pas de l'envoi.
+        $this->deleteMission($mission)
+            ->assertUnprocessable()
+            ->assertJsonPath('error.details.mission.0', Mission::ALREADY_PAID_MESSAGE);
     }
 
     private function deleteMission(Mission $mission): TestResponse

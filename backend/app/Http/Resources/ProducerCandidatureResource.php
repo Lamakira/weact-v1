@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
 use App\Services\FaceEntitlementService;
+use App\Services\Ugc\UgcDisputeAmounts;
 use App\Support\ImageContractPayload;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -64,6 +66,7 @@ class ProducerCandidatureResource extends JsonResource
                 : null,
             'conversation_id' => $this->whenLoaded('conversation', fn () => $this->conversation?->uuid),
             'image_contract' => $this->imageContractPayload(),
+            'release' => $this->releasePayload(),
             'shipment' => new ShipmentResource($this->whenLoaded('shipment')),
             // Litige UGC : clé absente hors deal expédié, pour un tiers ou sans les relations préchargées.
             'ugc_dispute' => UgcDisputeContextResource::forViewer($this->resource, $request->user()),
@@ -82,6 +85,34 @@ class ProducerCandidatureResource extends JsonResource
                     ? app(FaceEntitlementService::class)->capabilities($this->face)->hasEliteBadge
                     : false,
             ]),
+        ];
+    }
+
+    /**
+     * Ce que « Libérer la place » ferait, ou null si le serveur refuserait. `amounts` : place payée
+     * seulement ; une mission produit seul ne rend rien.
+     *
+     * @return array{reopens_mission: bool, amounts: array{paid: int|null, refunded: int, kept: int|null}|null}|null
+     */
+    private function releasePayload(): ?array
+    {
+        if (! $this->resource->relationLoaded('mission')
+            || ! $this->resource->relationLoaded('shipment')
+            || ! $this->resource->relationLoaded('paymentEntry')
+            || ! $this->resource->canBeReleasedByProducer()) {
+            return null;
+        }
+
+        $amounts = app(UgcDisputeAmounts::class);
+        $escrow = $amounts->escrow($this->resource);
+
+        return [
+            'reopens_mission' => (bool) $this->resource->getAttribute('release_reopens_mission'),
+            'amounts' => $escrow !== null && $escrow['status'] === EscrowStatus::Locked ? [
+                'paid' => $amounts->paid($this->resource),
+                'refunded' => $escrow['amount'],
+                'kept' => $amounts->kept($this->resource, $escrow['amount']),
+            ] : null,
         ];
     }
 

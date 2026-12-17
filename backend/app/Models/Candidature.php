@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property string|null $message_motivation
  * @property \App\Enums\CandidatureStatus $status
  * @property \Illuminate\Support\Carbon|null $accepted_at
+ * @property \Illuminate\Support\Carbon|null $confirmed_at Mission UGC : confirmation de la Face, jamais effacée ensuite
  * @property \Illuminate\Support\Carbon|null $confirmation_reminder_sent_at
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property-read \App\Models\Face|null $face
@@ -68,6 +69,7 @@ class Candidature extends Model
         'message_motivation',
         'status',
         'accepted_at',
+        'confirmed_at',
         'confirmation_reminder_sent_at',
     ];
 
@@ -81,6 +83,7 @@ class Candidature extends Model
         return [
             'status' => CandidatureStatus::class,
             'accepted_at' => 'datetime',
+            'confirmed_at' => 'datetime',
             'confirmation_reminder_sent_at' => 'datetime',
         ];
     }
@@ -175,6 +178,17 @@ class Candidature extends Model
     public function shipment(): MorphOne
     {
         return $this->morphOne(Shipment::class, 'owner');
+    }
+
+    /**
+     * Le Producteur peut-il encore libérer cette place UGC ? Jusqu'à l'envoi du produit, que la Face
+     * ait confirmé ou non. Relu sous verrou par MissionPaymentService::unwindUgcCandidatureSlot.
+     */
+    public function canBeReleasedByProducer(): bool
+    {
+        return $this->mission?->type_mission === MissionType::Ugc
+            && in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true)
+            && $this->shipment === null;
     }
 
     /**
@@ -458,15 +472,33 @@ class Candidature extends Model
 
     /**
      * Candidatures qui ont consommé la commission de publication d'une mission UGC : une Face engagée,
-     * ou une place close par litige. Son produit a été expédié et reçu : la candidature est annulée,
-     * mais la mission n'est pas pour autant « terminée sans participant ».
+     * ou qui a confirmé (quelle que soit la suite : place libérée, annulée), ou une place close par
+     * litige. Son produit a été expédié et reçu : la candidature est annulée, mais la mission n'est
+     * pas pour autant « terminée sans participant ».
      *
      * @param  Builder<Candidature>  $query
      */
     public function scopeConsumingUgcCommission(Builder $query): Builder
     {
         return $query->where(fn (Builder $any) => $any
-            ->whereIn('status', CandidatureStatus::engaged())
+            ->where('status', CandidatureStatus::Accepted->value)
+            ->orWhere(fn (Builder $confirmed) => $confirmed->scopes('confirmedByUgcFace')));
+    }
+
+    /**
+     * Candidatures UGC qu'une Face a confirmées un jour : la commission de publication est acquise.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeConfirmedByUgcFace(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $any) => $any
+            ->whereNotNull('confirmed_at')
+            ->orWhereIn('status', [
+                CandidatureStatus::Confirmed->value,
+                CandidatureStatus::InProgress->value,
+                CandidatureStatus::Completed->value,
+            ])
             ->orWhereHas('shipment', fn (Builder $shipment) => $shipment
                 ->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value)));
     }

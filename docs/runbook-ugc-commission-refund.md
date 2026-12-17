@@ -31,7 +31,7 @@ Le système fait tout, en une seule transaction :
 | --- | --- | --- | --- |
 | La Face refuse un deal payé (`commission_paid`) | `BookingService::refuse` → hook post-commit `UgcRefundService::settleRefundForBooking` | `refused` | booking `refused` |
 | Fenêtre d'acceptation expirée (défaut 7 j après `commission_paid_at`, config `ugc.acceptance_window_days`) | cron hourly `ugc:expire-unaccepted-deals` → `expireBookingPastAcceptanceWindow` → `settleRefundForBooking` | `acceptance_window_expired` | booking `expired` |
-| Mission UGC publiée + payée, deadline passée, **zéro** candidature engagée (`confirmed`/`in_progress`/`completed`) | même cron → `closeMissionPastDeadlineWithoutEngagement` → `settleRefundForMission` | `mission_deadline_expired` | mission `closed` |
+| Mission UGC publiée **ou clôturée** (à la main, ou pleine) + payée, deadline passée, commission **non consommée** (voir plus bas) | même cron → `closeMissionPastDeadlineWithoutEngagement` | `mission_deadline_expired` | mission `closed` |
 | Paiement orphelin (paiement arrivé sur un owner terminal) | `Log::critical` de `UgcCommissionPaymentService` — **pas de remboursement système** | — (aucune colonne posée) | inchangé — voir §6 |
 
 Cycle de vie des colonnes (sur `bookings` ET `missions`) — **les 3 colonnes sont posées dans le même appel** :
@@ -42,7 +42,13 @@ commission_paid_at  →  [ commission_refund_requested_at + reason + commission_
 ```
 
 - Tout est **idempotent** : refus + cron + re-appels ne créent jamais de double crédit wallet, ni de double `FinancialEvent`, ni de double notification. La garde est `commission_refunded_at !== null` (re-check sous lock).
-- Une mission avec ≥ 1 engagement à la deadline n'est **jamais** remboursée (commission de publication consommée — D-2.5.d).
+- La commission de publication d'une mission est **consommée**, donc jamais rendue, dès qu'une de ses candidatures remplit une condition (règle unique : `Candidature::scopeConsumingUgcCommission`) :
+  - engagée : `accepted`, `confirmed`, `in_progress` ou `completed` ;
+  - confirmée un jour par la Face : `candidatures.confirmed_at` non nul, **quelle que soit la suite** (place libérée, candidature annulée) ;
+  - close par litige : envoi `closed_by_dispute`.
+- Une Face acceptée qui n'a pas encore répondu à la deadline retient la commission jusqu'à sa réponse ou l'expiration de son délai ; le passage suivant du cron règle alors.
+- Clôturer une mission avant sa deadline ne fait plus perdre la commission : elle est rendue à la deadline, pas avant. Rouvrir la mission entre-temps ne change rien.
+- Mission d'un Producteur au compte supprimé : rien n'est crédité, la commission due est notée `manual_refund_due` (voir §8).
 - Asymétrie d'audit (D-2.6.g) : `FinancialEvent refund` côté **booking** uniquement ; la mission est auditée par ses colonnes `commission_refund*`.
 
 ## 3. Cas nominal — rien à faire (monitoring)
@@ -85,7 +91,7 @@ Le Producteur voit le crédit dans **`/producer/wallet`** et le retire via le fl
 
 Les settlements sont **no-throw** : tout échec est loggé en `critical`, jamais propagé (la file n'est pas empoisonnée). Trois signaux à surveiller dans `laravel.log` :
 
-- `UGC refund: échec expiration/settlement booking — réconciliation requise` / `UGC refund: échec clôture/settlement mission — réconciliation requise` — exception pendant l'expiration/clôture cron **ou** le crédit wallet. Le changement de statut ET le crédit sont dans **la même transaction** : un échec **annule tout** (rollback complet, booking resté `commission_paid` / mission restée `published`). **Le cron réessaie automatiquement au tick suivant** — n'intervenir manuellement que si le critical **persiste** plusieurs ticks (panne durable du wallet) ;
+- `UGC refund: échec expiration/settlement booking — réconciliation requise` / `UGC refund: échec clôture/settlement mission — réconciliation requise` — exception pendant l'expiration/clôture cron **ou** le crédit wallet. Le changement de statut ET le crédit sont dans **la même transaction** : un échec **annule tout** (rollback complet, booking resté `commission_paid`, mission restée `published` ou `closed`). **Le cron réessaie automatiquement au tick suivant** — n'intervenir manuellement que si le critical **persiste** plusieurs ticks (panne durable du wallet) ;
 - `UGC refund: échec settlement wallet booking — réconciliation requise` / `… mission …` — exception pendant un règlement **hors-cron** (hook refuse Face, ou réconciliation tinker) : rollback complet, mais **pas de reprise auto** (le refus a déjà réussi côté API) → réconciliation manuelle via §4 ;
 - `UGC refund: producteur introuvable pour la mission — settlement différé` — User producteur orphelin (mission) : `commission_refunded_at` **non posé**, aucun crédit, mission tout de même clôturée (réconciliation manuelle, AC2) ;
 - `UGC refund: commission_ugc absente/invalide — rien à créditer` — owner (booking ou mission) encaissé mais commission nulle/0 (anomalie de données) : ni remboursé ni crédité (le contexte du log porte `booking_id` ou `mission_id`) ;
@@ -139,17 +145,26 @@ WHERE BINARY b.type_contenu = 'UGC'
   AND b.commission_paid_at IS NOT NULL
   AND b.commission_refunded_at IS NULL;
 
--- Missions UGC closes, payées, sans engagement, NON remboursées
+-- Missions UGC payées, deadline passée, commission non consommée, NON remboursées
+-- (au plus une heure de retard : le cron est horaire)
 SELECT m.id, m.status, m.commission_ugc
 FROM missions m
 WHERE m.type_mission = 'ugc'
-  AND m.status = 'closed'
+  AND m.status IN ('published', 'closed')
   AND m.commission_paid_at IS NOT NULL
   AND m.commission_refunded_at IS NULL
+  AND m.date_limite_candidature < DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+01:00')) -- jour au Bénin
   AND NOT EXISTS (
       SELECT 1 FROM candidatures c
       WHERE c.mission_id = m.id
-        AND c.status IN ('confirmed', 'in_progress', 'completed')
+        AND (c.status IN ('accepted', 'confirmed', 'in_progress', 'completed')
+             OR c.confirmed_at IS NOT NULL
+             OR EXISTS (
+                 SELECT 1 FROM shipments s
+                 WHERE s.owner_type = 'App\\Models\\Candidature'
+                   AND s.owner_id = c.id
+                   AND s.tunnel_status = 'closed_by_dispute'
+             ))
   );
 ```
 
@@ -190,6 +205,8 @@ WHERE commission_refund_requested_at IS NOT NULL AND commission_refunded_at IS N
 Concerne **tous** les paiements d'un Producteur, pas seulement la commission UGC : booking classique, sélection de mission, place de mission UGC payante.
 
 Un compte ne peut pas être supprimé tant qu'un paiement ouvert depuis moins de 24 h peut aboutir. Au-delà, un paiement abandonné ne bloque plus ; s'il aboutit malgré tout après la suppression, **rien n'est crédité et rien ne s'ouvre**. L'encaissement est noté (`financial_events`, statut `manual_refund_due`) et l'admin reçoit une alerte « Paiement reçu d'un Producteur au compte supprimé » avec la transaction et le montant.
+
+La commission de publication d'une mission clôturée suit le même chemin : si elle devient due après la suppression du compte, elle est notée `manual_refund_due` au lieu d'être créditée (même alerte).
 
 **À rembourser** (doit être vide) :
 

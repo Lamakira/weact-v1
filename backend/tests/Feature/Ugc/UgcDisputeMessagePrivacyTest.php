@@ -207,6 +207,8 @@ class UgcDisputeMessagePrivacyTest extends TestCase
         // Une mission ne se supprime ni pendant un litige, ni tant qu'un deal expédié est actif.
         $this->close($deal);
         $deal->update(['status' => CandidatureStatus::Cancelled]);
+        // Ni une fois payée (#299) : l'effacement des messages reste à prouver sur une mission sans paiement.
+        $deal->mission->update(['commission_paid_at' => null]);
 
         $this->actingAs($this->producerUser)
             ->deleteJson("/api/v1/producer/missions/{$deal->mission->uuid}")

@@ -292,8 +292,16 @@ export interface ProducerCandidature {
   // Expédition UGC (story 3.2) — `whenLoaded` backend : clé OMISE si absente.
   shipment?: Shipment
   deliverables?: Deliverable[]
+  /** Ce que « Libérer la place » ferait ; null si le serveur refuserait (mission UGC). */
+  release?: CandidatureRelease | null
   /** Litige UGC : clé absente hors deal expédié. */
   ugc_dispute?: UgcDisputeContext
+}
+
+/** Annonce avant de libérer une place UGC. `amounts` : place payée seulement. */
+export interface CandidatureRelease {
+  reopens_mission: boolean
+  amounts: { paid: number; refunded: number; kept: number } | null
 }
 
 // Paginated candidatures response for Producer list view

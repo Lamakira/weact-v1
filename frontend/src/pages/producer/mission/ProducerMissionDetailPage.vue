@@ -869,6 +869,7 @@ function goToEdit(): void {
     <CloseMissionDialog
       :is-open="isCloseDialogOpen"
       :mission-title="mission?.titre || ''"
+      :commission="mission?.publication_commission"
       :is-loading="isClosing"
       @cancel="isCloseDialogOpen = false"
       @confirm="confirmClose"

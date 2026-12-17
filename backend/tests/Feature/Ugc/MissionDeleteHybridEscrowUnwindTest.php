@@ -15,15 +15,17 @@ use App\Models\Mission;
 use App\Models\MissionPaymentCandidature;
 use App\Models\Producer;
 use App\Models\User;
+use App\Services\FedapayService;
 use App\Services\MissionService;
+use FedaPay\Transaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /**
- * ugc-9-1 (D-9.1.i) — suppression d'une mission UGC hybride dénoue l'escrow AVANT le
- * hard-delete (cascade FK) : un escrow `Locked` est remboursé au Producteur, une entry
- * `Pending` in-flight est markFailed (supprimée), le tout avant que la cascade n'efface
- * candidatures + entries. 0 argent orphelin.
+ * Suppression d'une mission UGC hybride (D-9.1.i, règle changée par #299) : un escrow `Locked`
+ * l'interdit, une entry `Pending` dont le paiement est mort est détachée avant que la cascade
+ * n'efface candidatures et entries. 0 argent orphelin.
  *
  * Élite (5 %) : net escrow 14250.
  */
@@ -31,32 +33,27 @@ class MissionDeleteHybridEscrowUnwindTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_deleting_mission_refunds_locked_hybrid_escrows(): void
+    public function test_a_mission_with_a_locked_hybrid_escrow_is_never_deleted(): void
     {
         [$producer, $producerUser] = $this->makeProducerWithUser();
         [$face] = $this->makeSubscribedFace('elite');
         $mission = $this->makePublishedHybridMission($producer, ['nombre_faces_voulu' => 1]);
         $candidature = $this->makePendingCandidature($mission, $face);
         $candidature->update(['status' => CandidatureStatus::Accepted, 'accepted_at' => now()]);
-        $this->lockHybridEscrow($candidature);
+        $entry = $this->lockHybridEscrow($candidature);
 
-        $before = (int) $producerUser->fresh()->balance;
+        try {
+            app(MissionService::class)->deleteMission($mission);
+            $this->fail('La mission payée a été supprimée.');
+        } catch (ValidationException $e) {
+            $this->assertSame([Mission::ALREADY_PAID_MESSAGE], $e->errors()['mission']);
+        }
 
-        app(MissionService::class)->deleteMission($mission);
-
-        // Producteur remboursé du net AVANT la cascade ; trace financière conservée.
-        $this->assertSame($before + 14250, (int) $producerUser->fresh()->balance);
-        $this->assertDatabaseHas('wallet_transactions', [
-            'user_id' => $producerUser->id,
-            'type' => 'credit',
-            'amount' => 14250,
-        ]);
-        $this->assertDatabaseHas('financial_events', ['type' => 'refund', 'amount' => 14250]);
-
-        // Mission + candidature + entry escrow effacées par le hard-delete (0 entry orpheline).
-        $this->assertDatabaseMissing('missions', ['id' => $mission->id]);
-        $this->assertDatabaseMissing('candidatures', ['id' => $candidature->id]);
-        $this->assertSame(0, MissionPaymentCandidature::count());
+        $this->assertModelExists($mission);
+        $this->assertSame(CandidatureStatus::Accepted, $candidature->fresh()->status);
+        $this->assertSame(\App\Enums\EscrowStatus::Locked, $entry->fresh()->escrow_status);
+        $this->assertSame(0, (int) $producerUser->fresh()->balance);
+        $this->assertDatabaseCount('wallet_transactions', 0);
     }
 
     public function test_deleting_mission_markfails_inflight_pending_entries(): void
@@ -67,6 +64,9 @@ class MissionDeleteHybridEscrowUnwindTest extends TestCase
         // Candidature Pending portant une entry escrow Pending in-flight (paiement initié).
         $candidature = $this->makePendingCandidature($mission, $face);
         $this->pendingHybridEscrow($candidature);
+        $transaction = \Mockery::mock(Transaction::class);
+        $transaction->status = 'declined';
+        $this->mock(FedapayService::class)->shouldReceive('retrieveTransaction')->andReturn($transaction);
 
         $before = (int) $producerUser->fresh()->balance;
 

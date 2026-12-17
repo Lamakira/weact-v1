@@ -512,7 +512,7 @@ class CandidatureController extends Controller
             }
             $contractId = $signed?->id;
 
-            $locked->update(['status' => CandidatureStatus::Confirmed]);
+            $locked->update(['status' => CandidatureStatus::Confirmed, 'confirmed_at' => now()]);
 
             return $locked;
         });

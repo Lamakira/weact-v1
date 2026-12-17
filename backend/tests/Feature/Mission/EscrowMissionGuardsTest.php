@@ -146,7 +146,7 @@ class EscrowMissionGuardsTest extends TestCase
         $this->assertDatabaseMissing('missions', ['id' => $mission->id]);
     }
 
-    public function test_legit_ugc_hybrid_mission_deletion_still_refunds_locked_escrow(): void
+    public function test_a_paid_ugc_hybrid_mission_is_not_deletable_and_keeps_its_escrow(): void
     {
         $mission = $this->hybridMission();
         $candidature = $this->hybridCandidature($mission, CandidatureStatus::Accepted);
@@ -154,10 +154,12 @@ class EscrowMissionGuardsTest extends TestCase
 
         $this->actingAs($this->producerUser)
             ->deleteJson("/api/v1/producer/missions/{$mission->uuid}")
-            ->assertOk();
+            ->assertUnprocessable()
+            ->assertJsonPath('error.details.mission.0', Mission::ALREADY_PAID_MESSAGE);
 
-        $this->assertDatabaseMissing('missions', ['id' => $mission->id]);
-        $this->assertSame(14250, (int) $this->producerUser->fresh()->balance);
+        $this->assertModelExists($mission);
+        $this->assertSame(EscrowStatus::Locked, $candidature->fresh()->paymentEntry?->escrow_status);
+        $this->assertSame(0, (int) $this->producerUser->fresh()->balance);
     }
 
     // =====================================================================
