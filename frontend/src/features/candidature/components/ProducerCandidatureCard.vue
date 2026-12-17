@@ -111,18 +111,29 @@ const canRelease = computed(() => {
   return release === undefined ? status === 'accepted' : release !== null
 })
 
+/** Ce que la libération d'une place payée rend et garde, aux montants du serveur. Vide sans argent à rendre. */
+const releaseAmountsText = computed<string[]>(() => {
+  const amounts = props.candidature.release?.amounts
+  if (!amounts) return []
+  return [
+    `${formatMoney(amounts.refunded)} seront crédités sur votre portefeuille.`,
+    `WeAct garde ${formatMoney(amounts.kept)} sur les ${formatMoney(amounts.paid)} payés.`,
+  ]
+})
+
 /**
- * Computed: dialog consequence copy (9-2, D-9.2.c — « copie honnête »). Le refund
- * escrow n'existe qu'en hybride : `unwindUgcCandidatureSlot` ne fait aucun mouvement
- * d'argent en produit-seul. La clause remboursement ne s'affiche donc que pour l'hybride.
+ * Computed: dialog consequence copy (9-2, D-9.2.c — « copie honnête »). Produit seul : aucun
+ * argent ne bouge, la fenêtre n'en parle pas. Place payée : les montants du serveur ; sans la
+ * clé `release`, le seul fait connu est que le séquestre est rendu.
  */
 const releaseDialogConsequence = computed(() => {
   const effects = ['annulera sa candidature']
-  if (props.ugcCompensationType === 'hybrid') effects.push('vous remboursera le règlement séquestré')
+  if (props.candidature.release === undefined && props.ugcCompensationType === 'hybrid') effects.push('vous remboursera le règlement séquestré')
   // Une mission encore publiée, pleine autrement ou hors délai ne se rouvre pas.
   if (props.candidature.release?.reopens_mission !== false) effects.push('rouvrira la mission aux autres Faces')
   const last = effects.pop()
-  return `Libérer sa place ${effects.length > 0 ? `${effects.join(', ')} et ${last}` : last}.`
+  const consequence = `Libérer sa place ${effects.length > 0 ? `${effects.join(', ')} et ${last}` : last}.`
+  return [consequence, ...releaseAmountsText.value].join(' ')
 })
 
 /** Face confirmée : ce que la libération rend et garde, aux montants du serveur (#299). */
@@ -132,11 +143,7 @@ const confirmedReleaseText = computed(() => {
     'Cette Face a confirmé sa participation. Sa candidature sera annulée et elle sera prévenue.',
   ]
   if (release?.amounts) {
-    const { refunded, kept, paid } = release.amounts
-    sentences.push(
-      `${formatMoney(refunded)} seront crédités sur votre portefeuille.`,
-      `WeAct garde ${formatMoney(kept)} sur les ${formatMoney(paid)} payés.`,
-    )
+    sentences.push(...releaseAmountsText.value)
   } else if (props.ugcCompensationType !== 'hybrid') {
     sentences.push('Votre commission de publication ne sera pas rendue.')
   }

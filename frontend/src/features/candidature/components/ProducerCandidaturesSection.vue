@@ -202,12 +202,10 @@ async function handleRelease(candidatureId: string): Promise<void> {
   cardRefs.value[candidatureId]?.resetReleasing()
 
   if (result) {
-    // Le message backend est inconditionnel (« ...et le règlement remboursé. »), mais
-    // en produit-seul `unwindUgcCandidatureSlot` ne rembourse aucun escrow. Toast honnête,
-    // calque de `releaseDialogConsequence` (D-9.2.c) : clause remboursement réservée à l'hybride.
+    // Le serveur donne les montants rendus et gardés. Produit seul : aucun mot sur l'argent (D-9.2.c).
     const successCopy =
       props.ugcCompensationType === 'hybrid'
-        ? releaseSuccessMessage.value || 'La place a été libérée et le règlement remboursé.'
+        ? releaseSuccessMessage.value || 'La place a été libérée.'
         : 'La place a été libérée.'
     toast.success(successCopy)
     await refresh()

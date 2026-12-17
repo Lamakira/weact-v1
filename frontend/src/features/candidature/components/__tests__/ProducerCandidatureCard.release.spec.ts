@@ -58,6 +58,26 @@ describe('ProducerCandidatureCard : libérer une place confirmée (#299)', () =>
     expect(await releaseText({ ...accepted, release: { reopens_mission: false, amounts } })).not.toContain('rouvrira')
   })
 
+  it('Face acceptée, place payée : mêmes montants que pour une Face confirmée', async () => {
+    const accepted = { status: 'accepted' as const, status_label: 'Acceptée' }
+    const text = await releaseText({ ...accepted, release: { reopens_mission: true, amounts } })
+
+    expect(text).toContain(
+      'Libérer sa place annulera sa candidature et rouvrira la mission aux autres Faces. ' +
+        `36\u202F000${NB}F${NB}CFA seront crédités sur votre portefeuille. ` +
+        `WeAct garde 8\u202F000${NB}F${NB}CFA sur les 44\u202F000${NB}F${NB}CFA payés.`,
+    )
+    expect(text).not.toContain('rembours')
+  })
+
+  it('Face acceptée, produit seul : aucun mot sur un remboursement', async () => {
+    const accepted = { status: 'accepted' as const, status_label: 'Acceptée' }
+    const text = await releaseText({ ...accepted, release: { reopens_mission: false, amounts: null } }, 'product')
+
+    expect(text).toContain('Libérer sa place annulera sa candidature.')
+    expect(text).not.toMatch(/rembours|crédit|rendu/)
+  })
+
   it.each(['accepted', 'confirmed'] as const)('pas de bouton quand le serveur refuserait (%s)', (status) => {
     expect(card({ status, release: null }).find('[data-testid="release-candidature-btn"]').exists()).toBe(false)
   })
