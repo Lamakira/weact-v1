@@ -8,6 +8,7 @@ use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcSuspensionAppealStatus;
 use App\Enums\UgcSuspensionReason;
 use App\Enums\UgcTunnelStatus;
@@ -51,6 +52,7 @@ class UgcSuspensionService
         private readonly WalletService $wallet,
         private readonly MissionPaymentService $missionPaymentService,
         private readonly CandidatureWithdrawal $withdrawal,
+        private readonly UgcDeadlineService $deadlines,
     ) {}
 
     public function suspendForOverdueShipment(Shipment $shipment): void
@@ -335,11 +337,14 @@ class UgcSuspensionService
             // cette réactivation. On clôture ce deal — financièrement mort (escrow déjà remboursé
             // à la suspension) — en le repassant Suspended. Le chemin complétion est intact : le
             // shipment y est déjà Completed (hors de cette condition).
+            // Exception (PO 2026-12-17) : place de mission reprise dont la vidéo suivante est encore
+            // dans les temps → le deal continue, sinon sa place serait libérée avant son délai.
             if ($locked->shipment_id !== null) {
                 /** @var Shipment|null $shipment */
                 $shipment = Shipment::query()->lockForUpdate()->find($locked->shipment_id);
                 if ($shipment !== null
-                    && in_array($shipment->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)) {
+                    && in_array($shipment->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)
+                    && ! ($shipment->owner instanceof Candidature && ($this->deadlines->progressFor($shipment) ?? 1.0) < 1.0)) {
                     $shipment->update(['tunnel_status' => UgcTunnelStatus::Suspended]);
                 }
             }
@@ -366,7 +371,7 @@ class UgcSuspensionService
             ->whereHasMorph('owner', [Candidature::class], fn ($place) => $place
                 ->whereIn('status', Mission::UGC_ACTIVE_CANDIDATURE_STATUSES)
                 ->whereHas('mission', fn ($mission) => $mission->where('type_mission', MissionType::Ugc->value))
-                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->open()))
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value)))
             ->get();
     }
 
@@ -439,7 +444,7 @@ class UgcSuspensionService
     private function tellProducerPlaceIsFree(Candidature $place): void
     {
         try {
-            $mission = $place->mission()->first();
+            $mission = Mission::query()->find($place->mission_id); // relue : la libération a pu la rouvrir
             $producerUser = $this->producerUserFor($place);
             if ($mission === null || $producerUser === null) {
                 return;

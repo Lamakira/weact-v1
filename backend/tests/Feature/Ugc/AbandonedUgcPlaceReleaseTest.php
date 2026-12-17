@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature\Ugc;
 
 use App\Enums\CandidatureStatus;
+use App\Enums\DeliverableKind;
+use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\Notification;
@@ -160,6 +163,54 @@ class AbandonedUgcPlaceReleaseTest extends TestCase
         $place->shipment()->update(['tunnel_status' => UgcTunnelStatus::UnboxingInReview]);
         $this->passWindow();
         $this->assertSame(CandidatureStatus::Confirmed, $place->fresh()->status);
+    }
+
+    /**
+     * Reprise, Unboxing validé, et 14 jours pour la vidéo Avis : le délai court encore à la levée de la
+     * suspension. La Face garde son deal, jusqu'à ce délai-là.
+     */
+    #[DataProvider('forms')]
+    public function test_a_resumed_deal_whose_next_video_is_still_in_time_goes_on(string $form): void
+    {
+        $place = $this->suspendedPlace($form);
+        $money = $this->money();
+        $this->travel(6)->days();
+        $this->resume()->assertOk();
+        Deliverable::factory()->create([
+            'owner_type' => $place->getMorphClass(), 'owner_id' => $place->id,
+            'kind' => DeliverableKind::Unboxing, 'validation_status' => DeliverableValidationStatus::Validated, 'validated_at' => now(),
+        ]);
+        $place->shipment()->update(['tunnel_status' => UgcTunnelStatus::AvisPending]);
+
+        $this->travel(2)->days();
+        $this->enforce();
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
+
+        $this->assertNotNull(UgcSuspension::query()->sole()->reactivated_at);
+        $this->assertSame(UgcTunnelStatus::AvisPending, $place->shipment()->first()->tunnel_status);
+        $this->assertSame(CandidatureStatus::Confirmed, $place->fresh()->status);
+
+        // Vidéo Avis jamais envoyée : nouvelle suspension, nouvelle fenêtre, puis la place se libère.
+        $this->travel(13)->days();
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        $this->assertSame(UgcTunnelStatus::Suspended, $place->shipment()->first()->tunnel_status);
+        $this->enforce();
+        $this->assertSame(CandidatureStatus::Confirmed, $place->fresh()->status);
+        $this->passWindow();
+        $this->assertSame(CandidatureStatus::Cancelled, $place->fresh()->status);
+        $this->assertSame($money, $this->money(), 'Rien de rendu deux fois.');
+    }
+
+    /** Reprise sans rien envoyer : à la fin des 7 jours, la place se libère comme sans reprise. */
+    public function test_a_resumed_deal_without_any_video_is_freed_at_the_end_of_the_window(): void
+    {
+        $place = $this->suspendedPlace('product_mission');
+        $this->travel(6)->days();
+        $this->resume()->assertOk();
+
+        $this->passWindow();
+
+        $this->assertSame(CandidatureStatus::Cancelled, $place->fresh()->status);
     }
 
     /** Reprise et libération en même temps : la Face a gagné, la commande relit l'envoi sous verrou. */
