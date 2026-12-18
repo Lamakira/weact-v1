@@ -104,8 +104,11 @@ async function mountPage(data: Json): Promise<void> {
 
 const read = (text: string | null | undefined): string => (text ?? '').replace(/\s+/g, ' ').trim()
 const question = (): HTMLElement | null => document.querySelector('[data-testid="ugc-value-question"]')
-const confirmButton = (): HTMLButtonElement =>
-  [...document.querySelectorAll('button')].find((button) => read(button.textContent) === "Oui, j'ai reçu le produit")!
+/** Libellés de la maquette F3 sur un nouveau deal ; un ancien deal garde les siens. */
+const NEW_CONFIRM = 'Confirmer la réception'
+const OLD_CONFIRM = "Oui, j'ai reçu le produit"
+const confirmButton = (label: string = NEW_CONFIRM): HTMLButtonElement =>
+  [...document.querySelectorAll('button')].find((button) => read(button.textContent) === label)!
 
 async function press(name: string): Promise<void> {
   const button = [...document.querySelectorAll('button')].find((candidate) => read(candidate.textContent) === name)
@@ -160,7 +163,7 @@ describe('Face : question de valeur à la réception', () => {
     expect(confirmButton().disabled).toBe(false)
 
     api.post.mockResolvedValue({ data: { data: { ...shipped, tunnel_status: 'received', recu_le: '2026-12-12T07:30:00+00:00' }, message: 'ok' } })
-    await press("Oui, j'ai reçu le produit")
+    await press(NEW_CONFIRM)
 
     expect(api.post).toHaveBeenCalledTimes(1)
     const [url, body] = api.post.mock.calls[0]!
@@ -173,7 +176,7 @@ describe('Face : question de valeur à la réception', () => {
     await mountPage(booking())
     await openReceptionWithPhoto()
     await answer('yes')
-    await press('Pas encore')
+    await press('Annuler')
 
     await openReceptionWithPhoto()
 
@@ -186,10 +189,10 @@ describe('Face : question de valeur à la réception', () => {
     await openReceptionWithPhoto()
 
     expect(question()).toBeNull()
-    expect(confirmButton().disabled).toBe(false)
+    expect(confirmButton(OLD_CONFIRM).disabled).toBe(false)
 
     api.post.mockResolvedValue({ data: { data: { ...shipped, tunnel_status: 'received', recu_le: '2026-12-12T07:30:00+00:00' }, message: 'ok' } })
-    await press("Oui, j'ai reçu le produit")
+    await press(OLD_CONFIRM)
 
     expect((api.post.mock.calls[0]![1] as FormData).has('value_answer')).toBe(false)
   })

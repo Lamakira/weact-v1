@@ -178,6 +178,31 @@ class UgcValueQuestionTest extends TestCase
         $this->assertProducerSeesNoAnswer((string) $body);
     }
 
+    /** Les écrans de la Face posent la question d'après ces deux champs, lus sur le deal. */
+    public function test_the_face_reads_the_new_regime_and_the_declared_value_on_her_booking(): void
+    {
+        $deal = $this->makeNewRegimeShippedDeal('product_booking');
+
+        $this->actingAs($this->faceUser)
+            ->getJson("/api/v1/bookings/{$deal->uuid}")
+            ->assertOk()
+            ->assertJsonPath('data.price_proof_required', true)
+            ->assertJsonPath('data.valeur_produit', 60000);
+    }
+
+    public function test_the_face_reads_the_new_regime_and_the_declared_value_on_her_mission(): void
+    {
+        /** @var Candidature $deal */
+        $deal = $this->makeNewRegimeShippedDeal('paid_mission');
+
+        $this->actingAs($this->faceUser)
+            ->getJson("/api/v1/face/missions/{$deal->mission->uuid}")
+            ->assertOk()
+            ->assertJsonPath('data.price_proof_required', true)
+            ->assertJsonPath('data.valeur_produit', 60000)
+            ->assertJsonPath('candidature.id', $deal->uuid);
+    }
+
     private function assertProducerSeesNoAnswer(string $body): void
     {
         $this->assertStringNotContainsString('value_answer', $body);

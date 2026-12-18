@@ -179,13 +179,14 @@ describe('question de valeur à la réception', () => {
 
     const question = wrapper.get('[data-testid="ugc-value-question"]')
     expect(read(question.text())).toContain('Maison Tissée annonce 60 000 F CFA. Maison Tissée ne voit pas qui a répondu.')
-    expect((buttons("Oui, j'ai reçu le produit")[0]!.element as HTMLButtonElement).disabled).toBe(true)
+    expect((buttons('Confirmer la réception')[0]!.element as HTMLButtonElement).disabled).toBe(true)
 
     await wrapper.get('[data-testid="ugc-value-answer-unknown"] input').setValue(true)
-    expect((buttons("Oui, j'ai reçu le produit")[0]!.element as HTMLButtonElement).disabled).toBe(false)
+    expect((buttons('Confirmer la réception')[0]!.element as HTMLButtonElement).disabled).toBe(false)
 
+    expect(buttons('Annuler')).not.toHaveLength(0)
     http.post.mockResolvedValue({ data: { data: received(), message: 'ok' } })
-    await press("Oui, j'ai reçu le produit")
+    await press('Confirmer la réception')
 
     const [url, body] = http.post.mock.calls[0]!
     expect(url).toBe('/face/shipments/envoi-1/confirm-receipt')

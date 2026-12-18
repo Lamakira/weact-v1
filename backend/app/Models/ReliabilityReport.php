@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  *
  * @property int $id
  * @property string $uuid
- * @property int $shipment_id
+ * @property int|null $shipment_id
  * @property class-string<Booking|Candidature> $owner_type
  * @property int $owner_id
  * @property int $producer_user_id

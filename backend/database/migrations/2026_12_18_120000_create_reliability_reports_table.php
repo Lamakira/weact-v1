@@ -23,7 +23,9 @@ return new class extends Migration
         Schema::create('reliability_reports', function (Blueprint $table) {
             $table->id();
             $table->uuid('uuid')->unique();
-            $table->foreignId('shipment_id')->unique()->constrained()->cascadeOnDelete();
+            // Un envoi effacé (purge d'une mission supprimée) ne doit pas effacer un écart prouvé :
+            // le signalement garde son deal et son Producteur, il compte pour les sanctions (#318).
+            $table->foreignId('shipment_id')->nullable()->unique()->constrained()->nullOnDelete();
             // Le deal (Booking | Candidature), morph manuel comme ugc_disputes.
             $table->string('owner_type');
             $table->unsignedBigInteger('owner_id');

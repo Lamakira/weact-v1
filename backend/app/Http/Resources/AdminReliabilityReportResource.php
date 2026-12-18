@@ -46,7 +46,7 @@ class AdminReliabilityReportResource extends JsonResource
             'price_proofs' => PriceProofResource::collection(
                 ($deal instanceof Candidature ? $deal->mission?->priceProofs : $deal?->priceProofs) ?? []
             ),
-            'reception_photos' => ProductPhotoResource::collection($report->shipment->receptionPhotos ?? []),
+            'reception_photos' => ProductPhotoResource::collection($report->shipment?->receptionPhotos ?? []),
             'admin_note' => $report->admin_note,
             'decided_at' => $report->decided_at?->toIso8601String(),
             'decided_by_name' => $report->decidedBy?->name,
