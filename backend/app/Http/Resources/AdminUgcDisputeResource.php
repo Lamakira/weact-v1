@@ -9,6 +9,7 @@ use App\Enums\UgcTunnelStatus;
 use App\Http\Resources\Concerns\DescribesUgcDealParties;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Services\Ugc\UgcDeadlineService;
@@ -17,6 +18,7 @@ use App\Services\Ugc\UgcDisputeOptions;
 use App\Support\Money;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Litige UGC vu par l'admin : preuves, deal, montants, choix possibles et décision prise.
@@ -67,6 +69,8 @@ class AdminUgcDisputeResource extends JsonResource
             'price_proofs' => PriceProofResource::collection(
                 ($deal instanceof Candidature ? $deal->mission?->priceProofs : $deal?->priceProofs) ?? []
             ),
+            // Toutes les vidéos du deal, retirées au Producteur comprises : l'admin garde la preuve (#313).
+            'videos' => $deal === null ? [] : $deal->deliverables->map(fn (Deliverable $video): array => $this->video($video))->values()->all(),
             'options' => app(UgcDisputeOptions::class)->for($dispute),
             'outcome' => $dispute->outcome?->value,
             'outcome_label' => $dispute->outcome?->label(),
@@ -130,13 +134,32 @@ class AdminUgcDisputeResource extends JsonResource
     /**
      * @return array<string, mixed>
      */
+    private function video(Deliverable $video): array
+    {
+        $ttl = (int) config('ugc.video_url_ttl_minutes', 30);
+
+        return [
+            'id' => $video->uuid,
+            'kind_label' => $video->kind->label(),
+            'validation_status_label' => $video->validation_status->label(),
+            'validated_at' => $video->validated_at?->toIso8601String(),
+            'withdrawn_at' => $video->withdrawn_at?->toIso8601String(),
+            'video_url' => URL::temporarySignedRoute('admin.ugc-deliverables.video', now()->addMinutes($ttl), ['deliverable' => $video->uuid]),
+            'thumbnail_url' => $video->thumbnail_path === null ? null
+                : URL::temporarySignedRoute('admin.ugc-deliverables.thumbnail', now()->addMinutes($ttl), ['deliverable' => $video->uuid]),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
     private function shipment(Shipment $shipment): array
     {
         return [
             'transporteur' => $shipment->transporteur,
             'numero_suivi' => $shipment->numero_suivi,
             'note_envoi' => $shipment->note_envoi,
-            'shipped_at' => $shipment->shipped_at->toIso8601String(),
+            'shipped_at' => $shipment->shipped_at?->toIso8601String(),
             'recu_le' => $shipment->recu_le?->toIso8601String(),
             'step_label' => $shipment->tunnel_status === UgcTunnelStatus::Received
                 ? 'Unboxing attendu'

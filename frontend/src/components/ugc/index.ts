@@ -21,6 +21,7 @@ export { default as ProductPhotosUpload } from './ProductPhotosUpload.vue'
 export { default as ProductPhotoGallery } from './ProductPhotoGallery.vue'
 export { default as PriceProofField } from './PriceProofField.vue'
 export { default as PriceProofList } from './PriceProofList.vue'
+export { default as UgcPrestationSummary } from './UgcPrestationSummary.vue'
 export {
   UGC_COMMISSION_RATE,
   UGC_COMMISSION_FLOOR,
@@ -54,6 +55,7 @@ export {
   type DeliverableReviewListResponse,
   type DeliverableAssetItem,
   type DeliverableAssetListResponse,
+  type WithdrawnDeliverableItem,
   type UgcUploadProgress,
   type UgcSuspensionReasonCode,
   type UgcSuspensionDeal,

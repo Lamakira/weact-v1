@@ -13,8 +13,9 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Notification dans l'app (et push, par NotificationObserver) à l'ouverture, au retrait et à
- * la décision d'un litige UGC. Synchrone. Chaque destinataire est protégé : un échec est
- * journalisé et n'empêche ni l'autre partie ni les autres listeners.
+ * la décision d'un litige UGC, puis l'avis de vidéo retirée quand la décision a clos le deal.
+ * Synchrone. Chaque destinataire est protégé : un échec est journalisé et n'empêche ni l'autre
+ * partie ni les autres listeners.
  */
 final class NotifyPartiesOnUgcDispute
 {
@@ -25,6 +26,9 @@ final class NotifyPartiesOnUgcDispute
         foreach ($this->notices->recipients($event) as $recipient) {
             try {
                 $this->notify($event, $recipient);
+                if ($event instanceof UgcDisputeResolved) {
+                    $this->notifyVideoWithdrawn($event, $recipient);
+                }
             } catch (\Throwable $e) {
                 Log::warning('UGC dispute notification failed', [
                     'ugc_dispute_id' => $event->dispute->id,
@@ -34,6 +38,25 @@ final class NotifyPartiesOnUgcDispute
                 ]);
             }
         }
+    }
+
+    /** Vidéo retirée au Producteur par la clôture (#313) : un avis à part, après celui de la décision. */
+    private function notifyVideoWithdrawn(UgcDisputeResolved $event, string $recipient): void
+    {
+        $notice = $this->notices->videoWithdrawn($event, $recipient);
+        if ($notice === null) {
+            return;
+        }
+
+        Notification::create([
+            'user_id' => $notice->userId,
+            'type' => 'ugc_video_withdrawn',
+            'data' => [
+                'message' => $notice->message(),
+                'ugc_dispute_id' => $event->dispute->uuid,
+                'url' => $notice->url,
+            ],
+        ]);
     }
 
     private function notify(UgcDisputeOpened|UgcDisputeWithdrawn|UgcDisputeResolved $event, string $recipient): void

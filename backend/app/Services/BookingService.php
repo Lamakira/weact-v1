@@ -11,7 +11,9 @@ use App\Enums\CompensationType;
 use App\Enums\DisputeResolutionOutcome;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
+use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
 use App\Events\BookingAccepted;
 use App\Events\BookingCancelled;
@@ -38,6 +40,7 @@ use App\Services\ImageContract\ImageContractService;
 use App\Services\Ugc\PriceProofService;
 use App\Services\Ugc\UgcCommissionService;
 use App\Services\Ugc\UgcRefundService;
+use App\Services\Ugc\UgcTunnelGuard;
 use App\Support\FedapayPollCache;
 use App\ValueObjects\BookingPricing;
 use Illuminate\Support\Facades\Cache;
@@ -78,6 +81,7 @@ class BookingService
         private readonly ImageContractService $imageContractService,
         private readonly FaceAgendaService $faceAgendaService,
         private readonly ManualRefundLedger $manualRefunds,
+        private readonly UgcTunnelGuard $tunnelGuard,
     ) {}
 
     /**
@@ -250,11 +254,25 @@ class BookingService
             $montantFaceRecoit = 0;
         }
 
+        // Nature (#319) : absente = produit. Une prestation n'a ni photo produit ni expédition ; un
+        // produit n'a aucun champ de prestation, même si un client en envoie.
+        $isPrestation = ($data['ugc_nature'] ?? null) === UgcNature::Prestation->value;
+        $prestation = $isPrestation
+            ? [
+                'ugc_nature' => UgcNature::Prestation,
+                'prestation_description' => $data['prestation_description'],
+                'prestation_location' => $data['prestation_location'],
+                'prestation_address' => $data['prestation_address'],
+                'validity_starts_on' => $data['validity_starts_on'],
+                'validity_ends_on' => $data['validity_ends_on'],
+            ]
+            : ['ugc_nature' => UgcNature::Product];
+
         // Photos produit (spec photos produit) : création + stockage originaux + rows
         // en transaction — sur throw, ProductPhotoService nettoie les fichiers écrits
         // et le booking est rollbacké. Jobs de variantes afterCommit.
         /** @var list<\Illuminate\Http\UploadedFile> $productPhotos */
-        $productPhotos = $data['product_photos'] ?? [];
+        $productPhotos = $isPrestation ? [] : ($data['product_photos'] ?? []);
         // Preuves de prix (#315) : fichiers et liens, stockés dans la même transaction.
         /** @var list<\Illuminate\Http\UploadedFile> $priceProofFiles */
         $priceProofFiles = $data['price_proof_files'] ?? [];
@@ -276,6 +294,7 @@ class BookingService
             $productPhotos,
             $priceProofFiles,
             $priceProofLinks,
+            $prestation,
         ): Booking {
             $booking = Booking::create([
                 'face_id' => $faceUser->id,
@@ -300,6 +319,7 @@ class BookingService
                 'commission_ugc' => $commission,
                 // Nouveau régime (C1) : tout nouveau booking UGC, avec ou sans preuve jointe.
                 'price_proof_required' => true,
+                ...$prestation,
             ]);
 
             // Photos d'un booking = disque UGC PRIVÉ (URLs signées, deux parties) —
@@ -430,6 +450,12 @@ class BookingService
                 'accepted_at' => now(),
                 'payment_reminder_sent_at' => null,
             ]);
+
+            // Booking prestation (#319) : le tunnel s'ouvre ici, sous le verrou de l'acceptation, là
+            // où l'expédition d'un produit devient possible (même garde). Aucune donnée d'expédition.
+            if ($booking->isPrestation() && $this->tunnelGuard->blocker($booking) === null) {
+                $booking->shipment()->create(['tunnel_status' => UgcTunnelStatus::AwaitingVisit]);
+            }
 
             BookingAccepted::dispatch($booking);
 

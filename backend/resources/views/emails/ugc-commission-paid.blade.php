@@ -9,7 +9,11 @@
     <p style="margin: 0 0 20px; color: #374151; font-size: 15px; line-height: 1.6;">
         <strong>{{ $producerName !== '' ? $producerName : 'Le Producteur' }}</strong> a réglé la commission de votre deal UGC
         @if($productName !== '')pour « <strong>{{ $productName }}</strong> »@endif.
+        @if($prestation)
+        Dernière étape&nbsp;: <strong>acceptez le deal</strong>, puis fixez votre passage avec le Producteur dans la conversation.
+        @else
         Dernière étape avant de recevoir votre colis&nbsp;: <strong>acceptez le deal</strong> pour lancer l'expédition.
+        @endif
     </p>
 
     {{-- CTA button --}}
@@ -24,6 +28,10 @@
     </table>
 
     <p style="margin: 0; padding: 12px 16px; background-color: #ecfeff; border-radius: 6px; color: #155e75; font-size: 13px; line-height: 1.5;">
+        @if($prestation)
+        🎁 Vous profitez de la prestation pendant la période de validité, puis vous livrez vos vidéos.
+        @else
         🎁 Dès que vous acceptez, le Producteur vous expédie le produit et le tunnel anti-arnaque démarre.
+        @endif
     </p>
 @endsection

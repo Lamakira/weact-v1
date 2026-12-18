@@ -79,6 +79,7 @@ import {
   ProductPhotoGallery,
   ProductPhotosUpload,
   PriceProofList,
+  UgcPrestationSummary,
   ugcTunnelStep,
   UGC_UNBOXING_DAYS,
   type ConfirmShipmentPayload,
@@ -186,6 +187,8 @@ const {
 } = useUgcDeliverable()
 
 const isUgc = computed(() => booking.value?.type_contenu === 'UGC')
+// Booking prestation (#319) : rien à expédier, la Face passe pendant la période de validité.
+const isPrestation = computed(() => isUgc.value && booking.value?.ugc_nature === 'prestation')
 // Commission UGC déjà réglée côté Producteur : le récap n'affiche plus « À payer maintenant ».
 const ugcCommissionPaid = computed(() =>
   ['commission_paid', 'accepted', 'completed'].includes(booking.value?.status ?? ''),
@@ -200,7 +203,7 @@ const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
 const showFaceTrackingCard = computed(
-  () => isFace.value && isUgc.value && !!booking.value?.shipment,
+  () => isFace.value && isUgc.value && !isPrestation.value && !!booking.value?.shipment,
 )
 // Deal clos par litige : les étapes ne mènent plus nulle part, la carte de suivi suffit.
 const isDealClosedByDispute = computed(() => isClosedByDispute(booking.value?.shipment))
@@ -229,6 +232,7 @@ const canConfirmShipment = computed(
   () =>
     !isFace.value
     && isUgc.value
+    && !isPrestation.value
     && booking.value?.status === BookingStatus.ACCEPTED
     && !booking.value?.shipment,
 )
@@ -1398,7 +1402,7 @@ onUnmounted(() => {
         <!-- UGC timeline (3.2) — pleine largeur, détaille le tunnel de livraison.
              Pour la Face avec shipment, la carte de suivi (timeline V intégrée) la remplace (D-3.4.e). -->
         <div
-          v-if="isUgc && !isDealClosedByDispute && !view.steps.halted && !showFaceTrackingCard"
+          v-if="isUgc && !isPrestation && !isDealClosedByDispute && !view.steps.halted && !showFaceTrackingCard"
           class="mb-4 overflow-x-auto rounded-[10px] border border-gray-200 bg-white p-5"
           :class="{ 'max-sm:order-1': hasLeadZone }"
           data-testid="ugc-booking-timeline-card"
@@ -1583,7 +1587,31 @@ onUnmounted(() => {
             <!-- UGC dotation summary (replaces the cash finances card for UGC bookings) -->
             <div v-if="booking.type_contenu === 'UGC'" class="bg-white rounded-[10px] border border-gray-200 p-5">
               <h2 class="text-sm font-semibold text-gray-700 mb-3">Dotation UGC</h2>
-              <div class="space-y-3 mb-4">
+              <!-- Prestation (#319, maquette F1) : nom, lieu, période, valeur, formule et preuves -->
+              <UgcPrestationSummary
+                v-if="isPrestation"
+                class="mb-4"
+                :name="booking.nom_produit"
+                :counterpart-name="isFace ? (producerName === 'Producteur' ? null : producerName) : null"
+                :description="booking.prestation_description ?? null"
+                :location-label="booking.prestation_location_label ?? null"
+                :address="booking.prestation_address ?? null"
+                :starts-on="booking.validity_starts_on ?? null"
+                :ends-on="booking.validity_ends_on ?? null"
+                :value="booking.valeur_produit"
+                :compensation-type="booking.type_compensation ?? null"
+                :video-count="booking.nombre_videos ?? null"
+                :show-accept-notice="isFace && booking.can_accept === true"
+              >
+                <template #proofs>
+                  <PriceProofList
+                    v-if="booking.price_proofs?.length"
+                    :proofs="booking.price_proofs"
+                    :owner-name="producerName === 'Producteur' ? null : producerName"
+                  />
+                </template>
+              </UgcPrestationSummary>
+              <div v-else class="space-y-3 mb-4">
                 <div v-if="booking.nom_produit" class="flex items-center gap-2.5">
                   <Package class="w-4 h-4 text-gray-400 shrink-0" />
                   <div>
@@ -1617,7 +1645,7 @@ onUnmounted(() => {
               <!-- Preuve de prix (#315) : vue par la Face avant d'accepter, et par le Producteur ;
                    rien pour un booking créé avant la preuve de prix -->
               <PriceProofList
-                v-if="booking.price_proofs?.length"
+                v-if="!isPrestation && booking.price_proofs?.length"
                 class="mb-4"
                 :proofs="booking.price_proofs"
                 :owner-name="producerName === 'Producteur' ? null : producerName"
@@ -1630,9 +1658,11 @@ onUnmounted(() => {
                 :type-compensation="booking.type_compensation"
                 :montant-face-recoit="booking.montant_face_recoit"
                 :unpaid="booking.face_pay_returned === true"
+                :prestation="isPrestation"
               />
               <CommissionBreakdown
                 v-else
+                :prestation="isPrestation"
                 :product-value="booking.valeur_produit ?? 0"
                 :pay-amount="booking.montant_remuneration ?? 0"
                 :on-platform="true"
@@ -1656,7 +1686,7 @@ onUnmounted(() => {
 
             <!-- Tracking expédition UGC (Producteur post-confirmation — 3.2) -->
             <UgcShipmentTrackingCard
-              v-if="!isFace && isUgc && booking.shipment"
+              v-if="!isFace && isUgc && !isPrestation && booking.shipment"
               :shipment="booking.shipment"
               :hide-photos="canContestReception"
               :note="contestBlockedText(receptionContest)"
@@ -1944,7 +1974,7 @@ onUnmounted(() => {
     <!-- Contestation de la réception (Producteur) : reste montée, un rechargement temps réel ne perd
          pas le brouillon -->
     <UgcDisputeFormDialog
-      v-if="booking && !isFace && booking.shipment"
+      v-if="booking && !isFace && !isPrestation && booking.shipment"
       :is-open="showReceptionContestDialog"
       :subtitle="[booking.nom_produit, faceName].filter(Boolean).join(' · ')"
       :face-name="otherParty({ role: 'producer', otherName: otherKnownName(booking, role) }).inline"
@@ -1957,7 +1987,7 @@ onUnmounted(() => {
 
     <!-- Signalement d'un produit non reçu (Face) : reste monté pour la même raison -->
     <UgcDisputeFormDialog
-      v-if="booking && isFace && booking.shipment"
+      v-if="booking && isFace && !isPrestation && booking.shipment"
       :is-open="showReportDialog"
       :subtitle="[booking.nom_produit, producerName].filter(Boolean).join(' · ')"
       :not-received="{ shipment: booking.shipment, producerName: otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline }"

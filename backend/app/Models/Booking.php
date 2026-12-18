@@ -8,6 +8,8 @@ use App\Concerns\HasRouteUuid;
 use App\Concerns\ScopesBookingsToProcess;
 use App\Enums\BookingStatus;
 use App\Enums\CompensationType;
+use App\Enums\PrestationLocation;
+use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
 use App\Exceptions\MoneyColumnImmutableException;
 use App\Policies\BookingPolicy;
@@ -79,6 +81,12 @@ use Illuminate\Support\Facades\Auth;
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ProductPhoto> $productPhotos
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PriceProof> $priceProofs
  * @property bool $price_proof_required
+ * @property \App\Enums\UgcNature $ugc_nature
+ * @property string|null $prestation_description
+ * @property \App\Enums\PrestationLocation|null $prestation_location
+ * @property string|null $prestation_address
+ * @property \Illuminate\Support\Carbon|null $validity_starts_on
+ * @property \Illuminate\Support\Carbon|null $validity_ends_on
  */
 class Booking extends Model
 {
@@ -120,6 +128,7 @@ class Booking extends Model
      */
     protected $attributes = [
         'status' => 'pending',
+        'ugc_nature' => 'product',
     ];
 
     /**
@@ -169,6 +178,12 @@ class Booking extends Model
         'completion_reminder_sent_at',
         'face_confirmed_at',
         'price_proof_required',
+        'ugc_nature',
+        'prestation_description',
+        'prestation_location',
+        'prestation_address',
+        'validity_starts_on',
+        'validity_ends_on',
     ];
 
     /**
@@ -237,6 +252,10 @@ class Booking extends Model
             'completion_reminder_sent_at' => 'datetime',
             'face_confirmed_at' => 'datetime',
             'price_proof_required' => 'boolean',
+            'ugc_nature' => UgcNature::class,
+            'prestation_location' => PrestationLocation::class,
+            'validity_starts_on' => 'date',
+            'validity_ends_on' => 'date',
         ];
     }
 
@@ -679,6 +698,12 @@ class Booking extends Model
     public function shipment(): MorphOne
     {
         return $this->morphOne(Shipment::class, 'owner');
+    }
+
+    /** Booking UGC dont la contrepartie est une prestation (#319) : rien n'est jamais expédié. */
+    public function isPrestation(): bool
+    {
+        return $this->type_contenu === 'UGC' && $this->ugc_nature === UgcNature::Prestation;
     }
 
     /**

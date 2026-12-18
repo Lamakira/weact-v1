@@ -64,22 +64,25 @@ export type StatusPillKind =
  */
 export interface Shipment {
   id: string
-  transporteur: string
-  numero_suivi: string
+  /** Null pour un booking prestation (#319) : rien n'est expédié. Toujours rempli pour un produit. */
+  transporteur: string | null
+  numero_suivi: string | null
   note_envoi: string | null
   tunnel_status: string
   tunnel_status_label: string
-  shipped_at: string
+  /** Null pour un booking prestation (#319), en attente de passage. */
+  shipped_at: string | null
   recu_le: string | null
   /** Échéance Unboxing dérivée serveur (recu_le + config) — null avant réception (3.3 AC7). */
   unboxing_deadline_at: string | null
   /** Échéance Avis dérivée serveur (validated_at Unboxing + config) — null hors avis_pending (4.6). */
   avis_deadline_at: string | null
+  /** Null pour un booking prestation (#319) : aucun destinataire de colis. */
   destinataire: {
     nom: string
     ville: string | null
     pays: string | null
-  }
+  } | null
   /** Photos de réception (preuve « produit reçu » uploadée par la Face — spec réception).
    *  URLs signées (disque privé). Absente/vide pour les shipments pré-deploy — les UI
    *  tolèrent l'absence (aucune section vide). */
@@ -234,8 +237,23 @@ export interface DeliverableAssetItem {
   download_url: string
 }
 
+/**
+ * Vidéo retirée au Producteur par un litige qui a clos le deal (#313) : hors de la liste, sans
+ * aucun lien. `notice` est l'avis reçu par le Producteur, identique pour les vidéos d'un même deal.
+ */
+export interface WithdrawnDeliverableItem {
+  id: string
+  kind_label: string
+  face_name: string | null
+  product_name: string | null
+  withdrawn_at: string | null
+  notice: string | null
+}
+
 export interface DeliverableAssetListResponse {
   data: DeliverableAssetItem[]
+  /** Absent des réponses d'avant le retrait. */
+  withdrawn?: WithdrawnDeliverableItem[]
 }
 
 /** Motif de suspension UGC (miroir UgcSuspensionReason backend, story 5.1/5.2). */
@@ -305,6 +323,9 @@ export const ugcShipmentSchema = z.object({
  */
 export function tunnelStatusToPillKind(status: string): StatusPillKind {
   switch (status) {
+    // Booking prestation (#319) : accepté, la Face n'est pas encore passée.
+    case 'awaiting_visit':
+      return 'accepted'
     case 'shipped':
       return 'shipped'
     case 'received':
@@ -379,6 +400,9 @@ function shipmentTunnelStep(shipment: Shipment): number {
   switch (shipment.tunnel_status) {
     case 'closed_by_dispute':
       return 0
+    // Booking prestation (#319) : accepté, rien n'est expédié.
+    case 'awaiting_visit':
+      return 3
     case 'shipped':
       return 4
     case 'received':
