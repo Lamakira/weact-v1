@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Ugc;
 
+use App\Enums\BookingStatus;
 use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\MissionStatus;
@@ -19,6 +20,7 @@ use App\Events\ProductReceived;
 use App\Events\ShipmentConfirmed;
 use App\Events\UgcMissionDealAccepted;
 use App\Mail\UgcDeadlineApproachingMail;
+use App\Mail\WalletCreditedMail;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -37,8 +39,9 @@ use Tests\TestCase;
 
 /**
  * Un compte supprimé ne reçoit plus rien au sujet d'un deal UGC, ni dans l'app ni à son adresse
- * neutralisée (#282). Le deal, lui, va jusqu'au bout. Seul un deal produit seul laisse une Face
- * supprimer son compte : un séquestre la retient.
+ * neutralisée (#282). Une place de mission va jusqu'au bout ; un booking est clos par la suppression,
+ * sauf litige ouvert (#312). Seul un deal dont le séquestre n'est plus bloqué laisse une Face supprimer
+ * son compte.
  */
 class UgcDeletedAccountMessagesTest extends TestCase
 {
@@ -70,7 +73,7 @@ class UgcDeletedAccountMessagesTest extends TestCase
     #[DataProvider('productOnlyDeals')]
     public function test_a_deleted_face_gets_no_deadline_reminder(string $form): void
     {
-        $this->makeReceivedDeal($form, ['recu_le' => now()]);
+        $deal = $this->makeReceivedDeal($form, ['recu_le' => now()]);
         $this->deleteAccountOf($this->faceUser);
 
         // Jours 3, 5 et 6 sur 7 : les trois paliers de rappel.
@@ -80,7 +83,14 @@ class UgcDeletedAccountMessagesTest extends TestCase
         }
 
         $this->assertNothingSentTo($this->faceUser);
-        Mail::assertNothingOutgoing();
+        if ($deal instanceof Booking) {
+            // #312 : la suppression clôt le booking et rend la commission ; seul le Producteur reçoit un e-mail.
+            $this->assertSame(BookingStatus::CancelledByFace, $deal->fresh()->status);
+            Mail::assertQueuedCount(1);
+            Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail): bool => $mail->hasTo($this->producerUser->email));
+        } else {
+            Mail::assertNothingOutgoing();
+        }
         $this->assertNoFailureWasSwallowed();
     }
 

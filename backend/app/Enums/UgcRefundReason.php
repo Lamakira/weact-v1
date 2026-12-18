@@ -13,6 +13,7 @@ enum UgcRefundReason: string
     case DisputeForProducer = 'dispute_for_producer';
     case FaceAccountDeleted = 'face_account_deleted';
     case FaceSuspendedWithoutResume = 'face_suspended_without_resume';
+    case FaceAccountDeletedDuringDeal = 'face_account_deleted_during_deal';
 
     public function label(): string
     {
@@ -24,6 +25,7 @@ enum UgcRefundReason: string
             self::DisputeForProducer => 'Litige UGC tranché en faveur du Producteur',
             self::FaceAccountDeleted => 'Commission réglée après la suppression du compte de la Face',
             self::FaceSuspendedWithoutResume => 'Face suspendue sans reprise',
+            self::FaceAccountDeletedDuringDeal => 'Compte de la Face supprimé, deal en cours',
         };
     }
 
@@ -33,6 +35,6 @@ enum UgcRefundReason: string
      */
     public function closesDealOfGoneFace(): bool
     {
-        return $this === self::FaceSuspendedWithoutResume;
+        return $this === self::FaceSuspendedWithoutResume || $this === self::FaceAccountDeletedDuringDeal;
     }
 }
