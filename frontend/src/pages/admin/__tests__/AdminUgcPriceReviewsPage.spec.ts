@@ -47,6 +47,7 @@ function review(overrides: Partial<AdminUgcPriceReview> = {}): AdminUgcPriceRevi
     submitted_at: '2026-12-18T11:00:00Z',
     created_at: '2026-12-18T11:00:00Z',
     acceptance_window_days: 7,
+    payment_window_hours: 48,
     proven_gaps: 0,
     ...overrides,
   }
@@ -177,7 +178,7 @@ describe('AdminUgcPriceReviewsPage', () => {
       'Écarts prouvés de Spa Lumière Aucun en 12 mois',
     ])
     expect(norm(page.get('[data-testid="price-review-outcome"]').text())).toBe(
-      'Si vous validez, la demande part vers Aïcha Dossou avec une fenêtre d’acceptation complète de 7 jours.',
+      'Si vous validez, Spa Lumière a 48 h pour régler la commission. La demande part vers Aïcha Dossou après ce paiement, avec une fenêtre d’acceptation complète de 7 jours.',
     )
   })
 

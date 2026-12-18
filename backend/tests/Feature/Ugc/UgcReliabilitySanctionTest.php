@@ -199,8 +199,25 @@ class UgcReliabilitySanctionTest extends TestCase
 
         $this->assertSame(1, Notification::query()->where('type', 'ugc_reliability_warning')->count());
         $this->assertSame(
-            "Un administrateur a constaté un écart entre la valeur déclarée et la valeur réelle de votre «\u{00A0}Coffret karité\u{00A0}» (déclaré 30\u{202F}000\u{00A0}F\u{00A0}CFA, valeur réelle 45\u{202F}000\u{00A0}F\u{00A0}CFA). Deux écarts de valeur ont été prouvés en 12 mois\u{00A0}: vous ne pouvez plus proposer d'UGC. Vous pourrez de nouveau en proposer le 18 décembre 2027. Vos deals en cours continuent normalement.",
+            "Un administrateur a constaté un écart entre la valeur déclarée et la valeur réelle de votre «\u{00A0}Coffret karité\u{00A0}» (déclaré 30\u{202F}000\u{00A0}F\u{00A0}CFA, valeur réelle 45\u{202F}000\u{00A0}F\u{00A0}CFA). 2\u{00A0}écarts de valeur ont été prouvés en 12\u{00A0}mois\u{00A0}: vous ne pouvez plus proposer d'UGC. Vous pourrez de nouveau en proposer le 18 décembre 2027. Vos deals en cours continuent normalement.",
             $this->notice('ugc_creation_blocked')->data['message'],
+        );
+    }
+
+    /** Troisième écart (correctif de revue, point 28) : l'avis dit le nombre réel d'écarts. */
+    public function test_the_block_notice_says_the_real_number_of_gaps(): void
+    {
+        $this->decide($this->openReport(), 'proven', 45000)->assertOk();
+        $this->travelTo('2027-01-10 10:00:00');
+        $this->decide($this->openReport(), 'proven', 45000)->assertOk();
+        $this->travelTo('2027-02-10 10:00:00');
+
+        $this->decide($this->openReport(), 'proven', 45000)->assertOk()->assertJsonPath('data.gaps_in_window', 3);
+
+        $latest = Notification::query()->where('type', 'ugc_creation_blocked')->latest('id')->firstOrFail();
+        $this->assertStringContainsString(
+            "3\u{00A0}écarts de valeur ont été prouvés en 12\u{00A0}mois\u{00A0}: vous ne pouvez plus proposer d'UGC.",
+            $latest->data['message'],
         );
     }
 

@@ -152,6 +152,31 @@ describe('UgcReliabilityPanel', () => {
     expect(redirectMock).not.toHaveBeenCalled()
   })
 
+  it('paiement refusé : l’erreur s’affiche sous le seul complément payé', async () => {
+    const other = { ...supplement, id: 'sup-2', amount: 1500 }
+    getStandingMock.mockResolvedValue(standing({ can_create: false, supplements: [supplement, other] }))
+    payMock.mockRejectedValue({ response: { data: { message: 'Paiement indisponible.' } } })
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    await wrapper.findAll('[data-testid="ugc-reliability-pay"]')[1]!.trigger('click')
+    await flushPromises()
+
+    const cards = wrapper.findAll('[data-testid="ugc-reliability-supplement"]')
+    expect(cards[0]!.find('[data-testid="ugc-reliability-pay-error"]').exists()).toBe(false)
+    expect(cards[1]!.find('[data-testid="ugc-reliability-pay-error"]').exists()).toBe(true)
+  })
+
+  it('trois écarts : la carte de blocage dit le nombre réel', async () => {
+    getStandingMock.mockResolvedValue(standing({ can_create: false, gaps_in_window: 3, blocked_until: '2027-03-01T11:00:00+00:00' }))
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="ugc-reliability-blocked"]').text()).toContain(
+      '3\u00A0écarts de valeur ont été prouvés en 12\u00A0mois.',
+    )
+  })
+
   it('deux écarts : la carte de blocage donne la date de reprise', async () => {
     getStandingMock.mockResolvedValue(standing({ can_create: false, gaps_in_window: 2, blocked_until: '2027-03-01T11:00:00+00:00' }))
     const wrapper = mount(UgcReliabilityPanel)

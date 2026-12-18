@@ -86,7 +86,9 @@ function contextLine(review: AdminUgcPriceReview): string {
 /** Ce qui se passe à la validation (texte de la maquette A2 pour un booking). */
 function approvalOutcome(review: AdminUgcPriceReview): string {
   if (review.kind === 'booking') {
-    return `Si vous validez, la demande part vers ${review.face?.name ?? 'la Face'} avec une fenêtre d’acceptation complète de ${review.acceptance_window_days} jours.`
+    // La demande part vers la Face seulement après le paiement de la commission (C9).
+    return `Si vous validez, ${review.producer.name} a ${review.payment_window_hours}\u00A0h pour régler la commission. `
+      + `La demande part vers ${review.face?.name ?? 'la Face'} après ce paiement, avec une fenêtre d’acceptation complète de ${review.acceptance_window_days}\u00A0jours.`
   }
   return review.type_compensation === 'hybrid'
     ? 'Si vous validez, la mission est publiée et les Faces peuvent y candidater.'

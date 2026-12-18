@@ -177,6 +177,7 @@ class AdminUgcPriceReviewTest extends TestCase
             ->assertJsonPath('data.price_proofs', [])
             ->assertJsonPath('data.proven_gaps', 0)
             ->assertJsonPath('data.acceptance_window_days', 7)
+            ->assertJsonPath('data.payment_window_hours', 48)
             ->assertJsonPath('data.submitted_at', '2026-12-18T08:00:00+00:00');
     }
 

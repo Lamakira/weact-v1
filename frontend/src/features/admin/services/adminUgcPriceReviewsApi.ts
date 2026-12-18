@@ -35,6 +35,8 @@ export interface AdminUgcPriceReview {
   submitted_at: string | null
   created_at: string | null
   acceptance_window_days: number
+  /** Booking validé : heures laissées au Producteur pour régler la commission. */
+  payment_window_hours: number
   /** Écarts prouvés du Producteur sur 12 mois (signalements de fiabilité). */
   proven_gaps: number
 }

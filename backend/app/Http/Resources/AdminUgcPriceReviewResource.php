@@ -58,6 +58,8 @@ class AdminUgcPriceReviewResource extends JsonResource
             'submitted_at' => ($owner->updated_at ?? $owner->created_at)?->toIso8601String(),
             'created_at' => $owner->created_at?->toIso8601String(),
             'acceptance_window_days' => (int) config('ugc.acceptance_window_days', 7),
+            // Booking validé : délai du Producteur pour régler la commission avant que la demande parte vers la Face.
+            'payment_window_hours' => Booking::UGC_COMMISSION_PAYMENT_WINDOW_HOURS,
             'proven_gaps' => (int) ($owner->getAttribute('proven_gaps') ?? 0),
         ];
     }
