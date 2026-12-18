@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
+use App\Enums\UgcRefundReason;
 use App\Enums\WalletCreditMotif;
 use App\Models\Booking;
 use App\Models\EscrowTransaction;
@@ -183,6 +184,22 @@ class EscrowService
             $walletService,
             WalletCreditMotif::UgcDisputeRefund,
             ['kind' => 'ugc_dispute', 'ugc_dispute_id' => $disputeId],
+        );
+    }
+
+    /**
+     * Booking UGC payant clos parce que la Face est partie : part de la Face encore bloquée rendue au
+     * Producteur. Même contrat que la suspension : idempotent, dans la transaction de l'appelant.
+     *
+     * @return bool true si remboursé MAINTENANT, false si le séquestre n'est pas bloqué.
+     */
+    public function refundUgcFaceGoneToProducer(Booking $booking, WalletService $walletService, UgcRefundReason $reason): bool
+    {
+        return $this->refundFaceShareToProducer(
+            $booking,
+            $walletService,
+            WalletCreditMotif::UgcBookingClosedRefund,
+            ['kind' => 'ugc_face_gone', 'reason' => $reason->value],
         );
     }
 

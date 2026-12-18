@@ -42,11 +42,13 @@ final class SendWalletCreditedEmailOnUgcRefunded
                     ? $owner->producer->userable
                     : null;
                 $producerUserId = $owner->producer_id;
-                $amount = (int) $owner->montant_total_producteur;
+                $amount = $event->credited ?? (int) $owner->montant_total_producteur;
                 // Paiement tardif (demande déjà expirée) : libellé dédié, pas « deal non abouti ».
-                $motif = $owner->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry
-                    ? WalletCreditMotif::UgcCommissionPaidAfterExpiry
-                    : WalletCreditMotif::UgcSettlementRefund;
+                $motif = match (true) {
+                    $owner->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry => WalletCreditMotif::UgcCommissionPaidAfterExpiry,
+                    $owner->commission_refund_reason?->closesDealOfGoneFace() === true => WalletCreditMotif::UgcBookingClosedRefund,
+                    default => WalletCreditMotif::UgcSettlementRefund,
+                };
             }
 
             if ($producer === null || $producerUserId === null) {

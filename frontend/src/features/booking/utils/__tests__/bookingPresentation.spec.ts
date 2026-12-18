@@ -607,3 +607,42 @@ describe('buildBookingView : deal UGC expédié', () => {
     })
   })
 })
+
+describe('booking UGC clos sans les vidéos (Face partie, commission rendue)', () => {
+  const closed = (): Record<string, unknown> => ({
+    status: 'cancelled_by_face',
+    type_contenu: 'UGC',
+    accepted_at: '2026-11-02T09:00:00+00:00',
+    cancellation_reason: 'Vidéos non livrées',
+    shipment: { tunnel_status: 'suspended', shipped_at: '2026-11-03T11:00:00+00:00', recu_le: '2026-11-04T16:00:00+00:00' },
+    ugc_dispute: { disputes: [], is_suspended: false },
+  })
+
+  it.each(['face', 'producer'] as const)('%s : booking clos, personne n’a annulé', (role) => {
+    const view = buildBookingView(makeBooking(closed()), role)
+
+    expect(view.title).toBe('Booking clos\u00A0: vidéos non livrées')
+    expect(view.pill).toEqual({ tone: 'mute', label: 'Clos' })
+    expect(view.next.who).toBe('Booking clos')
+    expect(`${view.title} ${view.pill.label} ${view.next.headline} ${view.next.text}`).not.toMatch(/annul|susp/i)
+    expect(bookingListSubtitle(makeBooking(closed()), role)).toBe('Booking clos')
+    expect(bookingListStatusLabel(makeBooking(closed()), role)).toBe('Clos, vidéos non livrées')
+    expect(bookingListAction(makeBooking(closed()), role)).toBeNull()
+  })
+
+  it('le Producteur lit que l’argent lui est rendu', () => {
+    expect(buildBookingView(makeBooking(closed()), 'producer').next.text).toBe(
+      'Les vidéos n’ont pas été livrées. L’argent payé pour ce booking vous a été rendu sur votre portefeuille WeAct.',
+    )
+  })
+
+  it('la Face lit qu’elle n’a plus rien à faire', () => {
+    expect(buildBookingView(makeBooking(closed()), 'face').next.text).toBe(
+      'Les vidéos n’ont pas été livrées à temps. Vous n’avez plus rien à faire sur ce booking.',
+    )
+  })
+
+  it('une autre annulation par la Face garde son texte', () => {
+    expect(title({ ...closed(), cancellation_reason: 'schedule_conflict' }, 'face')).toBe('Vous avez annulé le booking')
+  })
+})
