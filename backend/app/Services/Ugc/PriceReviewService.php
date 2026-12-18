@@ -66,9 +66,10 @@ final class PriceReviewService
         $approved = DB::transaction(function () use ($owner, $admin, $declaredValue): Booking|Mission {
             $locked = $this->lockPending($owner, $declaredValue);
             // Prestation dont la période est finie : la Face ne pourrait plus passer, l'admin la refuse.
-            if ($locked instanceof Booking) {
-                $locked->assertPrestationPeriodNotOver('refusez cette demande.');
-            }
+            // Mission dont la date limite est passée : plus aucune Face ne pourrait candidater.
+            $locked instanceof Booking
+                ? $locked->assertPrestationPeriodNotOver('refusez cette demande.')
+                : $locked->assertCandidatureDeadlineNotPassed('refusez cette demande.');
 
             $locked->update([
                 'price_review_status' => PriceReviewStatus::Approved,

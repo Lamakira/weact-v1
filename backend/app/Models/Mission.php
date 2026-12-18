@@ -9,6 +9,7 @@ use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
 use App\Enums\DeliverableValidationStatus;
+use App\Enums\ErrorCodes;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionDisplayStatus;
 use App\Enums\MissionGender;
@@ -18,6 +19,7 @@ use App\Enums\MissionType;
 use App\Enums\PriceReviewStatus;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcTunnelStatus;
+use App\Exceptions\CodedValidationException;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
@@ -586,6 +588,21 @@ class Mission extends Model
         return $this->status === MissionStatus::Published
             && $this->date_limite_candidature !== null
             && $this->date_limite_candidature->toDateString() >= self::businessToday();
+    }
+
+    /**
+     * Refus d'une action sur une mission dont la date limite de candidature est passée, avec la suite de
+     * la phrase.
+     *
+     * @throws CodedValidationException
+     */
+    public function assertCandidatureDeadlineNotPassed(string $consequence): void
+    {
+        if ($this->candidatureDeadlinePassed()) {
+            throw CodedValidationException::withCode(ErrorCodes::MissionDeadlinePassed, [
+                'status' => ["La date limite de candidature de cette mission est passée\u{00A0}: {$consequence}"],
+            ]);
+        }
     }
 
     /**

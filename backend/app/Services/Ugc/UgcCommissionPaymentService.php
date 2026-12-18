@@ -927,6 +927,9 @@ class UgcCommissionPaymentService
                 'status' => ['La commission de cette mission ne peut pas être payée dans son état actuel.'],
             ]);
         }
+
+        // Date limite de candidature passée : plus aucune Face ne pourrait candidater après la publication.
+        $mission->assertCandidatureDeadlineNotPassed('la commission ne peut plus être réglée.');
     }
 
     /**

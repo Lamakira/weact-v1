@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ugc\Concerns\DispatchesFedapayWebhooks;
 use Tests\TestCase;
 
@@ -212,6 +213,98 @@ class UgcPriceReviewMissionTest extends TestCase
         $this->assertSame(MissionStatus::PendingPayment, $mission->fresh()->status);
         $this->assertNull($mission->fresh()->commission_paid_at);
         $this->assertSame([], $this->missionsSeenByTheFace());
+    }
+
+    // --- Date limite de candidature passée (correctif de revue, point 23) ---
+    // Date limite le vendredi 15 janvier 2027 : au Bénin (UTC+1), ce jour finit le 15 à 22:59:59 UTC.
+
+    /**
+     * @return array<string, array{0: array<string, mixed>}>
+     */
+    public static function heldMissionForms(): array
+    {
+        return [
+            'mission produit seul' => [['type_compensation' => 'product', 'nombre_videos' => null, 'montant_remuneration' => null]],
+            'mission hybride' => [[]],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $form
+     */
+    #[DataProvider('heldMissionForms')]
+    public function test_the_admin_approves_a_held_mission_on_the_last_day_of_its_deadline(array $form): void
+    {
+        $this->createMission($this->missionData($form))->assertCreated();
+        $mission = Mission::firstOrFail();
+
+        $this->travelTo('2027-01-15 22:59:59');
+        $this->actingAs($this->admin())
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['declared_value' => 35000])
+            ->assertOk();
+        $this->assertSame(PriceReviewStatus::Approved, $mission->fresh()->price_review_status);
+    }
+
+    /**
+     * @param  array<string, mixed>  $form
+     */
+    #[DataProvider('heldMissionForms')]
+    public function test_the_admin_cannot_approve_a_held_mission_the_day_after_its_deadline(array $form): void
+    {
+        $this->createMission($this->missionData($form))->assertCreated();
+        $mission = Mission::firstOrFail();
+        $before = $mission->status;
+
+        $this->travelTo('2027-01-15 23:00:00');
+        $this->actingAs($this->admin())
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['declared_value' => 35000])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'MISSION_DEADLINE_PASSED')
+            ->assertJsonPath('errors.status.0', "La date limite de candidature de cette mission est passée\u{00A0}: refusez cette demande.");
+
+        $fresh = $mission->fresh();
+        $this->assertSame(PriceReviewStatus::Pending, $fresh->price_review_status);
+        $this->assertSame($before, $fresh->status);
+        $this->assertSame([], $this->missionsSeenByTheFace());
+    }
+
+    public function test_a_product_mission_commission_is_paid_on_the_last_day_of_its_deadline(): void
+    {
+        $mission = $this->approvedProductMission();
+
+        $this->travelTo('2027-01-15 22:59:59');
+        $this->mock(FedapayService::class, fn ($mock) => $mock->shouldReceive('initiatePaymentForUgcMission')
+            ->once()
+            ->andReturn(['fedapay_transaction_id' => 6262, 'checkout_url' => 'https://fedapay.test/m']));
+        $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/producer/missions/'.$mission->uuid.'/pay-commission')
+            ->assertOk();
+    }
+
+    public function test_a_product_mission_commission_cannot_be_paid_the_day_after_its_deadline(): void
+    {
+        $mission = $this->approvedProductMission();
+
+        $this->travelTo('2027-01-15 23:00:00');
+        $this->mock(FedapayService::class, fn ($mock) => $mock->shouldNotReceive('initiatePaymentForUgcMission'));
+        $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/producer/missions/'.$mission->uuid.'/pay-commission')
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'MISSION_DEADLINE_PASSED')
+            ->assertJsonPath('errors.status.0', "La date limite de candidature de cette mission est passée\u{00A0}: la commission ne peut plus être réglée.");
+
+        $this->assertNull($mission->fresh()->fedapay_transaction_id);
+    }
+
+    private function approvedProductMission(): Mission
+    {
+        $this->createMission($this->missionData(['type_compensation' => 'product', 'nombre_videos' => null, 'montant_remuneration' => null]))->assertCreated();
+        $mission = Mission::firstOrFail();
+        $this->actingAs($this->admin())
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['declared_value' => 35000])
+            ->assertOk();
+
+        return $mission->fresh();
     }
 
     public function test_an_approved_product_mission_is_published_once_its_commission_is_paid(): void
