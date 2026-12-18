@@ -5,6 +5,7 @@ import { BookingStatus } from '@/features/booking/types'
 import { missionApi } from '@/features/mission/services/missionApi'
 import { MissionStatus } from '@/features/mission/types'
 import { candidatureApi } from '@/features/candidature/services/candidatureApi'
+import { ugcReliabilityApi } from '@/features/producer/services/ugcReliabilityApi'
 import { faceApi } from '@/features/face/services/faceApi'
 import { useSubscriptionStatus } from '@/features/face/composables/useSubscriptionStatus'
 import {
@@ -28,6 +29,7 @@ const RETURN_QUERY_KEYS = [
   'payment_return',
   'mission',
   'candidature',
+  'supplement',
   'fedapay_status',
   'fedapay_reason',
 ] as const
@@ -39,6 +41,7 @@ export const PAYMENT_RETURN_KINDS = [
   'candidature_escrow',
   'mission_selection',
   'subscription',
+  'commission_supplement',
 ] as const
 
 export type PaymentReturnKind = (typeof PAYMENT_RETURN_KINDS)[number]
@@ -51,6 +54,8 @@ export interface PaymentReturnIds {
   bookingId?: string | null
   missionId?: string | null
   candidatureId?: string | null
+  /** Complément de commission (#318), lu dans `?supplement=`. */
+  supplementId?: string | null
 }
 
 export interface UsePaymentReturnOptions {
@@ -98,6 +103,7 @@ const SUCCESS_MESSAGES: Record<PaymentReturnKind, string> = {
   candidature_escrow: 'Paiement confirmé. La candidature est acceptée.',
   mission_selection: 'Paiement confirmé. Votre sélection est validée.',
   subscription: 'Votre abonnement est activé.',
+  commission_supplement: 'Complément de commission payé.',
 }
 
 const ANALYTICS_PAYMENT_TYPES: Record<PaymentReturnKind, AnalyticsPaymentType> = {
@@ -107,6 +113,7 @@ const ANALYTICS_PAYMENT_TYPES: Record<PaymentReturnKind, AnalyticsPaymentType> =
   candidature_escrow: 'sequestre_candidature',
   mission_selection: 'selection_mission',
   subscription: 'abonnement',
+  commission_supplement: 'complement_commission',
 }
 
 const LATE_CREDIT_MESSAGE =
@@ -173,6 +180,7 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
       bookingId: base.bookingId ?? null,
       missionId: firstString(route.query.mission) ?? base.missionId ?? null,
       candidatureId: firstString(route.query.candidature) ?? base.candidatureId ?? null,
+      supplementId: firstString(route.query.supplement) ?? base.supplementId ?? null,
     }
   }
 
@@ -220,6 +228,11 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
         if (data.status === 'failed' || data.status === 'refunded') return 'failed'
         if (!data.has_payment || !data.is_trackable) return 'failed'
         return 'pending'
+      }
+      case 'commission_supplement': {
+        const { data, payment_status } = await ugcReliabilityApi.getSupplementStatus(ids.supplementId as string)
+        if (data.status === 'paid') return 'settled'
+        return payment_status === 'failed' ? 'failed' : 'pending'
       }
       case 'subscription': {
         const verify = await faceApi.verifySubscriptionPayment()

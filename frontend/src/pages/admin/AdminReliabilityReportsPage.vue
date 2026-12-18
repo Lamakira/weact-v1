@@ -66,6 +66,11 @@ function value(report: AdminReliabilityReport): string {
   return report.declared_value === null ? 'Non renseignée' : formatMoney(report.declared_value)
 }
 
+/** « 0 écart sur 12 mois », « 2 écarts sur 12 mois » (#318). */
+function gapsLabel(report: AdminReliabilityReport): string {
+  return `${report.gaps_in_window}\u00A0écart${report.gaps_in_window > 1 ? 's' : ''} sur 12\u00A0mois`
+}
+
 function replace(updated: AdminReliabilityReport): void {
   reports.value = reports.value.map((report) => (report.id === updated.id ? updated : report))
 }
@@ -75,13 +80,13 @@ async function close(): Promise<void> {
   await router.replace({ query: {} })
 }
 
-async function decide(status: ReliabilityReportDecision, note: string): Promise<void> {
+async function decide(status: ReliabilityReportDecision, note: string, actualValue: number | null): Promise<void> {
   if (selected.value === null) return
   const id = selected.value.id
   isDeciding.value = true
   submitError.value = null
   try {
-    replace(await adminReliabilityReportsApi.decide(id, status, note))
+    replace(await adminReliabilityReportsApi.decide(id, status, note, actualValue))
     toast.success('Signalement classé')
     await close()
     await nextTick()
@@ -92,7 +97,11 @@ async function decide(status: ReliabilityReportDecision, note: string): Promise<
       : undefined
     // Déjà classé par un autre administrateur : la fenêtre montre le classement existant.
     if (payload?.error?.report) replace(payload.error.report)
-    submitError.value = payload?.error?.message ?? payload?.errors?.status?.[0] ?? payload?.errors?.note?.[0] ?? NOT_SAVED
+    submitError.value = payload?.error?.message
+      ?? payload?.errors?.status?.[0]
+      ?? payload?.errors?.actual_value?.[0]
+      ?? payload?.errors?.note?.[0]
+      ?? NOT_SAVED
   } finally {
     isDeciding.value = false
   }
@@ -162,6 +171,7 @@ async function decide(status: ReliabilityReportDecision, note: string): Promise<
                 <th scope="col" class="whitespace-nowrap border-b border-line px-3 py-2.5 text-right">Valeur déclarée</th>
                 <th scope="col" class="whitespace-nowrap border-b border-line px-3 py-2.5">Face</th>
                 <th scope="col" class="whitespace-nowrap border-b border-line px-3 py-2.5">Signalé</th>
+                <th scope="col" class="whitespace-nowrap border-b border-line px-3 py-2.5 text-right">Écarts sur 12 mois</th>
                 <th scope="col" class="whitespace-nowrap border-b border-line px-3 py-2.5">État</th>
                 <th scope="col" class="border-b border-line px-3 py-2.5"><span class="sr-only">Action</span></th>
               </tr>
@@ -173,6 +183,7 @@ async function decide(status: ReliabilityReportDecision, note: string): Promise<
                 <td class="whitespace-nowrap border-b border-gray-100 px-3 py-3 text-right tabular-nums text-ink-2">{{ value(report) }}</td>
                 <td class="border-b border-gray-100 px-3 py-3 text-ink-2">{{ report.face.display_name }}</td>
                 <td class="whitespace-nowrap border-b border-gray-100 px-3 py-3 text-ink-2">{{ age(report.reported_at) }}</td>
+                <td class="whitespace-nowrap border-b border-gray-100 px-3 py-3 text-right tabular-nums text-ink-2" data-testid="reliability-gaps">{{ report.gaps_in_window }}</td>
                 <td class="whitespace-nowrap border-b border-gray-100 px-3 py-3 text-ink-2">{{ report.status_label }}</td>
                 <td class="border-b border-gray-100 px-3 py-3">
                   <RouterLink
@@ -200,7 +211,7 @@ async function decide(status: ReliabilityReportDecision, note: string): Promise<
                 <span class="flex-none tabular-nums text-dash text-ink">{{ value(report) }}</span>
               </span>
               <span class="mt-0.5 block text-dash text-ink-2">{{ report.producer.display_name }} · {{ report.face.display_name }}</span>
-              <span class="mt-0.5 block text-xs text-ink-2">{{ report.status_label }} · {{ age(report.reported_at) }}</span>
+              <span class="mt-0.5 block text-xs text-ink-2">{{ report.status_label }} · {{ age(report.reported_at) }} · {{ gapsLabel(report) }}</span>
             </RouterLink>
           </li>
         </ul>

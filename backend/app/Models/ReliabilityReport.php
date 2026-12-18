@@ -9,6 +9,7 @@ use App\Enums\ReliabilityReportStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
@@ -24,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property int $owner_id
  * @property int $producer_user_id
  * @property int|null $declared_value
+ * @property int|null $actual_value
  * @property ReliabilityReportStatus $status
  * @property \Illuminate\Support\Carbon|null $decided_at
  * @property int|null $decided_by
@@ -34,6 +36,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property-read Shipment|null $shipment
  * @property-read User|null $producerUser
  * @property-read Admin|null $decidedBy
+ * @property-read CommissionSupplement|null $commissionSupplement
  */
 class ReliabilityReport extends Model
 {
@@ -48,6 +51,7 @@ class ReliabilityReport extends Model
         'shipment_id',
         'producer_user_id',
         'declared_value',
+        'actual_value',
         'status',
         'decided_at',
         'decided_by',
@@ -61,6 +65,7 @@ class ReliabilityReport extends Model
     {
         return [
             'declared_value' => 'integer',
+            'actual_value' => 'integer',
             'status' => ReliabilityReportStatus::class,
             'decided_at' => 'datetime',
         ];
@@ -93,6 +98,14 @@ class ReliabilityReport extends Model
     public function decidedBy(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'decided_by');
+    }
+
+    /**
+     * @return HasOne<CommissionSupplement, $this>
+     */
+    public function commissionSupplement(): HasOne
+    {
+        return $this->hasOne(CommissionSupplement::class);
     }
 
     /**

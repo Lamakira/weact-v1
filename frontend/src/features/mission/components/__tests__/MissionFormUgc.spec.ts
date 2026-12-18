@@ -6,6 +6,16 @@ import { createRouter, createWebHistory } from 'vue-router'
 import MissionForm from '../MissionForm.vue'
 import { getSelectOptions, setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
 
+// #318 : le formulaire lit les sanctions de fiabilité au choix de l'UGC ; aucune ici.
+vi.mock('@/features/producer/services/ugcReliabilityApi', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ugcReliabilityApi: {
+    getStanding: vi.fn().mockResolvedValue({ can_create: true, refusal: null, gaps_in_window: 0, warning: null, blocked_until: null, supplements: [] }),
+    paySupplement: vi.fn(),
+    getSupplementStatus: vi.fn(),
+  },
+}))
+
 /**
  * Intégration MissionForm × UGC (story 1.4 AC1/2/3/5/7/8).
  * Mocks calqués sur MissionFormLocation.spec.ts + capture du payload via vi.hoisted

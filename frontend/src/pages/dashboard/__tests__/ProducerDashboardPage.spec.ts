@@ -12,6 +12,16 @@ import type { ProducerDashboardStats, ProducerActiveMission, ProducerTodoItem } 
 import type { DeliverableReviewItem } from '@/components/ugc/ugc'
 import type { ConversationListItem } from '@/features/messaging/types'
 
+// #318 : le tableau de bord lit les sanctions de fiabilité ; aucune ici.
+vi.mock('@/features/producer/services/ugcReliabilityApi', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ugcReliabilityApi: {
+    getStanding: vi.fn().mockResolvedValue({ can_create: true, refusal: null, gaps_in_window: 0, warning: null, blocked_until: null, supplements: [] }),
+    paySupplement: vi.fn(),
+    getSupplementStatus: vi.fn(),
+  },
+}))
+
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     user: { email: 'producer@example.com', userable: { id: 1, slug: 'studio-awale' } },

@@ -8,6 +8,16 @@ import { formatMoney } from '@/utils/money'
 import { captureAnalyticsEvent } from '@/lib/analytics'
 import { getSelectOptions, setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
 
+// #318 : le formulaire lit les sanctions de fiabilité au choix de l'UGC ; aucune ici.
+vi.mock('@/features/producer/services/ugcReliabilityApi', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ugcReliabilityApi: {
+    getStanding: vi.fn().mockResolvedValue({ can_create: true, refusal: null, gaps_in_window: 0, warning: null, blocked_until: null, supplements: [] }),
+    paySupplement: vi.fn(),
+    getSupplementStatus: vi.fn(),
+  },
+}))
+
 // Hoisted so the UGC submission tests can drive the resolved value.
 // The 3 existing describe blocks never call createBooking, so this is inert for them.
 const { createBookingMock } = vi.hoisted(() => ({ createBookingMock: vi.fn() }))
