@@ -15,14 +15,15 @@ use Illuminate\Support\Facades\Log;
  * deal et l'event FaceUgcReactivated) ;
  * (b) retire les candidatures UGC `pending` des Faces encore suspendues (rattrape une suspension
  * antérieure au retrait automatique et toute candidature créée en course) ;
- * (c) libère la place de mission d'une Face qui n'a pas repris son deal dans ce délai.
+ * (c) libère la place de mission d'une Face qui n'a pas repris son deal dans ce délai ;
+ * (d) clôt le booking d'une Face qui n'a pas repris son deal dans ce délai, commission rendue.
  * Idempotente. No-throw par suspension.
  */
 class EnforceUgcSuspensionsCommand extends Command
 {
     protected $signature = 'ugc:enforce-suspensions';
 
-    protected $description = 'Lift UGC suspensions older than the configured duration, withdraw pending UGC candidatures of still-suspended Faces and free the mission places never resumed';
+    protected $description = 'Lift UGC suspensions older than the configured duration, withdraw pending UGC candidatures of still-suspended Faces, free the mission places and close the bookings never resumed';
 
     public function __construct(
         private readonly UgcSuspensionService $suspensions,
@@ -88,7 +89,21 @@ class EnforceUgcSuspensionsCommand extends Command
             }
         }
 
-        $this->info("Done. Suspensions lifted: {$lifted}. Pending candidatures withdrawn: {$withdrawn}. Abandoned places freed: {$released}.".($failures > 0 ? " Failures: {$failures}." : ''));
+        $closed = 0;
+
+        foreach ($this->suspensions->suspendedBookingShipments() as $shipment) {
+            try {
+                $closed += (int) $this->suspensions->closeAbandonedBooking($shipment);
+            } catch (\Throwable $e) {
+                $failures++;
+                Log::critical('Clôture du booking d\'un deal UGC abandonné échouée', [
+                    'shipment_id' => $shipment->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $this->info("Done. Suspensions lifted: {$lifted}. Pending candidatures withdrawn: {$withdrawn}. Abandoned places freed: {$released}. Abandoned bookings closed: {$closed}.".($failures > 0 ? " Failures: {$failures}." : ''));
 
         return $failures > 0 ? self::FAILURE : self::SUCCESS;
     }

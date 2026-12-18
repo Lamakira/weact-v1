@@ -30,6 +30,8 @@ const props = withDefaults(
     hideReceipt?: boolean
     /** Argent du deal rendu au Producteur : la vidéo attendue ne sera pas payée. */
     unpaid?: boolean
+    /** Deal clos hors litige (booking clos sans les vidéos) : ce libellé, neutre, remplace l'état de l'envoi. */
+    closedLabel?: string | null
   }>(),
   {
     isSubmitting: false,
@@ -40,6 +42,7 @@ const props = withDefaults(
     report: null,
     hideReceipt: false,
     unpaid: false,
+    closedLabel: null,
   },
 )
 
@@ -61,8 +64,8 @@ defineExpose({
   openPicker: () => uploadPanel.value?.openPicker(),
 })
 
-const pillKind = computed(() => tunnelStatusToPillKind(props.shipment.tunnel_status))
-const isClosed = computed(() => isClosedByDispute(props.shipment))
+const pillKind = computed(() => props.closedLabel ? 'closed' : tunnelStatusToPillKind(props.shipment.tunnel_status))
+const isClosed = computed(() => isClosedByDispute(props.shipment) || !!props.closedLabel)
 const isShipped = computed(() => props.shipment.tunnel_status === 'shipped')
 const hasActiveUpload = computed(() => activeUpload(props.shipment, props.deliverables) !== null)
 
@@ -84,7 +87,7 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
         <Truck class="h-4 w-4 text-weact" aria-hidden="true" />
         Suivi du colis
       </h2>
-      <StatusPill class="shrink-0" :kind="pillKind">{{ shipment.tunnel_status_label }}</StatusPill>
+      <StatusPill class="shrink-0" :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>
     </div>
 
     <!-- L'action d'abord, les étapes ensuite : côte à côte dès que la carte est assez large. -->

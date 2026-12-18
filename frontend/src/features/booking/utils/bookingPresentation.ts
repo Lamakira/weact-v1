@@ -14,7 +14,14 @@ import {
 } from '@/components/ugc/ugcDispute'
 import { formatBusinessDateTime, formatBusinessDay, formatBusinessShortDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
-import { BookingStatus, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
+import {
+  BookingStatus,
+  CLOSED_WITHOUT_VIDEOS_LABEL,
+  isClosedWithoutVideos,
+  type Booking,
+  type BookingFaceUserable,
+  type BookingProducerUserable,
+} from '../types'
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
 
 /**
@@ -668,6 +675,23 @@ export function buildBookingView(booking: Booking, role: BookingRole, now: numbe
     }
   }
 
+  // Face partie sans livrer ses vidéos : le statut dit « annulé par la Face », personne n'a annulé.
+  if (isClosedWithoutVideos(booking)) {
+    return {
+      title: 'Booking clos\u00A0: vidéos non livrées',
+      pill: { tone: 'mute', label: 'Clos' },
+      next: {
+        headline: 'Booking clos',
+        text: role === 'producer'
+          ? 'Les vidéos n’ont pas été livrées. L’argent payé pour ce booking vous a été rendu sur votre portefeuille WeAct.'
+          : 'Les vidéos n’ont pas été livrées à temps. Vous n’avez plus rien à faire sur ce booking.',
+        who: 'Booking clos',
+        deadlineAt: null,
+      },
+      steps: stepsFor(booking),
+    }
+  }
+
   return {
     title: titleFor(booking, role, now),
     pill: pillFor(booking, role, now),
@@ -678,7 +702,7 @@ export function buildBookingView(booking: Booking, role: BookingRole, now: numbe
 
 /** Sous-titre court d'une ligne de la liste des bookings (carte). */
 export function bookingListSubtitle(booking: Booking, role: BookingRole, now: number = Date.now()): string {
-  if (isClosedByDispute(booking.shipment)) return 'Booking clos'
+  if (isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking)) return 'Booking clos'
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -722,6 +746,7 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole, now: nu
  */
 export function bookingListStatusLabel(booking: Booking, role: BookingRole, now: number = Date.now()): string {
   if (isClosedByDispute(booking.shipment)) return CLOSED_BY_DISPUTE_LABEL
+  if (isClosedWithoutVideos(booking)) return CLOSED_WITHOUT_VIDEOS_LABEL
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -811,7 +836,7 @@ export interface BookingListAction {
 }
 
 export function bookingListAction(booking: Booking, role: BookingRole, now: number = Date.now()): BookingListAction | null {
-  if (isClosedByDispute(booking.shipment)) return null
+  if (isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking)) return null
   // Source unique : le serveur (Booking::toProcess) dit si une action est attendue (fenêtre encore ouverte…).
   if (booking.requires_my_action === false) return null
   const producer = role === 'producer'

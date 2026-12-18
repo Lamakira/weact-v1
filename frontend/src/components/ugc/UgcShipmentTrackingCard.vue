@@ -12,9 +12,11 @@ const props = defineProps<{
   hidePhotos?: boolean
   /** Phrase sous l'envoi : pourquoi la réception ne peut pas être contestée. */
   note?: string | null
+  /** Deal clos hors litige (booking clos sans les vidéos) : ce libellé, neutre, remplace l'état de l'envoi. */
+  closedLabel?: string | null
 }>()
 
-const pillKind = computed(() => tunnelStatusToPillKind(props.shipment.tunnel_status))
+const pillKind = computed(() => props.closedLabel ? 'closed' : tunnelStatusToPillKind(props.shipment.tunnel_status))
 
 const destinataireLine = computed(() =>
   [props.shipment.destinataire.nom, props.shipment.destinataire.ville, props.shipment.destinataire.pays]
@@ -31,7 +33,7 @@ const destinataireLine = computed(() =>
         <Truck class="h-4 w-4 text-weact" />
         Expédition
       </h2>
-      <StatusPill :kind="pillKind">{{ shipment.tunnel_status_label }}</StatusPill>
+      <StatusPill :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>
     </div>
 
     <dl class="space-y-2 text-sm">
