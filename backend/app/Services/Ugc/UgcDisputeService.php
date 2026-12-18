@@ -8,6 +8,7 @@ use App\Enums\DisputeResolutionOutcome;
 use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Enums\UgcRefundReason;
 use App\Events\UgcDisputeOpened;
 use App\Events\UgcDisputeResolved;
 use App\Events\UgcDisputeWithdrawn;
@@ -42,6 +43,7 @@ class UgcDisputeService
         private readonly UgcDisputeOptions $options,
         private readonly UgcDisputeSettlement $settlement,
         private readonly ProductPhotoService $photos,
+        private readonly UgcRefundService $refunds,
     ) {}
 
     /**
@@ -232,6 +234,12 @@ class UgcDisputeService
                 'resolved_at' => $decidedAt,
                 ...$effects,
             ]);
+
+            // Compte de la Face supprimé pendant le litige (#312) : la suppression a laissé le booking à
+            // l'admin. Un deal qui continue est clos maintenant, sous les mêmes verrous, comme à la suppression.
+            if (! $option['closes_deal'] && $deal instanceof Booking && User::isDeletedAccount((int) $deal->face_id)) {
+                $this->refunds->closeBookingOfGoneFace($deal, UgcRefundReason::FaceAccountDeletedDuringDeal);
+            }
 
             return ['outcome' => 'resolved', 'dispute' => $locked];
         }, 3); // Rejoue un interblocage avec un chemin qui verrouille la mission avant ses candidatures.
