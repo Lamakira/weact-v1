@@ -35,6 +35,8 @@ export interface AdminUgcDisputeOption {
     title: string
     consequences: AdminUgcDisputeConsequence[]
     submit_label: string
+    /** Présent quand la décision clôt un deal dont une vidéo est validée : elle sera retirée au Producteur. */
+    warning?: { title: string; text: string }
   }
 }
 

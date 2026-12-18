@@ -63,6 +63,7 @@ enum ErrorCodes: string
     case AlreadyShipped = 'ALREADY_SHIPPED';
     case AlreadyReceived = 'ALREADY_RECEIVED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
+    case VideoWithdrawn = 'VIDEO_WITHDRAWN';
     case GenderMismatch = 'gender_mismatch';
     case PaymentNotConfirmed = 'PAYMENT_NOT_CONFIRMED';
     case NotInFinalSelection = 'NOT_IN_FINAL_SELECTION';

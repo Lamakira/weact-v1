@@ -152,12 +152,14 @@ class AdminUgcDisputeController extends Controller
                         'productPhotos',
                         'shipment.receptionPhotos',
                         'escrowTransaction',
+                        'deliverables',
                     ],
                     Candidature::class => [
                         'face.activeUgcSuspension',
                         'mission' => fn (BelongsTo $mission) => $mission->scopes('withFreePlaceFacts')->with(['producer', 'productPhotos']),
                         'shipment.receptionPhotos',
                         'paymentEntry',
+                        'deliverables',
                     ],
                 ]);
             },

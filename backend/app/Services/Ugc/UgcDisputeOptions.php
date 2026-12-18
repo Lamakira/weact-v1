@@ -12,6 +12,7 @@ use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
 use App\Models\Face;
 use App\Models\Mission;
 use App\Models\UgcDispute;
@@ -27,6 +28,9 @@ use Carbon\CarbonInterface;
  * `blocked_reason` non nul : le choix existe mais le serveur le refusera (argent introuvable, réception que la Face ne pourrait pas suivre) ;
  * la page affiche la raison à la place du bouton.
  *
+ * `confirm.warning`, présent seulement quand le choix clôt un deal dont une vidéo est validée : elle
+ * sera retirée au Producteur (UgcDisputeSettlement::close), la page l'annonce avant de confirmer.
+ *
  * Icônes connues de la page : check, closed, wallet, fee, person, place, clock, lock. `lead` est un début de
  * phrase en gras (un montant).
  *
@@ -39,7 +43,7 @@ use Carbon\CarbonInterface;
  *     refund_amount: int,
  *     blocked_reason: string|null,
  *     summary: list<Consequence>,
- *     confirm: array{title: string, consequences: list<Consequence>, submit_label: string}
+ *     confirm: array{title: string, consequences: list<Consequence>, submit_label: string, warning?: array{title: string, text: string}}
  * }
  */
 class UgcDisputeOptions
@@ -248,8 +252,42 @@ class UgcDisputeOptions
                     $plan['refund'] > 0 => "Clore et rendre {$refund}",
                     default => 'Clore sans remboursement',
                 },
+                ...($closes ? $this->videoWarning($deal) : []),
             ],
         ];
+    }
+
+    /**
+     * « La vidéo Unboxing d'Aïcha Dossou, validée le 8 décembre, sera retirée à Nala Cosmétiques. »
+     * Vide sans vidéo validée.
+     *
+     * @return array{warning?: array{title: string, text: string}}
+     */
+    private function videoWarning(Booking|Candidature $deal): array
+    {
+        $videos = $this->settlement->videosToWithdraw($deal);
+        if ($videos->isEmpty()) {
+            return [];
+        }
+
+        $face = $this->faceWords($deal)['of'];
+        $producer = $this->producerWords($deal);
+        $one = $videos->count() === 1;
+        $names = $videos->map(fn (Deliverable $video): string => $video->kind->label())->join(', ', ' et ');
+        $dates = $videos->map(fn (Deliverable $video): string => 'le '.$this->shortDay($video->validated_at))->join(', ', ' et ');
+
+        return ['warning' => [
+            'title' => $one ? 'Cette décision retire une vidéo' : 'Cette décision retire des vidéos',
+            'text' => ($one
+                ? "La vidéo {$names} {$face}, validée {$dates}, sera retirée {$producer['to']}. Il ne pourra plus la voir ni la télécharger. Vous la verrez toujours."
+                : "Les vidéos {$names} {$face}, validées {$dates}, seront retirées {$producer['to']}. Il ne pourra plus les voir ni les télécharger. Vous les verrez toujours."),
+        ]];
+    }
+
+    /** « 8 décembre », dans le fuseau métier. */
+    private function shortDay(?CarbonInterface $date): string
+    {
+        return $date === null ? '' : $date->copy()->setTimezone((string) config('app.business_timezone'))->locale('fr')->translatedFormat('j F');
     }
 
     /**
