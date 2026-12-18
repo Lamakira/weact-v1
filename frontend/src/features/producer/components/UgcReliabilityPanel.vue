@@ -24,6 +24,8 @@ const loadFailed = ref(false)
 const isRetrying = ref(false)
 const payingId = ref<string | null>(null)
 const payError = ref<string | null>(null)
+/** Complément dont le lancement du paiement a échoué : l'erreur s'affiche sous lui seul. */
+const payErrorId = ref<string | null>(null)
 
 const paymentReturn = usePaymentReturn({
   kinds: ['commission_supplement'],
@@ -79,18 +81,23 @@ const warningText = computed(() => {
 })
 
 function supplementText(supplement: CommissionSupplement): string {
-  return `La commission aurait dû être de ${formatMoney(supplement.commission_due)} sur la valeur réelle\u00A0; vous avez payé ${formatMoney(supplement.commission_paid)}. Tant que le complément n'est pas payé, vous ne pouvez proposer aucun nouvel UGC. Vos deals en cours continuent.`
+  const rest = "Tant que le complément n'est pas payé, vous ne pouvez proposer aucun nouvel UGC. Vos deals en cours continuent."
+  // Commission rendue depuis : rien n'est dit « payé ».
+  if (supplement.commission_paid === null || supplement.commission_due === null) return rest
+  return `La commission aurait dû être de ${formatMoney(supplement.commission_due)} sur la valeur réelle\u00A0; vous avez payé ${formatMoney(supplement.commission_paid)}. ${rest}`
 }
 
 async function pay(id: string): Promise<void> {
   if (payingId.value !== null) return
   payingId.value = id
   payError.value = null
+  payErrorId.value = null
   try {
     const { checkout_url } = await ugcReliabilityApi.paySupplement(id)
     redirectToCheckout(checkout_url, { type: 'complement_commission' })
   } catch (error) {
     payError.value = getApiErrorMessage(error)
+    payErrorId.value = id
     payingId.value = null
   }
 }
@@ -153,11 +160,11 @@ async function pay(id: string): Promise<void> {
         </div>
       </div>
       <dl class="space-y-2 rounded-lg bg-gray-50 px-3.5 py-3 text-dash">
-        <div class="flex justify-between gap-4">
+        <div v-if="supplement.commission_due !== null" class="flex justify-between gap-4">
           <dt class="flex-none text-ink-2">Commission sur la valeur réelle</dt>
           <dd class="min-w-0 text-right font-medium tabular-nums text-ink">{{ formatMoney(supplement.commission_due) }}</dd>
         </div>
-        <div class="flex justify-between gap-4">
+        <div v-if="supplement.commission_paid !== null" class="flex justify-between gap-4">
           <dt class="flex-none text-ink-2">Déjà payée</dt>
           <dd class="min-w-0 text-right font-medium tabular-nums text-ink">{{ formatMoney(supplement.commission_paid) }}</dd>
         </div>
@@ -178,7 +185,7 @@ async function pay(id: string): Promise<void> {
           <Loader2 v-if="payingId === supplement.id" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           Payer {{ formatMoney(supplement.amount) }}
         </button>
-        <p v-if="payError && payingId === null" role="alert" class="flex items-start gap-1.5 text-dash text-red-700" data-testid="ugc-reliability-pay-error">
+        <p v-if="payError && payingId === null && payErrorId === supplement.id" role="alert" class="flex items-start gap-1.5 text-dash text-red-700" data-testid="ugc-reliability-pay-error">
           <CircleAlert class="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
           {{ payError }}
         </p>
@@ -195,7 +202,7 @@ async function pay(id: string): Promise<void> {
       <div class="min-w-0 space-y-1.5">
         <h3 id="ugc-reliability-blocked-title" class="text-[15px] font-semibold text-ink">Vous ne pouvez plus proposer d'UGC</h3>
         <p class="text-dash text-ink-2 text-pretty">
-          Deux écarts de valeur ont été prouvés en 12&nbsp;mois. Vous pourrez de nouveau en proposer le {{ formatBusinessDay(blockedUntil) }}. Vos deals en cours continuent normalement.
+          {{ standing?.gaps_in_window }}&nbsp;écarts de valeur ont été prouvés en 12&nbsp;mois. Vous pourrez de nouveau en proposer le {{ formatBusinessDay(blockedUntil) }}. Vos deals en cours continuent normalement.
         </p>
       </div>
     </section>

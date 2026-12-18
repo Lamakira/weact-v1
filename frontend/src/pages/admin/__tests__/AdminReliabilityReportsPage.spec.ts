@@ -215,6 +215,8 @@ describe('classer un signalement', () => {
     http.post.mockResolvedValue({
       data: { data: decided({ admin_note: 'La facture montre 30 000 F CFA.' }), message: 'Signalement classé.' },
     })
+    // Relue après le classement (#318) : le serveur rend le signalement classé.
+    listReturns([decided({ admin_note: 'La facture montre 30 000 F CFA.' })])
     await click('[data-testid="reliability-submit"]')
 
     expect(http.post).toHaveBeenCalledWith('/admin/ugc/reliability-reports/signalement-1/decide', {
@@ -227,6 +229,29 @@ describe('classer un signalement', () => {
     expect(router.currentRoute.value.query).toEqual({})
     expect(read(wrapper.get('[data-testid="reliability-table"] tbody tr').text())).toContain('Écart prouvé')
     expect(wrapper.find('[data-testid="reliability-open-count"]').exists()).toBe(false)
+  })
+
+  it('après un classement, la liste est relue : les écarts du même Producteur sont à jour', async () => {
+    const other = report({ id: 'signalement-2', reported_at: '2026-12-11T10:00:00+00:00' })
+    listReturns([report(), other])
+    await openPage({ signalement: 'signalement-1' })
+    await choose('proven')
+    await type('[data-testid="reliability-actual-value"]', '120000')
+
+    http.post.mockResolvedValue({ data: { data: decided(), message: 'Signalement classé.' } })
+    listReturns([decided(), { ...other, gaps_in_window: 1 }])
+    await click('[data-testid="reliability-submit"]')
+
+    expect(http.get).toHaveBeenCalledTimes(2)
+
+    // La fenêtre de l'autre signalement annonce désormais le blocage, pas un avertissement.
+    await router.replace({ query: { signalement: 'signalement-2' } })
+    await flushPromises()
+    await choose('proven')
+    await type('[data-testid="reliability-actual-value"]', '45000')
+    expect(read(document.querySelector('[data-testid="reliability-sanction"]')?.textContent)).toContain(
+      'Deuxième écart prouvé de Maison Tissée en 12 mois',
+    )
   })
 
   it('écart non prouvé sans note : la note part vide', async () => {
@@ -247,6 +272,8 @@ describe('classer un signalement', () => {
 
     const message = 'Ce signalement est déjà classé « Écart prouvé » par Afi Mensah. Votre décision n\'a pas été enregistrée.'
     http.post.mockRejectedValue(refusal(409, { error: { code: 'CONFLICT', message, report: decided({ admin_note: 'Facture à 30 000 F CFA.' }) } }))
+    // Relue après le refus : le serveur rend le classement de l'autre administrateur.
+    listReturns([decided({ admin_note: 'Facture à 30 000 F CFA.' })])
     await click('[data-testid="reliability-submit"]')
 
     const text = read(dialog()?.textContent)

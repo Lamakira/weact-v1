@@ -14,8 +14,10 @@ use App\Enums\WalletCreditMotif;
 use App\Events\UgcCommissionRefunded;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Face;
 use App\Models\Mission;
 use App\Models\Producer;
+use App\Models\Shipment;
 use App\Models\User;
 use App\Services\Account\ManualRefundLedger;
 use App\Services\WalletService;
@@ -130,6 +132,54 @@ class UgcRefundService
         );
 
         return $settled === null ? 0 : (int) $settled->montant_total_producteur;
+    }
+
+    /**
+     * Verrous d'une clôture « Face disparue », dans l'ordre des litiges : envoi, litige, puis booking.
+     * Dans la transaction de l'appelant. Null quand l'envoi verrouillé ne passe pas `$shipmentStillDue`,
+     * quand un litige est ouvert (même arrivé entre-temps : il gagne) ou quand le booking a disparu.
+     *
+     * @param  (\Closure(Shipment|null): bool)|null  $shipmentStillDue  relu sous le verrou de l'envoi
+     * @return array{shipment: Shipment|null, booking: Booking, face_id: int}|null booking verrouillé et
+     *                                                                             sa Face en faces.id
+     */
+    public function lockBookingOfGoneFace(Booking $booking, ?\Closure $shipmentStillDue = null): ?array
+    {
+        $shipment = Shipment::query()
+            ->where('owner_type', $booking->getMorphClass())
+            ->where('owner_id', $booking->getKey())
+            ->lockForUpdate()
+            ->first();
+
+        if (($shipmentStillDue !== null && ! $shipmentStillDue($shipment))
+            || $booking->ugcDisputes()->open()->lockForUpdate()->exists()) {
+            return null;
+        }
+
+        /** @var Booking|null $locked */
+        $locked = Booking::query()->lockForUpdate()->find($booking->getKey());
+        if ($locked === null) {
+            return null;
+        }
+
+        $faceId = (int) User::whereKey($locked->face_id)
+            ->where('userable_type', Face::class)
+            ->value('userable_id'); // booking.face_id = users.id → faces.id
+
+        return ['shipment' => $shipment, 'booking' => $locked, 'face_id' => $faceId];
+    }
+
+    /**
+     * closeBookingOfGoneFace rendrait-il quelque chose ? Mêmes gardes, sans journal : à lire avant un
+     * effet qui ne doit jamais exister sans la clôture (suspension d'une Face absente).
+     */
+    public function goneFaceClosureApplies(Booking $locked): bool
+    {
+        return $locked->type_contenu === 'UGC'
+            && $locked->status === BookingStatus::Accepted
+            && $locked->commission_refunded_at === null
+            && $locked->commission_paid_at !== null
+            && (int) $locked->commission_ugc > 0;
     }
 
     /**

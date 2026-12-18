@@ -35,9 +35,14 @@ export interface AdminUgcPriceReview {
   submitted_at: string | null
   created_at: string | null
   acceptance_window_days: number
+  /** Booking validé : heures laissées au Producteur pour régler la commission. */
+  payment_window_hours: number
   /** Écarts prouvés du Producteur sur 12 mois (signalements de fiabilité). */
   proven_gaps: number
 }
+
+/** Code d'erreur du serveur (409) : la valeur déclarée a changé depuis l'affichage de la demande. */
+export const PRICE_REVIEW_STALE = 'PRICE_REVIEW_STALE'
 
 /** Limite du motif de refus, comme le serveur (RefuseUgcPriceReviewRequest::NOTE_MAX). */
 export const PRICE_REVIEW_NOTE_MAX = 1000
@@ -52,15 +57,16 @@ export const adminUgcPriceReviewsApi = {
     return response.data.data
   },
 
-  async approve(review: Pick<AdminUgcPriceReview, 'id' | 'kind'>): Promise<string> {
+  /** La valeur déclarée affichée part avec la décision : changée entre-temps, le serveur refuse (PRICE_REVIEW_STALE). */
+  async approve(review: Pick<AdminUgcPriceReview, 'id' | 'kind' | 'declared_value'>): Promise<string> {
     await getCsrfCookie()
-    const response = await adminApiClient.post<{ message: string }>(path(review, 'approve'))
+    const response = await adminApiClient.post<{ message: string }>(path(review, 'approve'), { declared_value: review.declared_value })
     return response.data.message
   },
 
-  async refuse(review: Pick<AdminUgcPriceReview, 'id' | 'kind'>, note: string): Promise<string> {
+  async refuse(review: Pick<AdminUgcPriceReview, 'id' | 'kind' | 'declared_value'>, note: string): Promise<string> {
     await getCsrfCookie()
-    const response = await adminApiClient.post<{ message: string }>(path(review, 'refuse'), { note })
+    const response = await adminApiClient.post<{ message: string }>(path(review, 'refuse'), { declared_value: review.declared_value, note })
     return response.data.message
   },
 }

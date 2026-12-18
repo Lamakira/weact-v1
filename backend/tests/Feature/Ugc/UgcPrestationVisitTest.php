@@ -566,7 +566,7 @@ class UgcPrestationVisitTest extends TestCase
             // 27 décembre 15:00 UTC + 7 jours.
             ->assertJsonPath('data.shipment.avis_deadline_at', '2027-01-03T15:00:00+00:00');
         $this->assertSame(
-            "Votre vidéo sur place « Soin visage éclat 60 min » est validée\u{00A0}: vous pouvez maintenant déposer votre Avis (7 jours).",
+            "Votre vidéo sur place « Soin visage éclat 60 min » est validée\u{00A0}: vous pouvez maintenant déposer votre Avis (7\u{00A0}jours).",
             data_get(Notification::where('type', 'ugc_deliverable_validated')->sole()->data, 'message'),
         );
     }

@@ -12,13 +12,14 @@ use App\Enums\PriceReviewStatus;
 use App\Events\UgcPriceReviewDecided;
 use App\Events\UgcPriceReviewReleased;
 use App\Exceptions\CodedValidationException;
+use App\Exceptions\PriceReviewStaleException;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Mission;
 use App\Models\PriceProof;
 use App\Models\Producer;
 use App\Models\User;
-use Illuminate\Http\UploadedFile;
+use App\Support\PriceProofs;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -58,11 +59,17 @@ final class PriceReviewService
      * publiée, la mission produit seul attend le paiement de sa commission.
      *
      * @throws CodedValidationException
+     * @throws PriceReviewStaleException
      */
-    public function approve(Booking|Mission $owner, Admin $admin): Booking|Mission
+    public function approve(Booking|Mission $owner, Admin $admin, int $declaredValue): Booking|Mission
     {
-        $approved = DB::transaction(function () use ($owner, $admin): Booking|Mission {
-            $locked = $this->lockPending($owner);
+        $approved = DB::transaction(function () use ($owner, $admin, $declaredValue): Booking|Mission {
+            $locked = $this->lockPending($owner, $declaredValue);
+            // Prestation dont la période est finie : la Face ne pourrait plus passer, l'admin la refuse.
+            // Mission dont la date limite est passée : plus aucune Face ne pourrait candidater.
+            $locked instanceof Booking
+                ? $locked->assertPrestationPeriodNotOver('refusez cette demande.')
+                : $locked->assertCandidatureDeadlineNotPassed('refusez cette demande.');
 
             $locked->update([
                 'price_review_status' => PriceReviewStatus::Approved,
@@ -85,11 +92,12 @@ final class PriceReviewService
      * L'admin refuse avec un motif envoyé au Producteur, qui peut corriger et renvoyer. Rien n'est payé.
      *
      * @throws CodedValidationException
+     * @throws PriceReviewStaleException
      */
-    public function refuse(Booking|Mission $owner, Admin $admin, string $note): Booking|Mission
+    public function refuse(Booking|Mission $owner, Admin $admin, string $note, int $declaredValue): Booking|Mission
     {
-        $refused = DB::transaction(function () use ($owner, $admin, $note): Booking|Mission {
-            $locked = $this->lockPending($owner);
+        $refused = DB::transaction(function () use ($owner, $admin, $note, $declaredValue): Booking|Mission {
+            $locked = $this->lockPending($owner, $declaredValue);
 
             $locked->update([
                 'price_review_status' => PriceReviewStatus::Refused,
@@ -117,17 +125,15 @@ final class PriceReviewService
      * Producteur bloqué reçoit le même refus.
      *
      * @param  array{valeur_produit?: int|null, description?: string|null}  $changes
-     * @param  list<UploadedFile>  $files
-     * @param  list<string>  $links
      *
      * @throws CodedValidationException
      * @throws ValidationException
      */
-    public function resubmit(Booking|Mission $owner, array $changes, array $files, array $links): Booking|Mission
+    public function resubmit(Booking|Mission $owner, array $changes, PriceProofs $proofs): Booking|Mission
     {
         $released = false;
 
-        $resubmitted = DB::transaction(function () use ($owner, $changes, $files, $links, &$released): Booking|Mission {
+        $resubmitted = DB::transaction(function () use ($owner, $changes, $proofs, &$released): Booking|Mission {
             $locked = $owner::query()->lockForUpdate()->findOrFail($owner->id);
 
             if (! $locked->isHeldForPriceReview() || ! self::isOpen($locked)) {
@@ -136,25 +142,34 @@ final class PriceReviewService
                 ]);
             }
 
+            // Les dates d'une prestation ne se corrigent pas : une période finie ne repart pas.
+            if ($locked instanceof Booking) {
+                $locked->assertPrestationPeriodNotOver('cette demande ne peut plus être renvoyée.');
+            }
+
             $this->creationGate->assertCanCreate($this->producerOf($locked));
 
-            if ($locked->priceProofs()->count() + count($files) + count($links) > PriceProof::MAX_PER_OWNER) {
+            if ($locked->priceProofs()->count() + $proofs->count() > PriceProof::MAX_PER_OWNER) {
                 throw ValidationException::withMessages([
                     'price_proofs' => ['Vous pouvez joindre au plus '.PriceProof::MAX_PER_OWNER.' preuves de prix, fichiers et liens réunis.'],
                 ]);
             }
 
-            $this->priceProofs->attach($locked, $files, $links);
+            $this->priceProofs->attach($locked, $proofs);
             $released = $locked->priceProofs()->exists();
 
-            $locked->update([
+            $attributes = [
                 ...$this->corrections($locked, $changes),
                 'price_review_status' => $released ? null : PriceReviewStatus::Pending,
                 'price_reviewed_at' => $released ? now() : null,
                 'price_reviewed_by' => null,
                 'price_review_note' => null,
                 ...($released ? $this->publication($locked) : []),
-            ]);
+            ];
+            // Booking : seul le renvoi lève la garde d'immuabilité, et sur la valeur et la commission seulement.
+            $locked instanceof Booking
+                ? $locked->correctDeclaredValueBeforeReview($attributes)
+                : $locked->update($attributes);
 
             return $locked->fresh() ?? $locked;
         });
@@ -177,9 +192,13 @@ final class PriceReviewService
     }
 
     /**
+     * Relit la demande sous verrou. `$declaredValue` est la valeur que l'admin a lue : un renvoi sans
+     * preuve arrivé entre-temps a pu la changer en laissant la demande à vérifier.
+     *
      * @throws CodedValidationException
+     * @throws PriceReviewStaleException
      */
-    private function lockPending(Booking|Mission $owner): Booking|Mission
+    private function lockPending(Booking|Mission $owner, int $declaredValue): Booking|Mission
     {
         /** @var Booking|Mission $locked */
         $locked = $owner::query()->lockForUpdate()->findOrFail($owner->id);
@@ -188,6 +207,10 @@ final class PriceReviewService
             throw CodedValidationException::withCode(ErrorCodes::PriceReviewAlreadyDecided, [
                 'status' => [self::ALREADY_DECIDED_MESSAGE],
             ]);
+        }
+
+        if ((int) $locked->valeur_produit !== $declaredValue) {
+            throw new PriceReviewStaleException;
         }
 
         return $locked;
@@ -221,11 +244,11 @@ final class PriceReviewService
             $attributes['valeur_produit'] = $value;
 
             if ($locked->type_compensation === CompensationType::Product) {
-                $commission = $this->commissions->compute($value);
-                $attributes['commission_ugc'] = $commission;
+                $amounts = $this->commissions->productOnlyAmounts($value);
+                $attributes['commission_ugc'] = $amounts['commission_ugc'];
 
                 if ($locked instanceof Booking) {
-                    $attributes['montant_total_producteur'] = $commission;
+                    $attributes['montant_total_producteur'] = $amounts['montant_total_producteur'];
                 }
             }
         }

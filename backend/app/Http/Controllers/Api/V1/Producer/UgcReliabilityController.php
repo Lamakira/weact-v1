@@ -6,13 +6,12 @@ namespace App\Http\Controllers\Api\V1\Producer;
 
 use App\Enums\ReliabilityReportStatus;
 use App\Http\Controllers\Controller;
-use App\Models\Booking;
-use App\Models\Candidature;
 use App\Models\CommissionSupplement;
 use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\User;
 use App\Services\Ugc\CommissionSupplementPaymentService;
+use App\Services\Ugc\ReliabilityReportService;
 use App\Services\Ugc\UgcCreationGate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,13 +52,15 @@ class UgcReliabilityController extends Controller
             ->orderBy('created_at')
             ->get();
 
+        $refusal = $this->gate->refusal($user->id);
+
         return response()->json([
             'data' => [
-                'can_create' => $this->gate->refusal($user->id) === null,
-                'refusal' => $this->gate->refusal($user->id),
+                'can_create' => $refusal === null,
+                'refusal' => $refusal,
                 'gaps_in_window' => $gaps->count(),
                 'warning' => $latest === null ? null : [
-                    'product_name' => $this->productName($latest),
+                    'product_name' => ReliabilityReportService::productName($latest),
                     'declared_value' => $latest->declared_value,
                     'actual_value' => $latest->actual_value,
                     'counts_until' => $latest->decided_at?->toImmutable()->addMonths(UgcCreationGate::WINDOW_MONTHS)->toIso8601String(),
@@ -111,26 +112,18 @@ class UgcReliabilityController extends Controller
     private function supplement(CommissionSupplement $supplement): array
     {
         $report = $supplement->reliabilityReport;
-        $paid = $report->owner instanceof Booking ? (int) $report->owner->commission_ugc : 0;
 
         return [
             'id' => $supplement->uuid,
             'amount' => $supplement->amount,
             'status' => $supplement->status->value,
             'paid_at' => $supplement->paid_at?->toIso8601String(),
-            'product_name' => $this->productName($report),
+            'product_name' => ReliabilityReportService::productName($report),
             'declared_value' => $report->declared_value,
             'actual_value' => $report->actual_value,
-            'commission_paid' => $paid,
-            'commission_due' => $paid + $supplement->amount,
+            'commission_paid' => ReliabilityReportService::paidCommission($report),
+            'commission_due' => ReliabilityReportService::dueCommission($report, $supplement),
         ];
-    }
-
-    private function productName(ReliabilityReport $report): ?string
-    {
-        $deal = $report->owner;
-
-        return $deal instanceof Candidature ? $deal->mission?->nom_produit : ($deal instanceof Booking ? $deal->nom_produit : null);
     }
 
     private function producer(Request $request): User

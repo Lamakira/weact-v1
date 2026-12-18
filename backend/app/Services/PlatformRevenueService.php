@@ -13,7 +13,6 @@ use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionType;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
-use App\Models\Candidature;
 use App\Models\CommissionSupplement;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
@@ -35,20 +34,18 @@ class PlatformRevenueService
             ->selectRaw('SUM(montant_total_producteur - montant_face_recoit) as total')
             ->value('total');
 
-        return $completed + $this->keptOnUnfinishedBookings() + $this->paidSupplements(Booking::class);
+        return $completed + $this->keptOnUnfinishedBookings() + $this->paidSupplements();
     }
 
     /**
-     * Compléments de commission payés après une sous-déclaration prouvée (#318), rangés avec le deal
-     * du signalement (booking, ou place de mission).
-     *
-     * @param  class-string<Booking|Candidature>  $dealType
+     * Compléments de commission payés après une sous-déclaration prouvée (#318). Seul un booking UGC
+     * produit seul en doit (ReliabilityReportService::supplementApplies) : jamais une place de mission.
      */
-    private function paidSupplements(string $dealType): int
+    private function paidSupplements(): int
     {
         return (int) CommissionSupplement::query()
             ->where('status', CommissionSupplementStatus::Paid)
-            ->whereHas('reliabilityReport', fn ($report) => $report->where('owner_type', $dealType))
+            ->whereHas('reliabilityReport', fn ($report) => $report->where('owner_type', (new Booking)->getMorphClass()))
             ->sum('amount');
     }
 
@@ -87,7 +84,7 @@ class PlatformRevenueService
 
     public function fromMissions(): int
     {
-        return $this->fromCashMissions() + $this->fromUgcMissions() + $this->paidSupplements(Candidature::class);
+        return $this->fromCashMissions() + $this->fromUgcMissions();
     }
 
     /**

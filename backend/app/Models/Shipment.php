@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property \Illuminate\Support\Carbon|null $recu_le
  * @property \Illuminate\Support\Carbon|null $deadlines_paused_at
  * @property int $deadline_extension_seconds
+ * @property int $avis_extension_base_seconds
  * @property int $last_notified_threshold
  * @property string|null $destinataire_nom
  * @property string|null $destinataire_ville
@@ -62,6 +63,7 @@ class Shipment extends Model
         'recu_le',
         'deadlines_paused_at',
         'deadline_extension_seconds',
+        'avis_extension_base_seconds',
         'last_notified_threshold',
         'destinataire_nom',
         'destinataire_ville',
@@ -91,6 +93,7 @@ class Shipment extends Model
             'recu_le' => 'datetime',
             'deadlines_paused_at' => 'datetime',
             'deadline_extension_seconds' => 'integer',
+            'avis_extension_base_seconds' => 'integer',
             'last_notified_threshold' => 'integer',
         ];
     }

@@ -26,6 +26,7 @@ use App\Services\Ugc\PriceProofService;
 use App\Services\Ugc\UgcCommissionService;
 use App\Services\Ugc\UgcCreationGate;
 use App\Services\Ugc\UgcMediaCleanupService;
+use App\Support\PriceProofs;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -61,8 +62,10 @@ class MissionService
      * @throws ValidationException
      * @throws SignatureCodeException
      */
-    public function createMission(Producer $producer, array $data, ?User $signer = null, ?string $userAgent = null): Mission
+    public function createMission(Producer $producer, array $data, ?User $signer = null, ?string $userAgent = null, ?PriceProofs $priceProofs = null): Mission
     {
+        // Preuves de prix (#315) : celles de la requête ; à défaut, lues dans les données validées.
+        $priceProofs ??= PriceProofs::fromValidated($data);
         $withContract = $this->imageContractService->enabled();
         if ($withContract && ($signer === null || ! is_array($data['image_terms'] ?? null) || ! is_array($data['signature'] ?? null))) {
             throw ValidationException::withMessages([
@@ -72,7 +75,7 @@ class MissionService
 
         $failure = null;
 
-        $mission = DB::transaction(function () use ($producer, $data, $signer, $userAgent, $withContract, &$failure): ?Mission {
+        $mission = DB::transaction(function () use ($producer, $data, $signer, $userAgent, $withContract, $priceProofs, &$failure): ?Mission {
             $challenge = null;
             if ($withContract) {
                 $verified = $this->imageContractService->verifyMissionPublishCode($signer, (string) ($data['signature']['code'] ?? ''));
@@ -85,7 +88,7 @@ class MissionService
             }
 
             $mission = ($data['type_mission'] ?? null) === MissionType::Ugc->value
-                ? $this->createUgcMission($producer, $data)
+                ? $this->createUgcMission($producer, $data, $priceProofs)
                 : $this->createStandardMission($producer, $data);
 
             if ($challenge !== null) {
@@ -147,7 +150,7 @@ class MissionService
      *
      * @param  array<string, mixed>  $data
      */
-    private function createUgcMission(Producer $producer, array $data): Mission
+    private function createUgcMission(Producer $producer, array $data, PriceProofs $priceProofs): Mission
     {
         app(UgcCreationGate::class)->assertCanCreate($producer); // #318 : sanctions de fiabilité
         $compensation = $data['type_compensation'];
@@ -166,15 +169,10 @@ class MissionService
         // et la mission est rollbackée. Jobs de variantes afterCommit.
         /** @var list<\Illuminate\Http\UploadedFile> $productPhotos */
         $productPhotos = $data['product_photos'] ?? [];
-        // Preuves de prix (#315) : fichiers et liens, stockés dans la même transaction.
-        /** @var list<\Illuminate\Http\UploadedFile> $priceProofFiles */
-        $priceProofFiles = $data['price_proof_files'] ?? [];
-        /** @var list<string> $priceProofLinks */
-        $priceProofLinks = $data['price_proof_links'] ?? [];
 
         // Sans aucune preuve, l'admin vérifie la valeur avant la publication (#316, C9). Un hybride, publié
         // d'habitude dès sa création, reste en brouillon : aucune Face ne voit un brouillon.
-        $priceReview = $priceProofFiles === [] && $priceProofLinks === [] ? PriceReviewStatus::Pending : null;
+        $priceReview = $priceProofs->isEmpty() ? PriceReviewStatus::Pending : null;
         $status = match (true) {
             ! $isHybrid => MissionStatus::PendingPayment,
             $priceReview !== null => MissionStatus::Draft,
@@ -192,8 +190,7 @@ class MissionService
             $status,
             $commission,
             $productPhotos,
-            $priceProofFiles,
-            $priceProofLinks,
+            $priceProofs,
             $priceReview,
         ): Mission {
             /** @var Mission $mission */
@@ -226,7 +223,8 @@ class MissionService
             $this->productPhotoService->attach($mission, $productPhotos, 'public');
 
             // Preuves de prix : disque UGC PRIVÉ (URL signées), contrairement aux photos produit.
-            $this->priceProofService->attach($mission, $priceProofFiles, $priceProofLinks);
+            // Preuves de prix (#315), stockées dans la même transaction.
+            $this->priceProofService->attach($mission, $priceProofs);
 
             return $mission;
         });

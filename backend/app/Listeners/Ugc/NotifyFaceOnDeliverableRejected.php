@@ -55,8 +55,8 @@ class NotifyFaceOnDeliverableRejected
                 'data' => [
                     // Prestation (#320) : la vidéo sur place, au féminin.
                     'message' => Booking::ownsPrestation($deliverable) && $deliverable->kind === DeliverableKind::Unboxing
-                        ? "Votre vidéo sur place a été refusée : {$deliverable->review_note}. Déposez une nouvelle version."
-                        : "Votre {$deliverable->kind->label()} a été refusé : {$deliverable->review_note}. Déposez une nouvelle version.",
+                        ? "Votre vidéo sur place a été refusée\u{00A0}: {$deliverable->review_note}. Déposez une nouvelle version."
+                        : "Votre {$deliverable->kind->label()} a été refusé\u{00A0}: {$deliverable->review_note}. Déposez une nouvelle version.",
                     'deliverable_id' => $deliverable->uuid,
                     'kind' => $deliverable->kind->value,
                     'url' => $url,

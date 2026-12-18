@@ -17,4 +17,22 @@ class UgcCommissionService
 
         return max($floor, (int) round($valeurProduit * $rate));
     }
+
+    /**
+     * Montants d'un booking UGC produit seul pour une valeur déclarée : le Producteur paie la seule
+     * commission, la Face ne reçoit rien en argent. Seul calcul, à la création comme au renvoi d'une
+     * demande retenue par la vérification de prix (#316).
+     *
+     * @return array{commission_ugc: int, montant_total_producteur: int, montant_face_recoit: int}
+     */
+    public function productOnlyAmounts(int $valeurProduit): array
+    {
+        $commission = $this->compute($valeurProduit);
+
+        return [
+            'commission_ugc' => $commission,
+            'montant_total_producteur' => $commission,
+            'montant_face_recoit' => 0,
+        ];
+    }
 }

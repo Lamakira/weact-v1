@@ -27,7 +27,7 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
  * - Face : seulement à la PREMIÈRE suspension ($event->faceNewlySuspended) — un
  *   2ᵉ deal mort d'une Face déjà suspendue ne la re-notifie pas.
  * - Prestation sans passage (#322) : texte propre pour la Face ; rien ici pour le Producteur, prévenu
- *   par le crédit de la clôture.
+ *   par le crédit de la clôture. Une Face déjà suspendue ailleurs apprend seulement que le booking est clos.
  */
 #[AsEventListener(event: FaceUgcSuspended::class)]
 class NotifyPartiesOnFaceUgcSuspended
@@ -102,6 +102,27 @@ class NotifyPartiesOnFaceUgcSuspended
                 ]);
             } catch (\Throwable $e) {
                 Log::warning('FaceUgcSuspended notification for Face failed', [
+                    'shipment_id' => $shipment->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        // Prestation sans passage d'une Face déjà suspendue ailleurs : pas de nouvel avis de suspension,
+        // mais elle apprend que ce booking est clos.
+        if (! $event->faceNewlySuspended && $visitMissed && $faceUser !== null) {
+            try {
+                Notification::create([
+                    'user_id' => $faceUser->id,
+                    'type' => 'ugc_booking_closed_no_visit',
+                    'data' => [
+                        'message' => "Votre booking UGC « {$productName} » est clos\u{00A0}: aucun passage n'a été confirmé pendant la période de validité.",
+                        'shipment_id' => $shipment->uuid,
+                        'url' => $faceUrl,
+                    ],
+                ]);
+            } catch (\Throwable $e) {
+                Log::warning('FaceUgcSuspended closure notification for Face failed', [
                     'shipment_id' => $shipment->id,
                     'error' => $e->getMessage(),
                 ]);

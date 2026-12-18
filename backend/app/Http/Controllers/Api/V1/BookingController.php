@@ -215,6 +215,7 @@ class BookingController extends Controller
             $request->validated(),
             $request->user(),
             $request->userAgent(),
+            $request->priceProofs(),
         );
 
         return response()->json([

@@ -6,7 +6,7 @@ import { isClosedWithoutVideos, type Booking, type BookingFaceUserable, type Boo
 import BookingStatusBadge from './BookingStatusBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { isClosedByDispute } from '@/components/ugc/ugc'
-import { PRICE_REVIEW_INTENT_QUERY } from '@/components/ugc/priceReview'
+import { isHeldForPriceReview, PRICE_REVIEW_INTENT_QUERY } from '@/components/ugc/priceReview'
 import UgcPriceReviewNotice from '@/components/ugc/UgcPriceReviewNotice.vue'
 import {
   bookingListAction,
@@ -58,8 +58,8 @@ const listAction = computed(() => bookingListAction(props.booking, isFace.value 
 /** Demande UGC retenue par l'admin (#316), vue par le Producteur : actions de la maquette P2, menées à la page. */
 const priceReview = computed<'pending' | 'refused' | null>(() => {
   if (isFace.value || props.booking.status !== 'pending') return null
-  const status = props.booking.price_review_status
-  return status === 'pending' || status === 'refused' ? status : null
+  const booking = props.booking
+  return isHeldForPriceReview(booking) ? booking.price_review_status : null
 })
 
 const priceReviewLinks = computed(() => {

@@ -7,9 +7,8 @@
         Bonjour{{ $producerName !== '' ? ' '.$producerName : '' }},
     </h2>
     <p style="margin: 0 0 20px; color: #374151; font-size: 15px; line-height: 1.6;">
-        <strong>{{ $faceName !== '' ? $faceName : 'La Face' }}</strong> a confirmé son passage
-        @if($prestationName !== '')pour « <strong>{{ $prestationName }}</strong> »@endif.
-        Elle a maintenant {{ $onSiteDays }}&nbsp;jours pour livrer la vidéo sur place.
+        <strong>{{ $faceName !== '' ? $faceName : 'La Face' }}</strong> a confirmé son passage{!! $prestationName !== '' ? ' pour «&nbsp;<strong>'.e($prestationName).'</strong>&nbsp;»' : '' !!}.
+        {{ $faceName !== '' ? $faceName : 'La Face' }} a maintenant {{ $onSiteDays }}&nbsp;jours pour livrer la vidéo sur place.
     </p>
 
     @if($photosCount > 0)
@@ -19,6 +18,7 @@
         </p>
     @endif
 
+    @if($photosCount > 0)
     <table width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 24px;">
         <tr>
             <td align="center">
@@ -28,4 +28,5 @@
             </td>
         </tr>
     </table>
+    @endif
 @endsection

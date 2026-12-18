@@ -10,6 +10,7 @@ use App\Enums\MissionStatus;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Mail\UgcDisputeMail;
+use App\Mail\WalletCreditedMail;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -167,7 +168,7 @@ class UgcDisputeAccountDeletionTest extends TestCase
 
     /**
      * Le deal court encore, sauf le booking d'un Producteur : sa commission retient le compte
-     * jusqu'à la fin du booking.
+     * jusqu'à la fin du booking. Le booking d'une Face partie que la décision laisse continuer est clos.
      */
     #[DataProvider('decisionsAfterSelfDeletion')]
     public function test_the_admin_still_decides_and_only_the_remaining_party_is_told(string $path, string $form, UgcDisputeType $type, string $outcome): void
@@ -186,19 +187,25 @@ class UgcDisputeAccountDeletionTest extends TestCase
             : [$this->producerUser, $this->faceUser];
 
         $this->deleteThrough($path)->assertOk();
-        $refund = $this->option($outcome, $dispute)['refund_amount'];
-        $this->resolve($dispute, expectedRefund: $refund, outcome: $outcome)
+        $option = $this->option($outcome, $dispute);
+        $this->resolve($dispute, expectedRefund: $option['refund_amount'], outcome: $outcome)
             ->assertOk()
             ->assertJsonPath('data.outcome', $outcome);
+        // Booking de la Face partie, décision qui laisse le deal continuer : il est clos par la décision,
+        // la commission de 3 000 F CFA rendue au Producteur (#312, correctif de revue point 6).
+        $closedByDecision = $path === 'self_face' && $deal instanceof Booking && ! $option['closes_deal'];
 
         $this->assertSame(UgcDisputeStatus::Resolved, $dispute->fresh()->status);
         $this->assertSame(0, Notification::query()->where('user_id', $deleted->id)->count());
         $this->assertSame(
-            ['ugc_dispute_resolved'],
+            $closedByDecision ? ['ugc_commission_refunded', 'ugc_dispute_resolved'] : ['ugc_dispute_resolved'],
             Notification::query()->where('user_id', $remaining->id)->pluck('type')->all(),
         );
-        Mail::assertQueuedCount(1);
+        Mail::assertQueuedCount($closedByDecision ? 2 : 1);
         Mail::assertQueued(UgcDisputeMail::class, fn (UgcDisputeMail $mail) => $mail->hasTo($remaining->email));
+        if ($closedByDecision) {
+            Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail) => $mail->amount === 3000 && $mail->hasTo($remaining->email));
+        }
         // Les listeners avalent leurs erreurs : un échec ne se verrait que là.
         Log::shouldNotHaveReceived('warning');
         Log::shouldNotHaveReceived('error');

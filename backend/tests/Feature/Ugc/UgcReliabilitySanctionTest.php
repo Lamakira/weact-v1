@@ -147,6 +147,49 @@ class UgcReliabilitySanctionTest extends TestCase
         ];
     }
 
+    /**
+     * Deal clos commission rendue (correctif de revue, point 25) : aucun complément, l'écart compte quand
+     * même pour les sanctions.
+     */
+    public function test_a_gap_on_a_deal_whose_commission_was_given_back_adds_no_supplement_but_counts(): void
+    {
+        $report = $this->openReport();
+        $this->giveCommissionBack($report);
+
+        $this->decide($report, 'proven', 120000)
+            ->assertOk()
+            ->assertJsonPath('data.supplement', null)
+            ->assertJsonPath('data.gaps_in_window', 1);
+
+        $this->assertDatabaseCount('commission_supplements', 0);
+        $this->assertSame(self::WARNING, $this->notice('ugc_reliability_warning')->data['message']);
+        $this->assertDatabaseMissing('notifications', ['type' => 'ugc_commission_supplement_due']);
+        $this->actingAs($this->producerUser)->getJson('/api/v1/producer/ugc/reliability')
+            ->assertOk()
+            ->assertJsonPath('data.gaps_in_window', 1)
+            ->assertJsonPath('data.supplements', []);
+
+        // Deuxième écart sur 12 mois : blocage, comme pour tout écart prouvé.
+        $this->travelTo('2027-03-04 10:00:00');
+        $this->decide($this->openReport(), 'proven', 45000)->assertOk();
+        $this->actingAs($this->producerUser)->getJson('/api/v1/producer/ugc/reliability')
+            ->assertOk()
+            ->assertJsonPath('data.gaps_in_window', 2)
+            ->assertJsonPath('data.blocked_until', '2027-12-18T10:00:00+00:00');
+    }
+
+    /** Commission rendue après la création du complément : le panneau ne la dit jamais « déjà payée ». */
+    public function test_the_panel_never_shows_a_given_back_commission_as_paid(): void
+    {
+        $supplement = $this->supplementDue();
+        $this->giveCommissionBack($supplement->reliabilityReport);
+
+        $this->actingAs($this->producerUser)->getJson('/api/v1/producer/ugc/reliability')
+            ->assertOk()
+            ->assertJsonPath('data.supplements.0.amount', 3500)
+            ->assertJsonPath('data.supplements.0.commission_paid', null);
+    }
+
     public function test_the_second_gap_blocks_instead_of_warning_again(): void
     {
         $this->decide($this->openReport(), 'proven', 45000)->assertOk();
@@ -156,8 +199,25 @@ class UgcReliabilitySanctionTest extends TestCase
 
         $this->assertSame(1, Notification::query()->where('type', 'ugc_reliability_warning')->count());
         $this->assertSame(
-            "Un administrateur a constaté un écart entre la valeur déclarée et la valeur réelle de votre «\u{00A0}Coffret karité\u{00A0}» (déclaré 30\u{202F}000\u{00A0}F\u{00A0}CFA, valeur réelle 45\u{202F}000\u{00A0}F\u{00A0}CFA). Deux écarts de valeur ont été prouvés en 12 mois\u{00A0}: vous ne pouvez plus proposer d'UGC. Vous pourrez de nouveau en proposer le 18 décembre 2027. Vos deals en cours continuent normalement.",
+            "Un administrateur a constaté un écart entre la valeur déclarée et la valeur réelle de votre «\u{00A0}Coffret karité\u{00A0}» (déclaré 30\u{202F}000\u{00A0}F\u{00A0}CFA, valeur réelle 45\u{202F}000\u{00A0}F\u{00A0}CFA). 2\u{00A0}écarts de valeur ont été prouvés en 12\u{00A0}mois\u{00A0}: vous ne pouvez plus proposer d'UGC. Vous pourrez de nouveau en proposer le 18 décembre 2027. Vos deals en cours continuent normalement.",
             $this->notice('ugc_creation_blocked')->data['message'],
+        );
+    }
+
+    /** Troisième écart (correctif de revue, point 28) : l'avis dit le nombre réel d'écarts. */
+    public function test_the_block_notice_says_the_real_number_of_gaps(): void
+    {
+        $this->decide($this->openReport(), 'proven', 45000)->assertOk();
+        $this->travelTo('2027-01-10 10:00:00');
+        $this->decide($this->openReport(), 'proven', 45000)->assertOk();
+        $this->travelTo('2027-02-10 10:00:00');
+
+        $this->decide($this->openReport(), 'proven', 45000)->assertOk()->assertJsonPath('data.gaps_in_window', 3);
+
+        $latest = Notification::query()->where('type', 'ugc_creation_blocked')->latest('id')->firstOrFail();
+        $this->assertStringContainsString(
+            "3\u{00A0}écarts de valeur ont été prouvés en 12\u{00A0}mois\u{00A0}: vous ne pouvez plus proposer d'UGC.",
+            $latest->data['message'],
         );
     }
 
@@ -419,6 +479,16 @@ class UgcReliabilitySanctionTest extends TestCase
         $report->save();
 
         return $report;
+    }
+
+    /** Deal clos, commission rendue au Producteur (fixture posée en base). */
+    private function giveCommissionBack(ReliabilityReport $report): void
+    {
+        DB::table('bookings')->where('id', $report->owner_id)->update([
+            'status' => 'cancelled_by_face',
+            'commission_refunded_at' => now(),
+            'commission_refund_reason' => 'face_account_deleted_during_deal',
+        ]);
     }
 
     private function supplementDue(?int $transactionId = null): CommissionSupplement

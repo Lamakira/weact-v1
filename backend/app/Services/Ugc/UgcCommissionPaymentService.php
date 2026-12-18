@@ -896,6 +896,7 @@ class UgcCommissionPaymentService
         }
 
         $this->assertNotHeldForPriceReview($booking);
+        $booking->assertPrestationPeriodNotOver('la commission ne peut plus être réglée.');
 
         // Fenêtre de 48 h (lot B10) appliquée dès le checkout : tant que le cron n'est pas
         // passé la demande est encore Pending, mais plus payable.
@@ -926,6 +927,9 @@ class UgcCommissionPaymentService
                 'status' => ['La commission de cette mission ne peut pas être payée dans son état actuel.'],
             ]);
         }
+
+        // Date limite de candidature passée : plus aucune Face ne pourrait candidater après la publication.
+        $mission->assertCandidatureDeadlineNotPassed('la commission ne peut plus être réglée.');
     }
 
     /**

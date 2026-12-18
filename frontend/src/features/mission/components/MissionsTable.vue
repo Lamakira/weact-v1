@@ -12,7 +12,7 @@ import { getMissionActionState } from '../composables/missionActionState'
 import MissionRowActions from './MissionRowActions.vue'
 import { RouterLink } from 'vue-router'
 import UgcPriceReviewNotice from '@/components/ugc/UgcPriceReviewNotice.vue'
-import { PRICE_REVIEW_INTENT_QUERY, type PriceReviewIntent } from '@/components/ugc/priceReview'
+import { isHeldForPriceReview, PRICE_REVIEW_INTENT_QUERY, type PriceReviewIntent } from '@/components/ugc/priceReview'
 
 withDefaults(
   defineProps<{
@@ -124,8 +124,7 @@ function onRowClick(mission: Mission): void {
 
 /** Mission UGC sans preuve de prix retenue par l'admin (#316) : ses actions s'ouvrent sur la page de la mission. */
 function priceReview(mission: Mission): 'pending' | 'refused' | null {
-  const status = isUgc(mission) ? mission.price_review_status : null
-  return status === 'pending' || status === 'refused' ? status : null
+  return isUgc(mission) && isHeldForPriceReview(mission) ? mission.price_review_status : null
 }
 
 function priceReviewLink(mission: Mission, intent: PriceReviewIntent) {

@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Ugc;
 
 use App\Mail\UgcReliabilityMail;
-use App\Models\Booking;
-use App\Models\Candidature;
 use App\Models\CommissionSupplement;
 use App\Models\Notification;
 use App\Models\Producer;
@@ -59,9 +57,10 @@ final class ReliabilitySanctionNotices
                 'type' => 'ugc_reliability_warning',
                 'data' => ['message' => $text, 'url' => self::URL],
             ]);
-            $this->mail($producer, 'Avertissement : écart de valeur constaté', $text, 'Voir mon tableau de bord');
+            $this->mail($producer, "Avertissement\u{00A0}: écart de valeur constaté", $text, 'Voir mon tableau de bord');
         } else {
-            $text = "{$gap} Deux écarts de valeur ont été prouvés en 12 mois\u{00A0}: vous ne pouvez plus proposer d'UGC. "
+            $count = $this->gate->countedGaps($producer->id)->count();
+            $text = "{$gap} {$count}\u{00A0}écarts de valeur ont été prouvés en ".UgcCreationGate::WINDOW_MONTHS."\u{00A0}mois\u{00A0}: vous ne pouvez plus proposer d'UGC. "
                 ."Vous pourrez de nouveau en proposer le {$this->gate->day($blockedUntil)}. Vos deals en cours continuent normalement.";
             Notification::create([
                 'user_id' => $producer->id,
@@ -95,18 +94,17 @@ final class ReliabilitySanctionNotices
 
     private function supplementSentence(ReliabilityReport $report, CommissionSupplement $supplement): string
     {
-        $deal = $report->owner;
-        $paid = $deal instanceof Booking ? (int) $deal->commission_ugc : 0;
+        // Un complément n'existe que sur une commission payée et pas rendue : les deux montants sont connus.
+        $paid = (int) ReliabilityReportService::paidCommission($report);
 
-        return 'La commission aurait dû être de '.Money::format($paid + $supplement->amount).' sur la valeur réelle'
+        return 'La commission aurait dû être de '.Money::format((int) ReliabilityReportService::dueCommission($report, $supplement)).' sur la valeur réelle'
             ."\u{00A0}; vous avez payé ".Money::format($paid).". Complément à payer\u{00A0}: ".Money::format($supplement->amount)
             .'. Tant qu\'il n\'est pas payé, vous ne pouvez proposer aucun nouvel UGC. Vos deals en cours continuent.';
     }
 
     private function dealName(ReliabilityReport $report): string
     {
-        $deal = $report->owner;
-        $name = $deal instanceof Candidature ? $deal->mission?->nom_produit : ($deal instanceof Booking ? $deal->nom_produit : null);
+        $name = ReliabilityReportService::productName($report);
 
         return $name === null || trim($name) === '' ? 'produit' : "«\u{00A0}{$name}\u{00A0}»";
     }

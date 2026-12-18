@@ -4,19 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Admin;
 
-use Illuminate\Foundation\Http\FormRequest;
-
 /**
  * Refus d'une demande UGC sans preuve de prix (#316) : le motif est obligatoire, il part au Producteur.
+ * Comme la validation, il porte la valeur déclarée lue par l'admin.
  */
-class RefuseUgcPriceReviewRequest extends FormRequest
+class RefuseUgcPriceReviewRequest extends DecideUgcPriceReviewRequest
 {
     public const NOTE_MAX = 1000;
-
-    public function authorize(): bool
-    {
-        return true;
-    }
 
     /**
      * @return array<string, array<int, mixed>>
@@ -24,6 +18,7 @@ class RefuseUgcPriceReviewRequest extends FormRequest
     public function rules(): array
     {
         return [
+            ...parent::rules(),
             'note' => ['required', 'string', 'min:5', 'max:'.self::NOTE_MAX],
         ];
     }
@@ -33,9 +28,10 @@ class RefuseUgcPriceReviewRequest extends FormRequest
      */
     public function messages(): array
     {
-        $tooShort = 'Écrivez le motif du refus, au moins 5 caractères : il est envoyé au Producteur.';
+        $tooShort = "Écrivez le motif du refus, au moins 5\u{00A0}caractères\u{00A0}: il est envoyé au Producteur.";
 
         return [
+            ...parent::messages(),
             'note.required' => $tooShort,
             'note.string' => $tooShort,
             'note.min' => $tooShort,

@@ -310,6 +310,10 @@ class UgcDeliverableService
                 // ambre/orange sur l'Avis. No-op à la clôture (completed n'est plus
                 // escaladé) et au reject/retouche (même chrono → compteur conservé).
                 'last_notified_threshold' => 0,
+                // Le temps de pause déjà rendu à l'Unboxing ne décale pas l'Avis (C8, user story 67).
+                ...($fresh->kind === DeliverableKind::Unboxing
+                    ? ['avis_extension_base_seconds' => (int) $shipment->deadline_extension_seconds]
+                    : []),
             ]);
 
             // Valider l'Avis clôture le deal, dans la MÊME transaction (atomicité argent/tunnel).

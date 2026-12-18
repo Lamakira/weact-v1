@@ -47,6 +47,7 @@ function review(overrides: Partial<AdminUgcPriceReview> = {}): AdminUgcPriceRevi
     submitted_at: '2026-12-18T11:00:00Z',
     created_at: '2026-12-18T11:00:00Z',
     acceptance_window_days: 7,
+    payment_window_hours: 48,
     proven_gaps: 0,
     ...overrides,
   }
@@ -177,7 +178,7 @@ describe('AdminUgcPriceReviewsPage', () => {
       'Écarts prouvés de Spa Lumière Aucun en 12 mois',
     ])
     expect(norm(page.get('[data-testid="price-review-outcome"]').text())).toBe(
-      'Si vous validez, la demande part vers Aïcha Dossou avec une fenêtre d’acceptation complète de 7 jours.',
+      'Si vous validez, Spa Lumière a 48 h pour régler la commission. La demande part vers Aïcha Dossou après ce paiement, avec une fenêtre d’acceptation complète de 7 jours.',
     )
   })
 
@@ -190,7 +191,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await page.get('[data-testid="price-review-approve"]').trigger('click')
     await flushPromises()
 
-    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/approve')
+    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/approve', { declared_value: 60000 })
     expect(toast.success).toHaveBeenCalledWith('Demande validée.')
     expect(router.currentRoute.value.query).toEqual({})
     expect(page.find('[data-testid="price-reviews-empty"]').exists()).toBe(true)
@@ -205,9 +206,35 @@ describe('AdminUgcPriceReviewsPage', () => {
     await page.get('[data-testid="price-review-approve"]').trigger('click')
     await flushPromises()
 
-    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/missions/m-1/approve')
+    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/missions/m-1/approve', { declared_value: 35000 })
     expect(toast.error).toHaveBeenCalledWith('Cette demande a déjà été traitée.')
     expect(page.find('[data-testid="price-review-gone"]').exists()).toBe(true)
+  })
+
+  it('une valeur changée depuis l’affichage : le dit et recharge la demande, sans rien valider', async () => {
+    serverHolds([BOOKING])
+    http.post.mockRejectedValue(
+      Object.assign(codedError(409, 'PRICE_REVIEW_STALE'), {
+        response: {
+          status: 409,
+          statusText: '',
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+          data: { error: { code: 'PRICE_REVIEW_STALE', message: 'La demande a changé\u00A0: rechargez-la avant de décider.' } },
+        },
+      }),
+    )
+    const page = await openPage('/admin/ugc/price-reviews?demande=b-1&type=booking')
+
+    serverHolds([review({ declared_value: 30000, commission_ugc: 2500 })])
+    await page.get('[data-testid="price-review-approve"]').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('La demande a changé\u00A0: rechargez-la avant de décider.')
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(http.get).toHaveBeenCalledTimes(2)
+    const lines = page.get('[data-testid="price-review-detail"]').findAll('dl > div').map((line) => words(line.element))
+    expect(lines[0]).toBe('Valeur déclarée 30 000 F CFA')
   })
 
   it('refuser demande un motif, compte les caractères et l’envoie (A2-refuser)', async () => {
@@ -237,6 +264,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await flushPromises()
 
     expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/refuse', {
+      declared_value: 60000,
       note: 'La valeur ne correspond pas aux tarifs publiés.',
     })
     expect(toast.success).toHaveBeenCalledWith('Demande refusée. Le Producteur a reçu le motif.')

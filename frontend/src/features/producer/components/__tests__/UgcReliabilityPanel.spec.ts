@@ -124,6 +124,20 @@ describe('UgcReliabilityPanel', () => {
     expect(redirectMock).toHaveBeenCalledWith('https://checkout.fedapay.test/x', { type: 'complement_commission' })
   })
 
+  it('commission rendue depuis : jamais « Déjà payée », seul le complément reste', async () => {
+    getStandingMock.mockResolvedValue(
+      standing({ can_create: false, supplements: [{ ...supplement, commission_paid: null, commission_due: null }] }),
+    )
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    const card = wrapper.get('[data-testid="ugc-reliability-supplement"]')
+    const rows = card.findAll('dl > div').map((row) => [read(row.get('dt').text()), read(row.get('dd').text())])
+    expect(rows).toEqual([['Complément', '3 500 F CFA']])
+    expect(card.text()).not.toContain('Déjà payée')
+    expect(card.text()).not.toContain('vous avez payé')
+  })
+
   it('paiement refusé au lancement : l’erreur s’affiche et le bouton revient', async () => {
     getStandingMock.mockResolvedValue(standing({ can_create: false, supplements: [supplement] }))
     payMock.mockRejectedValue({ response: { data: { message: 'Paiement indisponible.' } } })
@@ -136,6 +150,31 @@ describe('UgcReliabilityPanel', () => {
     expect(wrapper.find('[data-testid="ugc-reliability-pay-error"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="ugc-reliability-pay"]').attributes('disabled')).toBeUndefined()
     expect(redirectMock).not.toHaveBeenCalled()
+  })
+
+  it('paiement refusé : l’erreur s’affiche sous le seul complément payé', async () => {
+    const other = { ...supplement, id: 'sup-2', amount: 1500 }
+    getStandingMock.mockResolvedValue(standing({ can_create: false, supplements: [supplement, other] }))
+    payMock.mockRejectedValue({ response: { data: { message: 'Paiement indisponible.' } } })
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    await wrapper.findAll('[data-testid="ugc-reliability-pay"]')[1]!.trigger('click')
+    await flushPromises()
+
+    const cards = wrapper.findAll('[data-testid="ugc-reliability-supplement"]')
+    expect(cards[0]!.find('[data-testid="ugc-reliability-pay-error"]').exists()).toBe(false)
+    expect(cards[1]!.find('[data-testid="ugc-reliability-pay-error"]').exists()).toBe(true)
+  })
+
+  it('trois écarts : la carte de blocage dit le nombre réel', async () => {
+    getStandingMock.mockResolvedValue(standing({ can_create: false, gaps_in_window: 3, blocked_until: '2027-03-01T11:00:00+00:00' }))
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="ugc-reliability-blocked"]').text()).toContain(
+      '3\u00A0écarts de valeur ont été prouvés en 12\u00A0mois.',
+    )
   })
 
   it('deux écarts : la carte de blocage donne la date de reprise', async () => {

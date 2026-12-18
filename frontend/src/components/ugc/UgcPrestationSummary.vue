@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { Calendar, Camera, Clock } from 'lucide-vue-next'
 import { formatMoney } from '@/utils/money'
 import { formatPrestationPeriod } from './prestationPeriod'
+import { UGC_PRESTATION_ON_SITE_DAYS } from './ugc'
 
 /**
  * Booking prestation (#319, maquette F1) : ce que la Face reçoit, où, quand et pour quelle valeur,
@@ -94,7 +95,7 @@ const counterpart = computed(() => props.counterpartName || 'le Producteur')
         </li>
         <li class="flex items-start gap-2.5">
           <Clock class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
-          <span class="min-w-0">Vous avez ensuite 3 jours pour livrer la vidéo sur place.</span>
+          <span class="min-w-0">Vous avez ensuite {{ UGC_PRESTATION_ON_SITE_DAYS }}&nbsp;jours pour livrer la vidéo sur place.</span>
         </li>
       </ul>
     </div>

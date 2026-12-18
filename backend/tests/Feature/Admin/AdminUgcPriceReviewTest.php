@@ -15,6 +15,7 @@ use App\Models\Mission;
 use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\User;
+use App\Services\Ugc\UgcCreationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
@@ -111,8 +112,8 @@ class AdminUgcPriceReviewTest extends TestCase
             $this->actingAs($user);
             $this->getJson('/api/v1/admin/ugc/price-reviews')->assertForbidden();
             $this->getJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid)->assertForbidden();
-            $this->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve')->assertForbidden();
-            $this->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['note' => 'Valeur trop élevée.'])->assertForbidden();
+            $this->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $booking->fresh()->valeur_produit])->assertForbidden();
+            $this->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Valeur trop élevée.'])->assertForbidden();
         }
 
         $this->assertSame(PriceReviewStatus::Pending, $booking->fresh()->price_review_status);
@@ -139,7 +140,7 @@ class AdminUgcPriceReviewTest extends TestCase
             ->postJson('/api/v1/bookings/'.$cancelled->uuid.'/cancel', ['cancellation_reason' => 'other', 'custom_cancellation_reason' => 'Plus besoin.'])
             ->assertOk();
         $approved = $this->prestationBooking();
-        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$approved->uuid.'/approve')->assertOk();
+        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$approved->uuid.'/approve', ['declared_value' => $approved->fresh()->valeur_produit])->assertOk();
 
         $response = $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/price-reviews')->assertOk();
 
@@ -177,6 +178,7 @@ class AdminUgcPriceReviewTest extends TestCase
             ->assertJsonPath('data.price_proofs', [])
             ->assertJsonPath('data.proven_gaps', 0)
             ->assertJsonPath('data.acceptance_window_days', 7)
+            ->assertJsonPath('data.payment_window_hours', 48)
             ->assertJsonPath('data.submitted_at', '2026-12-18T08:00:00+00:00');
     }
 
@@ -211,17 +213,47 @@ class AdminUgcPriceReviewTest extends TestCase
             ->assertJsonPath('data.0.proven_gaps', 2);
     }
 
+    /**
+     * Borne de la fenêtre (correctif de revue, point 29) : la même que la garde de création. Un écart
+     * décidé il y a exactement 12 mois ne compte plus ; une seconde plus tard, il comptait encore.
+     */
+    public function test_a_gap_decided_exactly_12_months_ago_no_longer_counts_as_for_the_gate(): void
+    {
+        $booking = $this->prestationBooking();
+        (new ReliabilityReport)->forceFill([
+            'uuid' => (string) Str::uuid(),
+            'owner_type' => Booking::class,
+            'owner_id' => $booking->id,
+            'producer_user_id' => $this->producerUser->id,
+            'status' => ReliabilityReportStatus::Proven,
+            'decided_at' => '2025-12-18 08:00:00',
+        ])->save();
+
+        $this->assertSame(0, app(UgcCreationGate::class)->countedGaps($this->producerUser->id)->count());
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.proven_gaps', 0);
+
+        $this->travelTo('2026-12-18 07:59:59');
+        $this->assertSame(1, app(UgcCreationGate::class)->countedGaps($this->producerUser->id)->count());
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/admin/ugc/price-reviews')
+            ->assertOk()
+            ->assertJsonPath('data.0.proven_gaps', 1);
+    }
+
     public function test_a_refusal_needs_a_reason(): void
     {
         $booking = $this->prestationBooking();
 
         $this->actingAs($this->admin)
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['note' => ''])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => ''])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['note']);
 
         $this->actingAs($this->admin)
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['note' => str_repeat('a', 1001)])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => str_repeat('a', 1001)])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['note']);
 
@@ -233,16 +265,16 @@ class AdminUgcPriceReviewTest extends TestCase
         $booking = $this->prestationBooking();
         $mission = $this->productMission();
 
-        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve')->assertOk();
-        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['note' => 'Valeur à justifier.'])->assertOk();
+        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $booking->fresh()->valeur_produit])->assertOk();
+        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['declared_value' => $mission->fresh()->valeur_produit, 'note' => 'Valeur à justifier.'])->assertOk();
 
         $this->actingAs($this->admin)
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['note' => 'Finalement non.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Finalement non.'])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'PRICE_REVIEW_ALREADY_DECIDED')
             ->assertJsonPath('errors.status.0', 'Cette demande a déjà été traitée. Rechargez la liste.');
         $this->actingAs($this->admin)
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve')
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['declared_value' => $mission->fresh()->valeur_produit])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'PRICE_REVIEW_ALREADY_DECIDED');
 

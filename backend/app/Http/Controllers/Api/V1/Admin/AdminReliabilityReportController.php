@@ -105,10 +105,8 @@ class AdminReliabilityReportController extends Controller
      */
     private function withGapCounts(Collection $reports): Collection
     {
-        $counts = ReliabilityReport::query()
+        $counts = UgcCreationGate::countedGapsQuery()
             ->whereIn('producer_user_id', $reports->pluck('producer_user_id')->unique()->values())
-            ->where('status', ReliabilityReportStatus::Proven)
-            ->where('decided_at', '>', now()->subMonths(UgcCreationGate::WINDOW_MONTHS))
             ->groupBy('producer_user_id')
             ->selectRaw('producer_user_id, COUNT(*) as gaps')
             ->pluck('gaps', 'producer_user_id');

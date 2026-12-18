@@ -275,7 +275,7 @@ describe('fiche booking UGC prestation : avant d’accepter', () => {
     expect(notice.text()).toContain('Si vous acceptez')
     expect(notice.text()).toContain('Vous fixez le créneau avec Tropical Bénin dans la conversation, ouverte dès qu’il a payé.')
     expect(notice.text()).toContain('Sur place, vous confirmez votre passage avec 1 ou 2 photos.')
-    expect(notice.text()).toContain('Vous avez ensuite 3 jours pour livrer la vidéo sur place.')
+    expect(notice.text()).toContain('Vous avez ensuite 3\u00A0jours pour livrer la vidéo sur place.')
 
     expect(wrapper.find('[data-testid="ugc-face-reward-summary"]').text()).toContain('Prestation offerte')
     expect(wrapper.text()).not.toMatch(/service/i)

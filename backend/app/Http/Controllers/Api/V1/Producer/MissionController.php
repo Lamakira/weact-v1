@@ -198,6 +198,7 @@ class MissionController extends Controller
             $request->validated(),
             $user,
             $request->userAgent(),
+            $request->priceProofs(),
         );
 
         $message = match (true) {

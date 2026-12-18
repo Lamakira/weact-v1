@@ -30,7 +30,7 @@ const hint = computed(() => {
 
 <template>
   <fieldset class="min-w-0 border-0 p-0" data-testid="ugc-value-question">
-    <legend class="mb-2 p-0 text-sm font-semibold text-gray-900">La valeur annoncée correspond-elle ?</legend>
+    <legend class="mb-2 p-0 text-sm font-semibold text-gray-900">La valeur annoncée correspond-elle&nbsp;?</legend>
     <p class="text-[13px] leading-[18px] text-gray-500 text-pretty">{{ hint }}</p>
     <div class="mt-2 flex flex-wrap gap-2">
       <label

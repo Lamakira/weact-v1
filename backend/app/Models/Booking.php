@@ -8,10 +8,12 @@ use App\Concerns\HasRouteUuid;
 use App\Concerns\ScopesBookingsToProcess;
 use App\Enums\BookingStatus;
 use App\Enums\CompensationType;
+use App\Enums\ErrorCodes;
 use App\Enums\PrestationLocation;
 use App\Enums\PriceReviewStatus;
 use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
+use App\Exceptions\CodedValidationException;
 use App\Exceptions\MoneyColumnImmutableException;
 use App\Policies\BookingPolicy;
 use Carbon\CarbonInterface;
@@ -210,21 +212,56 @@ class Booking extends Model
     ];
 
     /**
+     * Seules colonnes de montant que le renvoi d'une demande retenue peut changer (#316) : la valeur
+     * déclarée et la commission qui en découle. Ce que reçoit la Face ne bouge jamais.
+     *
+     * @var list<string>
+     */
+    private const PRICE_CORRECTION_COLUMNS = [
+        'valeur_produit',
+        'commission_ugc',
+        'montant_total_producteur',
+    ];
+
+    /** Posé seulement pendant correctDeclaredValueBeforeReview(), jamais lu ailleurs. */
+    private bool $priceCorrectionAllowed = false;
+
+    /**
      * Empêche toute mutation d'une colonne de montant après création.
      */
     protected static function booted(): void
     {
         static::updating(function (Booking $model): void {
-            if ($model->isDirty(self::IMMUTABLE_MONEY_COLUMNS) && ! $model->moneyCorrectableBeforeReview()) {
+            $dirty = array_keys(array_intersect_key($model->getDirty(), array_flip(self::IMMUTABLE_MONEY_COLUMNS)));
+            $allowed = $model->priceCorrectionAllowed && $model->moneyCorrectableBeforeReview()
+                ? self::PRICE_CORRECTION_COLUMNS
+                : [];
+            $refused = array_values(array_diff($dirty, $allowed));
+
+            if ($refused !== []) {
                 throw new MoneyColumnImmutableException(
-                    $model::class.' : colonnes de montant immuables après création ('
-                    .implode(', ', array_keys(array_intersect_key(
-                        $model->getDirty(),
-                        array_flip(self::IMMUTABLE_MONEY_COLUMNS)
-                    ))).')'
+                    $model::class.' : colonnes de montant immuables après création ('.implode(', ', $refused).')'
                 );
             }
         });
+    }
+
+    /**
+     * Renvoi d'une demande retenue par la vérification de prix (#316), appelé par PriceReviewService
+     * seulement : la nouvelle valeur déclarée recalcule la commission tant que rien n'est payé. Toute
+     * autre colonne de montant reste refusée.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function correctDeclaredValueBeforeReview(array $attributes): void
+    {
+        $this->priceCorrectionAllowed = true;
+
+        try {
+            $this->update($attributes);
+        } finally {
+            $this->priceCorrectionAllowed = false;
+        }
     }
 
     /**
@@ -653,8 +690,8 @@ class Booking extends Model
     }
 
     /**
-     * Correction d'une demande retenue par la vérification de prix (#316) : tant que rien n'est payé,
-     * la nouvelle valeur déclarée recalcule la commission. Lu sur l'état d'avant la modification.
+     * Demande retenue par la vérification de prix (#316) et encore impayée : le renvoi peut en corriger la
+     * valeur déclarée. Lu sur l'état d'avant la modification.
      */
     private function moneyCorrectableBeforeReview(): bool
     {
@@ -774,6 +811,31 @@ class Booking extends Model
             ->utc();
     }
 
+    /**
+     * Période de validité d'une prestation finie : le jour métier du Bénin est après son dernier jour.
+     * Plus d'acceptation, de paiement de la commission, de validation ni de renvoi de la demande.
+     */
+    public function prestationPeriodIsOver(): bool
+    {
+        return $this->isPrestation()
+            && $this->validity_ends_on !== null
+            && Mission::businessToday() > $this->validity_ends_on->toDateString();
+    }
+
+    /**
+     * Refus d'une action sur une prestation dont la période est finie, avec la suite de la phrase.
+     *
+     * @throws CodedValidationException
+     */
+    public function assertPrestationPeriodNotOver(string $consequence): void
+    {
+        if ($this->prestationPeriodIsOver()) {
+            throw CodedValidationException::withCode(ErrorCodes::PrestationPeriodOver, [
+                'status' => ["La période de validité de cette prestation est terminée\u{00A0}: {$consequence}"],
+            ]);
+        }
+    }
+
     /** Instant où une prestation sans passage confirmé est close, Face suspendue (#322). Null sans période. */
     public function noShowClosesAt(): ?CarbonInterface
     {
@@ -786,7 +848,7 @@ class Booking extends Model
      */
     public static function ownsPrestation(Shipment|Deliverable $carrier): bool
     {
-        if ($carrier->owner_type !== self::class) {
+        if ($carrier->owner_type !== (new self)->getMorphClass()) {
             return false;
         }
 

@@ -242,7 +242,7 @@ class FedapayService
     {
         return $this->createUgcCommissionCheckout(
             amount: $supplement->amount,
-            description: "Complément de commission UGC — #{$supplement->id}",
+            description: "Complément de commission UGC\u{00A0}: #{$supplement->id}",
             metadata: ['type' => 'commission_supplement', 'commission_supplement_id' => $supplement->id, 'idempotency_key' => $idempotencyKey],
             payer: $producer,
         );

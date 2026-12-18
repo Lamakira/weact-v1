@@ -164,25 +164,18 @@ final class DeletedAccountCleanup
     }
 
     /**
-     * Verrous dans l'ordre des litiges (envoi, litige, puis booking), comme
-     * UgcSuspensionService::closeAbandonedBooking. Un litige ouvert, même arrivé entre-temps, gagne.
+     * Verrous dans l'ordre des litiges (UgcRefundService::lockBookingOfGoneFace). Un litige ouvert, même
+     * arrivé entre-temps, gagne.
      */
     private function closeUgcBookingOfDeletedFace(Booking $booking): void
     {
         DB::transaction(function () use ($booking): void {
-            $booking->shipment()->lockForUpdate()->first();
-
-            if ($booking->ugcDisputes()->open()->lockForUpdate()->exists()) {
-                return;
-            }
-
-            /** @var Booking|null $locked */
-            $locked = Booking::query()->lockForUpdate()->find($booking->getKey());
+            $locked = $this->ugcRefunds->lockBookingOfGoneFace($booking);
             if ($locked === null) {
                 return;
             }
 
-            $this->ugcRefunds->closeBookingOfGoneFace($locked, UgcRefundReason::FaceAccountDeletedDuringDeal);
+            $this->ugcRefunds->closeBookingOfGoneFace($locked['booking'], UgcRefundReason::FaceAccountDeletedDuringDeal);
         }, 3);
     }
 

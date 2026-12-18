@@ -68,12 +68,18 @@ enum ErrorCodes: string
     case VisitTooEarly = 'VISIT_TOO_EARLY';
     case VisitTooLate = 'VISIT_TOO_LATE';
     case AlreadyVisited = 'ALREADY_VISITED';
+    // Période de validité d'une prestation finie : ni acceptation, ni paiement, ni validation, ni renvoi.
+    case PrestationPeriodOver = 'PRESTATION_PERIOD_OVER';
+    // Mission UGC dont la date limite de candidature est passée : ni validation de la demande, ni paiement.
+    case MissionDeadlinePassed = 'MISSION_DEADLINE_PASSED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';
     // Vérification par l'admin d'une demande UGC sans preuve de prix (#316).
     case PriceReviewPending = 'PRICE_REVIEW_PENDING';
     case PriceReviewAlreadyDecided = 'PRICE_REVIEW_ALREADY_DECIDED';
     case PriceReviewNotCorrectable = 'PRICE_REVIEW_NOT_CORRECTABLE';
+    /** La valeur déclarée a changé depuis que l'admin l'a lue : décision refusée (409). */
+    case PriceReviewStale = 'PRICE_REVIEW_STALE';
     /** Signalement « produit abîmé » ouvert (#314) : aucune action sur les livrables du deal. */
     case UgcDeadlinesPaused = 'UGC_DEADLINES_PAUSED';
     case GenderMismatch = 'gender_mismatch';

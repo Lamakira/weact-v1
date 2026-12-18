@@ -336,8 +336,8 @@ const dateChangeResponses = computed(() => {
 // Mission UGC sans preuve de prix retenue par l'admin (#316) : joindre une preuve, corriger et
 // renvoyer, ou supprimer la mission (« Annuler la demande »).
 const priceReview = computed<'pending' | 'refused' | null>(() => {
-  const status = isUgc.value ? mission.value?.price_review_status : null
-  return status === 'pending' || status === 'refused' ? status : null
+  const current = mission.value
+  return isUgc.value && isHeldForPriceReview(current) ? current.price_review_status : null
 })
 const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
 const isResubmittingPriceReview = ref(false)

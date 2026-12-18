@@ -40,11 +40,11 @@ export function prestationPeriodError(start: string | null | undefined, end: str
   const from = utcDay(start)!
   if (days < PRESTATION_MIN_DAYS) {
     const earliest = isoFromUtc(from + (PRESTATION_MIN_DAYS - 1) * DAY_MS)
-    return `Choisissez une période d’au moins ${PRESTATION_MIN_DAYS} jours : le ${formatIsoDayFr(earliest)} au plus tôt.`
+    return `Choisissez une période d’au moins ${PRESTATION_MIN_DAYS}\u00A0jours\u00A0: le ${formatIsoDayFr(earliest)} au plus tôt.`
   }
   if (days > PRESTATION_MAX_DAYS) {
     const latest = isoFromUtc(from + (PRESTATION_MAX_DAYS - 1) * DAY_MS)
-    return `Choisissez une période de ${PRESTATION_MAX_DAYS} jours au plus : le ${formatIsoDayFr(latest)} au plus tard.`
+    return `Choisissez une période de ${PRESTATION_MAX_DAYS}\u00A0jours au plus\u00A0: le ${formatIsoDayFr(latest)} au plus tard.`
   }
   return null
 }

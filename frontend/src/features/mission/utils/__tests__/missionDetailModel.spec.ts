@@ -100,6 +100,8 @@ describe('étapes', () => {
 
   it.each([
     ['commission', 0],
+    // Retenue par la vérification de prix (#316) : la barre reste sur la commission, pas encore payable.
+    ['price_review', 0],
     ['recruiting', 1],
     ['tunnel', 2],
     ['completed', 4],

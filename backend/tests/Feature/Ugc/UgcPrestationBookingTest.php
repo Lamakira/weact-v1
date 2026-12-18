@@ -275,7 +275,7 @@ class UgcPrestationBookingTest extends TestCase
         $this->create($this->prestationData(['validity_ends_on' => '2026-12-27']))
             ->assertUnprocessable()
             ->assertJsonValidationErrors([
-                'validity_ends_on' => 'Choisissez une période d’au moins 7 jours : le 28/12/2026 au plus tôt.',
+                'validity_ends_on' => "Choisissez une période d’au moins 7\u{00A0}jours\u{00A0}: le 28/12/2026 au plus tôt.",
             ]);
     }
 
@@ -296,7 +296,7 @@ class UgcPrestationBookingTest extends TestCase
         $this->create($this->prestationData(['validity_ends_on' => '2027-02-20']))
             ->assertUnprocessable()
             ->assertJsonValidationErrors([
-                'validity_ends_on' => 'Choisissez une période de 60 jours au plus : le 19/02/2027 au plus tard.',
+                'validity_ends_on' => "Choisissez une période de 60\u{00A0}jours au plus\u{00A0}: le 19/02/2027 au plus tard.",
             ]);
     }
 
@@ -341,7 +341,7 @@ class UgcPrestationBookingTest extends TestCase
         $this->create($this->prestationData())
             ->assertUnprocessable()
             ->assertJsonValidationErrors([
-                'type_compensation' => 'Cette Face accepte uniquement les UGC payants : choisissez « UGC payant ».',
+                'type_compensation' => "Cette Face accepte uniquement les UGC payants\u{00A0}: choisissez «\u{00A0}UGC payant\u{00A0}».",
             ]);
 
         $this->create($this->prestationData([

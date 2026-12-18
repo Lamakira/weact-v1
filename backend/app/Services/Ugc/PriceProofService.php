@@ -8,6 +8,7 @@ use App\Enums\PriceProofKind;
 use App\Models\Booking;
 use App\Models\Mission;
 use App\Models\PriceProof;
+use App\Support\PriceProofs;
 use App\Support\UploadedMedia;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -27,17 +28,13 @@ class PriceProofService
 {
     private const IMAGE_MIMES = ['jpg' => 'image/jpeg', 'png' => 'image/png'];
 
-    /**
-     * @param  list<UploadedFile>  $files
-     * @param  list<string>  $links
-     */
-    public function attach(Booking|Mission $owner, array $files, array $links): void
+    public function attach(Booking|Mission $owner, PriceProofs $proofs): void
     {
         $disk = PriceProof::disk();
         $stored = [];
 
         try {
-            foreach ($files as $file) {
+            foreach ($proofs->files as $file) {
                 [$path, $mime] = $this->store($disk, $file);
                 $stored[] = $path;
 
@@ -49,7 +46,7 @@ class PriceProofService
                 ]);
             }
 
-            foreach ($links as $link) {
+            foreach ($proofs->links as $link) {
                 $owner->priceProofs()->create([
                     'kind' => PriceProofKind::Link,
                     'url' => trim($link),

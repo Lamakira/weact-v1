@@ -89,6 +89,8 @@ async function decide(status: ReliabilityReportDecision, note: string, actualVal
     replace(await adminReliabilityReportsApi.decide(id, status, note, actualValue))
     toast.success('Signalement classé')
     await close()
+    // Les écarts sur 12 mois des autres signalements du même Producteur ont changé : liste relue.
+    await load()
     await nextTick()
     titleRef.value?.focus()
   } catch (error) {
@@ -96,7 +98,10 @@ async function decide(status: ReliabilityReportDecision, note: string, actualVal
       ? error.response?.data
       : undefined
     // Déjà classé par un autre administrateur : la fenêtre montre le classement existant.
-    if (payload?.error?.report) replace(payload.error.report)
+    if (payload?.error?.report) {
+      replace(payload.error.report)
+      void load()
+    }
     submitError.value = payload?.error?.message
       ?? payload?.errors?.status?.[0]
       ?? payload?.errors?.actual_value?.[0]

@@ -78,20 +78,4 @@ class ResubmitPriceReviewRequest extends FormRequest
 
         return $owner instanceof Booking || $owner instanceof Mission ? $owner : null;
     }
-
-    /** @return list<\Illuminate\Http\UploadedFile> */
-    public function proofFiles(): array
-    {
-        $files = $this->file('price_proof_files');
-
-        return is_array($files) ? array_values($files) : [];
-    }
-
-    /** @return list<string> */
-    public function proofLinks(): array
-    {
-        $links = $this->validated('price_proof_links');
-
-        return is_array($links) ? array_values(array_map('strval', $links)) : [];
-    }
 }

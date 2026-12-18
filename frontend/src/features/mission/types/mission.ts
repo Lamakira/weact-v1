@@ -123,6 +123,7 @@ export type MissionSummaryStep =
   | 'ready'
   | 'attendance'
   | 'commission'
+  | 'price_review' // UGC produit seul retenue par la vérification de prix (#316), commission pas encore payable
   | 'tunnel'
   | 'closed' // UGC clôturée sans aucune Face engagée
   | 'completed'

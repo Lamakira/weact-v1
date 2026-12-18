@@ -331,7 +331,7 @@ class CreateBookingRequest extends FormRequest
             if (! $errors->has('type_compensation')) {
                 // Même formule, nom propre à la nature : « UGC payant » pour une prestation.
                 $formula = $this->isPrestation() ? 'UGC payant' : CompensationType::Hybrid->label();
-                $errors->add('type_compensation', "Cette Face accepte uniquement les UGC payants : choisissez « {$formula} ».");
+                $errors->add('type_compensation', "Cette Face accepte uniquement les UGC payants\u{00A0}: choisissez «\u{00A0}{$formula}\u{00A0}».");
             }
 
             return;
@@ -363,10 +363,10 @@ class CreateBookingRequest extends FormRequest
 
         if ($days < self::PRESTATION_MIN_DAYS) {
             $earliest = $start->addDays(self::PRESTATION_MIN_DAYS - 1)->format('d/m/Y');
-            $errors->add('validity_ends_on', 'Choisissez une période d’au moins '.self::PRESTATION_MIN_DAYS." jours : le {$earliest} au plus tôt.");
+            $errors->add('validity_ends_on', 'Choisissez une période d’au moins '.self::PRESTATION_MIN_DAYS."\u{00A0}jours\u{00A0}: le {$earliest} au plus tôt.");
         } elseif ($days > self::PRESTATION_MAX_DAYS) {
             $latest = $start->addDays(self::PRESTATION_MAX_DAYS - 1)->format('d/m/Y');
-            $errors->add('validity_ends_on', 'Choisissez une période de '.self::PRESTATION_MAX_DAYS." jours au plus : le {$latest} au plus tard.");
+            $errors->add('validity_ends_on', 'Choisissez une période de '.self::PRESTATION_MAX_DAYS."\u{00A0}jours au plus\u{00A0}: le {$latest} au plus tard.");
         }
     }
 

@@ -48,7 +48,8 @@ export function getMissionSteps(mission: Mission): StepDef[] {
  */
 export function getCurrentStepIndex(step: MissionSummaryStep, steps: StepDef[]): number {
   if (step === 'completed') return steps.length
-  const key = step === 'ready' || step === 'attendance' ? 'shooting' : step
+  // Vérification de prix (#316) : la barre reste sur l'étape de la commission, qui attend l'admin.
+  const key = step === 'ready' || step === 'attendance' ? 'shooting' : step === 'price_review' ? 'commission' : step
   return steps.findIndex((s) => s.key === key)
 }
 

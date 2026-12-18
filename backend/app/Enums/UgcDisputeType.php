@@ -55,6 +55,18 @@ enum UgcDisputeType: string
     }
 
     /**
+     * Son auteur peut-il le retirer ? Oui pour une contestation, un produit abîmé et les litiges de
+     * prestation (#321). Un « produit non reçu » n'a pas de retrait manuel : la Face confirme la réception.
+     */
+    public function canBeWithdrawnByItsAuthor(): bool
+    {
+        return match ($this) {
+            self::ReceptionContested, self::ProductDamaged, self::FalseVisitConfirmation, self::PrestationNotProvided => true,
+            self::ProductNotReceived => false,
+        };
+    }
+
+    /**
      * Les délais de la Face s'arrêtent tant que ce litige est ouvert. Seul le produit abîmé le fait :
      * les autres, prestation comprise (#321), ne bloquent rien (ADR 0002).
      */

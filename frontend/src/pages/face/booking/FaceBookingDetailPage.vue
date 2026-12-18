@@ -81,6 +81,7 @@ import {
   ProductPhotoGallery,
   ProductPhotosUpload,
   UgcValueQuestion,
+  UgcReceptionNextSteps,
   type PriceValueAnswer,
   PriceProofList,
   UgcPrestationSummary,
@@ -180,8 +181,7 @@ const canPayUgcCommission = computed<boolean>(
 const priceReview = computed<'pending' | 'refused' | null>(() => {
   const current = booking.value
   if (isFace.value || current?.status !== BookingStatus.PENDING) return null
-  const status = current.price_review_status
-  return status === 'pending' || status === 'refused' ? status : null
+  return isHeldForPriceReview(current) ? current.price_review_status : null
 })
 const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
 const isResubmittingPriceReview = ref(false)
@@ -2378,6 +2378,7 @@ onUnmounted(() => {
         :producer-name="producerName === 'Producteur' ? null : producerName"
         :declared-value="booking.valeur_produit"
       />
+      <UgcReceptionNextSteps class="mt-5" />
     </ConfirmModal>
 
     <!-- Récapitulatif avant d'accepter un booking cash (lot D9) -->

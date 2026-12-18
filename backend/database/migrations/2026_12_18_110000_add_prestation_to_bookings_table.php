@@ -36,15 +36,12 @@ return new class extends Migration
         });
     }
 
+    /**
+     * Les quatre colonnes de `shipments` restent nullables : un suivi de prestation n'a aucune donnée
+     * d'expédition, et remettre NOT NULL ferait échouer le retour arrière dès qu'il en existe un.
+     */
     public function down(): void
     {
-        Schema::table('shipments', function (Blueprint $table) {
-            $table->string('transporteur', 100)->nullable(false)->change();
-            $table->string('numero_suivi', 100)->nullable(false)->change();
-            $table->timestamp('shipped_at')->nullable(false)->change();
-            $table->string('destinataire_nom', 255)->nullable(false)->change();
-        });
-
         Schema::table('bookings', function (Blueprint $table) {
             $table->dropColumn([
                 'ugc_nature',
