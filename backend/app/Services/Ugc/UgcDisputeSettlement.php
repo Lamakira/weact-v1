@@ -5,18 +5,21 @@ declare(strict_types=1);
 namespace App\Services\Ugc;
 
 use App\Enums\BookingStatus;
+use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Exceptions\UgcDisputeSettlementRefused;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
 use App\Models\ImageContract;
 use App\Models\UgcDispute;
 use App\Services\EscrowService;
 use App\Services\MissionPaymentService;
 use App\Services\WalletService;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 
 /**
  * Clôture d'un deal par un litige : ce qui revient au Producteur (`plan`), la place de mission qui
@@ -120,12 +123,40 @@ class UgcDisputeSettlement
         }
 
         $deal->shipment?->update(['tunnel_status' => UgcTunnelStatus::ClosedByDispute]);
+        $this->withdrawValidatedVideos($deal);
 
         return [
             'refunded_amount' => $credited,
             // Relue une fois la Face partie : la place telle qu'elle est, pas telle qu'annoncée.
             'place_reopened_until' => $deal instanceof Candidature ? $deal->mission?->freePlaceOpenUntil() : null,
         ];
+    }
+
+    /**
+     * Vidéos validées du deal qui seront retirées au Producteur si la décision le clôt, dans
+     * l'ordre du tunnel. Lit la relation `deliverables` du deal.
+     *
+     * @return Collection<int, Deliverable>
+     */
+    public function videosToWithdraw(Booking|Candidature $deal): Collection
+    {
+        return $deal->deliverables
+            ->filter(fn (Deliverable $video): bool => $video->validation_status === DeliverableValidationStatus::Validated
+                && $video->withdrawn_at === null)
+            ->values();
+    }
+
+    /**
+     * Décision 3 du 2026-12-17 : un litige qui clôt le deal retire au Producteur toute vidéo déjà
+     * validée. Une marque seulement : le fichier reste, l'admin le garde.
+     */
+    private function withdrawValidatedVideos(Booking|Candidature $deal): void
+    {
+        $deal->deliverables()
+            ->where('validation_status', DeliverableValidationStatus::Validated)
+            ->whereNull('withdrawn_at')
+            ->update(['withdrawn_at' => now()]);
+        $deal->unsetRelation('deliverables');
     }
 
     /**

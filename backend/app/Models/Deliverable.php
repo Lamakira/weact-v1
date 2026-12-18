@@ -35,6 +35,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * @property int|null $duree_seconds
  * @property string|null $review_note
  * @property \Illuminate\Support\Carbon|null $validated_at
+ * @property \Illuminate\Support\Carbon|null $withdrawn_at Retirée au Producteur par un litige qui a clos le deal
  * @property \Illuminate\Support\Carbon|null $submitted_at
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
@@ -77,6 +78,7 @@ class Deliverable extends Model
             'deadline_at' => 'datetime',
             'duree_seconds' => 'integer',
             'validated_at' => 'datetime',
+            'withdrawn_at' => 'datetime',
             'submitted_at' => 'datetime',
         ];
     }

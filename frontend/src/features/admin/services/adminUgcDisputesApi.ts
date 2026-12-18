@@ -35,7 +35,21 @@ export interface AdminUgcDisputeOption {
     title: string
     consequences: AdminUgcDisputeConsequence[]
     submit_label: string
+    /** Présent quand la décision clôt un deal dont une vidéo est validée : elle sera retirée au Producteur. */
+    warning?: { title: string; text: string }
   }
+}
+
+/** Vidéo du deal, lue par les routes de l'admin : une vidéo retirée au Producteur y reste lisible. */
+export interface AdminUgcDisputeVideo {
+  id: string
+  kind_label: string
+  validation_status_label: string
+  validated_at: string | null
+  /** Retirée au Producteur par un litige qui a clos le deal. */
+  withdrawn_at: string | null
+  video_url: string
+  thumbnail_url: string | null
 }
 
 export interface AdminUgcDispute {
@@ -81,6 +95,8 @@ export interface AdminUgcDispute {
   reception_photos: ProductPhoto[]
   /** Preuve de prix (#315) du booking, ou de la mission pour une place. */
   price_proofs: PriceProof[]
+  /** Absent des réponses d'avant #313. */
+  videos?: AdminUgcDisputeVideo[]
   /** Vide dès que le litige n'est plus ouvert. */
   options: AdminUgcDisputeOption[]
   outcome: string | null

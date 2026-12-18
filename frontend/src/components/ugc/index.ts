@@ -55,6 +55,7 @@ export {
   type DeliverableReviewListResponse,
   type DeliverableAssetItem,
   type DeliverableAssetListResponse,
+  type WithdrawnDeliverableItem,
   type UgcUploadProgress,
   type UgcSuspensionReasonCode,
   type UgcSuspensionDeal,

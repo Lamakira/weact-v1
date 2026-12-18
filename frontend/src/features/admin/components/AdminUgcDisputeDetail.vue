@@ -122,6 +122,24 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
             <p v-if="dispute.message" class="mt-1 whitespace-pre-line break-words text-ink-2">{{ dispute.message }}</p>
             <p v-else-if="dispute.message_erased" class="mt-1 text-ink-2">Message effacé&nbsp;: son auteur a supprimé son compte.</p>
           </div>
+          <!-- Vidéos du deal, retirées au Producteur comprises : l'admin garde la preuve (#313). -->
+          <div v-if="dispute.videos?.length" class="min-w-0 @md:col-span-2" data-testid="ugc-dispute-videos">
+            <h3 class="mb-2 text-dash font-semibold text-ink">Vidéos du deal</h3>
+            <ul class="grid gap-3 @md:grid-cols-2">
+              <li v-for="video in dispute.videos" :key="video.id" class="min-w-0" data-testid="ugc-dispute-video">
+                <video
+                  :src="video.video_url"
+                  :poster="video.thumbnail_url ?? undefined"
+                  controls
+                  preload="none"
+                  class="aspect-video w-full rounded-lg bg-black object-contain"
+                  :aria-label="`Vidéo ${video.kind_label}`"
+                />
+                <p class="mt-1.5 text-dash font-medium text-ink">{{ video.kind_label }} · {{ video.validation_status_label }}</p>
+                <p v-if="video.withdrawn_at" class="text-xs text-ink-2">Retirée au Producteur le {{ formatBusinessDateTime(video.withdrawn_at) }}</p>
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
 
