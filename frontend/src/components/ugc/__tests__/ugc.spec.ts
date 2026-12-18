@@ -115,6 +115,11 @@ describe('ugcTunnelStep', () => {
     expect(ugcTunnelStep('accepted', makeShipment())).toBe(4)
   })
 
+  it('reste à l’étape 3 pour une prestation en attente de passage (#319)', () => {
+    expect(ugcTunnelStep('accepted', makeShipment({ tunnel_status: 'awaiting_visit', shipped_at: null }))).toBe(3)
+    expect(tunnelStatusToPillKind('awaiting_visit')).toBe('accepted')
+  })
+
   it('maps received and in-review statuses to steps 5 and 6', () => {
     expect(ugcTunnelStep('accepted', makeShipment({ tunnel_status: 'received' }))).toBe(5)
     expect(ugcTunnelStep('accepted', makeShipment({ tunnel_status: 'unboxing_in_review' }))).toBe(5)

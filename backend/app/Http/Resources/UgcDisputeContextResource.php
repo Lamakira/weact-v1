@@ -42,7 +42,7 @@ class UgcDisputeContextResource extends JsonResource
     }
 
     /**
-     * Le bloc, ou une clé absente : lecteur hors du deal, deal sans envoi, ou relations
+     * Le bloc, ou une clé absente : lecteur hors du deal, deal sans envoi (prestation comprise), ou relations
      * `shipment` et `ugcDisputes` non préchargées (jamais de chargement à la demande, une
      * liste ne coûte aucune requête par ligne).
      */
@@ -51,7 +51,8 @@ class UgcDisputeContextResource extends JsonResource
         if (! $viewer instanceof User
             || ! $deal->relationLoaded('shipment')
             || ! $deal->relationLoaded('ugcDisputes')
-            || $deal->shipment === null) {
+            || $deal->shipment?->shipped_at === null) {
+            // Rien d'expédié, y compris un booking prestation (#319) : ses litiges viennent avec #321.
             return new MissingValue;
         }
 

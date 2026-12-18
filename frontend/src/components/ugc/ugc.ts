@@ -64,22 +64,25 @@ export type StatusPillKind =
  */
 export interface Shipment {
   id: string
-  transporteur: string
-  numero_suivi: string
+  /** Null pour un booking prestation (#319) : rien n'est expédié. Toujours rempli pour un produit. */
+  transporteur: string | null
+  numero_suivi: string | null
   note_envoi: string | null
   tunnel_status: string
   tunnel_status_label: string
-  shipped_at: string
+  /** Null pour un booking prestation (#319), en attente de passage. */
+  shipped_at: string | null
   recu_le: string | null
   /** Échéance Unboxing dérivée serveur (recu_le + config) — null avant réception (3.3 AC7). */
   unboxing_deadline_at: string | null
   /** Échéance Avis dérivée serveur (validated_at Unboxing + config) — null hors avis_pending (4.6). */
   avis_deadline_at: string | null
+  /** Null pour un booking prestation (#319) : aucun destinataire de colis. */
   destinataire: {
     nom: string
     ville: string | null
     pays: string | null
-  }
+  } | null
   /** Photos de réception (preuve « produit reçu » uploadée par la Face — spec réception).
    *  URLs signées (disque privé). Absente/vide pour les shipments pré-deploy — les UI
    *  tolèrent l'absence (aucune section vide). */
@@ -305,6 +308,9 @@ export const ugcShipmentSchema = z.object({
  */
 export function tunnelStatusToPillKind(status: string): StatusPillKind {
   switch (status) {
+    // Booking prestation (#319) : accepté, la Face n'est pas encore passée.
+    case 'awaiting_visit':
+      return 'accepted'
     case 'shipped':
       return 'shipped'
     case 'received':
@@ -379,6 +385,9 @@ function shipmentTunnelStep(shipment: Shipment): number {
   switch (shipment.tunnel_status) {
     case 'closed_by_dispute':
       return 0
+    // Booking prestation (#319) : accepté, rien n'est expédié.
+    case 'awaiting_visit':
+      return 3
     case 'shipped':
       return 4
     case 'received':

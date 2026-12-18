@@ -23,6 +23,7 @@ import {
   type BookingProducerUserable,
 } from '../types'
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
+import { formatPrestationPeriod } from '@/components/ugc/prestationPeriod'
 
 /**
  * Présentation de la page booking selon le statut ET le rôle de celui qui regarde
@@ -160,6 +161,18 @@ function isUgc(booking: Booking): boolean {
   return booking.type_contenu === 'UGC'
 }
 
+/** Booking prestation accepté, la Face n'est pas encore passée (#319) : rien n'est expédié. */
+function isAwaitingVisit(booking: Booking): boolean {
+  return booking.shipment?.tunnel_status === 'awaiting_visit'
+}
+
+/** « (du 22 décembre au 20 janvier) », ou rien sans période lisible. */
+function validityPeriodSuffix(booking: Booking): string {
+  if (!booking.validity_starts_on || !booking.validity_ends_on) return ''
+  const period = formatPrestationPeriod(booking.validity_starts_on, booking.validity_ends_on)
+  return period ? ` (${period.charAt(0).toLowerCase()}${period.slice(1)})` : ''
+}
+
 function stepsFor(booking: Booking): BookingSteps {
   const ugc = isUgc(booking)
   const labels = ugc ? UGC_STEPS : CASH_STEPS
@@ -212,6 +225,8 @@ function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
   if (hasOpenReport(booking)) return 'Produit non reçu signalé'
 
   switch (booking.shipment?.tunnel_status) {
+    case 'awaiting_visit':
+      return producer ? `${cap(other)} a accepté\u00A0: en attente de son passage` : 'Booking accepté\u00A0: en attente de votre passage'
     case 'received':
       // La Face n'a rien confirmé : c'est une décision sur un produit non reçu.
       if (isReceptionRecordedByAdmin(booking.ugc_dispute)) return 'Réception enregistrée par un administrateur'
@@ -487,6 +502,12 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
       if (ugc) {
         const delivery = ugcDeliveryNext(booking, role)
         if (delivery) return delivery
+        if (isAwaitingVisit(booking)) {
+          const period = validityPeriodSuffix(booking)
+          return producer
+            ? none(`Fixez le passage de ${other}`, `Convenez du créneau dans la conversation, pendant la période de validité${period}.`, YOU_ACT)
+            : none('Fixez votre passage', `Convenez du créneau avec ${other} dans la conversation, pendant la période de validité${period}.`, YOU_ACT)
+        }
         if (producer) {
           return booking.shipment
             ? none(`Le colis est en route vers ${other}`, 'La Face confirmera la réception avec des photos, puis déposera ses vidéos.', FACE_ACTS)
@@ -500,7 +521,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
           ? {
               headline: 'Confirmez la réception du produit',
               shortHeadline: 'Confirmez la réception',
-              text: `Le colis est parti le ${formatBusinessDay(booking.shipment.shipped_at)}.${
+              text: `${booking.shipment.shipped_at ? `Le colis est parti le ${formatBusinessDay(booking.shipment.shipped_at)}.` : ''}${
                 booking.ugc_dispute?.report?.allowed ? " S'il n'est pas arrivé, signalez-le." : ''
               }`,
               who: "C'est à vous d'agir",
@@ -713,6 +734,7 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole, now: nu
     case BookingStatus.COMMISSION_PAID:
       return producer ? 'En attente de sa réponse' : 'À vous de répondre'
     case BookingStatus.ACCEPTED:
+      if (ugc && isAwaitingVisit(booking)) return 'En attente de passage'
       if (ugc) return booking.shipment ? 'Produit expédié' : "En attente de l'expédition"
       if (isPaymentLate(booking, now)) return 'Délai de paiement dépassé'
       return producer ? 'À payer' : 'En attente du paiement'
@@ -757,7 +779,7 @@ export function bookingListStatusLabel(booking: Booking, role: BookingRole, now:
     case BookingStatus.COMMISSION_PAID:
       return producer ? 'Commission réglée' : 'À répondre par vous'
     case BookingStatus.ACCEPTED:
-      if (ugc) return 'Livraison en cours'
+      if (ugc) return isAwaitingVisit(booking) ? 'En attente de passage' : 'Livraison en cours'
       if (isPaymentLate(booking, now)) return 'Délai dépassé'
       return producer ? 'À payer' : 'Paiement attendu'
     case BookingStatus.PAID:

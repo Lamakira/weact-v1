@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { UgcCompensationType } from './ugc'
 
 const props = withDefaults(
@@ -6,9 +7,12 @@ const props = withDefaults(
     modelValue: UgcCompensationType
     /** Options affichées mais non sélectionnables (aria-disabled, sous-titre « Indisponible »). */
     disabledValues?: UgcCompensationType[]
+    /** Booking prestation (#319) : mêmes formules, nommées « UGC prestation seule » et « UGC payant ». */
+    prestation?: boolean
   }>(),
   {
     disabledValues: () => [],
+    prestation: false,
   },
 )
 
@@ -16,10 +20,10 @@ const emit = defineEmits<{
   'update:modelValue': [value: UgcCompensationType]
 }>()
 
-const options: Array<{ value: UgcCompensationType; label: string; sub: string }> = [
-  { value: 'product', label: 'Produit seul', sub: '2 vidéos fixes' },
-  { value: 'hybrid', label: 'Produit + argent', sub: 'Nb vidéos libre' },
-]
+const options = computed<Array<{ value: UgcCompensationType; label: string; sub: string }>>(() => [
+  { value: 'product', label: props.prestation ? 'UGC prestation seule' : 'Produit seul', sub: '2 vidéos fixes' },
+  { value: 'hybrid', label: props.prestation ? 'UGC payant' : 'Produit + argent', sub: 'Nb vidéos libre' },
+])
 
 function isDisabled(value: UgcCompensationType): boolean {
   return props.disabledValues.includes(value)
@@ -32,7 +36,7 @@ function select(value: UgcCompensationType): void {
 </script>
 
 <template>
-  <div class="inline-flex w-full gap-1 rounded-lg bg-gray-100 p-1" role="group" aria-label="Type de compensation">
+  <div class="inline-flex w-full gap-1 rounded-lg bg-gray-100 p-1" role="group" :aria-label="prestation ? 'Formule' : 'Type de compensation'">
     <button
       v-for="option in options"
       :key="option.value"

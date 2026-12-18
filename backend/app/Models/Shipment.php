@@ -16,19 +16,21 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * Booking (deal direct) | Candidature (Face engagée sur mission UGC).
  * Porte le micro-tunnel post-expédition via tunnel_status (D-3.1.a).
  * Snapshot destinataire figé à la confirmation (D-3.1.f).
+ * Booking prestation (#319) : ligne créée à l'acceptation en `awaiting_visit`, sans transporteur,
+ * numéro de suivi, date d'envoi ni destinataire (colonnes nulles, toujours remplies pour un produit).
  *
  * @property int $id
  * @property string $uuid
  * @property string $owner_type
  * @property int $owner_id
- * @property string $transporteur
- * @property string $numero_suivi
+ * @property string|null $transporteur
+ * @property string|null $numero_suivi
  * @property string|null $note_envoi
  * @property \App\Enums\UgcTunnelStatus $tunnel_status
- * @property \Illuminate\Support\Carbon $shipped_at
+ * @property \Illuminate\Support\Carbon|null $shipped_at
  * @property \Illuminate\Support\Carbon|null $recu_le
  * @property int $last_notified_threshold
- * @property string $destinataire_nom
+ * @property string|null $destinataire_nom
  * @property string|null $destinataire_ville
  * @property string|null $destinataire_pays
  * @property \Illuminate\Support\Carbon|null $created_at

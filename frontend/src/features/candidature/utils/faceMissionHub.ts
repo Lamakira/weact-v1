@@ -377,7 +377,7 @@ export function deriveFaceHubState(
           barAction: { key: 'receipt', label: 'Produit reçu', sub: '', kind: 'primary' },
           next: {
             headline: 'Confirmez la réception du produit',
-            text: `Le colis est parti le ${formatBusinessDay(candidature.shipment.shipped_at)}.${canReport ? " S'il n'est pas arrivé, signalez-le." : ''}`,
+            text: `${candidature.shipment.shipped_at ? `Le colis est parti le ${formatBusinessDay(candidature.shipment.shipped_at)}.` : ''}${canReport ? " S'il n'est pas arrivé, signalez-le." : ''}`,
             who: 'C’est à vous d’agir',
             deadline: null,
           },

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Booking } from '../../types'
 import {
+  bookingListAction,
   bookingListAmount,
   bookingListStatusLabel,
+  bookingListSubtitle,
   bookingUgcFacts,
   type BookingRole,
 } from '../bookingPresentation'
@@ -56,6 +58,16 @@ describe('bookingListStatusLabel — statut du point de vue de la personne qui l
     expect(label('pending', 'producer', { type_contenu: 'UGC' })).toBe('Commission à régler')
     expect(label('pending', 'face', { type_contenu: 'UGC' })).toBe('En attente de la commission')
     expect(label('accepted', 'face', { type_contenu: 'UGC' })).toBe('Livraison en cours')
+  })
+
+  it('une prestation acceptée attend le passage de la Face, sans livraison ni action (#319)', () => {
+    const extra = { type_contenu: 'UGC', ugc_nature: 'prestation', shipment: { tunnel_status: 'awaiting_visit' } }
+    expect(label('accepted', 'face', extra)).toBe('En attente de passage')
+    expect(label('accepted', 'producer', extra)).toBe('En attente de passage')
+    const booking = makeBooking({ status: 'accepted', ...extra })
+    expect(bookingListSubtitle(booking, 'producer')).toBe('En attente de passage')
+    expect(bookingListAction(booking, 'producer')).toBeNull()
+    expect(bookingListAction(booking, 'face')).toBeNull()
   })
 })
 
