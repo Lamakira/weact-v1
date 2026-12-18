@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { CLOSED_BY_DISPUTE_LABEL } from '@/components/ugc/ugc'
-import { BookingStatusLabel, type BookingStatusType } from '../types'
+import { BookingStatusLabel, CLOSED_WITHOUT_VIDEOS_LABEL, type BookingStatusType } from '../types'
 
 const props = defineProps<{
   status: BookingStatusType
@@ -9,6 +9,8 @@ const props = defineProps<{
   label?: string
   /** Deal UGC clos par litige : neutre, quel que soit le statut du booking (annulé = rouge). */
   closedByDispute?: boolean
+  /** Booking UGC clos parce que la Face n'a pas livré ses vidéos : neutre, personne n'a annulé. */
+  closedWithoutVideos?: boolean
 }>()
 
 const statusColorClasses: Record<BookingStatusType, string> = {
@@ -33,10 +35,14 @@ const userFacingLabels: Partial<Record<BookingStatusType, string>> = {
   paid: 'Paiement sécurisé',
 }
 
-const displayLabel = computed(() => props.closedByDispute ? CLOSED_BY_DISPUTE_LABEL : props.label ?? userFacingLabels[props.status] ?? BookingStatusLabel[props.status] ?? props.status)
+const displayLabel = computed(() => {
+  if (props.closedByDispute) return CLOSED_BY_DISPUTE_LABEL
+  if (props.closedWithoutVideos) return CLOSED_WITHOUT_VIDEOS_LABEL
+  return props.label ?? userFacingLabels[props.status] ?? BookingStatusLabel[props.status] ?? props.status
+})
 const NEUTRAL_CLASSES = 'bg-gray-100 text-gray-800'
 const colorClass = computed(() =>
-  props.closedByDispute ? NEUTRAL_CLASSES : statusColorClasses[props.status] || NEUTRAL_CLASSES,
+  props.closedByDispute || props.closedWithoutVideos ? NEUTRAL_CLASSES : statusColorClasses[props.status] || NEUTRAL_CLASSES,
 )
 </script>
 

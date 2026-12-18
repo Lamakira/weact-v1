@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowRight, Calendar, CalendarClock, Clock, MapPin, Package, Video } from 'lucide-vue-next'
-import type { Booking, BookingFaceUserable, BookingProducerUserable } from '../types'
+import { isClosedWithoutVideos, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
 import BookingStatusBadge from './BookingStatusBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { isClosedByDispute } from '@/components/ugc/ugc'
@@ -106,6 +106,7 @@ const formattedDateRange = computed(() => {
         :status="booking.status"
         :label="statusLabel"
         :closed-by-dispute="isClosedByDispute(booking.shipment)"
+        :closed-without-videos="isClosedWithoutVideos(booking)"
       />
       <span class="text-xs text-muted-foreground">
         {{ booking.type_contenu }}

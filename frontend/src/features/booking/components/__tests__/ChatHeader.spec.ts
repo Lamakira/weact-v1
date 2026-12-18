@@ -92,4 +92,18 @@ describe('ChatHeader', () => {
     expect(wrapper.text()).not.toMatch(/annulé/i)
     expect(wrapper.html()).not.toContain('bg-red-100')
   })
+
+  it('booking UGC clos sans les vidéos : « Clos » en neutre, au lieu de « annulé » en rouge', () => {
+    const shipment = { tunnel_status: 'suspended', tunnel_status_label: 'Suspendu' } as Booking['shipment']
+    const wrapper = mount(ChatHeader, {
+      props: {
+        booking: makeBooking({ status: 'cancelled_by_face', type_contenu: 'UGC', cancellation_reason: 'Vidéos non livrées', shipment }),
+        currentUserId: 2,
+      },
+    })
+
+    expect(wrapper.text()).toContain('Clos, vidéos non livrées')
+    expect(wrapper.text()).not.toMatch(/annulé/i)
+    expect(wrapper.html()).not.toContain('bg-red-100')
+  })
 })

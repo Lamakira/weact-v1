@@ -98,6 +98,19 @@ export function getCancellationReasonLabel(reason: string | null | undefined): s
   return match?.label ?? LEGACY_CANCELLATION_REASON_LABELS[reason] ?? reason
 }
 
+/** Motif d'un booking UGC clos parce que la Face est partie sans livrer ses vidéos (miroir de Booking::FACE_GONE_CLOSURE_REASON). */
+export const FACE_GONE_CLOSURE_REASON = 'Vidéos non livrées'
+
+/** Libellé de statut d'un tel booking : personne n'a annulé. */
+export const CLOSED_WITHOUT_VIDEOS_LABEL = 'Clos, vidéos non livrées'
+
+/** Booking UGC clos sans les vidéos, commission rendue au Producteur : le statut dit « annulé par la Face », à tort. */
+export function isClosedWithoutVideos(booking: Pick<Booking, 'status' | 'type_contenu' | 'cancellation_reason'>): boolean {
+  return booking.type_contenu === 'UGC'
+    && booking.status === BookingStatus.CANCELLED_BY_FACE
+    && booking.cancellation_reason === FACE_GONE_CLOSURE_REASON
+}
+
 export interface BookingRating {
   id: number
   booking_id: number
