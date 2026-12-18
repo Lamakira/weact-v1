@@ -75,6 +75,10 @@ export interface Shipment {
   unboxing_deadline_at: string | null
   /** Échéance Avis dérivée serveur (validated_at Unboxing + config) — null hors avis_pending (4.6). */
   avis_deadline_at: string | null
+  /** Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court. */
+  deadlines_paused?: boolean
+  /** Temps qui attend la Face, figé au signalement, en secondes ; null hors pause. */
+  paused_remaining_seconds?: number | null
   destinataire: {
     nom: string
     ville: string | null
@@ -375,6 +379,8 @@ export interface ActiveUpload {
 export const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
 
 export function activeUpload(shipment: Shipment | null | undefined, deliverables: Deliverable[] = []): ActiveUpload | null {
+  // Délais arrêtés (#314) : aucun chrono ne court, la carte du litige dit le temps qui attend la Face.
+  if (shipment?.deadlines_paused) return null
   if (shipment?.tunnel_status === 'received' && shipment.recu_le && shipment.unboxing_deadline_at) {
     return { kind: 'unboxing', startedAt: shipment.recu_le, deadlineAt: shipment.unboxing_deadline_at }
   }

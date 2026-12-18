@@ -115,6 +115,11 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
             <ProductPhotoGallery v-if="dispute.reception_photos.length > 0" :photos="dispute.reception_photos" photo-label="Photo de réception" large />
             <p v-else class="text-dash text-ink-2">Aucune photo</p>
           </div>
+          <!-- Produit abîmé ou différent (#314) : la photo de la Face, à comparer aux deux autres. -->
+          <div v-if="dispute.damage_photos?.length" class="min-w-0" data-testid="ugc-dispute-damage-photos">
+            <h3 class="mb-2 text-dash font-semibold text-ink">Photos du problème</h3>
+            <ProductPhotoGallery :photos="dispute.damage_photos" photo-label="Photo du problème" large />
+          </div>
           <!-- Sans photos de réception, le message prend leur colonne. -->
           <div class="min-w-0 self-start rounded-lg bg-gray-50 p-3.5 text-dash" :class="showsReception && '@md:col-span-2'">
             <h3 class="text-xs font-medium text-ink-2">Motif et message {{ author }}</h3>

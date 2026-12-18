@@ -44,8 +44,11 @@ import {
   ProductPhotosUpload,
   PriceProofList,
   UgcDisputeFormDialog,
+  UgcDamageReportDialog,
+  activeUpload,
   type UgcReportPayload,
 } from '@/components/ugc'
+import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
 import { formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey } from '@/features/candidature/utils/faceMissionHub'
@@ -58,7 +61,7 @@ import type { MissionDateDecision } from '@/features/dateChange/types'
 import { useSubscriptionStatus } from '@/features/face/composables/useSubscriptionStatus'
 import { useUgcShipment } from '@/composables/useUgcShipment'
 import { useUgcDeliverable } from '@/composables/useUgcDeliverable'
-import { useUgcDispute } from '@/composables/useUgcDispute'
+import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
 
 /**
  * LOGIC & STATE MANAGEMENT
@@ -490,18 +493,49 @@ const {
   reportErrors,
   reportFailure,
   report: reportNotReceived,
+  isReportingDamage,
+  damageErrors,
+  damageFailure,
+  reportDamage,
+  isWithdrawing: isWithdrawingDispute,
+  withdrawFailure: disputeWithdrawFailure,
+  withdraw: withdrawDispute,
 } = useUgcDispute()
 const showReportDialog = ref(false)
+const showDamageDialog = ref(false)
+/** Vidéo attendue et son échéance, pour dire à la Face le temps que son signalement mettra en pause. */
+const damageVideo = computed(() => {
+  const upload = activeUpload(candidatureShipment.value, candidature.value?.deliverables ?? [])
+  return upload ? { kind: upload.kind === 'avis' ? 'Avis' : 'Unboxing', deadlineAt: upload.deadlineAt } : null
+})
 
 async function handleReportNotReceived(payload: UgcReportPayload): Promise<void> {
   if (!candidature.value) return
-  const result = await reportNotReceived('candidature', candidature.value.id, payload)
+  await applyDisputeResult(await reportNotReceived('candidature', candidature.value.id, payload))
+}
+
+/** Produit abîmé ou différent (#314) : les délais du colis s'arrêtent, la mission est relue. */
+async function handleReportDamage(payload: UgcDamagePayload): Promise<void> {
+  if (!candidature.value) return
+  await applyDisputeResult(await reportDamage('candidature', candidature.value.id, payload), true)
+}
+
+/** La Face retire son signalement de produit abîmé : ses délais reprennent. */
+async function handleWithdrawDispute(): Promise<void> {
+  const dispute = candidatureDispute.value
+  if (!dispute) return
+  await applyDisputeResult(await withdrawDispute(dispute.id, 'face'), true)
+}
+
+async function applyDisputeResult(result: UgcDisputeResult, reloadShipment = false): Promise<void> {
   if (result.kind === 'retry') return // l'erreur est dans la fenêtre, la saisie est gardée
   showReportDialog.value = false
+  showDamageDialog.value = false
   // Relue après l'attente : la candidature peut avoir été remplacée pendant la requête.
   if (candidature.value && result.context) setCandidature({ ...candidature.value, ugc_dispute: result.context })
   if (result.kind === 'saved') {
     toast.success(result.message)
+    if (reloadShipment) await refetchMission()
   } else {
     toast.error(result.message)
     await refetchMission()
@@ -839,7 +873,11 @@ onMounted(() => {
       :upload-progress="uploadProgress"
       @action="handleHubAction"
       @confirm-receipt="openReceiptModal"
+      :is-withdrawing-dispute="isWithdrawingDispute"
+      :dispute-withdraw-failure="disputeWithdrawFailure"
       @report-not-received="showReportDialog = true"
+      @report-damaged="showDamageDialog = true"
+      @withdraw-dispute="handleWithdrawDispute"
       @upload="handleUploadDeliverable"
       @contested="handleAbsenceContested"
       @rated="handleRated"
@@ -1214,6 +1252,21 @@ onMounted(() => {
       :failure="reportFailure"
       @close="showReportDialog = false"
       @submit-report="handleReportNotReceived"
+    />
+
+    <!-- Signalement d'un produit abîmé ou différent (#314) : reste monté pour la même raison -->
+    <UgcDamageReportDialog
+      v-if="mission && candidatureShipment"
+      :is-open="showDamageDialog"
+      :subtitle="[mission.nom_produit, producerKnownName].filter(Boolean).join(' · ')"
+      :producer-name="otherParty({ role: 'face', otherName: producerKnownName }).inline"
+      :deadline-at="candidature?.ugc_dispute?.damage?.deadline_at ?? null"
+      :video="damageVideo"
+      :is-submitting="isReportingDamage"
+      :server-errors="damageErrors"
+      :failure="damageFailure"
+      @close="showDamageDialog = false"
+      @submit="handleReportDamage"
     />
 
     <!-- Confirmation « Produit reçu » (3.4, D-3.4.c) — state dédié, chrono 7j irréversible.

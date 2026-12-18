@@ -6,8 +6,8 @@ import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcDisputeWithdrawDialog from './UgcDisputeWithdrawDialog.vue'
 import { CLOSED_BY_DISPUTE_LABEL } from './ugc'
-import { DISPUTE_ANCHOR, isNotReceivedReported, isReceptionContested, type UgcDispute } from './ugcDispute'
-import { disputeStatement, otherParty, type DisputeReader } from './ugcDisputeText'
+import { DISPUTE_ANCHOR, isDamageReported, isNotReceivedReported, isReceptionContested, type UgcDispute } from './ugcDispute'
+import { disputeStatement, formatPausedDuration, otherParty, type DisputeReader } from './ugcDisputeText'
 
 /**
  * Litige UGC d'un deal, pour l'une de ses deux parties : ouvert, retiré ou tranché. Ne connaît
@@ -37,18 +37,22 @@ const emit = defineEmits<{ withdraw: [] }>()
 const isProducer = computed(() => props.reader.role === 'producer')
 const isOpen = computed(() => props.dispute.status === 'open')
 const isContested = computed(() => isReceptionContested(props.dispute))
+const isDamaged = computed(() => isDamageReported(props.dispute))
+/** Maquette F5 : la Face qui a signalé un produit abîmé lit ses délais arrêtés. */
+const isPauseShown = computed(() => isDamaged.value && props.dispute.is_author && !isProducer.value)
 const isActive = computed(() => props.reader.dealState === 'active')
 const other = computed(() => otherParty(props.reader))
 const statement = computed(() => disputeStatement(props.dispute, props.reader))
 
 const pill = computed(() => {
+  if (isPauseShown.value) return { kind: 'dispute' as const, label: 'Délais arrêtés' }
   if (isOpen.value) return { kind: 'dispute' as const, label: props.dispute.status_label }
   const closed = props.reader.dealState === 'closed' && props.dispute.status === 'resolved'
   return { kind: 'closed' as const, label: closed ? CLOSED_BY_DISPUTE_LABEL : props.dispute.status_label }
 })
 
-/** Seul l'auteur d'une contestation encore ouverte la retire. */
-const canWithdraw = computed(() => isContested.value && props.dispute.is_author)
+/** Seul l'auteur d'une contestation ou d'un signalement de produit abîmé encore ouvert le retire. */
+const canWithdraw = computed(() => (isContested.value || isDamaged.value) && props.dispute.is_author)
 const hasMoneyBack = computed(
   () => (props.dispute.amounts?.refunded ?? 0) > 0 || (props.dispute.amounts?.already_refunded ?? 0) > 0,
 )
@@ -108,7 +112,25 @@ const secondaryButton =
       </p>
     </div>
 
-    <div v-if="isOpen && dispute.is_author" class="min-w-0 rounded-lg bg-gray-50 px-3.5 py-3">
+    <div v-if="isPauseShown" class="min-w-0 rounded-lg bg-gray-50 px-3.5 py-3" data-testid="ugc-dispute-paused">
+      <p class="text-xs font-medium text-gray-500">
+        {{ dispute.type_label }} · envoyé le {{ formatBusinessDateTime(dispute.opened_at, 'long') }}
+      </p>
+      <dl class="mt-2 flex flex-col gap-2 text-sm leading-5">
+        <div v-if="reader.pausedVideo" class="flex justify-between gap-4">
+          <dt class="shrink-0 text-gray-500">{{ reader.pausedVideo.label }}</dt>
+          <dd class="min-w-0 text-right font-medium text-gray-900">
+            {{ formatPausedDuration(reader.pausedVideo.remainingSeconds) }} restants, en pause
+          </dd>
+        </div>
+        <div class="flex justify-between gap-4">
+          <dt class="shrink-0 text-gray-500">Votre motif</dt>
+          <dd class="min-w-0 text-right font-medium break-words text-gray-900">{{ dispute.reason_label }}</dd>
+        </div>
+      </dl>
+    </div>
+
+    <div v-else-if="isOpen && dispute.is_author" class="min-w-0 rounded-lg bg-gray-50 px-3.5 py-3">
       <p class="text-xs font-medium text-gray-500">
         {{ isContested ? 'Votre contestation' : 'Votre signalement' }}, le {{ formatBusinessDateTime(dispute.opened_at, 'long') }}
       </p>
@@ -156,7 +178,7 @@ const secondaryButton =
 
     <div v-if="canWithdraw || hasMoneyBack || showMissionLink" class="flex flex-wrap gap-2.5">
       <button v-if="canWithdraw" type="button" :class="secondaryButton" data-testid="ugc-withdraw-btn" @click="isConfirming = true">
-        Retirer ma contestation
+        {{ isDamaged ? 'Retirer mon signalement' : 'Retirer ma contestation' }}
       </button>
       <RouterLink v-if="hasMoneyBack" :to="{ name: 'producer-wallet' }" :class="secondaryButton" data-testid="ugc-dispute-wallet-link">
         <Wallet class="h-4 w-4" aria-hidden="true" />
@@ -170,6 +192,7 @@ const secondaryButton =
 
     <UgcDisputeWithdrawDialog
       v-if="isConfirming && canWithdraw"
+      :kind="isDamaged ? 'damage' : 'contest'"
       :face-name="other.inline"
       :is-submitting="isWithdrawing"
       :failure="withdrawFailure"

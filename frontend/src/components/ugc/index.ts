@@ -14,6 +14,7 @@ export { default as UgcFaceTrackingCard } from './UgcFaceTrackingCard.vue'
 export { default as UgcFaceUploadPanel } from './UgcFaceUploadPanel.vue'
 export { default as UgcDisputeCard } from './UgcDisputeCard.vue'
 export { default as UgcDisputeFormDialog } from './UgcDisputeFormDialog.vue'
+export { default as UgcDamageReportDialog } from './UgcDamageReportDialog.vue'
 export { default as UgcLateReceipt } from './UgcLateReceipt.vue'
 export { default as UgcReceptionContestCard } from './UgcReceptionContestCard.vue'
 export { default as UgcDiscoveryBanner } from './UgcDiscoveryBanner.vue'
@@ -41,6 +42,7 @@ export {
   isClosedByDispute,
   closedByDisputeLabel,
   ugcTunnelStep,
+  activeUpload,
   ugcCandidatureTunnelStep,
   type ProductPhoto,
   type PriceProof,
