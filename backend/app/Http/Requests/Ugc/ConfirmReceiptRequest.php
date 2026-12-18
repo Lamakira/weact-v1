@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Ugc;
 
 use App\Enums\PriceValueAnswer;
+use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -67,10 +68,21 @@ class ConfirmReceiptRequest extends FormRequest
         ];
     }
 
+    /**
+     * Seulement quand la réception est encore à confirmer : un deal déjà reçu, ou une prestation
+     * en attente de passage, garde son propre refus (ALREADY_RECEIVED, INVALID_STATUS).
+     */
     private function requiresValueAnswer(): bool
     {
         $shipment = $this->route('shipment');
-        $deal = $shipment instanceof Shipment ? $shipment->owner : null;
+
+        if (! $shipment instanceof Shipment
+            || $shipment->recu_le !== null
+            || $shipment->tunnel_status !== UgcTunnelStatus::Shipped) {
+            return false;
+        }
+
+        $deal = $shipment->owner;
 
         return ($deal instanceof Booking || $deal instanceof Candidature)
             && app(ReliabilityReportService::class)->requiresAnswer($deal);

@@ -149,6 +149,14 @@ class UgcValueQuestionTest extends TestCase
         $this->assertDatabaseCount('reliability_reports', 1);
     }
 
+    public function test_a_second_click_without_an_answer_is_told_the_reception_is_already_recorded(): void
+    {
+        $deal = $this->makeNewRegimeShippedDeal('paid_mission');
+        $this->confirm($deal, 'unknown')->assertOk();
+
+        $this->confirm($deal)->assertStatus(422)->assertJsonPath('error.code', 'ALREADY_RECEIVED');
+    }
+
     public function test_the_producer_never_sees_the_answer_on_his_booking(): void
     {
         $deal = $this->makeNewRegimeShippedDeal('paid_booking');
