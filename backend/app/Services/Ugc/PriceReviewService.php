@@ -19,7 +19,7 @@ use App\Models\Mission;
 use App\Models\PriceProof;
 use App\Models\Producer;
 use App\Models\User;
-use Illuminate\Http\UploadedFile;
+use App\Support\PriceProofs;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -125,17 +125,15 @@ final class PriceReviewService
      * Producteur bloqué reçoit le même refus.
      *
      * @param  array{valeur_produit?: int|null, description?: string|null}  $changes
-     * @param  list<UploadedFile>  $files
-     * @param  list<string>  $links
      *
      * @throws CodedValidationException
      * @throws ValidationException
      */
-    public function resubmit(Booking|Mission $owner, array $changes, array $files, array $links): Booking|Mission
+    public function resubmit(Booking|Mission $owner, array $changes, PriceProofs $proofs): Booking|Mission
     {
         $released = false;
 
-        $resubmitted = DB::transaction(function () use ($owner, $changes, $files, $links, &$released): Booking|Mission {
+        $resubmitted = DB::transaction(function () use ($owner, $changes, $proofs, &$released): Booking|Mission {
             $locked = $owner::query()->lockForUpdate()->findOrFail($owner->id);
 
             if (! $locked->isHeldForPriceReview() || ! self::isOpen($locked)) {
@@ -151,13 +149,13 @@ final class PriceReviewService
 
             $this->creationGate->assertCanCreate($this->producerOf($locked));
 
-            if ($locked->priceProofs()->count() + count($files) + count($links) > PriceProof::MAX_PER_OWNER) {
+            if ($locked->priceProofs()->count() + $proofs->count() > PriceProof::MAX_PER_OWNER) {
                 throw ValidationException::withMessages([
                     'price_proofs' => ['Vous pouvez joindre au plus '.PriceProof::MAX_PER_OWNER.' preuves de prix, fichiers et liens réunis.'],
                 ]);
             }
 
-            $this->priceProofs->attach($locked, $files, $links);
+            $this->priceProofs->attach($locked, $proofs);
             $released = $locked->priceProofs()->exists();
 
             $attributes = [

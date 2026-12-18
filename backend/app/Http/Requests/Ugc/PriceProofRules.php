@@ -6,6 +6,7 @@ namespace App\Http\Requests\Ugc;
 
 use App\Models\PriceProof;
 use App\Support\ImageMetadataStripper;
+use App\Support\PriceProofs;
 use App\Support\UploadedMedia;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Validator;
@@ -79,6 +80,12 @@ trait PriceProofRules
             'price_proof_links.*.max' => 'Le lien de preuve est trop long.',
             'price_proof_links.*.url' => 'Chaque lien doit être une adresse complète qui commence par https://.',
         ];
+    }
+
+    /** Preuves jointes à la requête, validées, telles que les services les reçoivent. */
+    public function priceProofs(): PriceProofs
+    {
+        return PriceProofs::fromValidated($this->validated());
     }
 
     /** Plafond commun aux fichiers et aux liens, posé sur la clé `price_proofs`. */

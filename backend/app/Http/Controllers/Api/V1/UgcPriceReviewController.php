@@ -25,7 +25,7 @@ class UgcPriceReviewController extends Controller
     public function resubmitBooking(ResubmitPriceReviewRequest $request, Booking $booking): JsonResponse
     {
         /** @var Booking $booking */
-        $booking = $this->priceReviews->resubmit($booking, $this->changes($request), $request->proofFiles(), $request->proofLinks());
+        $booking = $this->priceReviews->resubmit($booking, $this->changes($request), $request->priceProofs());
 
         return response()->json([
             'data' => new BookingResource($booking->load(['face', 'producer', 'productPhotos', 'priceProofs'])),
@@ -36,7 +36,7 @@ class UgcPriceReviewController extends Controller
     public function resubmitMission(ResubmitPriceReviewRequest $request, Mission $mission): JsonResponse
     {
         /** @var Mission $mission */
-        $mission = $this->priceReviews->resubmit($mission, $this->changes($request), $request->proofFiles(), $request->proofLinks());
+        $mission = $this->priceReviews->resubmit($mission, $this->changes($request), $request->priceProofs());
 
         return response()->json([
             'data' => new MissionResource($mission->load(['productPhotos', 'priceProofs'])),
