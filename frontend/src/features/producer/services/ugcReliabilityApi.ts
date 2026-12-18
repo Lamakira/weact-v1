@@ -9,8 +9,9 @@ export interface CommissionSupplement {
   product_name: string | null
   declared_value: number | null
   actual_value: number | null
-  commission_paid: number
-  commission_due: number
+  /** Null quand la commission du deal a été rendue depuis : elle n'est jamais présentée comme payée. */
+  commission_paid: number | null
+  commission_due: number | null
 }
 
 /** Sanctions de fiabilité du Producteur connecté (maquette P6). */

@@ -79,7 +79,10 @@ const warningText = computed(() => {
 })
 
 function supplementText(supplement: CommissionSupplement): string {
-  return `La commission aurait dû être de ${formatMoney(supplement.commission_due)} sur la valeur réelle\u00A0; vous avez payé ${formatMoney(supplement.commission_paid)}. Tant que le complément n'est pas payé, vous ne pouvez proposer aucun nouvel UGC. Vos deals en cours continuent.`
+  const rest = "Tant que le complément n'est pas payé, vous ne pouvez proposer aucun nouvel UGC. Vos deals en cours continuent."
+  // Commission rendue depuis : rien n'est dit « payé ».
+  if (supplement.commission_paid === null || supplement.commission_due === null) return rest
+  return `La commission aurait dû être de ${formatMoney(supplement.commission_due)} sur la valeur réelle\u00A0; vous avez payé ${formatMoney(supplement.commission_paid)}. ${rest}`
 }
 
 async function pay(id: string): Promise<void> {
@@ -153,11 +156,11 @@ async function pay(id: string): Promise<void> {
         </div>
       </div>
       <dl class="space-y-2 rounded-lg bg-gray-50 px-3.5 py-3 text-dash">
-        <div class="flex justify-between gap-4">
+        <div v-if="supplement.commission_due !== null" class="flex justify-between gap-4">
           <dt class="flex-none text-ink-2">Commission sur la valeur réelle</dt>
           <dd class="min-w-0 text-right font-medium tabular-nums text-ink">{{ formatMoney(supplement.commission_due) }}</dd>
         </div>
-        <div class="flex justify-between gap-4">
+        <div v-if="supplement.commission_paid !== null" class="flex justify-between gap-4">
           <dt class="flex-none text-ink-2">Déjà payée</dt>
           <dd class="min-w-0 text-right font-medium tabular-nums text-ink">{{ formatMoney(supplement.commission_paid) }}</dd>
         </div>

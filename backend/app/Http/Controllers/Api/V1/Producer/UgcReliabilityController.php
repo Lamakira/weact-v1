@@ -111,7 +111,10 @@ class UgcReliabilityController extends Controller
     private function supplement(CommissionSupplement $supplement): array
     {
         $report = $supplement->reliabilityReport;
-        $paid = $report->owner instanceof Booking ? (int) $report->owner->commission_ugc : 0;
+        // Commission rendue depuis (deal clos) : elle n'est jamais présentée comme payée.
+        $paid = $report->owner instanceof Booking && $report->owner->commission_refunded_at === null
+            ? (int) $report->owner->commission_ugc
+            : null;
 
         return [
             'id' => $supplement->uuid,
@@ -122,7 +125,7 @@ class UgcReliabilityController extends Controller
             'declared_value' => $report->declared_value,
             'actual_value' => $report->actual_value,
             'commission_paid' => $paid,
-            'commission_due' => $paid + $supplement->amount,
+            'commission_due' => $paid === null ? null : $paid + $supplement->amount,
         ];
     }
 

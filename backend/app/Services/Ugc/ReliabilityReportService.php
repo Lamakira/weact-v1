@@ -172,14 +172,19 @@ class ReliabilityReportService
         return max(0, $this->commissions->compute($actualValue) - (int) $deal->commission_ugc);
     }
 
-    /** Le deal peut-il devoir un complément : booking UGC produit seul dont la commission est payée. */
+    /**
+     * Le deal peut-il devoir un complément : booking UGC produit seul dont la commission est payée et
+     * pas rendue. Une commission rendue (deal clos) ne laisse rien à compléter ; l'écart compte quand
+     * même pour les sanctions.
+     */
     public function supplementApplies(ReliabilityReport $report): bool
     {
         $deal = $report->owner;
 
         return $deal instanceof Booking
             && $deal->type_compensation === CompensationType::Product
-            && $deal->commission_paid_at !== null;
+            && $deal->commission_paid_at !== null
+            && $deal->commission_refunded_at === null;
     }
 
     /** Le Producteur visé, en users.id : la clé d'un booking, résolue depuis la mission pour une place. */

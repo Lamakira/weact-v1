@@ -124,6 +124,20 @@ describe('UgcReliabilityPanel', () => {
     expect(redirectMock).toHaveBeenCalledWith('https://checkout.fedapay.test/x', { type: 'complement_commission' })
   })
 
+  it('commission rendue depuis : jamais « Déjà payée », seul le complément reste', async () => {
+    getStandingMock.mockResolvedValue(
+      standing({ can_create: false, supplements: [{ ...supplement, commission_paid: null, commission_due: null }] }),
+    )
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    const card = wrapper.get('[data-testid="ugc-reliability-supplement"]')
+    const rows = card.findAll('dl > div').map((row) => [read(row.get('dt').text()), read(row.get('dd').text())])
+    expect(rows).toEqual([['Complément', '3 500 F CFA']])
+    expect(card.text()).not.toContain('Déjà payée')
+    expect(card.text()).not.toContain('vous avez payé')
+  })
+
   it('paiement refusé au lancement : l’erreur s’affiche et le bouton revient', async () => {
     getStandingMock.mockResolvedValue(standing({ can_create: false, supplements: [supplement] }))
     payMock.mockRejectedValue({ response: { data: { message: 'Paiement indisponible.' } } })
