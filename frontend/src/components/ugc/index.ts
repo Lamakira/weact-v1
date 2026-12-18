@@ -36,12 +36,15 @@ export {
   type PriceReviewResubmitPayload,
   type PriceReviewStatus,
 } from './priceReview'
+export { default as UgcVisitConfirmDialog } from './UgcVisitConfirmDialog.vue'
+export { default as UgcVisitConfirmedCard } from './UgcVisitConfirmedCard.vue'
 export {
   UGC_COMMISSION_RATE,
   UGC_COMMISSION_FLOOR,
   UGC_PRODUCT_ONLY_VIDEO_COUNT,
   UGC_PRODUCER_SERVICE_RATE,
   UGC_UNBOXING_DAYS,
+  UGC_PRESTATION_ON_SITE_DAYS,
   computeUgcCommission,
   computeUgcHybridProducerTotal,
   type UgcCompensationType,

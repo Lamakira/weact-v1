@@ -128,11 +128,13 @@ trait ScopesBookingsToProcess
                         ->where('status', BookingStatus::Paid->value)
                         ->where('date_debut', '<=', $now))
                     ->orWhere('status', BookingStatus::ConfirmedByProducer->value)))
-            // Tunnel UGC : réception à confirmer (expédié), vidéo à envoyer (reçu / avis attendu).
+            // Tunnel UGC : passage à confirmer (prestation, #320), réception à confirmer (expédié),
+            // vidéo à envoyer (reçu / avis attendu).
             ->orWhere(fn (Builder $b) => $b
                 ->where('status', BookingStatus::Accepted->value)
                 ->whereRaw(self::UGC_SQL)
                 ->whereHas('shipment', fn (Builder $s) => $s->whereIn('tunnel_status', [
+                    UgcTunnelStatus::AwaitingVisit->value,
                     UgcTunnelStatus::Shipped->value,
                     UgcTunnelStatus::Received->value,
                     UgcTunnelStatus::AvisPending->value,

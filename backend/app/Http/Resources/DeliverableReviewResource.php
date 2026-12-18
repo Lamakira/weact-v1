@@ -48,7 +48,7 @@ class DeliverableReviewResource extends JsonResource
         return [
             'id' => $this->uuid,
             'kind' => $this->kind->value,
-            'kind_label' => $this->kind->label(),
+            'kind_label' => $this->kind->labelFor(Booking::ownsPrestation($this->resource)),
             'validation_status' => $this->validation_status->value,
             'validation_status_label' => $this->validation_status->label(),
             'review_note' => $this->review_note,

@@ -64,6 +64,10 @@ enum ErrorCodes: string
     case PrestationNotShippable = 'PRESTATION_NOT_SHIPPABLE';
     case UgcCreationBlocked = 'UGC_CREATION_BLOCKED';
     case AlreadyReceived = 'ALREADY_RECEIVED';
+    // Confirmation de passage d'un booking prestation (#320) : hors de la période de validité, ou déjà faite.
+    case VisitTooEarly = 'VISIT_TOO_EARLY';
+    case VisitTooLate = 'VISIT_TOO_LATE';
+    case AlreadyVisited = 'ALREADY_VISITED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';
     // Vérification par l'admin d'une demande UGC sans preuve de prix (#316).

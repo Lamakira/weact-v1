@@ -7,6 +7,7 @@ namespace App\Services\Ugc;
 use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\UgcTunnelStatus;
+use App\Models\Booking;
 use App\Models\Deliverable;
 use App\Models\Shipment;
 use Illuminate\Database\Eloquent\Model;
@@ -28,7 +29,8 @@ class UgcDeadlineService
 {
     /**
      * Échéance du livrable Unboxing : recu_le + ugc.deliverable_days.unboxing
-     * jours. Null tant que la réception n'est pas confirmée.
+     * jours (vidéo sur place d'une prestation : prestation_on_site, #320). Null tant que la
+     * réception, ou le passage, n'est pas confirmé.
      */
     public function unboxingDeadlineFor(Shipment $shipment): ?Carbon
     {
@@ -37,7 +39,7 @@ class UgcDeadlineService
         }
 
         return $shipment->recu_le->copy()
-            ->addDays((int) config('ugc.deliverable_days.unboxing', 7))
+            ->addDays($this->deliverableDays($shipment, DeliverableKind::Unboxing))
             ->addSeconds($this->extensionOf($shipment));
     }
 
@@ -55,8 +57,25 @@ class UgcDeadlineService
         }
 
         return $unboxing->validated_at->copy()
-            ->addDays((int) config('ugc.deliverable_days.avis', 14))
+            ->addDays($this->deliverableDays($shipment, DeliverableKind::Avis))
             ->addSeconds($this->extensionOf($shipment));
+    }
+
+    /**
+     * Durée du délai d'un livrable, en jours, selon la nature du deal : une prestation (#320) a ses
+     * propres réglages (vidéo sur place, avis), un produit garde ceux de l'Unboxing et de l'Avis.
+     */
+    public function deliverableDays(Shipment $shipment, DeliverableKind $kind): int
+    {
+        if (Booking::ownsPrestation($shipment)) {
+            return $kind === DeliverableKind::Unboxing
+                ? (int) config('ugc.deliverable_days.prestation_on_site', 3)
+                : (int) config('ugc.deliverable_days.prestation_avis', 7);
+        }
+
+        return $kind === DeliverableKind::Unboxing
+            ? (int) config('ugc.deliverable_days.unboxing', 7)
+            : (int) config('ugc.deliverable_days.avis', 14);
     }
 
     /**
@@ -126,7 +145,7 @@ class UgcDeadlineService
                 return null;
             }
             // start = validated_at = deadline - avis days (réutilise avisDeadlineFor, pas de re-query).
-            $start = $deadline->copy()->subDays((int) config('ugc.deliverable_days.avis', 14));
+            $start = $deadline->copy()->subDays($this->deliverableDays($shipment, DeliverableKind::Avis));
 
             return ['kind' => DeliverableKind::Avis, 'start' => $start, 'deadline' => $deadline];
         }

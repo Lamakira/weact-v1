@@ -112,7 +112,9 @@ class BookingController extends Controller
 
         $user = $request->user();
 
-        $query = Booking::with([...Booking::partiesEagerLoad(), 'shipment.receptionPhotos', 'deliverables', 'ugcDisputes', 'escrowTransaction'])
+        // `owner` de l'envoi et des livrables : leur libellé et leurs délais dépendent de la nature du deal
+        // (prestation, #320), lue sans une requête par ligne.
+        $query = Booking::with([...Booking::partiesEagerLoad(), 'shipment.receptionPhotos', 'shipment.owner', 'deliverables.owner', 'ugcDisputes', 'escrowTransaction'])
             // can_rate (policy rate) reads this flag instead of one exists() per completed booking.
             ->withExists(['bookingRatings as viewer_has_rated' => fn ($q) => $q->where('rater_id', $user->id)])
             ->where(function ($q) use ($user) {

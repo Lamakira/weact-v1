@@ -757,6 +757,21 @@ class Booking extends Model
     }
 
     /**
+     * Le deal d'un envoi ou d'un livrable est-il une prestation (#320) ? Une place de mission ne
+     * l'est jamais (aucune lecture) ; un booking est lu une fois puis gardé dans la relation `owner`.
+     */
+    public static function ownsPrestation(Shipment|Deliverable $carrier): bool
+    {
+        if ($carrier->owner_type !== self::class) {
+            return false;
+        }
+
+        $owner = $carrier->owner;
+
+        return $owner instanceof self && $owner->isPrestation();
+    }
+
+    /**
      * Get the UGC video deliverables uploaded for this booking (tunnel étape 5).
      * Ordonné par chrono_started_at (ordre stable par kind, AC8 4.1 / defer 4.3) :
      * l'Unboxing (chrono = recu_le) précède toujours l'Avis (chrono =

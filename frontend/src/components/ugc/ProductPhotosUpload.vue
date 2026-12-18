@@ -20,6 +20,10 @@ const props = withDefaults(
     title?: string
     /** Parenthèse d'aide à droite du titre (défaut spec A : « (facultatif, N max) »). */
     hint?: string
+    /** Nom d'une photo pour le texte alternatif (« Photo du produit 1 ») ; « Photo de votre passage » pour une prestation. */
+    photoLabel?: string
+    /** Fin du refus au-delà du maximum : « photos du produit » ; « photos de votre passage » pour une prestation. */
+    limitNoun?: string
   }>(),
   {
     modelValue: () => [],
@@ -27,6 +31,8 @@ const props = withDefaults(
     error: undefined,
     title: 'Photos du produit',
     hint: undefined,
+    photoLabel: 'Photo du produit',
+    limitNoun: 'photos du produit',
   },
 )
 
@@ -79,7 +85,7 @@ function handleFileSelect(event: Event): void {
 
   for (const file of files) {
     if (props.modelValue.length + accepted.length >= props.maxPhotos) {
-      localError.value = `Vous ne pouvez joindre que ${props.maxPhotos} photos du produit.`
+      localError.value = `Vous ne pouvez joindre que ${props.maxPhotos} ${props.limitNoun}.`
       break
     }
     if (!ACCEPTED_TYPES.includes(file.type)) {
@@ -110,7 +116,7 @@ function removePhoto(index: number): void {
 <template>
   <div data-testid="product-photos-upload">
     <p class="mb-1.5 text-xs font-medium text-gray-600">
-      {{ title }} <span class="font-normal text-gray-400">{{ displayedHint }}</span>
+      {{ title }} <span class="font-normal text-gray-500">{{ displayedHint }}</span>
     </p>
 
     <!-- Préviews (grandes tuiles responsives, au-dessus de la zone d'ajout) -->
@@ -121,10 +127,10 @@ function removePhoto(index: number): void {
         class="relative aspect-[4/3] overflow-hidden rounded-lg border border-gray-200"
         data-testid="product-photo-preview"
       >
-        <img :src="preview" :alt="`Photo du produit ${index + 1}`" class="h-full w-full object-cover" />
+        <img :src="preview" :alt="`${photoLabel} ${index + 1}`" class="h-full w-full object-cover" />
         <button
           type="button"
-          class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"
+          class="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80 active:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/60 pointer-coarse:h-11 pointer-coarse:w-11"
           :aria-label="`Retirer la photo ${index + 1}`"
           data-testid="remove-product-photo"
           @click="removePhoto(index)"
@@ -138,7 +144,7 @@ function removePhoto(index: number): void {
     <button
       v-if="!isFull"
       type="button"
-      class="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-gray-300 py-8 text-gray-400 transition-colors hover:border-weact hover:bg-weact/5 hover:text-weact"
+      class="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-gray-300 py-8 text-gray-600 transition-colors hover:border-weact hover:bg-weact/5 hover:text-weact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2"
       data-testid="add-product-photo"
       @click="triggerFileInput"
     >
@@ -146,7 +152,7 @@ function removePhoto(index: number): void {
       <span class="text-xs font-medium">Ajouter une photo</span>
     </button>
 
-    <p class="mt-1.5 text-[11px] text-gray-400">Format JPG ou PNG. Taille max : 8 Mo par photo.</p>
+    <p class="mt-1.5 text-xs text-gray-500">Format JPG ou PNG. Taille max&nbsp;: 8&nbsp;Mo par photo.</p>
 
     <p
       v-if="displayedError"

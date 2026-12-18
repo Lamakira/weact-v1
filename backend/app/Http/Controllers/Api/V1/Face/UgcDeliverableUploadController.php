@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Face;
 
+use App\Enums\DeliverableKind;
 use App\Enums\ErrorCodes;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ugc\UploadDeliverableRequest;
 use App\Http\Resources\DeliverableResource;
+use App\Models\Booking;
 use App\Models\Shipment;
 use App\Services\Ugc\UgcDeliverableService;
 use Illuminate\Http\JsonResponse;
@@ -38,7 +40,10 @@ class UgcDeliverableUploadController extends Controller
                 // Message kind-aware : « Unboxing » (4.1) ou « Avis » (4.3). Le
                 // libellé exact « Vidéo Unboxing déposée … » reste pinné par le
                 // test 4.1 via kind->label().
-                'message' => "Vidéo {$result['deliverable']->kind->label()} déposée — en attente de validation du Producteur",
+                // Prestation (#320) : « Vidéo sur place déposée ».
+                'message' => Booking::ownsPrestation($result['deliverable']) && $result['deliverable']->kind === DeliverableKind::Unboxing
+                    ? "Vidéo sur place déposée\u{00A0}: en attente de validation du Producteur"
+                    : "Vidéo {$result['deliverable']->kind->label()} déposée — en attente de validation du Producteur",
             ], 201),
             'already_uploaded' => response()->json(
                 // Générique : sur ce chemin le kind n'est pas toujours connu

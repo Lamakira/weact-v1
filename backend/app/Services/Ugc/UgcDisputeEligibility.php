@@ -42,7 +42,7 @@ class UgcDisputeEligibility
 
     public const ALREADY_RECEIVED = 'already_received';
 
-    /** Booking prestation (#319) : aucun produit, donc rien à signaler abîmé. */
+    /** Booking prestation (#319, #320) : aucun produit, donc rien à signaler abîmé ni de réception à contester. */
     public const NO_PRODUCT = 'no_product';
 
     /** Un autre litige du deal est ouvert : un seul à la fois, quel que soit le type. */
@@ -60,6 +60,7 @@ class UgcDisputeEligibility
         $deadline = $deal->shipment?->recu_le?->copy()->addHours((int) config('ugc.reception_contest_hours', 72));
 
         $blocked = match (true) {
+            $deal instanceof Booking && $deal->isPrestation() => self::NO_PRODUCT,
             $this->disputeOfType($deal, UgcDisputeType::ReceptionContested) !== null => self::ALREADY_USED,
             $this->receptionRecordedByAdmin($deal) => self::RECORDED_BY_ADMIN,
             $this->dealEnded($deal) => self::DEAL_ENDED,
