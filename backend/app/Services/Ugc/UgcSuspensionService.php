@@ -9,6 +9,7 @@ use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
 use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcSuspensionAppealStatus;
 use App\Enums\UgcSuspensionReason;
@@ -28,6 +29,7 @@ use App\Services\CandidatureWithdrawal;
 use App\Services\EscrowService;
 use App\Services\MissionPaymentService;
 use App\Services\WalletService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -268,7 +270,8 @@ class UgcSuspensionService
                 return 'window_closed';
             }
 
-            if ($locked->shipment_id === null) {
+            // Prestation sans passage (#322) : le booking est clos avec la suspension, rien à terminer.
+            if ($locked->shipment_id === null || $locked->reason === UgcSuspensionReason::VisitNotConfirmed) {
                 return 'deal_unavailable';
             }
 
@@ -479,6 +482,112 @@ class UgcSuspensionService
 
             return $this->refunds->closeBookingOfGoneFace($lockedBooking, UgcRefundReason::FaceSuspendedWithoutResume) > 0;
         }, 3);
+    }
+
+    /**
+     * Bookings prestation en attente de passage dont la période de validité est finie depuis 48 h, commission
+     * payée et pas rendue, sans litige ouvert (#322). La période finit à minuit au Bénin au soir de son dernier
+     * jour : 48 h plus tard, c'est minuit trois jours après ce jour, d'où la comparaison au jour métier. L'instant
+     * exact se relit sous verrou dans closeNoShowPrestation.
+     *
+     * @return Collection<int, Shipment>
+     */
+    public function noShowPrestationShipments(): Collection
+    {
+        $lastDayClosedBy = Carbon::createFromFormat('!Y-m-d', Mission::businessToday())
+            ?->subDays(1 + intdiv(Booking::PRESTATION_NO_SHOW_GRACE_HOURS, 24))
+            ->toDateString();
+
+        return Shipment::query()
+            ->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value)
+            ->whereNull('recu_le')
+            ->whereHasMorph('owner', [Booking::class], fn ($booking) => $booking
+                ->where('type_contenu', 'UGC')
+                ->where('ugc_nature', UgcNature::Prestation->value)
+                ->where('status', BookingStatus::Accepted->value)
+                ->whereNotNull('commission_paid_at')
+                ->whereNull('commission_refunded_at')
+                ->whereDate('validity_ends_on', '<=', (string) $lastDayClosedBy)
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value)))
+            ->get();
+    }
+
+    /**
+     * La Face d'un booking prestation n'est pas venue (#322) : 48 h après la fin de la période de validité,
+     * sans confirmation de passage ni litige ouvert, elle est suspendue (même durée, même levée automatique
+     * que les autres suspensions), puis le booking est clos et l'argent rendu au Producteur
+     * (UgcRefundService::closeBookingOfGoneFace : séquestre encore bloqué et commission). Règle relue sous les
+     * verrous envoi, litige, puis booking : une confirmation de passage ou un litige arrivés entre-temps
+     * gagnent. La suspension est posée avant la clôture, dans la même transaction : une fois le booking clos,
+     * plus rien ne le désigne comme un deal en cours.
+     *
+     * @return bool le booking vient d'être clos
+     */
+    public function closeNoShowPrestation(Shipment $shipment): bool
+    {
+        $done = DB::transaction(function () use ($shipment): ?array {
+            /** @var Shipment|null $locked */
+            $locked = Shipment::query()->lockForUpdate()->find($shipment->getKey());
+            $booking = $locked?->owner;
+            if ($locked === null || $locked->tunnel_status !== UgcTunnelStatus::AwaitingVisit
+                || $locked->recu_le !== null || ! $booking instanceof Booking) {
+                return null;
+            }
+
+            if ($booking->ugcDisputes()->open()->lockForUpdate()->exists()) {
+                return null;
+            }
+
+            /** @var Booking|null $lockedBooking */
+            $lockedBooking = Booking::query()->lockForUpdate()->find($booking->getKey());
+            $closesAt = $lockedBooking?->noShowClosesAt();
+            // Mêmes gardes que closeBookingOfGoneFace, lues avant de suspendre : jamais de suspension sans clôture.
+            if ($lockedBooking === null || ! $lockedBooking->isPrestation()
+                || $lockedBooking->status !== BookingStatus::Accepted
+                || $lockedBooking->commission_paid_at === null
+                || $lockedBooking->commission_refunded_at !== null
+                || (int) $lockedBooking->commission_ugc <= 0
+                || $closesAt === null || now()->lessThan($closesAt)) {
+                return null;
+            }
+
+            $faceId = (int) User::whereKey($lockedBooking->face_id)
+                ->where('userable_type', Face::class)
+                ->value('userable_id'); // booking.face_id = users.id → faces.id
+
+            // Une seule suspension active par Face : une Face déjà suspendue ailleurs ne l'est pas deux fois.
+            $faceNewlySuspended = $faceId > 0
+                && UgcSuspension::query()->where('face_id', $faceId)->whereNull('reactivated_at')->lockForUpdate()->doesntExist();
+
+            if ($faceNewlySuspended) {
+                UgcSuspension::create([
+                    'face_id' => $faceId,
+                    'shipment_id' => $locked->id,
+                    'reason' => UgcSuspensionReason::VisitNotConfirmed,
+                    'appeal_status' => UgcSuspensionAppealStatus::None,
+                    'suspended_at' => now(),
+                ]);
+            }
+
+            if ($this->refunds->closeBookingOfGoneFace($lockedBooking, UgcRefundReason::FaceDidNotShowUp) <= 0) {
+                // Inatteignable (gardes relues ci-dessus) : annule la suspension plutôt que de la laisser seule.
+                throw new \RuntimeException("Booking prestation {$lockedBooking->id} non clos : suspension annulée.");
+            }
+
+            return ['shipment' => $locked, 'faceNewlySuspended' => $faceNewlySuspended, 'faceId' => $faceId];
+        }, 3);
+
+        if ($done === null) {
+            return false;
+        }
+
+        // Après commit : la Face apprend pourquoi elle est suspendue ; le Producteur l'est par le crédit.
+        FaceUgcSuspended::dispatch($done['shipment'], UgcSuspensionReason::VisitNotConfirmed, $done['faceNewlySuspended']);
+        if ($done['faceNewlySuspended']) {
+            $this->withdrawPendingCandidatures($done['faceId']);
+        }
+
+        return true;
     }
 
     /**

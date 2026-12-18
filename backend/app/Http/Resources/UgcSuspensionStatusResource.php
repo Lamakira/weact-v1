@@ -52,9 +52,12 @@ class UgcSuspensionStatusResource extends JsonResource
             return null;
         }
 
-        $deadline = $this->reason === UgcSuspensionReason::UnboxingDeadlineMissed
-            ? app(UgcDeadlineService::class)->unboxingDeadlineFor($shipment)
-            : app(UgcDeadlineService::class)->avisDeadlineFor($shipment);
+        // Prestation sans passage (#322) : l'échéance manquée est la fin de la période de validité.
+        $deadline = match ($this->reason) {
+            UgcSuspensionReason::UnboxingDeadlineMissed => app(UgcDeadlineService::class)->unboxingDeadlineFor($shipment),
+            UgcSuspensionReason::AvisDeadlineMissed => app(UgcDeadlineService::class)->avisDeadlineFor($shipment),
+            UgcSuspensionReason::VisitNotConfirmed => $owner instanceof Booking ? $owner->validityEndsAt() : null,
+        };
 
         // Deal clos par litige : la page ne doit plus proposer de le terminer en retard.
         $closedByDispute = $shipment->isClosedByDispute();

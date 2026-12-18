@@ -22,7 +22,7 @@ export interface AdminUgcSuspensionDeal {
 
 export interface AdminUgcSuspension {
   uuid: string
-  reason: 'unboxing_deadline_missed' | 'avis_deadline_missed'
+  reason: 'unboxing_deadline_missed' | 'avis_deadline_missed' | 'visit_not_confirmed'
   reason_label: string
   suspended_at: string
   reactivated_at: string | null
