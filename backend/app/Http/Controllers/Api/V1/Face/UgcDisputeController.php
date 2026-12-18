@@ -5,21 +5,27 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Face;
 
 use App\Enums\ErrorCodes;
+use App\Enums\UgcDisputeReason;
+use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Ugc\ReportDamagedProductRequest;
 use App\Http\Requests\Ugc\ReportNotReceivedRequest;
 use App\Http\Resources\UgcDisputeContextResource;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\UgcDispute;
+use App\Models\User;
 use App\Services\Ugc\UgcDisputeEligibility;
 use App\Services\Ugc\UgcDisputeService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Litige UGC ouvert par la Face du deal : produit non reçu. Il n'a pas de retrait manuel, il se
- * ferme quand elle confirme la réception.
+ * Litiges UGC ouverts par la Face du deal : produit non reçu (sans retrait manuel, il se ferme
+ * quand elle confirme la réception) et produit abîmé ou différent (#314), qu'elle peut retirer.
  */
 class UgcDisputeController extends Controller
 {
@@ -36,6 +42,95 @@ class UgcDisputeController extends Controller
     public function storeForCandidature(ReportNotReceivedRequest $request, Candidature $candidature): JsonResponse
     {
         return $this->report($request, $candidature);
+    }
+
+    public function storeDamagedForBooking(ReportDamagedProductRequest $request, Booking $booking): JsonResponse
+    {
+        return $this->reportDamage($request, $booking);
+    }
+
+    public function storeDamagedForCandidature(ReportDamagedProductRequest $request, Candidature $candidature): JsonResponse
+    {
+        return $this->reportDamage($request, $candidature);
+    }
+
+    /** Retrait définitif d'un signalement de produit abîmé, tant que l'admin n'a pas tranché. */
+    public function withdraw(Request $request, UgcDispute $ugcDispute): JsonResponse
+    {
+        Gate::authorize('withdraw', $ugcDispute);
+
+        /** @var User $user */
+        $user = $request->user();
+        $result = $this->disputes->withdraw($ugcDispute, $user);
+        $deal = $result['dispute']->owner;
+        // Deal supprimé entre-temps : son litige n'existe plus pour personne.
+        abort_if($deal === null, 404);
+        $deal->load(['shipment', 'ugcDisputes']);
+        $context = UgcDisputeContextResource::forViewer($deal, $user);
+
+        return match ($result['outcome']) {
+            'withdrawn' => response()->json([
+                'data' => $context,
+                'message' => 'Votre signalement est retiré.',
+            ]),
+            'already_closed' => response()->json(
+                ErrorCodes::Conflict->envelope(
+                    $result['dispute']->status === UgcDisputeStatus::Withdrawn
+                        ? 'Vous avez déjà retiré ce signalement.'
+                        : "Un administrateur a déjà tranché ce litige\u{00A0}: votre signalement ne peut plus être retiré.",
+                    ['ugc_dispute' => $context],
+                ),
+                409
+            ),
+            default => abort(403),
+        };
+    }
+
+    private function reportDamage(ReportDamagedProductRequest $request, Booking|Candidature $deal): JsonResponse
+    {
+        Gate::authorize('report', [UgcDispute::class, $deal]);
+
+        /** @var list<UploadedFile> $photos */
+        $photos = array_values($request->file('damage_photos', []));
+        $result = $this->disputes->open(
+            $deal,
+            UgcDisputeType::ProductDamaged,
+            $request->user(),
+            UgcDisputeReason::from($request->string('reason')->toString()),
+            $request->string('message')->toString(),
+            $photos,
+        );
+        $deal->load(['shipment', 'ugcDisputes']);
+
+        if ($result['dispute'] === null) {
+            return response()->json(
+                ErrorCodes::InvalidStatus->envelope(
+                    $this->damageRefusalMessage($result['outcome']),
+                    ['blocked_reason' => $result['outcome']],
+                ),
+                422
+            );
+        }
+
+        return response()->json([
+            'data' => UgcDisputeContextResource::forViewer($deal, $request->user()),
+            'message' => 'Votre signalement est envoyé.',
+        ], 201);
+    }
+
+    private function damageRefusalMessage(string $blockedReason): string
+    {
+        return match ($blockedReason) {
+            UgcDisputeEligibility::WINDOW_EXPIRED => sprintf(
+                'Le délai de %d h pour signaler un produit abîmé ou différent est passé.',
+                (int) config('ugc.damage_report_hours', 72),
+            ),
+            UgcDisputeEligibility::NO_PRODUCT => "Ce deal est une prestation\u{00A0}: il n'y a pas de produit à signaler.",
+            UgcDisputeEligibility::ALREADY_USED => 'Vous avez déjà signalé ce produit. Un seul signalement est possible par deal.',
+            UgcDisputeEligibility::OTHER_DISPUTE_OPEN => UgcDisputeEligibility::OTHER_DISPUTE_OPEN_MESSAGE,
+            UgcDisputeEligibility::NOT_RECEIVED_YET => "Confirmez d'abord la réception du produit\u{00A0}: vous pourrez ensuite le signaler abîmé ou différent.",
+            default => "Ce deal est terminé\u{00A0}: son produit ne peut plus être signalé.",
+        };
     }
 
     private function report(ReportNotReceivedRequest $request, Booking|Candidature $deal): JsonResponse

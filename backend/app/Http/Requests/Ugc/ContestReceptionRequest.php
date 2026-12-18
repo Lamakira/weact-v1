@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Ugc;
 
 use App\Enums\UgcDisputeReason;
+use App\Enums\UgcDisputeType;
 use App\Models\Producer;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -28,7 +29,7 @@ class ContestReceptionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'reason' => ['required', 'string', Rule::enum(UgcDisputeReason::class)],
+            'reason' => ['required', 'string', Rule::enum(UgcDisputeReason::class)->only(UgcDisputeReason::forType(UgcDisputeType::ReceptionContested))],
             'message' => ['required', 'string', 'max:1000'],
         ];
     }

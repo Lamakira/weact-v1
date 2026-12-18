@@ -658,16 +658,19 @@ class FaceDashboardTodoService
         string $url,
         ?string $missionMeta = null,
     ): ?array {
-        if ($shipment === null) {
+        // Délais arrêtés par un signalement « produit abîmé » (#314) : rien ne court, rien à rappeler.
+        if ($shipment === null || $shipment->deadlines_paused_at !== null) {
             return null;
         }
+        // Temps passé en litige « produit abîmé », ajouté à l'échéance comme dans UgcDeadlineService.
+        $extension = (int) $shipment->deadline_extension_seconds;
 
         if ($shipment->tunnel_status === UgcTunnelStatus::Received && $shipment->recu_le !== null) {
             $kind = 'Unboxing';
-            $deadline = $shipment->recu_le->copy()->addDays((int) config('ugc.deliverable_days.unboxing', 7));
+            $deadline = $shipment->recu_le->copy()->addDays((int) config('ugc.deliverable_days.unboxing', 7))->addSeconds($extension);
         } elseif ($shipment->tunnel_status === UgcTunnelStatus::AvisPending && $unboxingValidatedAt !== null) {
             $kind = 'Avis';
-            $deadline = $unboxingValidatedAt->copy()->addDays((int) config('ugc.deliverable_days.avis', 14));
+            $deadline = $unboxingValidatedAt->copy()->addDays((int) config('ugc.deliverable_days.avis', 14))->addSeconds($extension);
         } else {
             return null;
         }

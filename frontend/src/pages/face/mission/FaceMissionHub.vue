@@ -56,12 +56,17 @@ const props = defineProps<{
   uploadProgress: UgcUploadProgress | null
   /** La Face doit signer le contrat d'image pour confirmer : l'action devient « Lire, signer et confirmer ». */
   mustSign?: boolean
+  /** Retrait de son signalement de produit abîmé (#314) : envoi en cours, puis échec éventuel. */
+  isWithdrawingDispute?: boolean
+  disputeWithdrawFailure?: string | null
 }>()
 
 const emit = defineEmits<{
   action: [key: HubActionKey]
   'confirm-receipt': []
   'report-not-received': []
+  'report-damaged': []
+  'withdraw-dispute': []
   upload: [file: File]
   contested: []
   /** La Face vient de noter le producteur : la page peut relire la mission en silence. */
@@ -384,6 +389,9 @@ const chatTarget = computed(() =>
           :anchor-id="disputeAnchor"
           :dispute="dispute"
           :reader="disputeReader"
+          :is-withdrawing="isWithdrawingDispute"
+          :withdraw-failure="disputeWithdrawFailure"
+          @withdraw="emit('withdraw-dispute')"
         >
           <template v-if="isUploadInDisputeCard && candidatureShipment" #action>
             <UgcFaceUploadPanel
@@ -425,6 +433,7 @@ const chatTarget = computed(() =>
           :unpaid="isPayReturned"
           :hide-receipt="isReportOpen"
           :report="candidature.ugc_dispute?.report"
+          :damage="candidature.ugc_dispute?.damage"
           :shipment="candidatureShipment"
           :current="ugcTrackingStep"
           :is-submitting="isSubmittingReceipt"
@@ -433,6 +442,7 @@ const chatTarget = computed(() =>
           :deliverables="candidature.deliverables ?? []"
           @confirm-receipt="emit('confirm-receipt')"
           @report-not-received="emit('report-not-received')"
+          @report-damaged="emit('report-damaged')"
           @upload="(file: File) => emit('upload', file)"
         />
 

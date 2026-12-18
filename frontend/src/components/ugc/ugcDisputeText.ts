@@ -38,6 +38,15 @@ export interface DisputeReader {
   reception?: DisputeReception | null
   /** Face seulement : son compte est suspendu, par ce deal ou un autre. */
   isSuspended?: boolean
+  /** Délais arrêtés par un signalement « produit abîmé » (#314) : la vidéo attendue et le temps qui l'attend. */
+  pausedVideo?: PausedVideo | null
+}
+
+export interface PausedVideo {
+  /** « Vidéo Unboxing ». */
+  label: string
+  /** Temps qui restait au signalement, en secondes (API). */
+  remainingSeconds: number
 }
 
 export interface DisputeReception {
@@ -97,9 +106,27 @@ export interface DisputeStatement {
   text: TextPart[]
 }
 
+/**
+ * Durée lue par la Face pendant la pause : « 5 j 6 h » (court) ou « 5 jours et 6 heures » (long).
+ * Sous une heure, en minutes.
+ */
+export function formatPausedDuration(seconds: number, style: 'short' | 'long' = 'short'): string {
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const minutes = Math.max(1, Math.floor(seconds / 60))
+  const unit = (count: number, word: string, short: string): string =>
+    style === 'short' ? `${count}${NBSP}${short}` : `${count}${NBSP}${word}${count > 1 ? 's' : ''}`
+  const parts = [days > 0 ? unit(days, 'jour', 'j') : null, hours > 0 ? unit(hours, 'heure', 'h') : null].filter(
+    (part): part is string => part !== null,
+  )
+  if (parts.length === 0) return unit(minutes, 'minute', 'min')
+  return parts.join(style === 'short' ? ' ' : ' et ')
+}
+
 /** Titre et phrase principale de la carte du litige. */
 export function disputeStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
   if (dispute.type === 'product_not_received') return notReceivedStatement(dispute, reader)
+  if (dispute.type === 'product_damaged') return damagedStatement(dispute, reader)
   // Un type ou un état sans copie propre reste lisible par ses libellés serveur.
   if (dispute.type !== 'reception_contested') return { title: dispute.type_label, text: [] }
 
@@ -311,4 +338,58 @@ function recordedReceptionStatement(reader: DisputeReader): DisputeStatement {
     }
   }
   return { title, text: deadline ? ['Envoyez votre vidéo Unboxing avant le ', deadline, '.'] : [recorded] }
+}
+
+/** Produit abîmé ou différent, signalé par la Face (#314). */
+function damagedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const other = otherParty(reader)
+  switch (dispute.status) {
+    case 'open':
+      return isProducer
+        ? {
+            title: `${other.subject} signale un produit abîmé ou différent`,
+            text: [
+              `Motif${NBSP}: «${NBSP}${dispute.reason_label}${NBSP}». Un administrateur compare ses photos et les vôtres, puis tranche. Ses délais sont arrêtés pendant ce temps.`,
+            ],
+          }
+        : {
+            title: 'Votre signalement est en cours',
+            text: [`Un administrateur examine votre photo et celles ${other.of}. Vous recevrez sa décision par notification et par e-mail.`],
+          }
+    case 'withdrawn':
+      return isProducer
+        ? { title: `${other.subject} a retiré son signalement`, text: ['Le litige est fermé et le deal continue.'] }
+        : {
+            title: 'Vous avez retiré votre signalement',
+            text: [`Le litige est fermé.${reader.dealState === 'active' ? ' Vos délais ont repris.' : ''}`],
+          }
+    case 'resolved':
+      return dispute.outcome === 'favor_producer' ? damageRejectedStatement(reader) : notReceivedClosing(dispute, reader)
+    default:
+      return { title: dispute.type_label, text: [] }
+  }
+}
+
+/** Raison au Producteur : le deal reprend avec le temps qui restait à la Face au signalement. */
+function damageRejectedStatement(reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const title = isProducer ? 'Un administrateur vous a donné raison' : `Un administrateur a donné raison ${otherParty(reader).to}`
+  if (reader.dealState !== 'active') return { title, text: [NOTHING_CHANGES] }
+
+  const deadline = reader.uploadDeadlineAt ? { strong: formatBusinessDateTime(reader.uploadDeadlineAt, 'long') } : null
+  if (isProducer) {
+    return {
+      title,
+      text: deadline
+        ? [`Le deal reprend${NBSP}: ${otherParty(reader).subject} a jusqu'au `, deadline, ' pour envoyer sa vidéo.']
+        : ['Le deal reprend.'],
+    }
+  }
+  return {
+    title,
+    text: deadline
+      ? ['Le deal reprend avec le temps qui vous restait. Envoyez votre vidéo avant le ', deadline, '.']
+      : ['Le deal reprend avec le temps qui vous restait.'],
+  }
 }
