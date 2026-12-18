@@ -17,7 +17,9 @@ export const PRICE_REVIEW_LABEL: Record<'pending' | 'refused', string> = {
 }
 
 /** Demande retenue : en attente de l'admin ou refusée. Ni paiement, ni Face, ni publication. */
-export function isHeldForPriceReview(owner: { price_review_status?: PriceReviewStatus | null } | null | undefined): boolean {
+export function isHeldForPriceReview<T extends { price_review_status?: PriceReviewStatus | null }>(
+  owner: T | null | undefined,
+): owner is T & { price_review_status: 'pending' | 'refused' } {
   const status = owner?.price_review_status
   return status === 'pending' || status === 'refused'
 }
