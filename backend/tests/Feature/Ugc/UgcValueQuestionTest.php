@@ -219,7 +219,8 @@ class UgcValueQuestionTest extends TestCase
     {
         $deal->refresh();
 
-        return [
+        // Dates et enums en texte : on compare des valeurs, pas des objets.
+        return json_decode((string) json_encode([
             'producer_balance' => (int) $this->producerUser->fresh()->balance,
             'face_balance' => (int) $this->faceUser->fresh()->balance,
             'escrow' => $deal instanceof Booking
@@ -229,6 +230,6 @@ class UgcValueQuestionTest extends TestCase
                 ? $deal->only(['commission_ugc', 'commission_paid_at', 'commission_refunded_at', 'status'])
                 : $deal->mission->only(['commission_ugc', 'commission_paid_at', 'status']),
             'financial_events' => FinancialEvent::query()->count(),
-        ];
+        ]), true);
     }
 }
