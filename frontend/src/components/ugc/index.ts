@@ -38,6 +38,7 @@ export {
 } from './priceReview'
 export { default as UgcVisitConfirmDialog } from './UgcVisitConfirmDialog.vue'
 export { default as UgcVisitConfirmedCard } from './UgcVisitConfirmedCard.vue'
+export { default as UgcReceptionNextSteps } from './UgcReceptionNextSteps.vue'
 export {
   UGC_COMMISSION_RATE,
   UGC_COMMISSION_FLOOR,

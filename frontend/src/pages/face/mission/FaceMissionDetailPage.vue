@@ -43,6 +43,7 @@ import {
   ProductPhotoGallery,
   ProductPhotosUpload,
   UgcValueQuestion,
+  UgcReceptionNextSteps,
   type PriceValueAnswer,
   PriceProofList,
   UgcDisputeFormDialog,
@@ -1309,6 +1310,7 @@ onMounted(() => {
         :producer-name="producerKnownName"
         :declared-value="mission.valeur_produit ?? null"
       />
+      <UgcReceptionNextSteps class="mt-5" />
     </ConfirmModal>
   </div>
 </template>

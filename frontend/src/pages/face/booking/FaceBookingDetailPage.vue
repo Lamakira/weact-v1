@@ -81,6 +81,7 @@ import {
   ProductPhotoGallery,
   ProductPhotosUpload,
   UgcValueQuestion,
+  UgcReceptionNextSteps,
   type PriceValueAnswer,
   PriceProofList,
   UgcPrestationSummary,
@@ -2378,6 +2379,7 @@ onUnmounted(() => {
         :producer-name="producerName === 'Producteur' ? null : producerName"
         :declared-value="booking.valeur_produit"
       />
+      <UgcReceptionNextSteps class="mt-5" />
     </ConfirmModal>
 
     <!-- Récapitulatif avant d'accepter un booking cash (lot D9) -->

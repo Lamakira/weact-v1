@@ -193,6 +193,16 @@ describe('question de valeur à la réception', () => {
     expect((body as FormData).get('value_answer')).toBe('unknown')
   })
 
+  it('le bloc « Après votre confirmation » est dans la fenêtre de réception d’une mission', async () => {
+    await openPage(candidature(context([], right(true))), mission({ price_proof_required: false }))
+    await press('Produit reçu')
+
+    const block = wrapper.get('[data-testid="ugc-reception-next-steps"]')
+    expect(read(block.text())).toContain('Après votre confirmation')
+    expect(read(block.text())).toContain('Vos délais commencent : vidéo Unboxing avant le')
+    expect(read(block.text())).toContain('Produit abîmé ou différent ? Vous pourrez le signaler pendant 72 h.')
+  })
+
   it('mission créée avant la question : réception confirmée sans elle', async () => {
     await openPage(candidature(context([], right(true))), mission({ price_proof_required: false }))
     http.post.mockResolvedValue({ data: { data: received(), message: 'ok' } })

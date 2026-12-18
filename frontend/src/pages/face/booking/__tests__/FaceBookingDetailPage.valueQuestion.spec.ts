@@ -154,6 +154,17 @@ describe('Face : question de valeur à la réception', () => {
     expect([...question()!.querySelectorAll('label')].map((label) => read(label.textContent))).toEqual(['Oui', 'Non', 'Je ne sais pas'])
   })
 
+  it('dit ce qui se passe après la confirmation : délais et signalement d’un produit abîmé', async () => {
+    await mountPage(booking())
+    await openReceptionWithPhoto()
+
+    const block = document.querySelector('[data-testid="ugc-reception-next-steps"]')
+    const text = read(block?.textContent)
+    expect(text).toContain('Après votre confirmation')
+    expect(text).toContain('Vos délais commencent : vidéo Unboxing avant le 19 décembre 2026.')
+    expect(text).toContain('Produit abîmé ou différent ? Vous pourrez le signaler pendant 72 h.')
+  })
+
   it('ne confirme pas sans réponse, puis envoie la réponse avec les photos', async () => {
     await mountPage(booking())
     await openReceptionWithPhoto()
