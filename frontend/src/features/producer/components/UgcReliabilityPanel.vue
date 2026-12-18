@@ -15,11 +15,13 @@ import { ugcReliabilityApi, type CommissionSupplement, type UgcReliabilityStandi
  * Sanctions de fiabilité du Producteur (#318, maquette P6), en tête du tableau de bord :
  * l'avertissement après un premier écart prouvé, le complément de commission à payer (FedaPay,
  * même onglet, vérifié au retour) et le blocage des nouveaux UGC. Rien n'est affiché quand aucune
- * sanction ne s'applique, ni quand la lecture échoue : le refus de création reste donné par le
- * serveur dans les formulaires.
+ * sanction ne s'applique ; une lecture en échec le dit, avec « Réessayer » (distinct du « rien à
+ * signaler »).
  */
 const route = useRoute()
 const standing = ref<UgcReliabilityStanding | null>(null)
+const loadFailed = ref(false)
+const isRetrying = ref(false)
 const payingId = ref<string | null>(null)
 const payError = ref<string | null>(null)
 
@@ -44,8 +46,19 @@ onMounted(async () => {
 async function load(): Promise<void> {
   try {
     standing.value = await ugcReliabilityApi.getStanding()
+    loadFailed.value = false
   } catch {
-    // Panneau d'information : sans lecture, rien n'est affiché (le serveur refuse toujours la création).
+    // Le serveur refuse toujours une création interdite ; ici on dit seulement que la lecture a échoué.
+    loadFailed.value = standing.value === null
+  }
+}
+
+async function retry(): Promise<void> {
+  isRetrying.value = true
+  try {
+    await load()
+  } finally {
+    isRetrying.value = false
   }
 }
 
@@ -84,13 +97,34 @@ async function pay(id: string): Promise<void> {
 </script>
 
 <template>
-  <div v-if="hasSomething || paymentReturn.state.value !== 'idle'" class="space-y-3" data-testid="ugc-reliability-panel">
+  <div v-if="hasSomething || loadFailed || paymentReturn.state.value !== 'idle'" class="space-y-3" data-testid="ugc-reliability-panel">
     <PaymentReturnBanner
       :state="paymentReturn.state.value"
       :failure-reason="paymentReturn.failureReason.value"
       @retry="paymentReturn.retry"
       @dismiss="paymentReturn.dismiss"
     />
+
+    <p
+      v-if="loadFailed"
+      role="alert"
+      class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-white px-3.5 py-3 text-dash text-ink-2"
+      data-testid="ugc-reliability-error"
+    >
+      <CircleAlert class="h-4 w-4 flex-none text-red-700" aria-hidden="true" />
+      <span>Impossible de vérifier vos sanctions UGC.</span>
+      <button
+        type="button"
+        class="inline-flex min-h-11 items-center gap-1.5 rounded-sm font-semibold text-weact-700 hover:text-weact-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 md:min-h-6"
+        :disabled="isRetrying"
+        :aria-busy="isRetrying"
+        data-testid="ugc-reliability-retry"
+        @click="retry"
+      >
+        <Loader2 v-if="isRetrying" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        Réessayer
+      </button>
+    </p>
 
     <div
       v-if="warning"
@@ -137,11 +171,12 @@ async function pay(id: string): Promise<void> {
           type="button"
           class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-dash font-semibold text-white transition-colors hover:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress"
           :disabled="payingId !== null"
+          :aria-busy="payingId === supplement.id"
           data-testid="ugc-reliability-pay"
           @click="pay(supplement.id)"
         >
           <Loader2 v-if="payingId === supplement.id" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {{ payingId === supplement.id ? 'Redirection vers le paiement…' : `Payer ${formatMoney(supplement.amount)}` }}
+          Payer {{ formatMoney(supplement.amount) }}
         </button>
         <p v-if="payError && payingId === null" role="alert" class="flex items-start gap-1.5 text-dash text-red-700" data-testid="ugc-reliability-pay-error">
           <CircleAlert class="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />

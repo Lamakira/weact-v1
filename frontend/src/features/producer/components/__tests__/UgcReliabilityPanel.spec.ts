@@ -65,11 +65,19 @@ describe('UgcReliabilityPanel', () => {
     expect(wrapper.find('[data-testid="ugc-reliability-panel"]').exists()).toBe(false)
   })
 
-  it('lecture en échec : rien n’est affiché', async () => {
-    getStandingMock.mockRejectedValue(new Error('réseau'))
+  it('lecture en échec : un message distinct du « rien à signaler », avec « Réessayer »', async () => {
+    getStandingMock.mockRejectedValueOnce(new Error('réseau')).mockResolvedValue(standing())
     const wrapper = mount(UgcReliabilityPanel)
     await flushPromises()
 
+    const error = wrapper.get('[data-testid="ugc-reliability-error"]')
+    expect(error.attributes('role')).toBe('alert')
+    expect(read(error.text())).toBe('Impossible de vérifier vos sanctions UGC. Réessayer')
+
+    await wrapper.get('[data-testid="ugc-reliability-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(getStandingMock).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-testid="ugc-reliability-panel"]').exists()).toBe(false)
   })
 
@@ -105,6 +113,11 @@ describe('UgcReliabilityPanel', () => {
     expect(read(button.text())).toBe('Payer 3 500 F CFA')
 
     await button.trigger('click')
+
+    // Pendant la requête : même libellé, bouton occupé (pas de second lancement).
+    expect(read(button.text())).toBe('Payer 3 500 F CFA')
+    expect(button.attributes('aria-busy')).toBe('true')
+    expect(button.attributes('disabled')).toBeDefined()
     await flushPromises()
 
     expect(payMock).toHaveBeenCalledWith('sup-1')

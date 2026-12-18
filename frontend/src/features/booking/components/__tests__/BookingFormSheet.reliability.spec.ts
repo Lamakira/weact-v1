@@ -68,7 +68,28 @@ const mountForm = () =>
   mount(BookingFormSheet, {
     props: { isOpen: true, faceId: FACE_UUID, faceName: 'Jane Doe', tarifHoraire: 5000, tarifJournalier: 30000 },
     global: { stubs: { Teleport: { template: '<slot />' }, RouterLink: { template: '<a><slot /></a>' } } },
+    attachTo: document.body,
   })
+
+/** Remplit un UGC produit seul valide (nom, valeur, une photo). */
+async function fillValidUgc(wrapper: ReturnType<typeof mountForm>): Promise<void> {
+  await wrapper.find('#nom_produit').setValue('Tenue Shade Fit M')
+  await wrapper.find('#valeur_produit').setValue('45000')
+  const input = wrapper.find('[data-testid="product-photos-input"]')
+  const file = new File(['x'], 'produit.jpg', { type: 'image/jpeg' })
+  Object.defineProperty(input.element, 'files', { value: [file], writable: true })
+  await input.trigger('change')
+  await flushPromises()
+}
+
+// La validation vee-validate à l'envoi demande un tour de macrotâche.
+async function settle(): Promise<void> {
+  await flushPromises()
+  await nextTick()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  await flushPromises()
+  await nextTick()
+}
 
 const read = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
@@ -79,7 +100,7 @@ beforeEach(() => {
 })
 
 describe('BookingFormSheet — sanctions de fiabilité', () => {
-  it('Producteur bloqué : le refus s’affiche dès le choix de l’UGC et l’envoi est désactivé', async () => {
+  it('Producteur bloqué : le refus s’affiche dès le choix de l’UGC ; l’envoi reste actif et y ramène le focus', async () => {
     getStandingMock.mockResolvedValue(standing({ can_create: false, refusal: BLOCKED }))
     const wrapper = mountForm()
     expect(getStandingMock).not.toHaveBeenCalled()
@@ -88,8 +109,18 @@ describe('BookingFormSheet — sanctions de fiabilité', () => {
     await flushPromises()
 
     expect(getStandingMock).toHaveBeenCalledTimes(1)
-    expect(read(wrapper.get('[data-testid="ugc-creation-blocked"]').text())).toBe(`${read(BLOCKED)} Voir sur mon tableau de bord`)
-    expect(wrapper.get('[data-testid="submit-booking"]').attributes('disabled')).toBeDefined()
+    const notice = wrapper.get('[data-testid="ugc-creation-blocked"]')
+    expect(read(notice.text())).toBe(`${read(BLOCKED)} Ouvrir le tableau de bord`)
+
+    await fillValidUgc(wrapper)
+    const submit = wrapper.get('[data-testid="submit-booking"]')
+    expect(submit.attributes('disabled')).toBeUndefined()
+
+    await wrapper.find('form').trigger('submit')
+    await settle()
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="ugc-creation-blocked"]').element)
   })
 
   it('un booking cash n’est jamais concerné', async () => {
@@ -122,22 +153,14 @@ describe('BookingFormSheet — sanctions de fiabilité', () => {
     const wrapper = mountForm()
     await setSelectValue(wrapper, '#type_contenu', 'UGC')
     await flushPromises()
-    await wrapper.find('#nom_produit').setValue('Tenue Shade Fit M')
-    await wrapper.find('#valeur_produit').setValue('45000')
-    const input = wrapper.find('[data-testid="product-photos-input"]')
-    const file = new File(['x'], 'produit.jpg', { type: 'image/jpeg' })
-    Object.defineProperty(input.element, 'files', { value: [file], writable: true })
-    await input.trigger('change')
-    await flushPromises()
+    await fillValidUgc(wrapper)
 
     await wrapper.find('form').trigger('submit')
-    await flushPromises()
-    await nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    await flushPromises()
+    await settle()
 
     expect(createBookingMock).toHaveBeenCalledTimes(1)
     expect(read(wrapper.get('[data-testid="ugc-creation-blocked"]').text())).toContain(read(UNPAID))
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="ugc-creation-blocked"]').element)
     expect(wrapper.find('[data-testid="api-error"]').exists()).toBe(false)
 
     // Témoin : toute autre erreur garde le message générique.

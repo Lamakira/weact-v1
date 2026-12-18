@@ -137,6 +137,52 @@ class UgcCreationGateTest extends TestCase
         $this->createUgcBooking()->assertCreated();
     }
 
+    /** L'ajout de places crée de nouveaux UGC : même refus ; la mission reste telle quelle. */
+    public function test_two_proven_gaps_block_adding_places_to_a_ugc_mission(): void
+    {
+        $mission = $this->publishedUgcMission();
+        $this->provenGap('2026-03-01 09:00:00');
+        $this->provenGap('2026-12-01 09:00:00');
+
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/missions/{$mission->uuid}/add-places", ['places' => 2])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'UGC_CREATION_BLOCKED')
+            ->assertJsonPath('errors.ugc.0', self::BLOCKED_BY_COUNT);
+
+        $this->assertSame(1, $mission->fresh()->nombre_faces_voulu);
+
+        $this->travelTo('2027-03-02 09:00:00');
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/missions/{$mission->uuid}/add-places", ['places' => 2])
+            ->assertOk()
+            ->assertJsonPath('data.nombre_faces_voulu', 3);
+    }
+
+    private function publishedUgcMission(): Mission
+    {
+        $mission = $this->producer->missions()->create([
+            'titre' => 'Unboxing du coffret Karité',
+            'description' => 'Brief',
+            'profil_recherche' => 'Faces lifestyle',
+            'budget' => 0,
+            'date_limite_candidature' => now()->addWeeks(2),
+            'nombre_faces_voulu' => 1,
+            'type_mission' => 'ugc',
+            'genre_voulu' => 'tous',
+            'status' => 'published',
+            'commission_paid_at' => now(),
+            'type_compensation' => 'product',
+            'nom_produit' => 'Coffret Karité',
+            'valeur_produit' => 20000,
+            'nombre_videos' => 2,
+            'commission_ugc' => 2500,
+        ]);
+        $mission->forceFill(['published_at' => now()->subDay()])->saveQuietly();
+
+        return $mission;
+    }
+
     private function provenGap(?string $decidedAt, ReliabilityReportStatus $status = ReliabilityReportStatus::Proven): ReliabilityReport
     {
         /** @var Booking $deal */

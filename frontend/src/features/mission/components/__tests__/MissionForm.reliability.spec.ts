@@ -60,7 +60,35 @@ const mountForm = (mode: 'create' | 'edit' = 'create') =>
   mount(MissionForm, {
     props: { mode, initialValues: {} },
     global: { plugins: [router, createTestingPinia({ createSpy: vi.fn })], stubs: { NotificationBell: true } },
+    attachTo: document.body,
   })
+
+/** Remplit une mission UGC produit seul valide (champs visibles en UGC, une photo). */
+async function fillValidUgc(wrapper: ReturnType<typeof mountForm>): Promise<void> {
+  await wrapper.find('#titre').setValue('Campagne sérum')
+  await wrapper.find('#description').setValue('Description détaillée valide')
+  await wrapper.find('#profil_recherche').setValue('Profil influenceuse beauté')
+  const deadline = new Date()
+  deadline.setDate(deadline.getDate() + 30)
+  await wrapper.find('#date_limite_candidature').setValue(deadline.toISOString().slice(0, 10))
+  await wrapper.find('#nom_produit').setValue('Sérum éclat')
+  await wrapper.find('#valeur_produit').setValue('25000')
+  const input = wrapper.find('[data-testid="product-photos-input"]')
+  const file = new File(['x'], 'produit.jpg', { type: 'image/jpeg' })
+  Object.defineProperty(file, 'size', { value: 1024 })
+  Object.defineProperty(input.element, 'files', { value: [file], writable: true })
+  await input.trigger('change')
+  await flushPromises()
+}
+
+// La validation vee-validate à l'envoi demande un tour de macrotâche.
+async function settle(): Promise<void> {
+  await flushPromises()
+  await nextTick()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  await flushPromises()
+  await nextTick()
+}
 
 const standing = (overrides: Record<string, unknown> = {}) => ({
   can_create: true,
@@ -79,7 +107,7 @@ beforeEach(() => {
 })
 
 describe('MissionForm — sanctions de fiabilité', () => {
-  it('Producteur bloqué : le refus s’affiche au choix de l’UGC et la publication est désactivée', async () => {
+  it('Producteur bloqué : le refus s’affiche au choix de l’UGC ; la publication reste active et y ramène le focus', async () => {
     getStandingMock.mockResolvedValue(standing({ can_create: false, refusal: REFUSAL }))
     const wrapper = mountForm()
     await flushPromises()
@@ -90,7 +118,14 @@ describe('MissionForm — sanctions de fiabilité', () => {
 
     expect(getStandingMock).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[data-testid="ugc-creation-blocked"]').text()).toContain(REFUSAL)
-    expect(wrapper.get('[data-testid="submit-button"]').attributes('disabled')).toBeDefined()
+
+    await fillValidUgc(wrapper)
+    expect(wrapper.get('[data-testid="submit-button"]').attributes('disabled')).toBeUndefined()
+    await wrapper.find('form').trigger('submit')
+    await settle()
+
+    expect(createMissionMock).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="ugc-creation-blocked"]').element)
   })
 
   it('une mission classique n’est jamais concernée', async () => {
@@ -113,29 +148,14 @@ describe('MissionForm — sanctions de fiabilité', () => {
     const wrapper = mountForm()
     await setSelectValue(wrapper, '#type_mission', 'ugc')
     await flushPromises()
-    await wrapper.find('#titre').setValue('Campagne sérum')
-    await wrapper.find('#description').setValue('Description détaillée valide')
-    await wrapper.find('#profil_recherche').setValue('Profil influenceuse beauté')
-    const deadline = new Date()
-    deadline.setDate(deadline.getDate() + 30)
-    await wrapper.find('#date_limite_candidature').setValue(deadline.toISOString().slice(0, 10))
-    await wrapper.find('#nom_produit').setValue('Sérum éclat')
-    await wrapper.find('#valeur_produit').setValue('25000')
-    const input = wrapper.find('[data-testid="product-photos-input"]')
-    const file = new File(['x'], 'produit.jpg', { type: 'image/jpeg' })
-    Object.defineProperty(file, 'size', { value: 1024 })
-    Object.defineProperty(input.element, 'files', { value: [file], writable: true })
-    await input.trigger('change')
-    await flushPromises()
+    await fillValidUgc(wrapper)
 
     await wrapper.find('form').trigger('submit')
-    await flushPromises()
-    await nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    await flushPromises()
+    await settle()
 
     expect(createMissionMock).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[data-testid="ugc-creation-blocked"]').text()).toContain(REFUSAL)
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="ugc-creation-blocked"]').element)
     expect(wrapper.find('[data-testid="api-error"]').exists()).toBe(false)
 
     // Témoin : toute autre erreur garde le message générique.

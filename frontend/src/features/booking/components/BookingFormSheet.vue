@@ -123,6 +123,11 @@ watch(
 // Sanctions de fiabilité (#318) : un Producteur bloqué voit pourquoi dès qu'il choisit l'UGC. Le
 // serveur reste le juge (refus `UGC_CREATION_BLOCKED`, clé `ugc`), lu aussi après un envoi.
 const ugcRefusal = ref<string | null>(null)
+const ugcRefusalNotice = ref<InstanceType<typeof UgcCreationBlockedNotice> | null>(null)
+
+function focusUgcRefusal(): void {
+  void nextTick(() => ugcRefusalNotice.value?.focus())
+}
 let ugcStandingRead = false
 
 async function readUgcStanding(): Promise<void> {
@@ -501,6 +506,7 @@ function applyServerErrors(errors: Record<string, string[]>): void {
   Object.entries(errors).forEach(([field, messages]) => {
     if (messages && messages.length > 0 && field === 'ugc') {
       ugcRefusal.value = messages[0] ?? null
+      focusUgcRefusal()
     }
     if (messages && messages.length > 0 && validFields.includes(field as ValidField)) {
       setFieldError(field as ValidField, messages[0])
@@ -546,6 +552,12 @@ function onSuccess(booking: Booking): void {
 }
 
 const onSubmit = handleSubmit(async (values) => {
+  // Sanctions de fiabilité (#318) : le refus est déjà affiché, l'envoi y ramène sans appeler le serveur.
+  if (values.type_contenu === 'UGC' && ugcRefusal.value) {
+    focusUgcRefusal()
+    return
+  }
+
   // Plage touchant un jour indisponible : l'erreur est déjà affichée sous la date de début.
   if (values.type_contenu !== 'UGC' && unavailableConflictDay.value) return
 
@@ -846,7 +858,7 @@ function closeSignDialog(): void {
 
               <!-- UGC dynamic fields -->
               <template v-if="isUgc">
-                <UgcCreationBlockedNotice v-if="ugcRefusal" :message="ugcRefusal" />
+                <UgcCreationBlockedNotice v-if="ugcRefusal" ref="ugcRefusalNotice" :message="ugcRefusal" />
                 <UgcBookingFields
                   v-model:nature="ugc_nature"
                   v-model:prestation-description="prestation_description"
@@ -941,7 +953,7 @@ function closeSignDialog(): void {
                 <Button
                   type="submit"
                   class="w-full"
-                  :disabled="isSubmitting || ugcPhotosMissing || !!unavailableConflictDay || (isUgc && !!ugcRefusal)"
+                  :disabled="isSubmitting || ugcPhotosMissing || !!unavailableConflictDay"
                   data-testid="submit-booking"
                 >
                   <Loader2 v-if="isSubmitting" :size="18" class="animate-spin mr-2" />

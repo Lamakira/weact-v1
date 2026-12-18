@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
 import { contrepartieLines } from '@/features/imageContract/utils/contrepartie'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { createMissionSchema } from '../schemas/mission'
@@ -224,6 +224,11 @@ const isUgc = computed(() => type_mission.value === 'ugc')
 // Sanctions de fiabilité (#318) : un Producteur bloqué voit pourquoi dès qu'il choisit l'UGC. Le
 // serveur reste le juge (refus `UGC_CREATION_BLOCKED`, clé `ugc`), lu aussi après un envoi.
 const ugcRefusal = ref<string | null>(null)
+const ugcRefusalNotice = ref<InstanceType<typeof UgcCreationBlockedNotice> | null>(null)
+
+function focusUgcRefusal(): void {
+  void nextTick(() => ugcRefusalNotice.value?.focus())
+}
 let ugcStandingRead = false
 
 watch(
@@ -332,6 +337,12 @@ const pricingHint = computed(() => {
 })
 
 const onSubmit = handleSubmit(async (values) => {
+  // Sanctions de fiabilité (#318) : le refus est déjà affiché, l'envoi y ramène sans appeler le serveur.
+  if (values.type_mission === 'ugc' && props.mode === 'create' && ugcRefusal.value) {
+    focusUgcRefusal()
+    return
+  }
+
   // Garde photos produit UGC à la création : au moins une photo requise (le bouton est
   // déjà désactivé, garde défensive miroir du backend `product_photos.required`).
   if (values.type_mission === 'ugc' && props.mode === 'create' && productPhotos.value.length === 0) {
@@ -434,6 +445,7 @@ function applyServerErrors(errors: Record<string, string[]>): void {
   Object.entries(errors).forEach(([field, messages]) => {
     if (messages && messages.length > 0 && field === 'ugc') {
       ugcRefusal.value = messages[0] ?? null
+      focusUgcRefusal()
     }
     if (messages && messages.length > 0 && validFields.includes(field as ValidField)) {
       setFieldError(field as ValidField, messages[0])
@@ -688,7 +700,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
 
         <!-- Bloc Dotation UGC (création + type UGC) -->
         <div v-if="isUgc" class="md:col-span-2 space-y-4">
-          <UgcCreationBlockedNotice v-if="ugcRefusal && mode === 'create'" :message="ugcRefusal" />
+          <UgcCreationBlockedNotice v-if="ugcRefusal && mode === 'create'" ref="ugcRefusalNotice" :message="ugcRefusal" />
           <UgcDotationFields
             v-model:compensation-type="type_compensation"
             v-model:nom-produit="nom_produit"
@@ -892,7 +904,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
         </Button>
         <Button
           type="submit"
-          :disabled="isProcessing || ugcPhotosMissing || (isUgc && mode === 'create' && !!ugcRefusal)"
+          :disabled="isProcessing || ugcPhotosMissing"
           class="min-w-[180px] bg-weact hover:bg-weact/90 text-white shadow-lg shadow-weact/20"
           data-testid="submit-button"
         >

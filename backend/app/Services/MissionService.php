@@ -570,6 +570,10 @@ class MissionService
      */
     public function addPlaces(Mission $mission, int $places): Mission
     {
+        if ($mission->type_mission === MissionType::Ugc) {
+            app(UgcCreationGate::class)->assertCanCreate($mission->producer); // #318 : de nouvelles places = de nouveaux UGC
+        }
+
         return DB::transaction(function () use ($mission, $places): Mission {
             /** @var Mission $locked */
             $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);
