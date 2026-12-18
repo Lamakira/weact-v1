@@ -8,18 +8,18 @@ use App\Enums\BookingStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Enums\PriceReviewStatus;
+use App\Enums\ReliabilityReportStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\RefuseUgcPriceReviewRequest;
 use App\Http\Resources\AdminUgcPriceReviewResource;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Mission;
+use App\Models\ReliabilityReport;
 use App\Services\Ugc\PriceReviewService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Demandes UGC envoyées sans preuve de prix, à vérifier (#316). Accès superadmin et admin (groupe
@@ -133,8 +133,8 @@ class AdminUgcPriceReviewController extends Controller
     }
 
     /**
-     * Écarts prouvés du Producteur sur les 12 derniers mois (signalements de fiabilité, #317). Tant que
-     * la table n'existe pas, aucun.
+     * Écarts prouvés du Producteur sur les 12 derniers mois (signalements de fiabilité classés
+     * « prouvé » par l'admin, #317).
      *
      * @param  list<Booking|Mission>  $requests
      */
@@ -147,10 +147,10 @@ class AdminUgcPriceReviewController extends Controller
 
         $counts = [];
         $known = array_values(array_unique(array_filter($userIds)));
-        if ($known !== [] && Schema::hasTable('reliability_reports')) {
-            $counts = DB::table('reliability_reports')
+        if ($known !== []) {
+            $counts = ReliabilityReport::query()
                 ->whereIn('producer_user_id', $known)
-                ->where('status', 'proven')
+                ->where('status', ReliabilityReportStatus::Proven->value)
                 ->where('decided_at', '>=', now()->subMonths(12))
                 ->groupBy('producer_user_id')
                 ->selectRaw('producer_user_id, COUNT(*) as total')

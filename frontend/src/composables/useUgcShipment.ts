@@ -4,7 +4,7 @@ import { bookingApi } from '@/features/booking/services/bookingApi'
 import { candidatureApi } from '@/features/candidature/services/candidatureApi'
 import { faceApi } from '@/features/face/services/faceApi'
 import { getApiErrorMessage } from '@/features/auth/services/authApi'
-import type { ConfirmShipmentPayload, Shipment } from '@/components/ugc'
+import type { ConfirmShipmentPayload, PriceValueAnswer, Shipment } from '@/components/ugc'
 
 export type UgcShipmentOwnerKind = 'booking' | 'candidature'
 
@@ -17,7 +17,7 @@ interface UseUgcShipmentReturn {
     ownerId: string,
     payload: ConfirmShipmentPayload,
   ) => Promise<Shipment | null>
-  confirmReceipt: (shipmentId: string, photos: File[]) => Promise<Shipment | null>
+  confirmReceipt: (shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer | null) => Promise<Shipment | null>
   clearError: () => void
 }
 
@@ -70,12 +70,18 @@ export function useUgcShipment(): UseUgcShipmentReturn {
    * « Produit reçu » (3.4) — même état isSubmitting/error/errorCode que confirmShipment.
    * Les 1-2 photos de réception (spec réception) sont transmises en FormData par faceApi.
    */
-  async function confirmReceipt(shipmentId: string, photos: File[]): Promise<Shipment | null> {
+  async function confirmReceipt(
+    shipmentId: string,
+    photos: File[],
+    valueAnswer?: PriceValueAnswer | null,
+  ): Promise<Shipment | null> {
     isSubmitting.value = true
     clearError()
 
     try {
-      const response = await faceApi.confirmShipmentReceipt(shipmentId, photos)
+      const response = valueAnswer
+        ? await faceApi.confirmShipmentReceipt(shipmentId, photos, valueAnswer)
+        : await faceApi.confirmShipmentReceipt(shipmentId, photos)
       return response.data
     } catch (err) {
       error.value = getApiErrorMessage(err)

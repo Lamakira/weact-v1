@@ -6,7 +6,7 @@
  * Child routes render via <router-view> in the content area.
  */
 import { computed, onMounted } from 'vue'
-import { LayoutDashboard, FileText, ShieldCheck, Briefcase, CalendarCheck, UserCheck, Building, TrendingUp, Scale, MessageCircle, Ban, CreditCard, Gavel, Lock, PackageX, SearchCheck } from 'lucide-vue-next'
+import { LayoutDashboard, FileText, ShieldCheck, Briefcase, CalendarCheck, UserCheck, Building, TrendingUp, Scale, MessageCircle, Ban, CreditCard, Gavel, Lock, PackageX, SearchCheck, Flag } from 'lucide-vue-next'
 import { useAdminAuth } from '@/features/admin/composables/useAdminAuth'
 import { useAdminUgcDisputeCount } from '@/features/admin/composables/useAdminUgcDisputeCount'
 import { useAdminAuthStore } from '@/stores/adminAuth'
@@ -38,6 +38,7 @@ const allSidebarItems = computed((): SidebarItem[] => [
   // Compteur inconnu (chargement, échec) : aucun badge.
   { label: 'Litiges UGC', icon: PackageX, to: '/admin/ugc/disputes', badge: openUgcDisputes.value ?? undefined },
   { label: 'Suspensions UGC', icon: Ban, to: '/admin/ugc/suspensions' },
+  { label: 'Signalements de fiabilité', icon: Flag, to: '/admin/ugc/reliability-reports' },
   { label: 'Abonnements', icon: CreditCard, to: '/admin/subscriptions' },
   { label: 'Finances', icon: TrendingUp, to: '/admin/finance' },
   { label: 'Sécurité', icon: Lock, to: '/admin/security' },

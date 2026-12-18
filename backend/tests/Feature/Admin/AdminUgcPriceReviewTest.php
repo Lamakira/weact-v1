@@ -6,18 +6,21 @@ namespace Tests\Feature\Admin;
 
 use App\Enums\AdminRole;
 use App\Enums\PriceReviewStatus;
+use App\Enums\ReliabilityReportStatus;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\Mission;
 use App\Models\Producer;
+use App\Models\ReliabilityReport;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -175,6 +178,37 @@ class AdminUgcPriceReviewTest extends TestCase
             ->assertJsonPath('data.proven_gaps', 0)
             ->assertJsonPath('data.acceptance_window_days', 7)
             ->assertJsonPath('data.submitted_at', '2026-12-18T08:00:00+00:00');
+    }
+
+    public function test_the_detail_counts_the_producer_proven_gaps_of_the_last_12_months(): void
+    {
+        $booking = $this->prestationBooking();
+        $report = function (ReliabilityReportStatus $status, ?string $decidedAt) use ($booking): void {
+            (new ReliabilityReport)->forceFill([
+                'uuid' => (string) Str::uuid(),
+                'owner_type' => Booking::class,
+                'owner_id' => $booking->id,
+                'producer_user_id' => $this->producerUser->id,
+                'status' => $status,
+                'decided_at' => $decidedAt,
+            ])->save();
+        };
+        // Comptés : prouvés depuis le 18 décembre 2025.
+        $report(ReliabilityReportStatus::Proven, '2026-03-01 10:00:00');
+        $report(ReliabilityReportStatus::Proven, '2025-12-18 09:00:00');
+        // Pas comptés : trop ancien, non prouvé, pas encore classé.
+        $report(ReliabilityReportStatus::Proven, '2025-12-17 23:00:00');
+        $report(ReliabilityReportStatus::NotProven, '2026-06-01 10:00:00');
+        $report(ReliabilityReportStatus::Open, null);
+
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.proven_gaps', 2);
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/admin/ugc/price-reviews')
+            ->assertOk()
+            ->assertJsonPath('data.0.proven_gaps', 2);
     }
 
     public function test_a_refusal_needs_a_reason(): void

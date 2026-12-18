@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminEngagementController;
 use App\Http\Controllers\Api\V1\Admin\AdminFaceSubscriptionController;
 use App\Http\Controllers\Api\V1\Admin\AdminFinanceController;
 use App\Http\Controllers\Api\V1\Admin\AdminForgotPasswordController;
+use App\Http\Controllers\Api\V1\Admin\AdminReliabilityReportController;
 use App\Http\Controllers\Api\V1\Admin\AdminResetPasswordController;
 use App\Http\Controllers\Api\V1\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Api\V1\Admin\AdminUgcDisputeController;
@@ -237,6 +238,14 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
         Route::post('/ugc/price-reviews/missions/{mission}/refuse', [AdminUgcPriceReviewController::class, 'refuseMission'])
             ->middleware('throttle:30,1,ugc-price-review-decisions')
             ->name('admin.ugc-price-reviews.missions.refuse');
+
+        // Signalements de fiabilité (#317) : « Non » à la question de valeur, classés par l'admin.
+        Route::get('/ugc/reliability-reports', [AdminReliabilityReportController::class, 'index'])
+            ->middleware('throttle:60,1,reliability-reports')
+            ->name('admin.reliability-reports.index');
+        Route::post('/ugc/reliability-reports/{reliabilityReport}/decide', [AdminReliabilityReportController::class, 'decide'])
+            ->middleware('throttle:30,1,reliability-reports-decide')
+            ->name('admin.reliability-reports.decide');
 
         // UGC soft-suspension appeals review + reactivation (épic 5, story 5.3)
         Route::get('/ugc/suspensions', [AdminUgcSuspensionController::class, 'index'])
