@@ -27,7 +27,20 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
-import { PriceProofList, UgcPaymentOverlay, candidatureIdFromHash } from '@/components/ugc'
+import {
+  PriceProofList,
+  UgcPaymentOverlay,
+  UgcPriceReviewNotice,
+  UgcPriceReviewResubmitDialog,
+  PRICE_REVIEW_INTENT_QUERY,
+  PRICE_REVIEW_LABEL,
+  candidatureIdFromHash,
+  isHeldForPriceReview,
+  priceReviewIntentFrom,
+  resubmitPriceReview,
+  type PriceReviewResubmitPayload,
+} from '@/components/ugc'
+import { formatApiError } from '@/services/errorFormatter'
 import UgcDeliverableReviewInbox from '@/components/ugc/UgcDeliverableReviewInbox.vue'
 import { ProducerCandidaturesSection } from '@/features/candidature/components'
 import { useAuthStore } from '@/stores/auth'
@@ -192,7 +205,7 @@ const hasPaymentBanner = computed(
   () =>
     paymentReturn.state.value !== 'idle' ||
     paymentSuccessBanner.value ||
-    mission.value?.status === 'pending_payment' ||
+    (mission.value?.status === 'pending_payment' && !isHeldForPriceReview(mission.value)) ||
     (mission.value?.freed_places_count ?? 0) > 0,
 )
 
@@ -256,7 +269,7 @@ watch(
     const query = { ...route.query }
     delete query.pay
     void router.replace({ query })
-    if (isUgcMissionType(m) && m.status === 'pending_payment') isUgcPayOpen.value = true
+    if (isUgcMissionType(m) && m.status === 'pending_payment' && !isHeldForPriceReview(m)) isUgcPayOpen.value = true
   },
   { immediate: true },
 )
@@ -319,6 +332,57 @@ const dateChangeResponses = computed(() => {
   const latest = dateChange.value?.latest
   return latest && latest.responses.length > 0 ? latest : null
 })
+
+// Mission UGC sans preuve de prix retenue par l'admin (#316) : joindre une preuve, corriger et
+// renvoyer, ou supprimer la mission (« Annuler la demande »).
+const priceReview = computed<'pending' | 'refused' | null>(() => {
+  const status = isUgc.value ? mission.value?.price_review_status : null
+  return status === 'pending' || status === 'refused' ? status : null
+})
+const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
+const isResubmittingPriceReview = ref(false)
+const priceReviewFailure = ref<string | null>(null)
+
+function openPriceReviewDialog(mode: 'add-proof' | 'resubmit'): void {
+  priceReviewFailure.value = null
+  priceReviewDialogMode.value = mode
+}
+
+async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): Promise<void> {
+  if (!mission.value || isResubmittingPriceReview.value) return
+  isResubmittingPriceReview.value = true
+  priceReviewFailure.value = null
+  try {
+    await resubmitPriceReview<Mission>('mission', mission.value.id, payload)
+    priceReviewDialogMode.value = null
+    await fetchMission()
+    toast.success(
+      isHeldForPriceReview(mission.value)
+        ? 'Mission renvoyée. Un administrateur la vérifie avant de la publier.'
+        : 'Mission renvoyée.',
+    )
+  } catch (failure) {
+    priceReviewFailure.value = formatApiError(failure, 'La mission n’a pas pu être renvoyée. Réessayez.')
+  } finally {
+    isResubmittingPriceReview.value = false
+  }
+}
+
+// Action choisie depuis la liste des missions, consommée une fois la mission chargée.
+watch(
+  mission,
+  (m) => {
+    const intent = priceReviewIntentFrom(route.query[PRICE_REVIEW_INTENT_QUERY])
+    if (!m || intent === null) return
+    const query = { ...route.query }
+    delete query[PRICE_REVIEW_INTENT_QUERY]
+    void router.replace({ query })
+    if (!priceReview.value) return
+    if (intent === 'cancel') isDeleteDialogOpen.value = true
+    else openPriceReviewDialog(intent)
+  },
+  { immediate: true },
+)
 
 function handleDateChanged(updated: Mission, message?: string): void {
   isDateChangeOpen.value = false
@@ -501,10 +565,10 @@ function goToEdit(): void {
           <div class="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted-foreground">
             <span
               class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
-              :class="statusPillClass"
+              :class="priceReview ? (priceReview === 'refused' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800') : statusPillClass"
               data-testid="mission-status-pill"
             >
-              {{ mission.display_status_label ?? mission.status_label }}
+              {{ priceReview ? PRICE_REVIEW_LABEL[priceReview] : (mission.display_status_label ?? mission.status_label) }}
             </span>
             <template v-if="!isUgc">
               <span v-if="formatShortDate(mission.date_tournage)" class="inline-flex items-center gap-1.5">
@@ -669,6 +733,24 @@ function goToEdit(): void {
           </Transition>
         </div>
       </header>
+
+      <!-- Mission sans preuve de prix retenue par l'admin (#316, maquette P2) -->
+      <div
+        v-if="priceReview"
+        class="rounded-[10px] border border-border bg-card p-5"
+        data-testid="mission-price-review"
+      >
+        <UgcPriceReviewNotice
+          :status="priceReview"
+          audience="Les Faces ne voient votre mission qu’après."
+          :note="mission.price_review_note ?? null"
+          :can-cancel="actionState?.canDelete === true"
+          hide-pill
+          @add-proof="openPriceReviewDialog('add-proof')"
+          @resubmit="openPriceReviewDialog('resubmit')"
+          @cancel="isDeleteDialogOpen = true"
+        />
+      </div>
 
       <!-- Bandeaux de paiement (visibles quel que soit l'onglet) -->
       <MissionPaymentBanners
@@ -869,6 +951,21 @@ function goToEdit(): void {
       :confirm-disabled="isCancellingSelection"
       @confirm="handleCancelSelection"
       @cancel="isCancelSelectionDialogOpen = false"
+    />
+    <UgcPriceReviewResubmitDialog
+      v-if="mission && priceReview"
+      :is-open="priceReviewDialogMode !== null"
+      :mode="priceReviewDialogMode ?? 'resubmit'"
+      :subtitle="mission.titre"
+      :value="mission.valeur_produit ?? 0"
+      :description="mission.description"
+      :description-max="10000"
+      :commission-follows-value="mission.type_compensation !== 'hybrid'"
+      :existing-proofs="mission.price_proofs?.length ?? 0"
+      :is-submitting="isResubmittingPriceReview"
+      :failure="priceReviewFailure"
+      @close="priceReviewDialogMode = null"
+      @submit="handlePriceReviewResubmit"
     />
     <DeleteMissionDialog
       :is-open="isDeleteDialogOpen"

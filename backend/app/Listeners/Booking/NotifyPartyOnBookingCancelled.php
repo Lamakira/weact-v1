@@ -29,6 +29,12 @@ class NotifyPartyOnBookingCancelled
         $cancelledByFace = $booking->status === BookingStatus::CancelledByFace;
         $accountDeleted = $booking->cancellation_reason === Booking::ACCOUNT_DELETED_REASON;
 
+        // Demande retenue par la vérification de prix (#316) : la Face ne l'a jamais reçue, elle n'a
+        // pas à apprendre son annulation.
+        if (! $cancelledByFace && $booking->isHeldForPriceReview()) {
+            return;
+        }
+
         if ($cancelledByFace) {
             $faceName = (string) data_get($booking, 'face.userable.display_name', 'La Face');
             $recipientUserId = $booking->producer_id;

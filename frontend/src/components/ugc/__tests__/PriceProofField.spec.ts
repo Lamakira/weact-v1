@@ -25,8 +25,8 @@ describe('PriceProofField', () => {
     expect(wrapper.text()).toContain('La Face et l’administrateur la voient.')
     expect(wrapper.find('[data-testid="price-proof-add-file"]').text()).toBe('Ajouter un fichier')
     expect(wrapper.find('[data-testid="price-proof-add-link"]').text()).toBe('Ajouter un lien')
-    // #316 posera la vérification par l'admin : rien n'en est promis ici.
-    expect(wrapper.text()).not.toContain('administrateur vérifie')
+    // #316 : une demande sans preuve passe d'abord par l'administrateur.
+    expect(wrapper.text()).toContain('Sans preuve, un administrateur vérifie votre demande avant de l’envoyer.')
   })
 
   it('ajoute une photo et un PDF, et les montre avec leur type et leur taille', async () => {

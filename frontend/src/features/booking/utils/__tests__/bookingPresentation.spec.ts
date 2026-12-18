@@ -682,6 +682,31 @@ describe('booking UGC clos sans les vidéos (Face partie, commission rendue)', (
   })
 })
 
+describe('buildBookingView — demande UGC retenue par l’admin (#316)', () => {
+  const view = (price_review_status: string) =>
+    buildBookingView(makeBooking({ type_contenu: 'UGC', price_review_status }), 'producer', new Date('2026-10-20T10:00:00Z').getTime())
+
+  it('en attente : rien à payer, l’administrateur vérifie', () => {
+    const current = view('pending')
+    expect(current.title).toBe('Demande à Adjoua : à vérifier par l’admin')
+    expect(current.pill).toEqual({ tone: 'warn', label: 'À vérifier par l’admin' })
+    expect(current.next.headline).toBe('Un administrateur vérifie votre demande')
+    expect(current.next.deadlineAt).toBeNull()
+  })
+
+  it('refusée : au Producteur de corriger', () => {
+    const current = view('refused')
+    expect(current.title).toBe('Demande à Adjoua : refusée par l’admin')
+    expect(current.pill).toEqual({ tone: 'danger', label: 'Refusée' })
+    expect(current.next.headline).toBe('Corrigez votre demande')
+  })
+
+  it('la Face ne voit jamais cet état', () => {
+    const current = buildBookingView(makeBooking({ type_contenu: 'UGC', price_review_status: 'pending' }), 'face')
+    expect(current.pill.label).not.toBe('À vérifier par l’admin')
+  })
+})
+
 describe('booking UGC prestation (#320) : passage et vidéo sur place', () => {
   const prestation = (shipment: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
     makeBooking({ status: 'accepted', type_contenu: 'UGC', ugc_nature: 'prestation', shipment, ...extra })

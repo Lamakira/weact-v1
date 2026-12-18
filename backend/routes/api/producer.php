@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\V1\Producer\UgcDeliverableValidationController;
 use App\Http\Controllers\Api\V1\Producer\UgcDisputeController;
 use App\Http\Controllers\Api\V1\Producer\UgcReliabilityController;
 use App\Http\Controllers\Api\V1\Producer\UgcShipmentController;
+use App\Http\Controllers\Api\V1\UgcPriceReviewController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -113,6 +114,11 @@ Route::prefix('v1/producer')->middleware(['auth:sanctum', 'api.token'])->group(f
     Route::get('/missions/{mission}/commission-status', [MissionPaymentController::class, 'ugcCommissionStatus'])
         ->middleware('throttle:polling')
         ->name('producer.missions.commission-status');
+
+    // Mission UGC sans preuve de prix (#316) : le Producteur la corrige et la renvoie.
+    Route::post('/missions/{mission}/price-review/resubmit', [UgcPriceReviewController::class, 'resubmitMission'])
+        ->middleware('throttle:30,1,price-review-resubmit')
+        ->name('producer.missions.price-review.resubmit');
 
     // Lot B4 : place libérée -> remplaçante parmi les candidatures non retenues
     Route::post('/missions/{mission}/freed-places/replace', [MissionController::class, 'replaceFreedPlace'])

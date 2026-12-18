@@ -84,6 +84,13 @@ import {
   type PriceValueAnswer,
   PriceProofList,
   UgcPrestationSummary,
+  UgcPriceReviewNotice,
+  UgcPriceReviewResubmitDialog,
+  PRICE_REVIEW_INTENT_QUERY,
+  isHeldForPriceReview,
+  priceReviewIntentFrom,
+  resubmitPriceReview,
+  type PriceReviewResubmitPayload,
   UgcVisitConfirmDialog,
   UgcVisitConfirmedCard,
   UGC_PRESTATION_ON_SITE_DAYS,
@@ -110,6 +117,7 @@ import { useDealDispute } from '@/composables/useDealDispute'
 import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
 import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
 import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDeadline'
+import { formatApiError } from '@/services/errorFormatter'
 import {
   bookingAmountLabels,
   buildBookingView,
@@ -159,8 +167,46 @@ const canPayUgcCommission = computed<boolean>(
   () =>
     !isFace.value
     && booking.value?.type_contenu === 'UGC'
-    && booking.value?.status === BookingStatus.PENDING,
+    && booking.value?.status === BookingStatus.PENDING
+    && !isHeldForPriceReview(booking.value),
 )
+
+// Demande sans preuve de prix retenue par l'admin (#316) : pas de commission tant qu'elle n'est
+// pas validée ; le Producteur joint une preuve, corrige et renvoie, ou annule.
+const priceReview = computed<'pending' | 'refused' | null>(() => {
+  const current = booking.value
+  if (isFace.value || current?.status !== BookingStatus.PENDING) return null
+  const status = current.price_review_status
+  return status === 'pending' || status === 'refused' ? status : null
+})
+const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
+const isResubmittingPriceReview = ref(false)
+const priceReviewFailure = ref<string | null>(null)
+
+function openPriceReviewDialog(mode: 'add-proof' | 'resubmit'): void {
+  priceReviewFailure.value = null
+  priceReviewDialogMode.value = mode
+}
+
+async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): Promise<void> {
+  if (!booking.value || isResubmittingPriceReview.value) return
+  isResubmittingPriceReview.value = true
+  priceReviewFailure.value = null
+  try {
+    const updated = await resubmitPriceReview<Booking>('booking', booking.value.id, payload)
+    booking.value = updated
+    priceReviewDialogMode.value = null
+    toast.success(
+      isHeldForPriceReview(updated)
+        ? 'Demande renvoyée. Un administrateur la vérifie avant de l’envoyer.'
+        : 'Demande renvoyée. Vous pouvez régler la commission.',
+    )
+  } catch (error) {
+    priceReviewFailure.value = formatApiError(error, 'La demande n’a pas pu être renvoyée. Réessayez.')
+  } finally {
+    isResubmittingPriceReview.value = false
+  }
+}
 
 // UGC engagement modal (2.4) — règles + chronos avant l'accept d'un booking UGC.
 const showEngagementModal = ref(false)
@@ -579,6 +625,13 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
   const current = booking.value
   if (!current) return null
 
+  // Demande retenue par l'admin (#316) : la corriger, ou y joindre une preuve.
+  if (priceReview.value === 'refused') {
+    return { key: 'price-review-resubmit', label: 'Corriger et renvoyer', testid: 'price-review-primary' }
+  }
+  if (priceReview.value === 'pending') {
+    return { key: 'price-review-add-proof', label: 'Ajouter une preuve de prix', kind: 'ghost', testid: 'price-review-primary' }
+  }
   if (current.can_pay && !isPaymentOverdue.value) {
     return { key: 'pay', label: `Payer ${formatMoney(current.montant_total_producteur)}`, icon: Wallet }
   }
@@ -686,6 +739,12 @@ function runAction(action: BookingPrimaryActionModel | null): void {
       break
     case 'pay-commission':
       showUgcPaymentOverlay.value = true
+      break
+    case 'price-review-resubmit':
+      openPriceReviewDialog('resubmit')
+      break
+    case 'price-review-add-proof':
+      openPriceReviewDialog('add-proof')
       break
     case 'accept':
       handleAccept()
@@ -1331,6 +1390,18 @@ onMounted(async () => {
     showUgcPaymentOverlay.value = true
   }
 
+  // Action choisie depuis la liste sur une demande retenue par l'admin (#316), consommée une fois.
+  const priceReviewIntent = priceReviewIntentFrom(route.query[PRICE_REVIEW_INTENT_QUERY])
+  if (priceReviewIntent !== null) {
+    if (priceReview.value !== null) {
+      if (priceReviewIntent === 'cancel') showCancellationDialog.value = true
+      else openPriceReviewDialog(priceReviewIntent)
+    }
+    const query = { ...route.query }
+    delete query[PRICE_REVIEW_INTENT_QUERY]
+    void router.replace({ query })
+  }
+
   // Consume ?pay (opened or not): a full-reload Back to this URL must not replay the tunnel.
   if (route.query.pay !== undefined) {
     const query = { ...route.query }
@@ -1475,6 +1546,24 @@ onUnmounted(() => {
             </div>
           </div>
         </header>
+
+        <!-- Demande sans preuve de prix retenue par l'admin (#316, maquette P2) -->
+        <div
+          v-if="priceReview"
+          class="mb-4 rounded-[10px] border border-gray-200 bg-white p-5"
+          data-testid="booking-price-review"
+        >
+          <UgcPriceReviewNotice
+            :status="priceReview"
+            :audience="`${otherKnownName(booking, 'producer') ?? 'La Face'} ne voit votre demande qu’après.`"
+            :note="booking.price_review_note ?? null"
+            :can-cancel="canCancelBooking"
+            hide-pill
+            @add-proof="openPriceReviewDialog('add-proof')"
+            @resubmit="openPriceReviewDialog('resubmit')"
+            @cancel="showCancellationDialog = true"
+          />
+        </div>
 
         <!-- Une seule barre de progression : en UGC actif, la frise détaillée du tunnel
              (ci-dessous) la remplace ; la barre générique ne sert qu'à montrer où un
@@ -2176,6 +2265,21 @@ onUnmounted(() => {
       :other-party-name="otherPartyName"
       @booking-proposed="handleDateProposed"
       @cancel="showDateChangeDialog = false"
+    />
+
+    <UgcPriceReviewResubmitDialog
+      v-if="booking && priceReview"
+      :is-open="priceReviewDialogMode !== null"
+      :mode="priceReviewDialogMode ?? 'resubmit'"
+      :subtitle="booking.nom_produit ?? 'Demande UGC'"
+      :value="booking.valeur_produit ?? 0"
+      :description="isPrestation ? (booking.prestation_description ?? '') : null"
+      :commission-follows-value="booking.type_compensation !== 'hybrid'"
+      :existing-proofs="booking.price_proofs?.length ?? 0"
+      :is-submitting="isResubmittingPriceReview"
+      :failure="priceReviewFailure"
+      @close="priceReviewDialogMode = null"
+      @submit="handlePriceReviewResubmit"
     />
 
     <CancellationDialog

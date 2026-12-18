@@ -20,6 +20,7 @@ import {
   CandidatureStatusLabel,
   type CandidatureStatusType,
 } from '@/features/candidature/types'
+import { PRICE_REVIEW_LABEL } from '@/components/ugc/priceReview'
 
 export type StatusTone = 'pending' | 'progress' | 'success' | 'done' | 'danger' | 'neutral'
 
@@ -92,7 +93,11 @@ export function missionDisplayStatusDot(mission: {
   status: MissionStatusType
   display_status?: MissionDisplayStatusType
   display_status_label?: string
+  price_review_status?: string | null
 }): StatusDot {
+  // Mission UGC sans preuve de prix retenue par l'admin (#316) : son état prime sur le statut.
+  if (mission.price_review_status === 'pending') return { tone: 'pending', label: PRICE_REVIEW_LABEL.pending }
+  if (mission.price_review_status === 'refused') return { tone: 'danger', label: PRICE_REVIEW_LABEL.refused }
   if (mission.display_status && mission.display_status_label) {
     return {
       tone: missionDisplayTones[mission.display_status] ?? 'neutral',

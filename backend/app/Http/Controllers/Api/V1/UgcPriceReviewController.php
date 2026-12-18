@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Ugc\ResubmitPriceReviewRequest;
+use App\Http\Resources\BookingResource;
+use App\Http\Resources\MissionResource;
+use App\Models\Booking;
+use App\Models\Mission;
+use App\Services\Ugc\PriceReviewService;
+use Illuminate\Http\JsonResponse;
+
+/**
+ * Le Producteur corrige et renvoie une demande UGC retenue par la vérification de prix (#316).
+ */
+class UgcPriceReviewController extends Controller
+{
+    public function __construct(
+        private readonly PriceReviewService $priceReviews,
+    ) {}
+
+    public function resubmitBooking(ResubmitPriceReviewRequest $request, Booking $booking): JsonResponse
+    {
+        /** @var Booking $booking */
+        $booking = $this->priceReviews->resubmit($booking, $this->changes($request), $request->proofFiles(), $request->proofLinks());
+
+        return response()->json([
+            'data' => new BookingResource($booking->load(['face', 'producer', 'productPhotos', 'priceProofs'])),
+            'message' => $this->message($booking),
+        ]);
+    }
+
+    public function resubmitMission(ResubmitPriceReviewRequest $request, Mission $mission): JsonResponse
+    {
+        /** @var Mission $mission */
+        $mission = $this->priceReviews->resubmit($mission, $this->changes($request), $request->proofFiles(), $request->proofLinks());
+
+        return response()->json([
+            'data' => new MissionResource($mission->load(['productPhotos', 'priceProofs'])),
+            'message' => $this->message($mission),
+        ]);
+    }
+
+    /**
+     * @return array{valeur_produit?: int|null, description?: string|null}
+     */
+    private function changes(ResubmitPriceReviewRequest $request): array
+    {
+        $value = $request->validated('valeur_produit');
+        $description = $request->validated('description');
+
+        return [
+            'valeur_produit' => $value === null ? null : (int) $value,
+            'description' => $description === null ? null : (string) $description,
+        ];
+    }
+
+    private function message(Booking|Mission $owner): string
+    {
+        return $owner->isHeldForPriceReview()
+            ? 'Demande renvoyée : un administrateur la vérifie.'
+            : 'Demande renvoyée.';
+    }
+}

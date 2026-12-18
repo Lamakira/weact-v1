@@ -24,6 +24,18 @@ export { default as PriceProofField } from './PriceProofField.vue'
 export { default as PriceProofList } from './PriceProofList.vue'
 export { default as UgcValueQuestion } from './UgcValueQuestion.vue'
 export { default as UgcPrestationSummary } from './UgcPrestationSummary.vue'
+export { default as UgcPriceReviewNotice } from './UgcPriceReviewNotice.vue'
+export { default as UgcPriceReviewResubmitDialog } from './UgcPriceReviewResubmitDialog.vue'
+export {
+  PRICE_REVIEW_LABEL,
+  PRICE_REVIEW_INTENT_QUERY,
+  isHeldForPriceReview,
+  priceReviewIntentFrom,
+  resubmitPriceReview,
+  type PriceReviewIntent,
+  type PriceReviewResubmitPayload,
+  type PriceReviewStatus,
+} from './priceReview'
 export { default as UgcVisitConfirmDialog } from './UgcVisitConfirmDialog.vue'
 export { default as UgcVisitConfirmedCard } from './UgcVisitConfirmedCard.vue'
 export {

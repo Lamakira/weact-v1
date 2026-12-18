@@ -514,6 +514,8 @@ class CreateUgcBookingTest extends TestCase
         // Do NOT fake BookingCreated → exercises NotifyFaceOnBookingReceived with a null shoot date.
         $data = $this->getValidUgcProductData();
         unset($data['date_debut'], $data['date_fin'], $data['duree_heures'], $data['lieu']);
+        // Avec une preuve de prix : la demande part sans attendre l'admin (#316).
+        $data['price_proof_links'] = ['https://boutique.example.com/coffret'];
 
         $response = $this->actingAs($this->producerUser)
             ->postJson('/api/v1/bookings', $data);

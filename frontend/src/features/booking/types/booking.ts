@@ -4,7 +4,7 @@
 
 import type { Component } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import type { Deliverable, PriceProof, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { Deliverable, PriceProof, PriceReviewStatus, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { ImageContract, ImageSignature, ImageTerms } from '@/features/imageContract/types'
 import type { MessageLocation } from '@/features/messaging/types'
 import type { BookingDateChange } from '@/features/dateChange/types'
@@ -252,6 +252,9 @@ export interface Booking {
   // Preuve de prix (#315) : deal du nouveau régime, et preuves au détail seulement (clé omise sur les listes).
   price_proof_required?: boolean
   price_proofs?: PriceProof[]
+  // Vérification par l'admin d'une demande sans preuve (#316) : null = aucune ; le motif n'est lu que par le Producteur.
+  price_review_status?: PriceReviewStatus | null
+  price_review_note?: string | null
   // Autorisation d'utilisation de l'image : fournie au détail seulement, null/absente sans contrat.
   image_contract?: ImageContract | null
   // Changement de date (détail et réponses des actions seulement) ; absent des listes

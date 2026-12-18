@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Listeners\Booking;
 
 use App\Events\BookingCreated;
+use App\Events\UgcPriceReviewReleased;
+use App\Models\Booking;
 use App\Models\Notification;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 #[AsEventListener(event: BookingCreated::class)]
+#[AsEventListener(event: UgcPriceReviewReleased::class, method: 'handleReleased')]
 class NotifyFaceOnBookingReceived
 {
     /**
@@ -18,8 +21,28 @@ class NotifyFaceOnBookingReceived
      */
     public function handle(BookingCreated $event): void
     {
+        // Demande sans preuve de prix (#316) : la Face n'en entend parler qu'une fois la demande partie.
+        if ($event->booking->isHeldForPriceReview()) {
+            return;
+        }
+
+        $this->notify($event->booking);
+    }
+
+    /**
+     * Demande retenue par la vérification de prix, puis validée par l'admin ou renvoyée avec une
+     * preuve (#316) : elle part vers la Face, qui la reçoit comme une demande neuve.
+     */
+    public function handleReleased(UgcPriceReviewReleased $event): void
+    {
+        if ($event->owner instanceof Booking) {
+            $this->notify($event->owner);
+        }
+    }
+
+    private function notify(Booking $booking): void
+    {
         try {
-            $booking = $event->booking;
 
             $booking->loadMissing('producer.userable');
             $producerName = (string) data_get($booking, 'producer.userable.display_name', 'Le Producteur');
@@ -42,7 +65,7 @@ class NotifyFaceOnBookingReceived
             ]);
         } catch (\Throwable $e) {
             Log::warning('BookingReceived notification failed', [
-                'booking_id' => $event->booking->id,
+                'booking_id' => $booking->id,
                 'error' => $e->getMessage(),
             ]);
         }

@@ -62,11 +62,13 @@ class UgcMissionHybridSettlementTest extends TestCase
     {
         [$producer] = $this->makeProducerWithUser();
 
+        // Avec une preuve de prix : pas de vérification de l'admin (#316).
         $mission = app(MissionService::class)->createMission($producer, $this->ugcMissionData([
             'type_compensation' => CompensationType::Hybrid->value,
             'valeur_produit' => 50000,
             'nombre_videos' => 3,
             'montant_remuneration' => 15000,
+            'price_proof_links' => ['https://boutique.example.com/coffret'],
         ]));
 
         // Hybride : publiée directement, SANS commission produit (la commission porte

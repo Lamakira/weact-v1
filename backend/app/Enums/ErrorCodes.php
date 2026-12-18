@@ -70,6 +70,10 @@ enum ErrorCodes: string
     case AlreadyVisited = 'ALREADY_VISITED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';
+    // Vérification par l'admin d'une demande UGC sans preuve de prix (#316).
+    case PriceReviewPending = 'PRICE_REVIEW_PENDING';
+    case PriceReviewAlreadyDecided = 'PRICE_REVIEW_ALREADY_DECIDED';
+    case PriceReviewNotCorrectable = 'PRICE_REVIEW_NOT_CORRECTABLE';
     /** Signalement « produit abîmé » ouvert (#314) : aucune action sur les livrables du deal. */
     case UgcDeadlinesPaused = 'UGC_DEADLINES_PAUSED';
     case GenderMismatch = 'gender_mismatch';

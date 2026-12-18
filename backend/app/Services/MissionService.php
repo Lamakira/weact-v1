@@ -11,6 +11,7 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PriceReviewStatus;
 use App\Exceptions\SignatureCodeException;
 use App\Models\Candidature;
 use App\Models\Mission;
@@ -158,7 +159,6 @@ class MissionService
 
         // ugc-8-4 (D-8.4.c) : hybride publié SANS paiement (commission sur cash, par-Face
         // à l'acceptation) ; produit-seul = gate commission produit (PendingPayment), inchangé.
-        $status = $isHybrid ? MissionStatus::Published : MissionStatus::PendingPayment;
         $commission = $isHybrid ? null : $this->ugcCommissionService->compute($valeurProduit);
 
         // Photos produit (spec photos produit) : création + stockage originaux + rows
@@ -171,6 +171,15 @@ class MissionService
         $priceProofFiles = $data['price_proof_files'] ?? [];
         /** @var list<string> $priceProofLinks */
         $priceProofLinks = $data['price_proof_links'] ?? [];
+
+        // Sans aucune preuve, l'admin vérifie la valeur avant la publication (#316, C9). Un hybride, publié
+        // d'habitude dès sa création, reste en brouillon : aucune Face ne voit un brouillon.
+        $priceReview = $priceProofFiles === [] && $priceProofLinks === [] ? PriceReviewStatus::Pending : null;
+        $status = match (true) {
+            ! $isHybrid => MissionStatus::PendingPayment,
+            $priceReview !== null => MissionStatus::Draft,
+            default => MissionStatus::Published,
+        };
 
         return DB::transaction(function () use (
             $producer,
@@ -185,6 +194,7 @@ class MissionService
             $productPhotos,
             $priceProofFiles,
             $priceProofLinks,
+            $priceReview,
         ): Mission {
             /** @var Mission $mission */
             $mission = $producer->missions()->create([
@@ -200,7 +210,7 @@ class MissionService
                 'genre_voulu' => $data['genre_voulu'],
                 'lieu' => null, // dotation UGC : pas de lieu de tournage (invariant serveur)
                 'duree' => null, // dotation UGC : pas de durée de tournage (invariant serveur)
-                'status' => $status,                                  // D-8.4.c : hybride = Published, produit-seul = PendingPayment
+                'status' => $status,                                  // D-8.4.c : hybride = Published (Draft si vérifié, #316), produit-seul = PendingPayment
                 'type_compensation' => $compensation,
                 'nom_produit' => $data['nom_produit'],
                 'valeur_produit' => $valeurProduit,
@@ -208,6 +218,7 @@ class MissionService
                 'montant_remuneration' => $isHybrid ? $montantRemuneration : null,
                 'commission_ugc' => $commission,                      // D-8.4.c : null pour l'hybride
                 'price_proof_required' => true,                       // C1 : toute nouvelle mission UGC
+                'price_review_status' => $priceReview,
             ]);
 
             // Photos d'une mission = disque PUBLIC (vitrine visible des candidates,
