@@ -133,6 +133,25 @@ class UgcDeletedAccountMessagesTest extends TestCase
         $this->resolve($dispute, expectedRefund: 0)->assertOk();
         $this->assertSame(UgcTunnelStatus::Received, $deal->shipment()->first()->tunnel_status);
 
+        if ($deal instanceof Booking) {
+            // #312 relancé par la décision (correctif de revue, point 6) : le booking continue sans sa
+            // Face, il est clos dans la même transaction et la commission rendue. Plus rien à l'échéance.
+            $this->assertSame(BookingStatus::CancelledByFace, $deal->fresh()->status);
+            $this->assertNotNull($deal->fresh()->commission_refunded_at);
+            $balance = (int) $this->producerUser->fresh()->balance;
+
+            $this->travel(8)->days();
+            $this->processDeadlines();
+
+            $this->assertSame(0, UgcSuspension::query()->count());
+            $this->assertSame($balance, (int) $this->producerUser->fresh()->balance);
+            $this->assertNotContains('ugc_face_suspended', $this->typesSentTo($this->producerUser));
+            $this->assertNothingSentTo($this->faceUser);
+            $this->assertNoFailureWasSwallowed();
+
+            return;
+        }
+
         $this->travel(6)->days();
         $this->processDeadlines();
         $this->assertNothingSentTo($this->faceUser);
