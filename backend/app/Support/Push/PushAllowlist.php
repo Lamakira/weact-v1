@@ -116,6 +116,8 @@ final class PushAllowlist
         'ugc_dispute_withdrawn' => self::UGC,
         'ugc_dispute_resolved' => self::UGC,
         'ugc_video_withdrawn' => self::UGC,
+        'ugc_price_review_approved' => self::UGC,
+        'ugc_price_review_refused' => self::UGC,
 
         // Face subscription
         'face_subscription_activated' => self::SUBSCRIPTION,

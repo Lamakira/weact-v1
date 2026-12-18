@@ -100,6 +100,7 @@ class FaceDashboardController extends Controller
         $userId = $request->user()->id;
 
         $counts = Booking::where('face_id', $userId)
+            ->notHeldForPriceReview()
             ->selectRaw('status, COUNT(*) as count')
             ->groupBy('status')
             ->pluck('count', 'status')

@@ -2,7 +2,7 @@
  * Mission feature types
  */
 
-import type { Deliverable, PriceProof, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { Deliverable, PriceProof, PriceReviewStatus, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { MissionRating } from '@/features/candidature/types'
 import type { ImageContract, ImageSignature, ImageTerms, MissionImageTerms } from '@/features/imageContract/types'
 import type { MissionDateChange } from '@/features/dateChange/types'
@@ -255,6 +255,9 @@ export interface Mission {
   // Preuve de prix (#315) : mission du nouveau régime, et preuves au détail seulement (clé omise sur les listes).
   price_proof_required?: boolean
   price_proofs?: PriceProof[]
+  // Vérification par l'admin d'une demande sans preuve (#316) : null = aucune ; le motif n'est lu que par le Producteur.
+  price_review_status?: PriceReviewStatus | null
+  price_review_note?: string | null
   producer?: MissionProducer
   created_at: string
   updated_at: string

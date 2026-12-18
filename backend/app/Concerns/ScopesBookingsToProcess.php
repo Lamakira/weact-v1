@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Concerns;
 
 use App\Enums\BookingStatus;
+use App\Enums\PriceReviewStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Face;
@@ -155,12 +156,19 @@ trait ScopesBookingsToProcess
                 ->whereRaw(self::CASH_SQL)
                 ->whereNotNull('accepted_at')
                 ->where('accepted_at', '>', $now->copy()->subHours(Booking::PAYMENT_WINDOW_HOURS)))
-            // Commission UGC à payer : fenêtre (création + 48 h) ouverte.
+            // Commission UGC à payer : fenêtre (création, ou fin de la vérification de prix, + 48 h) ouverte.
+            // Une demande en attente de l'admin ne se paie pas encore (#316).
             ->orWhere(fn (Builder $b) => $b
                 ->where('status', BookingStatus::Pending->value)
                 ->whereRaw(self::UGC_SQL)
                 ->whereNull('commission_paid_at')
-                ->where('created_at', '>', $now->copy()->subHours(Booking::UGC_COMMISSION_PAYMENT_WINDOW_HOURS)))
+                ->notHeldForPriceReview()
+                ->whereRaw('COALESCE(bookings.price_reviewed_at, bookings.created_at) > ?', [$now->copy()->subHours(Booking::UGC_COMMISSION_PAYMENT_WINDOW_HOURS)]))
+            // Demande UGC refusée par l'admin (#316) : à corriger et renvoyer.
+            ->orWhere(fn (Builder $b) => $b
+                ->where('status', BookingStatus::Pending->value)
+                ->whereRaw(self::UGC_SQL)
+                ->where('price_review_status', PriceReviewStatus::Refused->value))
             // Fin de prestation à confirmer : tournage commencé (payé) ou déjà confirmé par la Face.
             ->orWhere(fn (Builder $b) => $b
                 ->whereRaw(self::CASH_SQL)
@@ -201,7 +209,8 @@ trait ScopesBookingsToProcess
         return 'CASE '
             ."WHEN bookings.status = 'pending' AND {$cash} "
             ."THEN LEAST({$cashResponse}, COALESCE({$shootingDay}, {$cashResponse})) "
-            ."WHEN bookings.status = 'pending' THEN DATE_ADD(bookings.created_at, INTERVAL {$commissionHours} HOUR) "
+            ."WHEN bookings.status = 'pending' AND bookings.price_review_status IN ('pending', 'refused') THEN NULL "
+            ."WHEN bookings.status = 'pending' THEN DATE_ADD(COALESCE(bookings.price_reviewed_at, bookings.created_at), INTERVAL {$commissionHours} HOUR) "
             ."WHEN bookings.status = 'accepted' AND {$cash} THEN DATE_ADD(bookings.accepted_at, INTERVAL {$paymentHours} HOUR) "
             ."WHEN bookings.status = 'commission_paid' THEN DATE_ADD(bookings.commission_paid_at, INTERVAL {$ugcDays} DAY) "
             ."WHEN bookings.status IN ('no_show', 'cancelled_by_producer') THEN bookings.settlement_due_at "

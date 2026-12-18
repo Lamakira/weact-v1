@@ -11,6 +11,7 @@ use App\Enums\CompensationType;
 use App\Enums\DisputeResolutionOutcome;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
+use App\Enums\PriceReviewStatus;
 use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcTunnelStatus;
@@ -319,6 +320,8 @@ class BookingService
                 'commission_ugc' => $commission,
                 // Nouveau régime (C1) : tout nouveau booking UGC, avec ou sans preuve jointe.
                 'price_proof_required' => true,
+                // Sans aucune preuve, l'admin vérifie la valeur avant que la demande parte (#316, C9).
+                'price_review_status' => $priceProofFiles === [] && $priceProofLinks === [] ? PriceReviewStatus::Pending : null,
                 ...$prestation,
             ]);
 

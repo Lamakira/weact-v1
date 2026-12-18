@@ -24,6 +24,7 @@ import {
 } from '../types'
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
 import { formatPrestationPeriod } from '@/components/ugc/prestationPeriod'
+import { PRICE_REVIEW_LABEL } from '@/components/ugc/priceReview'
 
 /**
  * Présentation de la page booking selon le statut ET le rôle de celui qui regarde
@@ -680,6 +681,16 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
   }
 }
 
+/**
+ * Demande UGC sans preuve de prix retenue par l'admin (#316), vue par le Producteur : en attente
+ * de vérification ou refusée. La Face ne la voit pas ; rien ne change pour elle.
+ */
+function heldPriceReview(booking: Booking, role: BookingRole): 'pending' | 'refused' | null {
+  if (role !== 'producer' || booking.status !== BookingStatus.PENDING) return null
+  const status = booking.price_review_status
+  return status === 'pending' || status === 'refused' ? status : null
+}
+
 export function buildBookingView(booking: Booking, role: BookingRole, now: number = Date.now()): BookingView {
   // Le statut du booking dit « annulé par… » : aucune des deux parties n'a annulé.
   if (isClosedByDispute(booking.shipment)) {
@@ -713,6 +724,29 @@ export function buildBookingView(booking: Booking, role: BookingRole, now: numbe
     }
   }
 
+  const review = heldPriceReview(booking, role)
+  if (review !== null) {
+    const other = otherShortName(booking, role)
+    return {
+      title: review === 'pending' ? `Demande à ${other} : à vérifier par l’admin` : `Demande à ${other} : refusée par l’admin`,
+      pill: { tone: review === 'pending' ? 'warn' : 'danger', label: PRICE_REVIEW_LABEL[review] },
+      next: review === 'pending'
+        ? {
+            headline: 'Un administrateur vérifie votre demande',
+            text: 'Vous serez prévenu par e-mail dès qu’il a tranché. Ensuite seulement, vous réglez la commission.',
+            who: 'Vérification en cours',
+            deadlineAt: null,
+          }
+        : {
+            headline: 'Corrigez votre demande',
+            text: 'Avec une preuve de prix, la demande renvoyée part sans attendre. Sans preuve, un administrateur la vérifie de nouveau.',
+            who: YOU_ACT,
+            deadlineAt: null,
+          },
+      steps: stepsFor(booking),
+    }
+  }
+
   return {
     title: titleFor(booking, role, now),
     pill: pillFor(booking, role, now),
@@ -724,6 +758,8 @@ export function buildBookingView(booking: Booking, role: BookingRole, now: numbe
 /** Sous-titre court d'une ligne de la liste des bookings (carte). */
 export function bookingListSubtitle(booking: Booking, role: BookingRole, now: number = Date.now()): string {
   if (isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking)) return 'Booking clos'
+  const review = heldPriceReview(booking, role)
+  if (review !== null) return review === 'pending' ? 'Vérification de la valeur en cours' : 'À corriger et renvoyer'
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -769,6 +805,8 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole, now: nu
 export function bookingListStatusLabel(booking: Booking, role: BookingRole, now: number = Date.now()): string {
   if (isClosedByDispute(booking.shipment)) return CLOSED_BY_DISPUTE_LABEL
   if (isClosedWithoutVideos(booking)) return CLOSED_WITHOUT_VIDEOS_LABEL
+  const review = heldPriceReview(booking, role)
+  if (review !== null) return PRICE_REVIEW_LABEL[review]
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -861,6 +899,9 @@ export function bookingListAction(booking: Booking, role: BookingRole, now: numb
   if (isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking)) return null
   // Source unique : le serveur (Booking::toProcess) dit si une action est attendue (fenêtre encore ouverte…).
   if (booking.requires_my_action === false) return null
+  // Demande retenue par l'admin (#316) : rien à payer ; une demande refusée se corrige.
+  const review = heldPriceReview(booking, role)
+  if (review !== null) return review === 'refused' ? { label: 'Corriger et renvoyer', deadline: null } : null
   const producer = role === 'producer'
   const ugc = isUgc(booking)
   const act = (label: string, deadlinePrefix?: string, deadlineIso?: string | null): BookingListAction => ({

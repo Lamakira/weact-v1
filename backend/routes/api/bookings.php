@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PriceProofMediaController;
 use App\Http\Controllers\Api\V1\ProductPhotoMediaController;
 use App\Http\Controllers\Api\V1\PushSubscriptionController;
+use App\Http\Controllers\Api\V1\UgcPriceReviewController;
 use App\Http\Controllers\Api\V1\WalletController;
 use App\Http\Controllers\Api\V1\WhatsappAlertsController;
 use Illuminate\Support\Facades\Route;
@@ -53,6 +54,11 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'api.token'])->group(function (
     Route::post('/bookings/{booking}/pay-commission', [BookingController::class, 'payCommission'])
         ->middleware('throttle:60,1')
         ->name('bookings.pay-commission');
+
+    // Demande UGC sans preuve de prix (#316) : le Producteur la corrige et la renvoie.
+    Route::post('/bookings/{booking}/price-review/resubmit', [UgcPriceReviewController::class, 'resubmitBooking'])
+        ->middleware('throttle:30,1,price-review-resubmit')
+        ->name('bookings.price-review.resubmit');
 
     Route::get('/bookings/{booking}/commission-status', [BookingController::class, 'commissionStatus'])
         ->middleware('throttle:polling')

@@ -131,3 +131,21 @@ describe('bookingUgcFacts', () => {
     expect(bookingUgcFacts(makeBooking())).toEqual({ product: null, videos: null })
   })
 })
+
+describe('demande UGC sans preuve de prix retenue par l’admin (#316)', () => {
+  const held = (price_review_status: string, extra: Record<string, unknown> = {}) =>
+    makeBooking({ type_contenu: 'UGC', price_review_status, requires_my_action: price_review_status === 'refused', ...extra })
+
+  it('le Producteur voit l’état de la vérification, jamais « Commission à régler »', () => {
+    expect(bookingListStatusLabel(held('pending'), 'producer')).toBe('À vérifier par l’admin')
+    expect(bookingListSubtitle(held('pending'), 'producer')).toBe('Vérification de la valeur en cours')
+    expect(bookingListAction(held('pending'), 'producer')).toBeNull()
+    expect(bookingListStatusLabel(held('refused'), 'producer')).toBe('Refusée')
+    expect(bookingListSubtitle(held('refused'), 'producer')).toBe('À corriger et renvoyer')
+    expect(bookingListAction(held('refused'), 'producer')).toEqual({ label: 'Corriger et renvoyer', deadline: null })
+  })
+
+  it('une demande validée redevient une commission à régler', () => {
+    expect(bookingListStatusLabel(held('approved'), 'producer')).toBe('Commission à régler')
+  })
+})

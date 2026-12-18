@@ -150,6 +150,7 @@ function removeLink(index: number): void {
     </p>
     <p class="mt-0.5 text-[13px] leading-[18px] text-gray-500 text-pretty">
       Photo ou PDF de votre carte, d’un devis ou d’une facture, ou un lien vers votre site. La Face et l’administrateur la voient.
+      Sans preuve, un administrateur vérifie votre demande avant de l’envoyer.
     </p>
 
     <ul v-if="count > 0" ref="listRef" class="mt-2 space-y-2">

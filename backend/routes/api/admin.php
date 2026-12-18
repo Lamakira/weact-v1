@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminForgotPasswordController;
 use App\Http\Controllers\Api\V1\Admin\AdminResetPasswordController;
 use App\Http\Controllers\Api\V1\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Api\V1\Admin\AdminUgcDisputeController;
+use App\Http\Controllers\Api\V1\Admin\AdminUgcPriceReviewController;
 use App\Http\Controllers\Api\V1\Admin\AdminUgcSuspensionController;
 use App\Http\Controllers\Api\V1\Admin\ArticleController;
 use App\Http\Controllers\Api\V1\Admin\AuthController;
@@ -213,6 +214,29 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
         Route::post('/ugc/disputes/{ugcDispute}/resolve', [AdminUgcDisputeController::class, 'resolve'])
             ->middleware('throttle:30,1')
             ->name('admin.ugc-disputes.resolve');
+
+        // Demandes UGC envoyées sans preuve de prix, à vérifier (#316).
+        Route::get('/ugc/price-reviews', [AdminUgcPriceReviewController::class, 'index'])
+            ->middleware('throttle:60,1,ugc-price-reviews')
+            ->name('admin.ugc-price-reviews.index');
+        Route::get('/ugc/price-reviews/bookings/{booking}', [AdminUgcPriceReviewController::class, 'showBooking'])
+            ->middleware('throttle:60,1,ugc-price-reviews')
+            ->name('admin.ugc-price-reviews.bookings.show');
+        Route::get('/ugc/price-reviews/missions/{mission}', [AdminUgcPriceReviewController::class, 'showMission'])
+            ->middleware('throttle:60,1,ugc-price-reviews')
+            ->name('admin.ugc-price-reviews.missions.show');
+        Route::post('/ugc/price-reviews/bookings/{booking}/approve', [AdminUgcPriceReviewController::class, 'approveBooking'])
+            ->middleware('throttle:30,1,ugc-price-review-decisions')
+            ->name('admin.ugc-price-reviews.bookings.approve');
+        Route::post('/ugc/price-reviews/bookings/{booking}/refuse', [AdminUgcPriceReviewController::class, 'refuseBooking'])
+            ->middleware('throttle:30,1,ugc-price-review-decisions')
+            ->name('admin.ugc-price-reviews.bookings.refuse');
+        Route::post('/ugc/price-reviews/missions/{mission}/approve', [AdminUgcPriceReviewController::class, 'approveMission'])
+            ->middleware('throttle:30,1,ugc-price-review-decisions')
+            ->name('admin.ugc-price-reviews.missions.approve');
+        Route::post('/ugc/price-reviews/missions/{mission}/refuse', [AdminUgcPriceReviewController::class, 'refuseMission'])
+            ->middleware('throttle:30,1,ugc-price-review-decisions')
+            ->name('admin.ugc-price-reviews.missions.refuse');
 
         // UGC soft-suspension appeals review + reactivation (épic 5, story 5.3)
         Route::get('/ugc/suspensions', [AdminUgcSuspensionController::class, 'index'])

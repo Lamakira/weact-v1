@@ -116,7 +116,8 @@ class BookingController extends Controller
             // can_rate (policy rate) reads this flag instead of one exists() per completed booking.
             ->withExists(['bookingRatings as viewer_has_rated' => fn ($q) => $q->where('rater_id', $user->id)])
             ->where(function ($q) use ($user) {
-                $q->where('face_id', $user->id)
+                // Une demande retenue par la vérification de prix (#316) n'existe pas encore pour la Face.
+                $q->where(fn ($face) => $face->where('face_id', $user->id)->notHeldForPriceReview())
                     ->orWhere('producer_id', $user->id);
             });
 

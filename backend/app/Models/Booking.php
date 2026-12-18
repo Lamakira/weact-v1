@@ -9,6 +9,7 @@ use App\Concerns\ScopesBookingsToProcess;
 use App\Enums\BookingStatus;
 use App\Enums\CompensationType;
 use App\Enums\PrestationLocation;
+use App\Enums\PriceReviewStatus;
 use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
 use App\Exceptions\MoneyColumnImmutableException;
@@ -87,6 +88,10 @@ use Illuminate\Support\Facades\Auth;
  * @property string|null $prestation_address
  * @property \Illuminate\Support\Carbon|null $validity_starts_on
  * @property \Illuminate\Support\Carbon|null $validity_ends_on
+ * @property \App\Enums\PriceReviewStatus|null $price_review_status
+ * @property \Illuminate\Support\Carbon|null $price_reviewed_at
+ * @property int|null $price_reviewed_by
+ * @property string|null $price_review_note
  */
 class Booking extends Model
 {
@@ -184,6 +189,10 @@ class Booking extends Model
         'prestation_address',
         'validity_starts_on',
         'validity_ends_on',
+        'price_review_status',
+        'price_reviewed_at',
+        'price_reviewed_by',
+        'price_review_note',
     ];
 
     /**
@@ -206,7 +215,7 @@ class Booking extends Model
     protected static function booted(): void
     {
         static::updating(function (Booking $model): void {
-            if ($model->isDirty(self::IMMUTABLE_MONEY_COLUMNS)) {
+            if ($model->isDirty(self::IMMUTABLE_MONEY_COLUMNS) && ! $model->moneyCorrectableBeforeReview()) {
                 throw new MoneyColumnImmutableException(
                     $model::class.' : colonnes de montant immuables après création ('
                     .implode(', ', array_keys(array_intersect_key(
@@ -256,6 +265,8 @@ class Booking extends Model
             'prestation_location' => PrestationLocation::class,
             'validity_starts_on' => 'date',
             'validity_ends_on' => 'date',
+            'price_review_status' => PriceReviewStatus::class,
+            'price_reviewed_at' => 'datetime',
         ];
     }
 
@@ -604,16 +615,55 @@ class Booking extends Model
     }
 
     /**
-     * Échéance de règlement de la commission d'une demande UGC (lot B10) : création + 48 h.
-     * Null hors UGC.
+     * Échéance de règlement de la commission d'une demande UGC (lot B10) : création + 48 h, ou fin de
+     * la vérification de prix + 48 h quand la demande a été vérifiée (#316). Null hors UGC, et tant que
+     * la demande attend l'admin ou a été refusée : elle n'expire pas pendant la vérification.
+     * Même règle en SQL : ExpireUnpaidUgcBookingsCommand.
      */
     public function ugcCommissionPaymentDeadline(): ?CarbonInterface
     {
-        if ($this->type_contenu !== 'UGC' || $this->created_at === null) {
+        if ($this->type_contenu !== 'UGC' || $this->created_at === null || $this->isHeldForPriceReview()) {
             return null;
         }
 
-        return $this->created_at->copy()->utc()->addHours(self::UGC_COMMISSION_PAYMENT_WINDOW_HOURS);
+        $anchor = $this->price_reviewed_at ?? $this->created_at;
+
+        return $anchor->copy()->utc()->addHours(self::UGC_COMMISSION_PAYMENT_WINDOW_HOURS);
+    }
+
+    /**
+     * Demande UGC sans preuve de prix, en attente de l'admin ou refusée (#316) : la Face ne la voit
+     * pas, la commission ne se paie pas.
+     */
+    public function isHeldForPriceReview(): bool
+    {
+        return $this->price_review_status?->holdsRequest() ?? false;
+    }
+
+    /**
+     * Bookings qu'une Face peut voir : tous, sauf une demande retenue par la vérification de prix (#316).
+     *
+     * @param  Builder<static>  $query
+     */
+    public function scopeNotHeldForPriceReview(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->whereNull('bookings.price_review_status')
+            ->orWhere('bookings.price_review_status', PriceReviewStatus::Approved->value));
+    }
+
+    /**
+     * Correction d'une demande retenue par la vérification de prix (#316) : tant que rien n'est payé,
+     * la nouvelle valeur déclarée recalcule la commission. Lu sur l'état d'avant la modification.
+     */
+    private function moneyCorrectableBeforeReview(): bool
+    {
+        $review = PriceReviewStatus::tryFrom((string) $this->getRawOriginal('price_review_status'));
+
+        return $review !== null
+            && $review->holdsRequest()
+            && $this->getRawOriginal('commission_paid_at') === null
+            && $this->getRawOriginal('fedapay_transaction_id') === null;
     }
 
     /**

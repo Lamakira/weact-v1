@@ -111,6 +111,10 @@ class BookingResource extends JsonResource
             // Preuve de prix (#315) : nouveau régime (C1), et preuves sur le détail seulement (whenLoaded).
             'price_proof_required' => (bool) $this->price_proof_required,
             'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            // Vérification par l'admin d'une demande sans preuve (#316) : la Face ne voit jamais une
+            // demande retenue ; le motif d'un refus est pour le Producteur seul.
+            'price_review_status' => $this->price_review_status?->value,
+            'price_review_note' => $user && $user->id === $this->producer_id ? $this->price_review_note : null,
             // Autorisation d'image : null si la fonctionnalité est désactivée, si le booking n'en
             // porte pas, ou sur les listes (relation non chargée : pas de N+1).
             'image_contract' => $this->imageContractPayload($user),

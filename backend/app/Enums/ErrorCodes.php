@@ -65,6 +65,10 @@ enum ErrorCodes: string
     case AlreadyReceived = 'ALREADY_RECEIVED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';
+    // Vérification par l'admin d'une demande UGC sans preuve de prix (#316).
+    case PriceReviewPending = 'PRICE_REVIEW_PENDING';
+    case PriceReviewAlreadyDecided = 'PRICE_REVIEW_ALREADY_DECIDED';
+    case PriceReviewNotCorrectable = 'PRICE_REVIEW_NOT_CORRECTABLE';
     case GenderMismatch = 'gender_mismatch';
     case PaymentNotConfirmed = 'PAYMENT_NOT_CONFIRMED';
     case NotInFinalSelection = 'NOT_IN_FINAL_SELECTION';
