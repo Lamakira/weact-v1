@@ -6,7 +6,13 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { bookingSchemaFor } from '../schemas/booking'
 import { useBookingCreate } from '../composables/useBookingCreate'
-import { calculatePricingPreview, type CreateBookingData, type Booking } from '../types'
+import {
+  calculatePricingPreview,
+  type CreateBookingData,
+  type Booking,
+  type PrestationLocation,
+  type UgcNature,
+} from '../types'
 import BookingPricingBreakdown from './BookingPricingBreakdown.vue'
 import UgcBookingFields from './UgcBookingFields.vue'
 import { EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
@@ -160,6 +166,13 @@ const makeDefaultValues = () => ({
   valeur_produit: undefined,
   nombre_videos: undefined,
   montant_remuneration: undefined,
+  // Prestation (#319) : produit par défaut, champs vides
+  ugc_nature: 'product',
+  prestation_description: '',
+  prestation_location: '',
+  prestation_address: '',
+  validity_starts_on: '',
+  validity_ends_on: '',
 })
 
 const { handleSubmit, setFieldError, resetForm } = useForm({
@@ -190,6 +203,13 @@ const { value: nom_produit, errorMessage: nomProduitError } = useField<string>('
 const { value: valeur_produit, errorMessage: valeurProduitError } = useField<number | string | undefined>('valeur_produit')
 const { value: nombre_videos, errorMessage: nombreVideosError } = useField<number | string | undefined>('nombre_videos')
 const { value: montant_remuneration, errorMessage: montantRemunerationError } = useField<number | string | undefined>('montant_remuneration')
+// Prestation (#319) : nom et valeur passent par nom_produit et valeur_produit.
+const { value: ugc_nature } = useField<UgcNature>('ugc_nature')
+const { value: prestation_description, errorMessage: prestationDescriptionError } = useField<string>('prestation_description')
+const { value: prestation_location, errorMessage: prestationLocationError } = useField<PrestationLocation | ''>('prestation_location')
+const { value: prestation_address, errorMessage: prestationAddressError } = useField<string>('prestation_address')
+const { value: validity_starts_on, errorMessage: validityStartsOnError } = useField<string>('validity_starts_on')
+const { value: validity_ends_on, errorMessage: validityEndsOnError } = useField<string>('validity_ends_on')
 
 // Photos produit (0-2, facultatives — spec photos produit). Hors vee-validate :
 // fichiers locaux avec préviews, envoyés en FormData à la création.
@@ -205,6 +225,7 @@ watch([priceProofFiles, priceProofLinks], () => {
 })
 
 const isUgc = computed(() => type_contenu.value === 'UGC')
+const isPrestation = computed(() => isUgc.value && ugc_nature.value === 'prestation')
 
 // Face en « UGC payants uniquement » : « Produit + argent » d'office, y compris si le Producteur
 // passe en UGC après l'ouverture du formulaire ; « Produit seul » n'est pas sélectionnable.
@@ -312,7 +333,7 @@ const signerDefaultName = computed(() => {
 })
 // Photos produit obligatoires (1-2) pour l'UGC uniquement — calque la garde
 // confirm-disabled de la modale de réception Face. Un booking non-UGC n'a pas de photos.
-const ugcPhotosMissing = computed(() => isUgc.value && productPhotos.value.length === 0)
+const ugcPhotosMissing = computed(() => isUgc.value && !isPrestation.value && productPhotos.value.length === 0)
 // Montant « À payer maintenant » — DOIT refléter le récap CommissionBreakdown :
 // produit-seul (ou hybride sans cash saisi) = commission sur la valeur produit ;
 // hybride avec cash = rémunération + frais de service 10 % (computeUgcHybridProducerTotal).
@@ -442,6 +463,12 @@ const validFields = [
   'valeur_produit',
   'nombre_videos',
   'montant_remuneration',
+  'ugc_nature',
+  'prestation_description',
+  'prestation_location',
+  'prestation_address',
+  'validity_starts_on',
+  'validity_ends_on',
 ] as const
 type ValidField = (typeof validFields)[number]
 
@@ -496,7 +523,8 @@ const onSubmit = handleSubmit(async (values) => {
 
   // Garde photos produit UGC : au moins une photo requise (le bouton est déjà
   // désactivé, garde défensive miroir du backend `product_photos.required`).
-  if (values.type_contenu === 'UGC' && productPhotos.value.length === 0) {
+  const prestation = values.type_contenu === 'UGC' && values.ugc_nature === 'prestation'
+  if (values.type_contenu === 'UGC' && !prestation && productPhotos.value.length === 0) {
     productPhotosError.value = 'Au moins une photo du produit est requise.'
     return
   }
@@ -515,7 +543,15 @@ const onSubmit = handleSubmit(async (values) => {
       data.nombre_videos = Number(values.nombre_videos)
       data.montant_remuneration = Number(values.montant_remuneration)
     }
-    if (productPhotos.value.length > 0) {
+    if (prestation) {
+      // Prestation (#319) : jamais de photo produit ni d'expédition.
+      data.ugc_nature = 'prestation'
+      data.prestation_description = values.prestation_description?.trim()
+      data.prestation_location = values.prestation_location as PrestationLocation
+      data.prestation_address = values.prestation_address?.trim()
+      data.validity_starts_on = values.validity_starts_on
+      data.validity_ends_on = values.validity_ends_on
+    } else if (productPhotos.value.length > 0) {
       data.product_photos = productPhotos.value
     }
     if (priceProofFiles.value.length > 0) data.price_proof_files = priceProofFiles.value
@@ -783,6 +819,18 @@ function closeSignDialog(): void {
               <!-- UGC dynamic fields -->
               <template v-if="isUgc">
                 <UgcBookingFields
+                  v-model:nature="ugc_nature"
+                  v-model:prestation-description="prestation_description"
+                  v-model:prestation-location="prestation_location"
+                  v-model:prestation-address="prestation_address"
+                  v-model:validity-starts-on="validity_starts_on"
+                  v-model:validity-ends-on="validity_ends_on"
+                  :validity-min="dateDebutMin"
+                  :prestation-description-error="prestationDescriptionError"
+                  :prestation-location-error="prestationLocationError"
+                  :prestation-address-error="prestationAddressError"
+                  :validity-starts-on-error="validityStartsOnError"
+                  :validity-ends-on-error="validityEndsOnError"
                   v-model:compensation-type="type_compensation"
                   v-model:nom-produit="nom_produit"
                   v-model:valeur-produit="valeur_produit"
@@ -807,6 +855,7 @@ function closeSignDialog(): void {
                   :product-value="Number(valeur_produit) || 0"
                   :pay-amount="type_compensation === 'hybrid' ? (Number(montant_remuneration) || 0) : 0"
                   :on-platform="true"
+                  :prestation="isPrestation"
                 />
                 <div class="flex items-center gap-1.5 text-[11px] text-gray-500">
                   <ShieldCheck :size="12" class="shrink-0 text-weact" />
