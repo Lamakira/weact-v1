@@ -903,6 +903,8 @@ export function bookingListAction(booking: Booking, role: BookingRole, now: numb
           return tunnel === 'unboxing_in_review' || tunnel === 'avis_in_review' ? act('Valider la vidéo') : null
         }
         if (tunnel === 'shipped') return act('Confirmer la réception')
+        // Prestation (#320) : la Face confirme son passage, pendant la période de validité.
+        if (tunnel === 'awaiting_visit') return act('Confirmer mon passage')
         return tunnel === 'received' || tunnel === 'avis_pending' ? act('Envoyer la vidéo') : null
       }
       return producer && booking.can_pay ? act('Payer', 'Payer avant le', booking.payment_deadline) : null

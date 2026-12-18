@@ -131,6 +131,16 @@ describe('UgcVisitConfirmDialog', () => {
     expect(q('add-product-photo')).toBeNull()
     expect(document.body.querySelectorAll('[data-testid="product-photo-preview"]')).toHaveLength(2)
     expect(document.body.querySelector('[data-testid="product-photo-preview"] img')?.getAttribute('alt')).toBe('Photo de votre passage 1')
+
+    // Une troisième photo choisie d'un coup est refusée avec le bon nom.
+    await w.setProps({ isOpen: false })
+    await open(w)
+    const input = q('product-photos-input') as HTMLInputElement
+    const files = ['1.jpg', '2.jpg', '3.jpg'].map((name) => new File(['x'], name, { type: 'image/jpeg' }))
+    Object.defineProperty(input, 'files', { value: files, configurable: true })
+    input.dispatchEvent(new Event('change'))
+    await nextTick()
+    expect(q('product-photos-error')?.textContent).toContain('Vous ne pouvez joindre que 2 photos de votre passage.')
   })
 
   it('shows the server refusal inside the dialog and keeps it open', async () => {

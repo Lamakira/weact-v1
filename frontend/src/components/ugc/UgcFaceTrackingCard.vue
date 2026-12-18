@@ -166,7 +166,7 @@ const reviewTitle = computed(() => {
         </div>
 
         <!-- Prestation (#320) : la Face confirme son passage, avec 1 ou 2 photos -->
-        <div v-if="isAwaitingVisit" :class="{ 'mt-4 border-t border-gray-100 pt-4': shipment.recu_le }" data-testid="ugc-visit-cta-zone">
+        <div v-if="isAwaitingVisit && !isClosed" data-testid="ugc-visit-cta-zone">
           <p class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
             Confirmez une fois la prestation reçue, pendant la période de validité&nbsp;: vous aurez ensuite
             {{ UGC_PRESTATION_ON_SITE_DAYS }}&nbsp;jours pour envoyer la vidéo sur place.

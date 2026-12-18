@@ -427,6 +427,14 @@ describe('UgcFaceTrackingCard', () => {
       expect(wrapper.emitted('confirm-visit')).toHaveLength(1)
     })
 
+    it('offers no visit to confirm on a closed deal', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: { shipment: awaitingVisit(), current: 3, prestation: true, closedLabel: 'Clos' },
+      })
+
+      expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+    })
+
     it('after the visit, asks for the on-site video with its server deadline', () => {
       const wrapper = mount(UgcFaceTrackingCard, {
         props: {

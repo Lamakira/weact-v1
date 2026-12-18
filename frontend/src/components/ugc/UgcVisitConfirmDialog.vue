@@ -145,6 +145,7 @@ function onKeydown(event: KeyboardEvent): void {
               title="Photos de votre passage"
               hint="(obligatoire, 1 ou 2 prises sur place)"
               photo-label="Photo de votre passage"
+              limit-noun="photos de votre passage"
               :error="photosError ?? undefined"
             />
           </div>

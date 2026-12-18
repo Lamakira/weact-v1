@@ -22,6 +22,8 @@ const props = withDefaults(
     hint?: string
     /** Nom d'une photo pour le texte alternatif (« Photo du produit 1 ») ; « Photo de votre passage » pour une prestation. */
     photoLabel?: string
+    /** Fin du refus au-delà du maximum : « photos du produit » ; « photos de votre passage » pour une prestation. */
+    limitNoun?: string
   }>(),
   {
     modelValue: () => [],
@@ -30,6 +32,7 @@ const props = withDefaults(
     title: 'Photos du produit',
     hint: undefined,
     photoLabel: 'Photo du produit',
+    limitNoun: 'photos du produit',
   },
 )
 
@@ -82,7 +85,7 @@ function handleFileSelect(event: Event): void {
 
   for (const file of files) {
     if (props.modelValue.length + accepted.length >= props.maxPhotos) {
-      localError.value = `Vous ne pouvez joindre que ${props.maxPhotos} photos du produit.`
+      localError.value = `Vous ne pouvez joindre que ${props.maxPhotos} ${props.limitNoun}.`
       break
     }
     if (!ACCEPTED_TYPES.includes(file.type)) {

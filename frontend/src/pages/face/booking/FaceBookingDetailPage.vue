@@ -237,8 +237,13 @@ function closeReceiptModal(): void {
 // Confirmation de passage d'une prestation (#320, maquette F2).
 const showVisitDialog = ref(false)
 const visitFailure = ref<string | null>(null)
+// Seulement sur un deal en cours : un booking annulé ou clos garde son envoi en attente de passage.
 const isAwaitingVisit = computed(
-  () => isFace.value && isPrestation.value && booking.value?.shipment?.tunnel_status === 'awaiting_visit',
+  () => isFace.value
+    && isPrestation.value
+    && booking.value?.status === BookingStatus.ACCEPTED
+    && booking.value.shipment?.tunnel_status === 'awaiting_visit'
+    && !isClosedWithoutVideos(booking.value),
 )
 
 // Chat (3.1 AC8) : l'UGC ouvre à Accepted ; le cash garde sa constante (D-3.2.d).

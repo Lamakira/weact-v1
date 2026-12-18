@@ -646,3 +646,34 @@ describe('booking UGC clos sans les vidéos (Face partie, commission rendue)', (
     expect(title({ ...closed(), cancellation_reason: 'schedule_conflict' }, 'face')).toBe('Vous avez annulé le booking')
   })
 })
+
+describe('booking UGC prestation (#320) : passage et vidéo sur place', () => {
+  const prestation = (shipment: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    makeBooking({ status: 'accepted', type_contenu: 'UGC', ugc_nature: 'prestation', shipment, ...extra })
+  const at = new Date('2026-12-26T10:00:00Z').getTime()
+
+  it('titre : passage confirmé, puis la vidéo sur place, jamais Unboxing ni réception', () => {
+    const received = prestation({ tunnel_status: 'received', recu_le: '2026-12-23T10:20:00+00:00', unboxing_deadline_at: '2026-12-26T10:20:00+00:00' })
+    expect(buildBookingView(received, 'producer', at).title).toBe('Adjoua a confirmé son passage')
+    expect(buildBookingView(received, 'face', at).title).toBe('Passage confirmé')
+
+    const inReview = prestation({ tunnel_status: 'unboxing_in_review', recu_le: '2026-12-23T10:20:00+00:00' })
+    expect(buildBookingView(inReview, 'producer', at).title).toBe('Adjoua a envoyé sa vidéo sur place')
+    expect(buildBookingView(inReview, 'face', at).title).toBe('Vidéo sur place envoyée')
+
+    const avis = prestation({ tunnel_status: 'avis_pending', recu_le: '2026-12-23T10:20:00+00:00', avis_deadline_at: '2027-01-02T10:00:00+00:00' })
+    expect(buildBookingView(avis, 'face', at).title).toBe('Vidéo sur place validée')
+  })
+
+  it('le Producteur valide « la vidéo sur place »', () => {
+    const inReview = prestation({ tunnel_status: 'unboxing_in_review', recu_le: '2026-12-23T10:20:00+00:00' })
+    expect(buildBookingView(inReview, 'producer', at).next.headline).toBe('Validez la vidéo sur place')
+  })
+
+  it('liste : en attente de passage, puis passage confirmé ; la Face a « Confirmer mon passage » à faire', () => {
+    expect(bookingListSubtitle(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'face', at)).toBe('En attente de passage')
+    expect(bookingListSubtitle(prestation({ tunnel_status: 'received', recu_le: '2026-12-23T10:20:00+00:00' }), 'producer', at)).toBe('Passage confirmé')
+    expect(bookingListAction(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'face', at)?.label).toBe('Confirmer mon passage')
+    expect(bookingListAction(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'producer', at)).toBeNull()
+  })
+})

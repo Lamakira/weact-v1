@@ -355,6 +355,13 @@ describe('fiche booking UGC prestation : confirmation de passage (#320)', () => 
     wrapper.unmount()
   })
 
+  it('un booking annulé en attente de passage ne propose plus de confirmer', async () => {
+    const wrapper = await mountAs('face', makeBooking({ ...prestation, status: 'cancelled_by_producer', shipment: awaitingVisit }))
+
+    expect(wrapper.text()).not.toContain('Confirmer mon passage')
+    wrapper.unmount()
+  })
+
   it('une fois le passage confirmé, le Producteur voit la carte P3 sans la réponse de la Face', async () => {
     const wrapper = await mountAs('producer', makeBooking({ ...prestation, status: 'accepted', shipment: visited }))
 
