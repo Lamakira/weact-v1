@@ -118,13 +118,19 @@ final class AccountDeletionGuard
         // Bookings.face_id / producer_id are users.id.
         $hasUnsettledBooking = Booking::query()
             ->where(fn ($q) => $q->where('face_id', $user->id)->orWhere('producer_id', $user->id))
-            ->where(function ($q): void {
+            ->where(function ($q) use ($user): void {
                 $q->whereHas('escrowTransaction', fn ($e) => $e->where('status', EscrowStatus::Locked->value))
                     ->orWhere(fn ($b) => $b->pendingSettlement())
                     ->orWhere(fn ($b) => $b->whereNotNull('disputed_at')->whereNull('dispute_resolved_at'))
                     // FedaPay checkout started while the booking still awaits payment.
                     ->orWhere(fn ($b) => $b->whereNotNull('fedapay_transaction_id')
-                        ->where('status', BookingStatus::Accepted->value));
+                        ->where('status', BookingStatus::Accepted->value)
+                        // La règle vise un booking classique pas encore payé. Un booking UGC accepté a payé
+                        // sa commission : sa Face peut partir, la suppression clôt le deal et rend la
+                        // commission au Producteur (spec #308, décision 1 du PO, 2026-12-17).
+                        ->when($user->userable_type === Face::class, fn ($q) => $q->where(fn ($unpaid) => $unpaid
+                            ->whereNull('commission_paid_at')
+                            ->orWhereRaw("BINARY type_contenu <> 'UGC'"))));
             })
             ->exists();
 

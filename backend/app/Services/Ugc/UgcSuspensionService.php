@@ -182,6 +182,13 @@ class UgcSuspensionService
             return null;
         }
 
+        // Booking clos entre la sélection du cron et ce verrou (suppression du compte de la Face…) : le
+        // deal est fini, rien à suspendre (#312). Relu sous verrou, après l'envoi : même ordre que la clôture.
+        if ($owner instanceof Booking
+            && Booking::query()->whereKey($owner->getKey())->lockForUpdate()->first(['id', 'status'])?->status !== BookingStatus::Accepted) {
+            return null;
+        }
+
         // 3. Motif dérivé de l'état actif. Le re-check (étape 2) narrow le type à
         //    Received|AvisPending → match exhaustif SANS default (PHPStan le confirme :
         //    un default ici serait une branche morte).
