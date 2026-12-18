@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ShieldAlert } from 'lucide-vue-next'
-import { formatBusinessDateTime } from '@/lib/dates'
+import { formatBusinessDateTime, formatBusinessShortDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import ProductPhotoGallery from './ProductPhotoGallery.vue'
 import { UGC_PRESTATION_AVIS_DAYS, tunnelStatusToPillKind, type Shipment } from './ugc'
@@ -98,7 +98,7 @@ const avisLine = computed(() =>
         {{ who }} n’est pas venue, ou ces photos ne viennent pas de chez vous&nbsp;?
         <template v-if="falseVisit?.deadline_at">
           Vous pouvez le signaler jusqu’au
-          <strong class="font-semibold text-gray-900">{{ formatBusinessDateTime(falseVisit.deadline_at, 'long') }}</strong>.
+          <strong class="font-semibold text-gray-900">{{ formatBusinessShortDateTime(falseVisit.deadline_at) }}</strong>.
         </template>
       </p>
       <button

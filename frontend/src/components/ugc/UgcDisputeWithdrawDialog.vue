@@ -94,7 +94,7 @@ function onKeydown(event: KeyboardEvent): void {
             </p>
           </template>
           <template v-else-if="kind === 'not_provided'">
-            <p class="text-pretty">Le litige se ferme et vous pourrez confirmer votre passage pendant la période de validité.</p>
+            <p class="text-pretty">Le litige se ferme et le deal continue.</p>
             <p class="font-bold text-balance text-gray-900">
               Ce retrait est définitif&nbsp;: vous ne pourrez plus signaler cette prestation.
             </p>

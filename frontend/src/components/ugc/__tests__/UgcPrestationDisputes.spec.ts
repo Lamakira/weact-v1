@@ -147,7 +147,7 @@ describe('UgcVisitConfirmedCard, fausse confirmation (P3)', () => {
 
     // 09:20 UTC = 10:20 au Bénin.
     expect(text).toContain('Aïcha n’est pas venue, ou ces photos ne viennent pas de chez vous ?')
-    expect(text).toContain('Vous pouvez le signaler jusqu’au 29 décembre 2026 à 10:20.')
+    expect(text).toContain('Vous pouvez le signaler jusqu’au 29 décembre à 10:20.')
     await card.get('[data-testid="ugc-false-visit-btn"]').trigger('click')
     expect(card.emitted('report-false-visit')).toHaveLength(1)
   })

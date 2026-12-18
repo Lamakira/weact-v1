@@ -275,7 +275,11 @@ class UgcDisputeOptions
                     : [
                         $this->line('check', 'Le deal continue. Aucun passage n\'est enregistré.'),
                         ...($detail === null ? [] : [$this->line('clock', $detail)]),
-                        $this->line('wallet', 'Aucun mouvement d\'argent.'),
+                        $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision.'),
+                        // Règle de #322, qui ne s'arrête que pendant le litige : la décision la laisse reprendre.
+                        $this->line('closed', 'Sans passage confirmé '.Booking::PRESTATION_NO_SHOW_GRACE_HOURS.self::NBSP
+                            .'h après la fin de la période, le booking est clos, '.$face['inline']
+                            .' est suspendue 7'.self::NBSP.'jours et '.$producer['inline'].' est remboursé de tout ce qu\'il a payé.'),
                     ],
                 'submit_label' => 'Enregistrer la décision',
             ],

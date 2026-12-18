@@ -435,6 +435,38 @@ describe('UgcFaceTrackingCard', () => {
       expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
     })
 
+    describe('prestation non assurée (#321, maquette F6)', () => {
+      const right = (allowed: boolean, blockedReason: string | null) => ({
+        allowed,
+        deadline_at: '2027-01-05T22:59:59+00:00',
+        blocked_reason: blockedReason,
+      })
+      const mountWith = (notProvided: ReturnType<typeof right>, closedLabel: string | null = null) =>
+        mount(UgcFaceTrackingCard, { props: { shipment: awaitingVisit(), current: 3, prestation: true, notProvided, closedLabel } })
+
+      it('offers to report it next to the visit confirmation', async () => {
+        const wrapper = mountWith(right(true, null))
+        const button = wrapper.get('[data-testid="ugc-not-provided-btn"]')
+
+        expect(button.text()).toBe('Signaler une prestation non assurée')
+        expect(button.attributes('disabled')).toBeUndefined()
+        await button.trigger('click')
+        expect(wrapper.emitted('report-not-provided')).toHaveLength(1)
+      })
+
+      it('keeps the button disabled with its reason while another dispute is open', () => {
+        const wrapper = mountWith(right(false, 'ugc_dispute_already_open'))
+
+        expect(wrapper.get('[data-testid="ugc-not-provided-btn"]').attributes('disabled')).toBeDefined()
+        expect(wrapper.get('[data-testid="ugc-not-provided-blocked"]').text()).toContain('Un litige est déjà ouvert sur ce deal.')
+      })
+
+      it('offers nothing once the period is over, or on a closed deal', () => {
+        expect(mountWith(right(false, 'window_expired')).find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(false)
+        expect(mountWith(right(true, null), 'Clos').find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(false)
+      })
+    })
+
     it('after the visit, asks for the on-site video with its server deadline', () => {
       const wrapper = mount(UgcFaceTrackingCard, {
         props: {

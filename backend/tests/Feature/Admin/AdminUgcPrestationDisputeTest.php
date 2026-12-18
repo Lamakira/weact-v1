@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Admin;
 
+use App\Enums\BookingStatus;
 use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\UgcDisputeType;
+use App\Enums\UgcSuspensionReason;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\FinancialEvent;
 use App\Models\Notification;
 use App\Models\UgcDispute;
+use App\Models\UgcSuspension;
 use App\Models\WalletTransaction;
 use App\Services\PlatformRevenueService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -286,7 +289,8 @@ class AdminUgcPrestationDisputeTest extends TestCase
                 'consequences' => [
                     ['check', null, 'Le deal continue. Aucun passage n\'est enregistré.'],
                     ['clock', null, 'Aïcha Dossou peut confirmer son passage jusqu\'au 5 janvier 2027.'],
-                    ['wallet', null, 'Aucun mouvement d\'argent.'],
+                    ['wallet', null, 'Aucun mouvement d\'argent avec cette décision.'],
+                    ['closed', null, 'Sans passage confirmé 48 h après la fin de la période, le booking est clos, Aïcha Dossou est suspendue 7 jours et Spa Lumière est remboursé de tout ce qu\'il a payé.'],
                 ],
                 'submit_label' => 'Enregistrer la décision',
             ],
@@ -326,6 +330,31 @@ class AdminUgcPrestationDisputeTest extends TestCase
         $message = $this->resolvedMessage($this->faceUser->id);
         $this->assertStringContainsString('« Soin visage éclat 60 min ». Le deal continue. Motif', $message);
         $this->assertStringNotContainsString('confirmez votre passage', $message);
+    }
+
+    /**
+     * La règle des 48 h de #322 attend la fin du litige, puis s'applique : payé 44 000, tout est rendu
+     * (36 000 de séquestre et 8 000 de commission), la Face est suspendue.
+     */
+    public function test_not_provided_the_producer_is_right_after_the_period_then_the_48_hour_rule_applies(): void
+    {
+        $deal = $this->makePrestationDeal('paid_prestation');
+        $dispute = $this->makeDispute($deal, UgcDisputeType::PrestationNotProvided);
+
+        // 48 h après la fin de la période (5 janvier 2027 à 23:59:59 au Bénin) : le litige ouvert arrête tout.
+        $this->travelTo('2027-01-07 23:00:00');
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        $this->assertSame(BookingStatus::Accepted, $deal->fresh()->status);
+        $this->assertSame(0, UgcSuspension::query()->count());
+
+        $this->resolve($dispute, 0)->assertOk();
+        $this->assertSame(BookingStatus::Accepted, $deal->fresh()->status);
+        $this->assertSame(0, (int) $this->producerUser->fresh()->balance);
+
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        $this->assertSame(BookingStatus::CancelledByFace, $deal->fresh()->status);
+        $this->assertSame(44000, (int) $this->producerUser->fresh()->balance);
+        $this->assertSame(UgcSuspensionReason::VisitNotConfirmed, UgcSuspension::query()->sole()->reason);
     }
 
     // ================================================================

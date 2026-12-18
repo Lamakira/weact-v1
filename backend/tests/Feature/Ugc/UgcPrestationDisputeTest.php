@@ -18,6 +18,7 @@ use App\Models\Producer;
 use App\Models\UgcDispute;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
@@ -385,6 +386,43 @@ class UgcPrestationDisputeTest extends TestCase
             'Vous avez confirmé votre passage : la prestation ne peut plus être signalée comme non assurée.',
         );
         $this->assertNotProvidedRight($deal, allowed: false, blockedReason: 'visit_confirmed');
+    }
+
+    public function test_the_visit_cannot_be_confirmed_while_the_prestation_is_reported_not_provided(): void
+    {
+        $deal = $this->makePrestationDeal('paid_prestation');
+        $this->notProvided($deal)->assertCreated();
+
+        $response = $this->actingAs($this->faceUser)->post(
+            "/api/v1/face/shipments/{$deal->shipment()->firstOrFail()->uuid}/confirm-visit",
+            ['visit_photos' => [UploadedFile::fake()->image('cabine.jpg', 800, 600)], 'value_answer' => 'yes'],
+            ['Accept' => 'application/json'],
+        );
+
+        $this->assertRefused($response, 'ugc_dispute_already_open');
+        $this->assertNull($deal->shipment()->firstOrFail()->recu_le);
+    }
+
+    /** Pas de produit : ni contestation de réception, ni produit non reçu, ni produit abîmé. */
+    public function test_the_product_disputes_are_refused_on_a_visited_prestation(): void
+    {
+        $deal = $this->makeVisitedPrestation('paid_prestation');
+
+        $this->actingAs($this->faceUser)->getJson("/api/v1/bookings/{$deal->uuid}")->assertOk()
+            ->assertJsonPath('data.ugc_dispute.damage.allowed', false)
+            ->assertJsonPath('data.ugc_dispute.damage.blocked_reason', 'no_product')
+            ->assertJsonPath('data.ugc_dispute.report.allowed', false);
+        $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$deal->uuid}")->assertOk()
+            ->assertJsonPath('data.ugc_dispute.contest.allowed', false)
+            ->assertJsonPath('data.ugc_dispute.contest.blocked_reason', 'no_product');
+
+        $this->actingAs($this->producerUser)->postJson("/api/v1/producer/bookings/{$deal->uuid}/disputes", [
+            'reason' => 'different_product', 'message' => 'Rien.',
+        ])->assertUnprocessable();
+        $this->actingAs($this->faceUser)->postJson("/api/v1/face/bookings/{$deal->uuid}/disputes", [
+            'message' => 'Rien reçu.',
+        ])->assertUnprocessable();
+        $this->assertSame(0, UgcDispute::query()->count());
     }
 
     public function test_a_product_cannot_be_reported_as_a_prestation_not_provided(): void
