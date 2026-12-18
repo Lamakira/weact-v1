@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { CircleAlert, Loader2, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
@@ -7,11 +7,13 @@ import { ofName } from './ugcDisputeText'
 
 /**
  * Confirmation du retrait, irréversible : contestation de la réception par le Producteur, ou
- * signalement d'un produit abîmé par la Face (#314). Monté seulement quand il est demandé.
+ * signalement d'un produit abîmé par la Face (#314), ou litige d'une prestation (#321) : fausse
+ * confirmation de passage (Producteur), prestation non assurée (Face). Monté seulement quand il est
+ * demandé.
  */
 const props = withDefaults(
   defineProps<{
-    kind?: 'contest' | 'damage'
+    kind?: 'contest' | 'damage' | 'false_visit' | 'not_provided'
     /** Prénom de la Face, pour la contestation. */
     faceName: string
     isSubmitting: boolean
@@ -22,6 +24,9 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{ close: []; confirm: [] }>()
+
+/** Tout ce qui n'est pas une contestation de réception est un signalement. */
+const isReport = computed(() => props.kind !== 'contest')
 
 const dialogRef = ref<HTMLDivElement | null>(null)
 const { prepareModalFocus, restoreFocus, trapModalFocus } = useModalFocusTrap()
@@ -61,7 +66,7 @@ function onKeydown(event: KeyboardEvent): void {
       >
         <div class="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6">
           <h2 id="ugc-withdraw-title" class="min-w-0 text-lg font-bold leading-6 text-balance text-gray-900">
-            {{ kind === 'damage' ? 'Retirer votre signalement' : 'Retirer votre contestation' }}&nbsp;?
+            {{ isReport ? 'Retirer votre signalement' : 'Retirer votre contestation' }}&nbsp;?
           </h2>
           <button
             type="button"
@@ -80,6 +85,18 @@ function onKeydown(event: KeyboardEvent): void {
             <p class="text-pretty">Le litige se ferme et vos délais reprennent avec le temps qui vous restait.</p>
             <p class="font-bold text-balance text-gray-900">
               Ce retrait est définitif&nbsp;: vous ne pourrez plus signaler ce produit.
+            </p>
+          </template>
+          <template v-else-if="kind === 'false_visit'">
+            <p class="text-pretty">Le litige se ferme, le passage reste confirmé et vous pourrez valider la vidéo Avis {{ ofName(faceName) }}.</p>
+            <p class="font-bold text-balance text-gray-900">
+              Ce retrait est définitif&nbsp;: vous ne pourrez plus signaler ce passage.
+            </p>
+          </template>
+          <template v-else-if="kind === 'not_provided'">
+            <p class="text-pretty">Le litige se ferme et le deal continue.</p>
+            <p class="font-bold text-balance text-gray-900">
+              Ce retrait est définitif&nbsp;: vous ne pourrez plus signaler cette prestation.
             </p>
           </template>
           <template v-else>
@@ -103,7 +120,7 @@ function onKeydown(event: KeyboardEvent): void {
               @click="requestClose"
               data-testid="ugc-withdraw-keep"
             >
-              {{ kind === 'damage' ? 'Garder mon signalement' : 'Garder ma contestation' }}
+              {{ isReport ? 'Garder mon signalement' : 'Garder ma contestation' }}
             </button>
             <button
               type="button"

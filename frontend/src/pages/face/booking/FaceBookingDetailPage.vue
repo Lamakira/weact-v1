@@ -115,7 +115,11 @@ import { useUgcShipment } from '@/composables/useUgcShipment'
 import { useUgcDeliverable } from '@/composables/useUgcDeliverable'
 import { useDealDispute } from '@/composables/useDealDispute'
 import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
-import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
+import type {
+  UgcDamagePayload,
+  UgcPrestationDisputeKind,
+  UgcPrestationDisputePayload,
+} from '@/components/ugc/ugcDispute'
 import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDeadline'
 import { formatApiError } from '@/services/errorFormatter'
 import {
@@ -1269,8 +1273,15 @@ const {
   damageErrors,
   damageFailure,
   reportDamage,
+  isReportingPrestation,
+  prestationErrors,
+  prestationFailure,
+  reportPrestation,
 } = useUgcDispute()
 const showReceptionContestDialog = ref(false)
+// Litiges d'une prestation (#321) : fausse confirmation (Producteur), prestation non assurée (Face).
+const showFalseVisitDialog = ref(false)
+const showNotProvidedDialog = ref(false)
 const showReportDialog = ref(false)
 const showDamageDialog = ref(false)
 /** Vidéo attendue et son échéance, pour dire à la Face le temps que son signalement mettra en pause. */
@@ -1286,6 +1297,8 @@ async function applyDisputeResult(result: UgcDisputeResult, reloadShipment = fal
   showReceptionContestDialog.value = false
   showReportDialog.value = false
   showDamageDialog.value = false
+  showFalseVisitDialog.value = false
+  showNotProvidedDialog.value = false
   if (booking.value && result.context) booking.value.ugc_dispute = result.context
   if (result.kind === 'saved') {
     toast.success(result.message)
@@ -1312,6 +1325,11 @@ async function handleReportNotReceived(payload: UgcReportPayload): Promise<void>
 async function handleReportDamage(payload: UgcDamagePayload): Promise<void> {
   if (!booking.value) return
   await applyDisputeResult(await reportDamage('booking', booking.value.id, payload), true)
+}
+
+async function handleReportPrestation(kind: UgcPrestationDisputeKind, payload: UgcPrestationDisputePayload): Promise<void> {
+  if (!booking.value) return
+  await applyDisputeResult(await reportPrestation(kind, booking.value.id, payload))
 }
 
 async function handleWithdrawDispute(): Promise<void> {
@@ -1670,10 +1688,12 @@ onUnmounted(() => {
           :deliverables="booking.deliverables ?? []"
           :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
           :prestation="isPrestation"
+          :not-provided="booking.ugc_dispute?.not_provided"
           @confirm-receipt="openReceiptModal"
           @confirm-visit="showVisitDialog = true"
           @report-not-received="showReportDialog = true"
           @report-damaged="showDamageDialog = true"
+          @report-not-provided="showNotProvidedDialog = true"
           @upload="handleUploadDeliverable"
         />
 
@@ -1881,6 +1901,8 @@ onUnmounted(() => {
               :face-name="otherKnownName(booking, 'producer')"
               :prestation-name="booking.nom_produit ?? null"
               :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
+              :false-visit="booking.ugc_dispute?.false_visit"
+              @report-false-visit="showFalseVisitDialog = true"
             />
 
             <!-- Cancellation reason (if refused/cancelled) ; un booking UGC clos sans les vidéos n'a pas été annulé -->
@@ -2186,6 +2208,42 @@ onUnmounted(() => {
       :failure="reportFailure"
       @close="showReportDialog = false"
       @submit-report="handleReportNotReceived"
+    />
+
+    <!-- Fausse confirmation de passage (Producteur, prestation #321, maquette P4) : reste montée, un
+         rechargement temps réel ne perd pas le brouillon -->
+    <UgcDisputeFormDialog
+      v-if="booking && !isFace && isPrestation && booking.shipment"
+      :is-open="showFalseVisitDialog"
+      :subtitle="[booking.nom_produit, faceName].filter(Boolean).join(' · ')"
+      :face-name="otherParty({ role: 'producer', otherName: otherKnownName(booking, role) }).inline"
+      :prestation="{
+        kind: 'false_visit',
+        otherName: otherParty({ role: 'producer', otherName: otherKnownName(booking, role) }).inline,
+        deadlineAt: booking.ugc_dispute?.false_visit?.deadline_at ?? null,
+      }"
+      :is-submitting="isReportingPrestation"
+      :server-errors="prestationErrors"
+      :failure="prestationFailure"
+      @close="showFalseVisitDialog = false"
+      @submit-prestation="handleReportPrestation('false_visit', $event)"
+    />
+
+    <!-- Prestation non assurée (Face, prestation #321, maquette F6) -->
+    <UgcDisputeFormDialog
+      v-if="booking && isFace && isPrestation && booking.shipment"
+      :is-open="showNotProvidedDialog"
+      :subtitle="[booking.nom_produit, producerName === 'Producteur' ? null : producerName].filter(Boolean).join(' · ')"
+      :prestation="{
+        kind: 'not_provided',
+        otherName: otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline,
+        deadlineAt: booking.ugc_dispute?.not_provided?.deadline_at ?? null,
+      }"
+      :is-submitting="isReportingPrestation"
+      :server-errors="prestationErrors"
+      :failure="prestationFailure"
+      @close="showNotProvidedDialog = false"
+      @submit-prestation="handleReportPrestation('not_provided', $event)"
     />
 
     <!-- Confirmation de passage (Face, prestation #320, maquette F2) -->

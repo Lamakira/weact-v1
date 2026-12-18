@@ -79,6 +79,14 @@ class UgcDisputeOptions
                 $this->closure($deal, UgcDisputeType::ProductDamaged),
                 $this->dealResumes($deal),
             ],
+            UgcDisputeType::FalseVisitConfirmation => [
+                $this->closure($deal, UgcDisputeType::FalseVisitConfirmation),
+                $this->receptionConfirmed($deal, visit: true),
+            ],
+            UgcDisputeType::PrestationNotProvided => [
+                $this->closure($deal, UgcDisputeType::PrestationNotProvided),
+                $this->visitStillAwaited($deal),
+            ],
         };
     }
 
@@ -214,6 +222,70 @@ class UgcDisputeOptions
         ];
     }
 
+    /**
+     * Prestation non assurée, le Producteur a raison (#321) : le deal continue tel quel. Aucun passage
+     * n'est enregistré ; la Face peut encore confirmer le sien tant que la période de validité court.
+     *
+     * @return Option
+     */
+    private function visitStillAwaited(Booking|Candidature $deal): array
+    {
+        $producer = $this->producerWords($deal);
+        $face = $this->faceWords($deal);
+        $ended = $this->eligibility->dealEnded($deal);
+        $lastDay = $deal instanceof Booking ? $deal->validity_ends_on : null;
+        $over = $lastDay !== null && Mission::businessToday() > $lastDay->toDateString();
+        $until = $lastDay === null ? null : $this->day($lastDay);
+
+        [$summary, $detail] = match (true) {
+            $ended => [null, null],
+            $until === null => [null, null],
+            $over => [
+                "Période de validité finie le {$until}",
+                "La période de validité s'est terminée le {$until}".self::NBSP.": {$face['inline']} ne peut plus confirmer son passage.",
+            ],
+            default => [
+                "Passage possible jusqu'au {$until}",
+                "{$face['subject']} peut confirmer son passage jusqu'au {$until}.",
+            ],
+        };
+
+        return [
+            ...$this->side(DisputeResolutionOutcome::FavorProducer),
+            'closes_deal' => false,
+            'refund_amount' => 0,
+            'blocked_reason' => null,
+            'summary' => $ended
+                ? [
+                    $this->line('check', 'Le deal est déjà terminé'),
+                    $this->line('wallet', 'Aucun mouvement d\'argent'),
+                ]
+                : [
+                    $this->line('check', 'Le deal continue'),
+                    ...($summary === null ? [] : [$this->line('clock', $summary)]),
+                    $this->line('wallet', 'Aucun mouvement d\'argent'),
+                ],
+            'confirm' => [
+                'title' => "Donner raison {$producer['to']}".self::NBSP.'?',
+                'consequences' => $ended
+                    ? [
+                        $this->line('check', 'Le deal est déjà terminé'.self::NBSP.': il ne change pas.'),
+                        $this->line('wallet', 'Aucun mouvement d\'argent.'),
+                    ]
+                    : [
+                        $this->line('check', 'Le deal continue. Aucun passage n\'est enregistré.'),
+                        ...($detail === null ? [] : [$this->line('clock', $detail)]),
+                        $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision.'),
+                        // Règle de #322, qui ne s'arrête que pendant le litige : la décision la laisse reprendre.
+                        $this->line('closed', 'Sans passage confirmé '.Booking::PRESTATION_NO_SHOW_GRACE_HOURS.self::NBSP
+                            .'h après la fin de la période, le booking est clos, '.$face['inline']
+                            .' est suspendue 7'.self::NBSP.'jours et '.$producer['inline'].' est remboursé de tout ce qu\'il a payé.'),
+                    ],
+                'submit_label' => 'Enregistrer la décision',
+            ],
+        ];
+    }
+
     /** « 5 jours et 6 heures », « 1 jour », « 3 heures », « 40 minutes ». */
     private function duration(int $seconds): string
     {
@@ -230,16 +302,18 @@ class UgcDisputeOptions
     }
 
     /**
-     * Le choix qui clôt le deal : réception contestée et raison au Producteur, ou produit non reçu
-     * ou abîmé et raison à la Face. L'argent dû revient au Producteur et la place de mission se
-     * rouvre si elle le peut.
+     * Le choix qui clôt le deal : réception contestée ou fausse confirmation de passage et raison au
+     * Producteur, ou produit non reçu ou abîmé ou prestation non assurée et raison à la Face. L'argent
+     * dû revient au Producteur et la place de mission se rouvre si elle le peut.
      *
      * @return Option
      */
     private function closure(Booking|Candidature $deal, UgcDisputeType $type): array
     {
         $forFace = $type->closesInFavorOfFace();
-        $damaged = $type === UgcDisputeType::ProductDamaged;
+        // Maquettes A5 et A6 : la Face qui signale un produit abîmé ou une prestation non assurée
+        // n'est pas sanctionnée.
+        $notSanctioned = in_array($type, [UgcDisputeType::ProductDamaged, UgcDisputeType::PrestationNotProvided], true);
         $plan = $this->settlement->plan($deal, $type);
         $refund = Money::format($plan['refund']);
         $producer = $this->producerWords($deal);
@@ -248,8 +322,7 @@ class UgcDisputeOptions
 
         $closed = $this->line('closed', 'Le deal est clos. '.$face['subject'].match (true) {
             ! $forFace => ' ne livre plus de vidéo.',
-            // Maquette A5 : la Face qui signale un produit abîmé n'est pas sanctionnée.
-            $damaged => ' n\'est pas '.($this->face($deal)?->sexe === FaceGender::HOMME ? 'sanctionné.' : 'sanctionnée.'),
+            $notSanctioned => ' n\'est pas '.($this->face($deal)?->sexe === FaceGender::HOMME ? 'sanctionné.' : 'sanctionnée.'),
             $this->isSuspended($deal) => ' n\'a pas de vidéo à livrer.',
             default => ' n\'a pas de vidéo à livrer et garde son accès à l\'UGC.',
         });
@@ -486,11 +559,12 @@ class UgcDisputeOptions
     }
 
     /**
-     * Réception contestée, la Face a raison : rien ne change pour le deal.
+     * Réception contestée, ou fausse confirmation de passage (#321), la Face a raison : rien ne change
+     * pour le deal. Dans les deux cas, la vidéo Avis redevient validable.
      *
      * @return Option
      */
-    private function receptionConfirmed(Booking|Candidature $deal): array
+    private function receptionConfirmed(Booking|Candidature $deal, bool $visit = false): array
     {
         $ended = $this->eligibility->dealEnded($deal);
         $suspended = $deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended;
@@ -521,7 +595,7 @@ class UgcDisputeOptions
             'confirm' => [
                 'title' => 'Donner raison '.$this->faceWords($deal)['to'].self::NBSP.'?',
                 'consequences' => $consequences,
-                'submit_label' => 'Confirmer la réception',
+                'submit_label' => $visit ? 'Confirmer le passage' : 'Confirmer la réception',
             ],
         ];
     }

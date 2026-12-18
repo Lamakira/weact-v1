@@ -26,9 +26,11 @@ use Illuminate\Support\Collection;
  * se rouvre (`placeOpenUntil`), puis les effets eux-mêmes (`close`). L'écran de l'admin et la
  * décision lisent les mêmes fonctions : ce qui est annoncé et ce qui est fait ont une seule source.
  *
- * Trois litiges closent un deal : la réception contestée quand le Producteur a raison, le produit
- * non reçu ou abîmé (#314) quand la Face a raison. Même règlement, sauf la commission d'un booking
- * produit seul : rendue dans le premier cas, gardée dans les deux autres (faute du Producteur).
+ * Cinq litiges closent un deal : la réception contestée et la fausse confirmation de passage (#321)
+ * quand le Producteur a raison, le produit non reçu ou abîmé (#314) et la prestation non assurée
+ * (#321) quand la Face a raison. Même règlement, sauf la commission d'un booking produit seul :
+ * rendue dans le premier cas, gardée dans le second (faute du Producteur). Voir
+ * UgcDisputeType::closesInFavorOfFace.
  *
  * @phpstan-type Plan array{case: self::*, refund: int}
  */

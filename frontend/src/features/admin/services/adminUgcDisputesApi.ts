@@ -75,6 +75,10 @@ export interface AdminUgcDispute {
     id: string | null
     product_name: string | null
     product_value: number | null
+    /** Booking prestation (#321) : pas de colis, une période de validité. Absent des réponses d'avant #321. */
+    nature?: 'product' | 'prestation'
+    validity_starts_on?: string | null
+    validity_ends_on?: string | null
   } | null
   amounts: {
     paid: number | null
@@ -83,10 +87,11 @@ export interface AdminUgcDispute {
     held_note: string | null
   } | null
   shipment: {
-    transporteur: string
+    /** Null sur une prestation (#321) : rien n'est expédié. */
+    transporteur: string | null
     numero_suivi: string | null
     note_envoi: string | null
-    shipped_at: string
+    shipped_at: string | null
     recu_le: string | null
     step_label: string
     face_deadline_at: string | null

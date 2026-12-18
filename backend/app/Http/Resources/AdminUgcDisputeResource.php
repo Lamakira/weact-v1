@@ -60,7 +60,7 @@ class AdminUgcDisputeResource extends JsonResource
             'producer' => $producer,
             'deal' => $deal === null ? null : $this->deal($deal),
             'amounts' => $deal === null ? null : $this->amounts($deal),
-            'shipment' => $deal?->shipment === null ? null : $this->shipment($deal->shipment),
+            'shipment' => $deal?->shipment === null ? null : $this->shipment($deal->shipment, $this->isPrestation($deal)),
             'product_photos' => ProductPhotoResource::collection(
                 ($deal instanceof Candidature ? $deal->mission?->productPhotos : $deal?->productPhotos) ?? []
             ),
@@ -100,7 +100,16 @@ class AdminUgcDisputeResource extends JsonResource
             'id' => $source?->uuid,
             'product_name' => $source?->nom_produit,
             'product_value' => $source?->valeur_produit,
+            // Booking prestation (#321) : nature et période de validité, à la place d'un colis.
+            'nature' => $this->isPrestation($deal) ? 'prestation' : 'product',
+            'validity_starts_on' => $deal instanceof Booking ? $deal->validity_starts_on?->toDateString() : null,
+            'validity_ends_on' => $deal instanceof Booking ? $deal->validity_ends_on?->toDateString() : null,
         ];
+    }
+
+    private function isPrestation(Booking|Candidature|null $deal): bool
+    {
+        return $deal instanceof Booking && $deal->isPrestation();
     }
 
     /**
@@ -155,7 +164,7 @@ class AdminUgcDisputeResource extends JsonResource
     /**
      * @return array<string, mixed>
      */
-    private function shipment(Shipment $shipment): array
+    private function shipment(Shipment $shipment, bool $prestation): array
     {
         return [
             'transporteur' => $shipment->transporteur,
@@ -164,7 +173,7 @@ class AdminUgcDisputeResource extends JsonResource
             'shipped_at' => $shipment->shipped_at?->toIso8601String(),
             'recu_le' => $shipment->recu_le?->toIso8601String(),
             'step_label' => $shipment->tunnel_status === UgcTunnelStatus::Received
-                ? 'Unboxing attendu'
+                ? ($prestation ? 'Vidéo sur place attendue' : 'Unboxing attendu')
                 : $shipment->tunnel_status->label(),
             // Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court.
             'face_deadline_at' => $shipment->deadlinesArePaused()

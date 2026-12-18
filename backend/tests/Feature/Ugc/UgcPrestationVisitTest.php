@@ -321,10 +321,12 @@ class UgcPrestationVisitTest extends TestCase
         Carbon::setTestNow('2026-12-26 09:20:00');
         $this->confirmVisit($booking, 'yes')->assertOk();
 
-        // La contestation d'une réception de produit ne vaut pas pour un passage : #321 portera le signalement d'une fausse confirmation.
+        // La contestation d'une réception de produit ne vaut pas pour un passage : le Producteur signale une
+        // fausse confirmation (#321).
         $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$booking->uuid}")
             ->assertOk()
-            ->assertJsonMissingPath('data.ugc_dispute');
+            ->assertJsonPath('data.ugc_dispute.contest.blocked_reason', 'no_product')
+            ->assertJsonPath('data.ugc_dispute.false_visit.allowed', true);
 
         $this->actingAs($this->producerUser)
             ->postJson("/api/v1/producer/bookings/{$booking->uuid}/disputes", [

@@ -145,6 +145,9 @@ class AdminUgcDisputeTest extends TestCase
             'id' => $deal->uuid,
             'product_name' => 'Coffret karité',
             'product_value' => 60000,
+            'nature' => 'product',
+            'validity_starts_on' => null,
+            'validity_ends_on' => null,
         ], $item['deal']);
         $this->assertSame(['paid' => 44000, 'paid_note' => null, 'held' => 36000, 'held_note' => null], $item['amounts']);
         $this->assertSame([

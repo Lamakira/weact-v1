@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BadgeCheck, Loader2, MapPinCheck, PackageCheck, PackageX, ShieldAlert, Truck } from 'lucide-vue-next'
+import { BadgeCheck, CalendarX, Loader2, MapPinCheck, PackageCheck, PackageX, ShieldAlert, Truck } from 'lucide-vue-next'
 import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcFaceUploadPanel from './UgcFaceUploadPanel.vue'
 import UgcBookingTimeline from './UgcBookingTimeline.vue'
 import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_PRESTATION_ON_SITE_DAYS, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
-import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputeDamage, type UgcDisputeReport } from './ugcDispute'
+import {
+  UGC_DISPUTE_ALREADY_OPEN,
+  UGC_DISPUTE_ALREADY_OPEN_TEXT,
+  type UgcDisputeDamage,
+  type UgcDisputePrestationRight,
+  type UgcDisputeReport,
+} from './ugcDispute'
 
 // Carte de suivi Face (écran 8A, story 3.4) — présentationnel pur : l'API,
 // la modal de confirmation et les toasts vivent dans les pages (D-3.4.a).
@@ -36,6 +42,8 @@ const props = withDefaults(
     closedLabel?: string | null
     /** Booking prestation (#320) : ni colis ni transporteur, la Face confirme son passage. */
     prestation?: boolean
+    /** Droit de signaler une prestation non assurée (#321), tel que l'API le donne. */
+    notProvided?: UgcDisputePrestationRight | null
   }>(),
   {
     isSubmitting: false,
@@ -49,6 +57,7 @@ const props = withDefaults(
     unpaid: false,
     closedLabel: null,
     prestation: false,
+    notProvided: null,
   },
 )
 
@@ -57,6 +66,7 @@ const emit = defineEmits<{
   'confirm-visit': []
   'report-not-received': []
   'report-damaged': []
+  'report-not-provided': []
   upload: [file: File]
 }>()
 
@@ -68,6 +78,10 @@ const showDamage = computed(() => props.damage?.allowed === true || isDamageBloc
 const reportAvailableAt = computed(() =>
   props.report?.blocked_reason === 'too_early' ? props.report.available_at : null,
 )
+
+/** Prestation non assurée (#321) : jusqu'à la fin de la période, tant que le passage n'est pas confirmé. */
+const isNotProvidedBlocked = computed(() => props.notProvided?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
+const showNotProvided = computed(() => props.notProvided?.allowed === true || isNotProvidedBlocked.value)
 
 /** Un autre litige est ouvert : le bouton reste là, grisé, avec la raison dessous. */
 const isReportBlockedByOpenDispute = computed(() => props.report?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
@@ -195,6 +209,26 @@ const reviewTitle = computed(() => {
             <MapPinCheck v-else class="h-4 w-4" aria-hidden="true" />
             Confirmer mon passage
           </button>
+          <button
+            v-if="showNotProvided"
+            type="button"
+            class="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-white pointer-coarse:min-h-11"
+            :disabled="isNotProvidedBlocked"
+            :aria-describedby="isNotProvidedBlocked ? 'ugc-not-provided-blocked' : undefined"
+            data-testid="ugc-not-provided-btn"
+            @click="emit('report-not-provided')"
+          >
+            <CalendarX class="h-4 w-4" aria-hidden="true" />
+            Signaler une prestation non assurée
+          </button>
+          <p
+            v-if="isNotProvidedBlocked"
+            id="ugc-not-provided-blocked"
+            class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
+            data-testid="ugc-not-provided-blocked"
+          >
+            {{ UGC_DISPUTE_ALREADY_OPEN_TEXT }}
+          </p>
         </div>
 
         <!-- Étape 5/6 : vidéo attendue, Unboxing puis Avis -->

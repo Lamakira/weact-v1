@@ -73,6 +73,8 @@ class UgcDisputeService
                     UgcDisputeType::ReceptionContested => $this->eligibility->contest($deal),
                     UgcDisputeType::ProductNotReceived => $this->eligibility->report($deal),
                     UgcDisputeType::ProductDamaged => $this->eligibility->damage($deal),
+                    UgcDisputeType::FalseVisitConfirmation => $this->eligibility->falseVisit($deal),
+                    UgcDisputeType::PrestationNotProvided => $this->eligibility->notProvided($deal),
                 };
                 if ($check['blocked_reason'] !== null) {
                     return ['outcome' => $check['blocked_reason'], 'dispute' => null];
@@ -109,8 +111,8 @@ class UgcDisputeService
     }
 
     /**
-     * Retire définitivement une contestation de la réception ou un signalement de produit abîmé ;
-     * les délais arrêtés par ce dernier repartent du temps qui restait. Issues : `withdrawn` ;
+     * Retire définitivement une contestation de la réception, un signalement de produit abîmé ou un
+     * litige de prestation (#321) ; les délais arrêtés par un produit abîmé repartent du temps qui restait. Issues : `withdrawn` ;
      * `already_closed` (tranchée ou retirée entre-temps : le litige renvoyé porte son état) ;
      * `unavailable` (pas l'auteur, ou type sans retrait manuel).
      *

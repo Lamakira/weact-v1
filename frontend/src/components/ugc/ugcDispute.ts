@@ -41,6 +41,19 @@ export interface UgcDisputeDamage {
   blocked_reason: string | null
 }
 
+/**
+ * Droit d'ouvrir un litige de prestation (#321) : fausse confirmation de passage (Producteur, 72 h
+ * après le passage) ou prestation non assurée (Face, jusqu'au dernier jour de la période). Null
+ * pour l'autre partie et sur un produit.
+ */
+export interface UgcDisputePrestationRight {
+  allowed: boolean
+  /** Fin du droit ; null avant le passage (fausse confirmation). */
+  deadline_at: string | null
+  /** not_a_prestation, not_visited_yet, visit_confirmed, window_expired, already_used, deal_ended, ugc_dispute_already_open. */
+  blocked_reason: string | null
+}
+
 /** Bilan d'argent d'un deal clos par litige. Producteur seulement. */
 export interface UgcDisputeBalance {
   /** Rendu par la décision (0 compris). */
@@ -61,7 +74,7 @@ export interface UgcDisputePlace {
 
 export interface UgcDispute {
   id: string
-  /** reception_contested, product_not_received, product_damaged. */
+  /** reception_contested, product_not_received, product_damaged, false_visit_confirmation, prestation_not_provided. */
   type: string
   type_label: string
   /** open, resolved, withdrawn. */
@@ -87,6 +100,10 @@ export interface UgcDisputeContext {
   contest: UgcDisputeContest | null
   report?: UgcDisputeReport | null
   damage?: UgcDisputeDamage | null
+  /** Booking prestation, Producteur (#321). */
+  false_visit?: UgcDisputePrestationRight | null
+  /** Booking prestation, Face (#321). */
+  not_provided?: UgcDisputePrestationRight | null
   /** Du plus récent au plus ancien. */
   disputes: UgcDispute[]
   /** Compte de la Face suspendu, par ce deal ou un autre ; absent pour le Producteur. */
@@ -118,6 +135,31 @@ export const UGC_DAMAGE_REASONS = [
 
 export type UgcDamageReasonCode = (typeof UGC_DAMAGE_REASONS)[number]['value']
 
+/**
+ * Motifs d'une fausse confirmation de passage (#321). `named` : libellé du formulaire, qui nomme la
+ * Face (maquette P4) ; le serveur garde un libellé sans nom, lu aussi par la Face.
+ */
+export const UGC_FALSE_VISIT_REASONS = [
+  { value: 'face_did_not_come', label: 'La Face n’est pas venue', named: (face: string) => `${face} n’est pas venue` },
+  { value: 'photos_not_from_us', label: 'Ces photos ne viennent pas de chez nous', named: null },
+  { value: 'other', label: 'Autre', named: null },
+] as const
+
+/** Motifs d'une prestation non assurée (#321, maquette F6). */
+export const UGC_NOT_PROVIDED_REASONS = [
+  { value: 'producer_could_not_receive', label: 'Le Producteur n’a pas pu me recevoir', named: null },
+  { value: 'producer_unreachable', label: 'Le Producteur ne répond plus pour fixer un créneau', named: null },
+  { value: 'place_closed', label: 'L’établissement était fermé', named: null },
+  { value: 'other', label: 'Autre', named: null },
+] as const
+
+export type UgcPrestationDisputeKind = 'false_visit' | 'not_provided'
+
+export interface UgcPrestationDisputePayload {
+  reason: string
+  message: string
+}
+
 /** Photos jointes à un signalement de produit abîmé, comme les photos de réception. */
 export const UGC_DAMAGE_PHOTOS_MAX = 2
 
@@ -139,6 +181,11 @@ export interface UgcDamagePayload {
 /** Produit signalé abîmé ou différent par la Face, décision attendue : ses délais sont arrêtés. */
 export function isDamageReported(dispute: UgcDispute | null): boolean {
   return dispute?.type === 'product_damaged' && dispute.status === 'open'
+}
+
+/** Litige d'une prestation (#321), quel que soit son état. */
+export function isPrestationDispute(dispute: UgcDispute | null): boolean {
+  return dispute?.type === 'false_visit_confirmation' || dispute?.type === 'prestation_not_provided'
 }
 
 /** Produit signalé non reçu par la Face, décision attendue. */
@@ -220,6 +267,20 @@ export const ugcDisputeApi = {
     const response = await apiClient.post<UgcDisputeResponse>(`/face/${path}/${ownerId}/disputes/damaged`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
+    return response.data
+  },
+
+  /** Litige d'un booking prestation (#321) : fausse confirmation (Producteur) ou prestation non assurée (Face). */
+  async reportPrestation(
+    kind: UgcPrestationDisputeKind,
+    bookingId: string,
+    payload: UgcPrestationDisputePayload,
+  ): Promise<UgcDisputeResponse> {
+    await getCsrfCookie()
+    const path = kind === 'false_visit'
+      ? `/producer/bookings/${bookingId}/disputes/false-visit`
+      : `/face/bookings/${bookingId}/disputes/not-provided`
+    const response = await apiClient.post<UgcDisputeResponse>(path, payload)
     return response.data
   },
 
