@@ -42,6 +42,8 @@ import {
   UGC_UNBOXING_DAYS,
   ProductPhotoGallery,
   ProductPhotosUpload,
+  UgcValueQuestion,
+  type PriceValueAnswer,
   PriceProofList,
   UgcDisputeFormDialog,
   type UgcReportPayload,
@@ -179,17 +181,25 @@ watch(
 const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
+// Question de valeur (#317) : obligatoire si la mission est du nouveau régime.
+const receiptValueAnswer = ref<PriceValueAnswer | null>(null)
+const asksValue = computed(() => mission.value?.price_proof_required === true)
+const canConfirmReceipt = computed(
+  () => receiptPhotos.value.length > 0 && (!asksValue.value || receiptValueAnswer.value !== null),
+)
 const candidatureDispute = computed(() => currentDispute(candidature.value?.ugc_dispute))
 const receiptModalMessage = computed(() => receiptConfirmationText(candidatureDispute.value))
 
 function openReceiptModal(): void {
   receiptPhotos.value = []
+  receiptValueAnswer.value = null
   showReceiptModal.value = true
 }
 
 function closeReceiptModal(): void {
   showReceiptModal.value = false
   receiptPhotos.value = []
+  receiptValueAnswer.value = null
 }
 
 const {
@@ -444,13 +454,17 @@ async function handleCancelConfirm(): Promise<void> {
 async function handleConfirmReceipt(): Promise<void> {
   const shipment = candidatureShipment.value
   // Garde UI (bouton désactivé sans photo) + défense en profondeur (backend 1-2 photos).
-  if (!shipment || !candidature.value || receiptPhotos.value.length === 0) return
+  if (!shipment || !candidature.value || !canConfirmReceipt.value) return
 
   const photos = receiptPhotos.value
+  // Ancien deal : appel inchangé, sans réponse.
+  const valueAnswer = asksValue.value ? receiptValueAnswer.value : null
   const closesReport = isNotReceivedReported(candidatureDispute.value)
   closeReceiptModal()
 
-  const updated = await confirmReceipt(shipment.id, photos)
+  const updated = valueAnswer
+    ? await confirmReceipt(shipment.id, photos, valueAnswer)
+    : await confirmReceipt(shipment.id, photos)
   if (updated) {
     // Assignation locale via le setter existant (D-3.4.d) — le statut candidature ne bouge pas.
     // Snapshot relu après l'await : la ref peut avoir été remplacée/vidée pendant la requête.
@@ -1222,10 +1236,10 @@ onMounted(() => {
       :is-open="showReceiptModal"
       title="Confirmer la réception ?"
       :message="receiptModalMessage"
-      confirm-text="Oui, j'ai reçu le produit"
-      cancel-text="Pas encore"
+      :confirm-text="asksValue ? 'Confirmer la réception' : 'Oui, j\'ai reçu le produit'"
+      :cancel-text="asksValue ? 'Annuler' : 'Pas encore'"
       variant="warning"
-      :confirm-disabled="receiptPhotos.length === 0"
+      :confirm-disabled="!canConfirmReceipt"
       @confirm="handleConfirmReceipt"
       @cancel="closeReceiptModal"
     >
@@ -1234,6 +1248,13 @@ onMounted(() => {
         :max-photos="2"
         title="Photos du produit reçu"
         hint="(obligatoire, 1 à 2)"
+      />
+      <UgcValueQuestion
+        v-if="asksValue && mission"
+        v-model="receiptValueAnswer"
+        class="mt-5"
+        :producer-name="producerKnownName"
+        :declared-value="mission.valeur_produit ?? null"
       />
     </ConfirmModal>
   </div>
