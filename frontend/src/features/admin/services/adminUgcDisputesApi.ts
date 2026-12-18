@@ -1,5 +1,5 @@
 import adminApiClient, { getCsrfCookie } from './adminApiClient'
-import type { ProductPhoto } from '@/components/ugc/ugc'
+import type { PriceProof, ProductPhoto } from '@/components/ugc/ugc'
 import type { PaginationMeta } from './adminFinanceApi'
 
 export interface AdminUgcDisputeParty {
@@ -79,6 +79,8 @@ export interface AdminUgcDispute {
   } | null
   product_photos: ProductPhoto[]
   reception_photos: ProductPhoto[]
+  /** Preuve de prix (#315) du booking, ou de la mission pour une place. */
+  price_proofs: PriceProof[]
   /** Vide dès que le litige n'est plus ouvert. */
   options: AdminUgcDisputeOption[]
   outcome: string | null

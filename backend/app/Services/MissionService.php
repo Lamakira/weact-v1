@@ -21,6 +21,7 @@ use App\Models\Shipment;
 use App\Models\User;
 use App\Services\DateChange\DateChangeNotifier;
 use App\Services\ImageContract\ImageContractService;
+use App\Services\Ugc\PriceProofService;
 use App\Services\Ugc\UgcCommissionService;
 use App\Services\Ugc\UgcMediaCleanupService;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,7 @@ class MissionService
         private readonly MissionPaymentService $missionPaymentService,
         private readonly UgcCommissionService $ugcCommissionService,
         private readonly ProductPhotoService $productPhotoService,
+        private readonly PriceProofService $priceProofService,
         private readonly UgcMediaCleanupService $ugcMediaCleanupService,
         private readonly ImageContractService $imageContractService,
         private readonly DateChangeNotifier $dateChangeNotifier,
@@ -162,6 +164,11 @@ class MissionService
         // et la mission est rollbackée. Jobs de variantes afterCommit.
         /** @var list<\Illuminate\Http\UploadedFile> $productPhotos */
         $productPhotos = $data['product_photos'] ?? [];
+        // Preuves de prix (#315) : fichiers et liens, stockés dans la même transaction.
+        /** @var list<\Illuminate\Http\UploadedFile> $priceProofFiles */
+        $priceProofFiles = $data['price_proof_files'] ?? [];
+        /** @var list<string> $priceProofLinks */
+        $priceProofLinks = $data['price_proof_links'] ?? [];
 
         return DB::transaction(function () use (
             $producer,
@@ -174,6 +181,8 @@ class MissionService
             $status,
             $commission,
             $productPhotos,
+            $priceProofFiles,
+            $priceProofLinks,
         ): Mission {
             /** @var Mission $mission */
             $mission = $producer->missions()->create([
@@ -196,11 +205,15 @@ class MissionService
                 'nombre_videos' => $nombreVideos,
                 'montant_remuneration' => $isHybrid ? $montantRemuneration : null,
                 'commission_ugc' => $commission,                      // D-8.4.c : null pour l'hybride
+                'price_proof_required' => true,                       // C1 : toute nouvelle mission UGC
             ]);
 
             // Photos d'une mission = disque PUBLIC (vitrine visible des candidates,
             // URLs asset directes) — décision PO 2026-07-06.
             $this->productPhotoService->attach($mission, $productPhotos, 'public');
+
+            // Preuves de prix : disque UGC PRIVÉ (URL signées), contrairement aux photos produit.
+            $this->priceProofService->attach($mission, $priceProofFiles, $priceProofLinks);
 
             return $mission;
         });

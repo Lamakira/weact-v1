@@ -67,4 +67,15 @@ describe('UgcDotationFields', () => {
     expect(wrapper.emitted('update:compensationType')).toBeTruthy()
     expect(wrapper.emitted('update:compensationType')![0]).toEqual(['hybrid'])
   })
+
+  it('preuve de prix (#315) : bloc présent à la création, relaie les liens, absent en édition', async () => {
+    const wrapper = mountFields({ priceProofLinks: ['https://spa-lumiere.bj'], priceProofError: 'Erreur du serveur' })
+
+    expect(wrapper.find('[data-testid="price-proof-field"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="price-proof-error"]').text()).toBe('Erreur du serveur')
+    await wrapper.find('[data-testid="price-proof-remove"]').trigger('click')
+    expect(wrapper.emitted('update:priceProofLinks')![0]).toEqual([[]])
+
+    expect(mountFields({ showProductPhotos: false }).find('[data-testid="price-proof-field"]').exists()).toBe(false)
+  })
 })

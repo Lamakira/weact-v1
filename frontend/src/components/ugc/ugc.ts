@@ -124,6 +124,23 @@ export interface ProductPhoto {
 }
 
 /**
+ * Preuve de prix d'un UGC (#315) — miroir de PriceProofResource. `url` est l'adresse à
+ * ouvrir : URL signée à durée courte pour un fichier, le lien lui-même pour un lien.
+ */
+export interface PriceProof {
+  id: string
+  kind: 'file' | 'link'
+  /** Nom du fichier envoyé, ou le lien lui-même. */
+  name: string | null
+  mime_type: string | null
+  url: string | null
+  created_at: string | null
+}
+
+/** Au plus 5 preuves de prix par booking ou mission, fichiers et liens réunis. */
+export const PRICE_PROOF_MAX = 5
+
+/**
  * Métadonnées d'un livrable vidéo — miroir de DeliverableResource (4.1).
  * JAMAIS de video_path ni d'URL signée (lecture Producteur = 4.4).
  * `kind`/`validation_status` `string` OUVERTS (parité tunnel_status) :

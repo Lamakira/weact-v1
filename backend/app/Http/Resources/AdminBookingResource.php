@@ -46,6 +46,9 @@ class AdminBookingResource extends JsonResource
             'nom_produit' => $this->nom_produit,
             'valeur_produit' => $this->valeur_produit,
             'nombre_videos' => $this->nombre_videos,
+            // Preuve de prix (#315) : détail seulement (whenLoaded).
+            'price_proof_required' => (bool) $this->price_proof_required,
+            'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
             'lieu' => $this->lieu,
             'message' => $this->message,
 

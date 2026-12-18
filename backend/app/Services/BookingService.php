@@ -35,6 +35,7 @@ use App\Models\User;
 use App\Services\Account\ManualRefundLedger;
 use App\Services\Agenda\FaceAgendaService;
 use App\Services\ImageContract\ImageContractService;
+use App\Services\Ugc\PriceProofService;
 use App\Services\Ugc\UgcCommissionService;
 use App\Services\Ugc\UgcRefundService;
 use App\Support\FedapayPollCache;
@@ -73,6 +74,7 @@ class BookingService
         private readonly UgcCommissionService $ugcCommissionService,
         private readonly UgcRefundService $ugcRefundService,
         private readonly ProductPhotoService $productPhotoService,
+        private readonly PriceProofService $priceProofService,
         private readonly ImageContractService $imageContractService,
         private readonly FaceAgendaService $faceAgendaService,
         private readonly ManualRefundLedger $manualRefunds,
@@ -253,6 +255,11 @@ class BookingService
         // et le booking est rollbacké. Jobs de variantes afterCommit.
         /** @var list<\Illuminate\Http\UploadedFile> $productPhotos */
         $productPhotos = $data['product_photos'] ?? [];
+        // Preuves de prix (#315) : fichiers et liens, stockés dans la même transaction.
+        /** @var list<\Illuminate\Http\UploadedFile> $priceProofFiles */
+        $priceProofFiles = $data['price_proof_files'] ?? [];
+        /** @var list<string> $priceProofLinks */
+        $priceProofLinks = $data['price_proof_links'] ?? [];
 
         return DB::transaction(function () use (
             $producer,
@@ -267,6 +274,8 @@ class BookingService
             $montantTotalProducteur,
             $montantFaceRecoit,
             $productPhotos,
+            $priceProofFiles,
+            $priceProofLinks,
         ): Booking {
             $booking = Booking::create([
                 'face_id' => $faceUser->id,
@@ -289,6 +298,8 @@ class BookingService
                 'nombre_videos' => $nombreVideos,
                 'montant_remuneration' => $isHybrid ? $montantRemuneration : null,
                 'commission_ugc' => $commission,
+                // Nouveau régime (C1) : tout nouveau booking UGC, avec ou sans preuve jointe.
+                'price_proof_required' => true,
             ]);
 
             // Photos d'un booking = disque UGC PRIVÉ (URLs signées, deux parties) —
@@ -298,6 +309,8 @@ class BookingService
                 $productPhotos,
                 (string) config('ugc.storage_disk', 'local'),
             );
+
+            $this->priceProofService->attach($booking, $priceProofFiles, $priceProofLinks);
 
             return $booking;
         });

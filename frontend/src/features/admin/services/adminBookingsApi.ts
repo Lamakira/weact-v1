@@ -1,4 +1,5 @@
 import adminApiClient from './adminApiClient'
+import type { PriceProof } from '@/components/ugc/ugc'
 
 /**
  * A party (Face or Producer) as summarised in the admin booking payload.
@@ -38,6 +39,9 @@ export interface AdminBookingData {
   nom_produit: string | null
   valeur_produit: number | null
   nombre_videos: number | null
+  /** Preuve de prix (#315) : régime du booking, et preuves sur le détail seulement. */
+  price_proof_required?: boolean
+  price_proofs?: PriceProof[]
   lieu: string | null
   message: string | null
   tarif_base: number | null

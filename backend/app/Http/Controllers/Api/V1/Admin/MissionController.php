@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\MissionStatus;
+use App\Enums\MissionType;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\MissionResource;
 use App\Models\Mission;
@@ -73,6 +74,10 @@ class MissionController extends Controller
     public function show(Mission $mission): JsonResponse
     {
         $mission->load('producer.user');
+        // Preuve de prix (#315) : UGC seulement.
+        if ($mission->type_mission === MissionType::Ugc) {
+            $mission->load('priceProofs');
+        }
         $mission->loadCount('candidatures');
 
         return response()->json([

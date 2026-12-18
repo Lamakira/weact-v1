@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\BookingRatingController;
 use App\Http\Controllers\Api\V1\FaceResponseController;
 use App\Http\Controllers\Api\V1\ImageContractController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\PriceProofMediaController;
 use App\Http\Controllers\Api\V1\ProductPhotoMediaController;
 use App\Http\Controllers\Api\V1\PushSubscriptionController;
 use App\Http\Controllers\Api\V1\WalletController;
@@ -176,4 +177,12 @@ Route::prefix('v1')->middleware(['signed', 'throttle:120,1'])->group(function ()
         ->name('product-photos.grid');
     Route::get('/product-photos/{productPhoto}/large', [ProductPhotoMediaController::class, 'large'])
         ->name('product-photos.large');
+});
+
+// Preuves de prix (#315) d'un booking ou d'une mission UGC : disque privé, URL signée (calque des
+// photos produit ci-dessus). Les URL ne sont émises que dans des réponses réservées au Producteur,
+// à la Face du deal et à l'admin ; sans signature valide, refus 403 même avec l'identifiant.
+Route::prefix('v1')->middleware(['signed', 'throttle:120,1,price-proofs'])->group(function (): void {
+    Route::get('/price-proofs/{priceProof}', [PriceProofMediaController::class, 'show'])
+        ->name('price-proofs.show');
 });

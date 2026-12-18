@@ -1,4 +1,5 @@
 import adminApiClient from './adminApiClient'
+import type { PriceProof } from '@/components/ugc/ugc'
 
 /**
  * Producer data nested in mission response
@@ -37,6 +38,9 @@ export interface AdminMissionData {
   status_label: string
   is_accepting_candidatures: boolean
   candidatures_count: number
+  /** Preuve de prix (#315) : régime de la mission, et preuves sur le détail seulement. */
+  price_proof_required?: boolean
+  price_proofs?: PriceProof[]
   producer: AdminMissionProducer | null
   created_at: string
   updated_at: string

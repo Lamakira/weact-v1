@@ -133,4 +133,14 @@ describe('UgcBookingFields', () => {
       ).toBe(false)
     })
   })
+
+  it('preuve de prix (#315) : bloc présent, relaie les fichiers et l’erreur du serveur', async () => {
+    const pdf = new File(['%PDF-'], 'devis.pdf', { type: 'application/pdf' })
+    const wrapper = mountFields({ priceProofFiles: [pdf], priceProofError: 'Chaque PDF ne doit pas dépasser 10 Mo.' })
+
+    expect(wrapper.find('[data-testid="price-proof-field"]').text()).toContain('devis.pdf')
+    expect(wrapper.find('[data-testid="price-proof-error"]').text()).toBe('Chaque PDF ne doit pas dépasser 10 Mo.')
+    await wrapper.find('[data-testid="price-proof-remove"]').trigger('click')
+    expect(wrapper.emitted('update:priceProofFiles')![0]).toEqual([[]])
+  })
 })

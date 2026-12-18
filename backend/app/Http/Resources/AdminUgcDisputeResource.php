@@ -63,6 +63,10 @@ class AdminUgcDisputeResource extends JsonResource
                 ($deal instanceof Candidature ? $deal->mission?->productPhotos : $deal?->productPhotos) ?? []
             ),
             'reception_photos' => ProductPhotoResource::collection($deal?->shipment->receptionPhotos ?? []),
+            // Preuve de prix (#315) : celle du booking, ou celle de la mission pour une place.
+            'price_proofs' => PriceProofResource::collection(
+                ($deal instanceof Candidature ? $deal->mission?->priceProofs : $deal?->priceProofs) ?? []
+            ),
             'options' => app(UgcDisputeOptions::class)->for($dispute),
             'outcome' => $dispute->outcome?->value,
             'outcome_label' => $dispute->outcome?->label(),

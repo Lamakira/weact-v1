@@ -306,6 +306,26 @@ describe('MissionForm — UGC integration', () => {
     )
   })
 
+  it('9b. preuve de prix (#315) : le lien part avec la mission, une erreur 422 s’affiche sous le bloc', async () => {
+    createMissionMock.mockResolvedValue({
+      success: false,
+      errors: { price_proofs: ['Vous pouvez joindre au plus 5 preuves de prix, fichiers et liens réunis.'] },
+    })
+    const wrapper = mountForm({ mode: 'create' })
+
+    await fillValidUgcForm(wrapper)
+    await wrapper.find('[data-testid="price-proof-add-link"]').trigger('click')
+    await wrapper.find('[data-testid="price-proof-link-input"]').setValue('https://boutique.bj/tarifs')
+    await wrapper.find('[data-testid="price-proof-link-confirm"]').trigger('click')
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createMissionMock.mock.calls[0]![0]).toMatchObject({ price_proof_links: ['https://boutique.bj/tarifs'] })
+    expect(wrapper.find('[data-testid="price-proof-error"]').text()).toBe(
+      'Vous pouvez joindre au plus 5 preuves de prix, fichiers et liens réunis.',
+    )
+  })
+
   it('10. une erreur 422 sur type_compensation est affichée sous le toggle (AC7)', async () => {
     createMissionMock.mockResolvedValue({
       success: false,

@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Producer;
 
 use App\Enums\DateChangeReason;
 use App\Enums\MissionStatus;
+use App\Enums\MissionType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Mission\AddMissionPlacesRequest;
 use App\Http\Requests\Mission\CloseMissionRequest;
@@ -152,6 +153,10 @@ class MissionController extends Controller
 
         // Lot C1 : résumé du cycle de vie (barre d'étapes), détail Producer uniquement.
         $mission->loadProducerFacts()->load(['producer', 'productPhotos']);
+        // Preuve de prix (#315) : UGC seulement, aucune requête de plus pour une mission standard.
+        if ($mission->type_mission === MissionType::Ugc) {
+            $mission->load('priceProofs');
+        }
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
         }
@@ -200,6 +205,9 @@ class MissionController extends Controller
             : 'Mission publiée avec succès';
 
         $mission->loadProducerFacts()->load('productPhotos');
+        if ($mission->type_mission === MissionType::Ugc) {
+            $mission->load('priceProofs');
+        }
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
         }

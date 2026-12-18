@@ -13,6 +13,7 @@ import { formatMoney } from '@/utils/money'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star, Loader2, UploadCloud } from 'lucide-vue-next'
 import {
+  PriceProofList,
   ProductPhotoGallery,
   UgcDisputeCard,
   UgcFaceTrackingCard,
@@ -446,6 +447,12 @@ const chatTarget = computed(() =>
             :nombre-videos="mission.nombre_videos"
           />
           <ProductPhotoGallery v-if="isUgc && mission.product_photos?.length" :photos="mission.product_photos" />
+          <!-- Preuve de prix (#315) : la Face retenue la retrouve ; rien pour une mission créée avant -->
+          <PriceProofList
+            v-if="isUgc && mission.price_proofs?.length"
+            :proofs="mission.price_proofs"
+            :owner-name="pushProducerName"
+          />
           <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" />
 
           <dl class="mt-1 grid gap-2 text-[13px]" data-testid="hub-details">

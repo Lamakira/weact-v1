@@ -6,6 +6,7 @@ namespace App\Http\Requests\Booking;
 
 use App\Enums\CompensationType;
 use App\Http\Requests\ImageContract\ImageTermsRules;
+use App\Http\Requests\Ugc\PriceProofRules;
 use App\Models\Booking;
 use App\Models\Face;
 use App\Models\Mission;
@@ -25,6 +26,7 @@ use Illuminate\Validation\Validator;
 class CreateBookingRequest extends FormRequest
 {
     use ImageTermsRules;
+    use PriceProofRules;
 
     private const MAX_UNSIGNED_INTEGER = 4294967295;
 
@@ -100,6 +102,9 @@ class CreateBookingRequest extends FormRequest
                     ->rules([UploadedMedia::maxDimensions()]), // 8 Mo en Ko
             ];
 
+            // Preuve de prix (#315) : facultative, fichiers et liens (règles partagées avec la mission).
+            $rules = array_merge($rules, $this->priceProofRules());
+
             if ($this->input('type_compensation') === CompensationType::Hybrid->value) {
                 $rules['nombre_videos'] = ['required', 'integer', 'min:2', 'max:20']; // était min:1 (ugc-4-0, option B)
                 $rules['montant_remuneration'] = ['required', 'integer', 'min:1', 'max:'.self::MAX_UNSIGNED_INTEGER];
@@ -121,7 +126,7 @@ class CreateBookingRequest extends FormRequest
      */
     public function messages(): array
     {
-        return $this->imageTermsMessages() + [
+        return $this->imageTermsMessages() + $this->priceProofMessages() + [
             'face_id.required' => 'La Face est obligatoire.',
             'face_id.exists' => 'La Face selectionnee n\'existe pas.',
             'date_debut.required' => 'La date de debut est obligatoire.',
@@ -167,6 +172,9 @@ class CreateBookingRequest extends FormRequest
         $validator->after(function (Validator $validator): void {
             $this->validateFaceCanReceiveUgc($validator);
             $this->validateFacePaidOnlyPreference($validator);
+            if ($this->input('type_contenu') === 'UGC') {
+                $this->validatePriceProofCount($validator);
+            }
 
             $faceUuid = $this->input('face_id');
             $dateDebut = $this->input('date_debut');
