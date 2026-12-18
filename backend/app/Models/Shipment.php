@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Concerns\HasRouteUuid;
+use App\Enums\PriceValueAnswer;
 use App\Enums\UgcTunnelStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -31,6 +32,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property string $destinataire_nom
  * @property string|null $destinataire_ville
  * @property string|null $destinataire_pays
+ * @property \App\Enums\PriceValueAnswer|null $value_answer
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
  * @property-read Booking|Candidature|null $owner
@@ -57,6 +59,17 @@ class Shipment extends Model
         'destinataire_nom',
         'destinataire_ville',
         'destinataire_pays',
+        'value_answer',
+    ];
+
+    /**
+     * Réponse de la Face à la question de valeur (#317) : réservée à l'admin, jamais sérialisée
+     * vers le Producteur, même par un toArray() brut.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'value_answer',
     ];
 
     /**
@@ -66,6 +79,7 @@ class Shipment extends Model
     {
         return [
             'tunnel_status' => UgcTunnelStatus::class,
+            'value_answer' => PriceValueAnswer::class,
             'shipped_at' => 'datetime',
             'recu_le' => 'datetime',
             'last_notified_threshold' => 'integer',

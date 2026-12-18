@@ -78,6 +78,8 @@ import {
   receiptConfirmationText,
   ProductPhotoGallery,
   ProductPhotosUpload,
+  UgcValueQuestion,
+  type PriceValueAnswer,
   PriceProofList,
   ugcTunnelStep,
   UGC_UNBOXING_DAYS,
@@ -199,6 +201,12 @@ const ugcTimelineCurrent = computed(() =>
 const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
+// Question de valeur (#317) : obligatoire sur un deal du nouveau régime.
+const receiptValueAnswer = ref<PriceValueAnswer | null>(null)
+const asksValue = computed(() => booking.value?.price_proof_required === true)
+const canConfirmReceipt = computed(
+  () => receiptPhotos.value.length > 0 && (!asksValue.value || receiptValueAnswer.value !== null),
+)
 const showFaceTrackingCard = computed(
   () => isFace.value && isUgc.value && !!booking.value?.shipment,
 )
@@ -208,6 +216,7 @@ const receiptModalMessage = computed(() => receiptConfirmationText(ugcDispute.va
 
 function openReceiptModal(): void {
   receiptPhotos.value = []
+  receiptValueAnswer.value = null
   showReceiptModal.value = true
 }
 
@@ -1059,13 +1068,17 @@ async function handleConfirmShipment(payload: ConfirmShipmentPayload): Promise<v
 async function handleConfirmReceipt(): Promise<void> {
   // Le bouton « Confirmer » de la modale est désactivé tant qu'aucune photo n'est
   // jointe (garde UI) ; défense en profondeur ici (le backend impose 1-2 photos).
-  if (!booking.value?.shipment || receiptPhotos.value.length === 0) return
+  if (!booking.value?.shipment || !canConfirmReceipt.value) return
 
   const photos = receiptPhotos.value
+  // Ancien deal : appel inchangé, sans réponse.
+  const valueAnswer = asksValue.value ? receiptValueAnswer.value : null
   const closesReport = isReportOpen.value
   closeReceiptModal()
 
-  const shipment = await confirmReceipt(booking.value.shipment.id, photos)
+  const shipment = valueAnswer
+    ? await confirmReceipt(booking.value.shipment.id, photos, valueAnswer)
+    : await confirmReceipt(booking.value.shipment.id, photos)
   if (shipment) {
     // D-3.3.i/D-3.4.d : la 200 porte la ShipmentResource à jour — pas de refetch.
     // La ref peut avoir été vidée pendant l'await (navigation, refetch concurrent).
@@ -2039,7 +2052,7 @@ onUnmounted(() => {
       confirm-text="Oui, j'ai reçu le produit"
       cancel-text="Pas encore"
       variant="warning"
-      :confirm-disabled="receiptPhotos.length === 0"
+      :confirm-disabled="!canConfirmReceipt"
       @confirm="handleConfirmReceipt"
       @cancel="closeReceiptModal"
     >
@@ -2048,6 +2061,13 @@ onUnmounted(() => {
         :max-photos="2"
         title="Photos du produit reçu"
         hint="(obligatoire, 1 à 2)"
+      />
+      <UgcValueQuestion
+        v-if="asksValue && booking"
+        v-model="receiptValueAnswer"
+        class="mt-5"
+        :producer-name="producerName === 'Producteur' ? null : producerName"
+        :declared-value="booking.valeur_produit"
       />
     </ConfirmModal>
 

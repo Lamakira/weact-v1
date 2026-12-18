@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Ugc;
 
+use App\Enums\PriceValueAnswer;
+use App\Models\Booking;
+use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\Shipment;
+use App\Services\Ugc\ReliabilityReportService;
 use App\Support\UploadedMedia;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\File;
 
 /**
@@ -53,7 +58,22 @@ class ConfirmReceiptRequest extends FormRequest
                     ->max(8 * 1024)
                     ->rules([UploadedMedia::maxDimensions()]), // 8 Mo en Ko
             ],
+            // Question de valeur (#317) : obligatoire sur un deal du nouveau régime, sans effet sinon.
+            'value_answer' => [
+                Rule::requiredIf(fn (): bool => $this->requiresValueAnswer()),
+                'nullable',
+                Rule::enum(PriceValueAnswer::class),
+            ],
         ];
+    }
+
+    private function requiresValueAnswer(): bool
+    {
+        $shipment = $this->route('shipment');
+        $deal = $shipment instanceof Shipment ? $shipment->owner : null;
+
+        return ($deal instanceof Booking || $deal instanceof Candidature)
+            && app(ReliabilityReportService::class)->requiresAnswer($deal);
     }
 
     /**
@@ -69,6 +89,8 @@ class ConfirmReceiptRequest extends FormRequest
             'reception_photos.*.image' => 'Chaque photo de réception doit être une image.',
             'reception_photos.*.mimes' => 'Chaque photo de réception doit être au format JPG ou PNG.',
             'reception_photos.*.max' => 'Chaque photo de réception ne doit pas dépasser 8 Mo.',
+            'value_answer.required' => 'Dites si la valeur annoncée correspond au produit reçu.',
+            'value_answer.enum' => 'Choisissez « Oui », « Non » ou « Je ne sais pas ».',
         ];
     }
 }

@@ -21,6 +21,7 @@ export { default as ProductPhotosUpload } from './ProductPhotosUpload.vue'
 export { default as ProductPhotoGallery } from './ProductPhotoGallery.vue'
 export { default as PriceProofField } from './PriceProofField.vue'
 export { default as PriceProofList } from './PriceProofList.vue'
+export { default as UgcValueQuestion } from './UgcValueQuestion.vue'
 export {
   UGC_COMMISSION_RATE,
   UGC_COMMISSION_FLOOR,
@@ -45,6 +46,8 @@ export {
   type ProductPhoto,
   type PriceProof,
   PRICE_PROOF_MAX,
+  type PriceValueAnswer,
+  PRICE_VALUE_ANSWERS,
   type Shipment,
   type ConfirmShipmentPayload,
   type ShipmentResponse,
