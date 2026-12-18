@@ -89,8 +89,6 @@ export interface AdminUgcDispute {
     shipped_at: string
     recu_le: string | null
     step_label: string
-    /** Délais arrêtés par un signalement « produit abîmé » ouvert (#314). Absent des réponses d'avant #314. */
-    deadlines_paused?: boolean
     face_deadline_at: string | null
   } | null
   product_photos: ProductPhoto[]

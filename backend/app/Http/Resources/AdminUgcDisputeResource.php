@@ -167,7 +167,6 @@ class AdminUgcDisputeResource extends JsonResource
                 ? 'Unboxing attendu'
                 : $shipment->tunnel_status->label(),
             // Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court.
-            'deadlines_paused' => $shipment->deadlinesArePaused(),
             'face_deadline_at' => $shipment->deadlinesArePaused()
                 ? null
                 : (app(UgcDeadlineService::class)->chronoWindowFor($shipment)['deadline'] ?? null)?->toIso8601String(),

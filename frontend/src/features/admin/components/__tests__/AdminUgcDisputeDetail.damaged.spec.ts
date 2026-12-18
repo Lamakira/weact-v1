@@ -36,7 +36,6 @@ function makeDispute(overrides: Partial<AdminUgcDispute> = {}): AdminUgcDispute 
       shipped_at: '2026-12-15T08:30:00+00:00',
       recu_le: '2026-12-18T09:05:00+00:00',
       step_label: 'Unboxing attendu',
-      deadlines_paused: true,
       face_deadline_at: null,
     },
     product_photos: [photo('envoi-1'), photo('envoi-2')],

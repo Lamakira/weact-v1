@@ -70,7 +70,8 @@ const shipmentFacts = computed((): Fact[] => {
     { label: 'Étape', value: shipment.step_label },
     {
       label: 'Délai de la Face',
-      value: shipment.deadlines_paused
+      // Produit abîmé signalé (#314) : les délais de la Face sont arrêtés jusqu'à la décision.
+      value: props.dispute.type === 'product_damaged' && props.dispute.status === 'open'
         ? 'Arrêté jusqu’à la décision'
         : shipment.face_deadline_at ? date(shipment.face_deadline_at) : 'Aucun en cours',
     },
