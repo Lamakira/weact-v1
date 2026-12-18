@@ -159,6 +159,17 @@ class UgcPriceReviewTest extends TestCase
         Mail::assertNothingQueued();
     }
 
+    /** Le graphique mensuel de la Face ne compte que la demande partie avec une preuve (décembre 2026). */
+    public function test_the_face_monthly_chart_leaves_out_a_booking_waiting_for_the_admin(): void
+    {
+        $this->createBooking($this->productBooking())->assertCreated();
+        $this->createBooking($this->productBooking(['price_proof_links' => ['https://example.com/tarifs']]))->assertCreated();
+
+        $month = collect($this->actingAs($this->faceUser)->getJson('/api/v1/face/dashboard/booking-chart-stats')->assertOk()->json('data.bookings_by_month'))
+            ->firstWhere('month', '2026-12');
+        $this->assertSame(1, $month['pending']);
+    }
+
     public function test_the_face_sees_a_booking_sent_with_a_proof_as_before(): void
     {
         $this->createBooking($this->productBooking(['price_proof_links' => ['https://boutique.example.com/karite']]))->assertCreated();
