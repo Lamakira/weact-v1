@@ -21,6 +21,7 @@ use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Testing\TestResponse;
 
 /**
@@ -133,10 +134,16 @@ trait BuildsUgcDisputes
         return $deal->ugcDisputes()->create([
             'type' => $type,
             'opened_by_user_id' => $contested ? $this->producerUser->id : $this->faceUser->id,
-            'reason' => $contested ? UgcDisputeReason::DifferentProduct : null,
-            'message' => $contested
-                ? 'Les photos montrent un tube en plastique d’une autre marque.'
-                : 'Le transporteur ne répond plus depuis trois jours.',
+            'reason' => match ($type) {
+                UgcDisputeType::ReceptionContested => UgcDisputeReason::DifferentProduct,
+                UgcDisputeType::ProductDamaged => UgcDisputeReason::DamagedProduct,
+                default => null,
+            },
+            'message' => match ($type) {
+                UgcDisputeType::ReceptionContested => 'Les photos montrent un tube en plastique d’une autre marque.',
+                UgcDisputeType::ProductDamaged => 'Un des deux pots est arrivé fendu.',
+                default => 'Le transporteur ne répond plus depuis trois jours.',
+            },
             'status' => UgcDisputeStatus::Open,
             'opened_at' => now(),
             ...$attributes,
@@ -150,6 +157,27 @@ trait BuildsUgcDisputes
 
         return $this->actingAs($as ?? $this->faceUser)
             ->postJson("/api/v1/face/{$segment}/{$deal->uuid}/disputes", ['message' => $message]);
+    }
+
+    /** La Face signale un produit abîmé ou différent, par l'API, avec `$photos` photos. */
+    protected function reportDamagedProduct(
+        Booking|Candidature $deal,
+        mixed $reason = 'damaged_product',
+        mixed $message = 'Un des deux pots est arrivé fendu.',
+        int $photos = 1,
+        ?User $as = null,
+    ): TestResponse {
+        $segment = $deal instanceof Booking ? 'bookings' : 'candidatures';
+        $payload = array_filter(['reason' => $reason, 'message' => $message], fn (mixed $value): bool => $value !== null);
+        if ($photos > 0) {
+            $payload['damage_photos'] = array_map(
+                fn (int $i): UploadedFile => UploadedFile::fake()->image("abime-{$i}.jpg", 800, 600),
+                range(1, $photos),
+            );
+        }
+
+        return $this->actingAs($as ?? $this->faceUser)
+            ->post("/api/v1/face/{$segment}/{$deal->uuid}/disputes/damaged", $payload, ['Accept' => 'application/json']);
     }
 
     private function makeUgcBookingDeal(bool $paid): Booking

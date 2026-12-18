@@ -91,6 +91,28 @@ class UgcDisputeEligibility
         return ['allowed' => $blocked === null, 'available_at' => $availableAt, 'blocked_reason' => $blocked];
     }
 
+    /**
+     * Signalement d'un produit abîmé ou différent par la Face (#314), sous 72 h après la réception.
+     * Jamais sur une prestation : garde à écrire avec `bookings.ugc_nature` (#319).
+     *
+     * @return array{allowed: bool, deadline_at: CarbonInterface|null, blocked_reason: string|null}
+     */
+    public function damage(Booking|Candidature $deal): array
+    {
+        $deadline = $deal->shipment?->recu_le?->copy()->addHours((int) config('ugc.damage_report_hours', 72));
+
+        $blocked = match (true) {
+            $this->disputeOfType($deal, UgcDisputeType::ProductDamaged) !== null => self::ALREADY_USED,
+            $this->dealEnded($deal) => self::DEAL_ENDED,
+            $deadline === null => self::NOT_RECEIVED_YET,
+            now()->greaterThan($deadline) => self::WINDOW_EXPIRED,
+            $this->hasOpenDispute($deal) => self::OTHER_DISPUTE_OPEN,
+            default => null,
+        };
+
+        return ['allowed' => $blocked === null, 'deadline_at' => $deadline, 'blocked_reason' => $blocked];
+    }
+
     /** Réception enregistrée par décision de l'admin : un fait dérivé, aucune colonne ne le marque. */
     public function receptionRecordedByAdmin(Booking|Candidature $deal): bool
     {

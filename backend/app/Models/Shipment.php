@@ -27,6 +27,8 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property \App\Enums\UgcTunnelStatus $tunnel_status
  * @property \Illuminate\Support\Carbon $shipped_at
  * @property \Illuminate\Support\Carbon|null $recu_le
+ * @property \Illuminate\Support\Carbon|null $deadlines_paused_at
+ * @property int $deadline_extension_seconds
  * @property int $last_notified_threshold
  * @property string $destinataire_nom
  * @property string|null $destinataire_ville
@@ -53,6 +55,8 @@ class Shipment extends Model
         'tunnel_status',
         'shipped_at',
         'recu_le',
+        'deadlines_paused_at',
+        'deadline_extension_seconds',
         'last_notified_threshold',
         'destinataire_nom',
         'destinataire_ville',
@@ -68,6 +72,8 @@ class Shipment extends Model
             'tunnel_status' => UgcTunnelStatus::class,
             'shipped_at' => 'datetime',
             'recu_le' => 'datetime',
+            'deadlines_paused_at' => 'datetime',
+            'deadline_extension_seconds' => 'integer',
             'last_notified_threshold' => 'integer',
         ];
     }
@@ -79,6 +85,39 @@ class Shipment extends Model
     public function markReceivedAt(CarbonInterface $at): void
     {
         $this->update(['tunnel_status' => UgcTunnelStatus::Received, 'recu_le' => $at]);
+    }
+
+    /**
+     * Délais de la Face arrêtés : un signalement « produit abîmé » est ouvert (#314). Aucun rappel,
+     * retard ni suspension tant que c'est vrai. L'appelant tient le verrou de l'envoi.
+     */
+    public function pauseDeadlines(): void
+    {
+        if ($this->deadlines_paused_at === null) {
+            $this->update(['deadlines_paused_at' => now()]);
+        }
+    }
+
+    /**
+     * Les délais repartent du temps qui restait au signalement : le temps passé en pause s'ajoute à
+     * chaque échéance. Sans pause en cours, rien. L'appelant tient le verrou de l'envoi.
+     */
+    public function resumeDeadlines(): void
+    {
+        if ($this->deadlines_paused_at === null) {
+            return;
+        }
+
+        $paused = max(0, now()->getTimestamp() - $this->deadlines_paused_at->getTimestamp());
+        $this->update([
+            'deadline_extension_seconds' => (int) $this->deadline_extension_seconds + $paused,
+            'deadlines_paused_at' => null,
+        ]);
+    }
+
+    public function deadlinesArePaused(): bool
+    {
+        return $this->deadlines_paused_at !== null;
     }
 
     /** La décision de l'admin sur un litige a clos le deal : état final, plus rien n'est attendu. */

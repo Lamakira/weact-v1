@@ -83,7 +83,8 @@ class UgcDisputeNotices
         };
         [$reasonTitle, $reason] = match (true) {
             $event instanceof UgcDisputeResolved => ['Motif de l\'administrateur', (string) $dispute->admin_note],
-            // Un produit non reçu n'a pas de motif : la première phrase le dit déjà.
+            // Un produit non reçu n'a pas de motif : la première phrase le dit déjà. Celui d'un produit
+            // abîmé est montré au Producteur, jamais le message (#314).
             $event instanceof UgcDisputeOpened && $dispute->reason !== null => ['Motif', $dispute->reasonLabel()],
             default => ['', ''],
         };
@@ -184,6 +185,13 @@ class UgcDisputeNotices
         }
 
         $face = $this->faceSubjectFor($deal);
+        if ($dispute->type === UgcDisputeType::ProductDamaged) {
+            return [
+                "{$face} signale un produit abîmé ou différent",
+                "{$face} signale un problème sur {$product}. Un administrateur compare ses photos et les vôtres, puis tranche. "
+                    .'Ses délais sont arrêtés pendant ce temps.',
+            ];
+        }
 
         return [
             "{$face} signale ne pas avoir reçu le produit",
@@ -209,6 +217,12 @@ class UgcDisputeNotices
         }
 
         $face = $this->faceSubjectFor($deal);
+        if ($dispute->type === UgcDisputeType::ProductDamaged) {
+            return [
+                "{$face} a retiré son signalement",
+                "{$face} a retiré son signalement sur {$product}. Le litige est fermé et le deal continue.",
+            ];
+        }
         $contest = $this->eligibility->contest($deal);
         $until = $contest['allowed'] ? $this->dateTime($contest['deadline_at']) : null;
 
@@ -260,7 +274,28 @@ class UgcDisputeNotices
                 : ' Vous pouvez de nouveau valider la vidéo Avis.')];
         }
 
+        if ($dispute->type === UgcDisputeType::ProductDamaged) {
+            return [$subject, "{$verdict} ".$this->dealResumed($deal, $toFace)];
+        }
+
         return $this->receptionRecorded($subject, $deal, $toFace);
+    }
+
+    /**
+     * Produit abîmé, raison au Producteur : le deal reprend avec le temps qui restait à la Face (#314).
+     */
+    private function dealResumed(Booking|Candidature $deal, bool $toFace): string
+    {
+        $window = $deal->shipment === null ? null : $this->deadlines->chronoWindowFor($deal->shipment);
+        if ($window === null) {
+            return 'Le deal reprend.';
+        }
+        $deadline = $this->dateTime($window['deadline']);
+        $kind = $window['kind']->label();
+
+        return $toFace
+            ? "Le deal reprend avec le temps qui vous restait\u{00A0}: envoyez votre vidéo {$kind} avant le {$deadline}."
+            : "Le deal reprend\u{00A0}: {$this->faceSubjectFor($deal)} a jusqu'au {$deadline} pour envoyer sa vidéo {$kind}.";
     }
 
     /** La phrase sur les délais de la Face, seulement tant qu'elle a une vidéo à envoyer à temps. */

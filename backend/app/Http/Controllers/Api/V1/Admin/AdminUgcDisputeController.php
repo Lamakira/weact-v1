@@ -144,6 +144,7 @@ class AdminUgcDisputeController extends Controller
     {
         return [
             'resolvedBy',
+            'damagePhotos',
             'owner' => function (MorphTo $owner): void {
                 $owner->morphWith([
                     Booking::class => [

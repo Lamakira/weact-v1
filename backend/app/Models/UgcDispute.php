@@ -12,6 +12,7 @@ use App\Enums\UgcDisputeType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
@@ -43,6 +44,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property-read Booking|Candidature|null $owner
  * @property-read User|null $openedBy
  * @property-read Admin|null $resolvedBy
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, ProductPhoto> $damagePhotos
  */
 class UgcDispute extends Model
 {
@@ -109,6 +111,25 @@ class UgcDispute extends Model
     }
 
     /**
+     * Relation générique de ProductPhotoService::attach() ($owner->productPhotos()->create()).
+     */
+    public function productPhotos(): MorphMany
+    {
+        return $this->morphMany(ProductPhoto::class, 'owner')->orderBy('position');
+    }
+
+    /**
+     * Photos d'un produit abîmé ou différent, jointes par la Face à son signalement (#314), sur le
+     * disque privé. Réservées à l'admin : jamais dans une réponse destinée au Producteur.
+     */
+    public function damagePhotos(): MorphMany
+    {
+        return $this->morphMany(ProductPhoto::class, 'owner')
+            ->where('kind', ProductPhoto::KIND_DAMAGE)
+            ->orderBy('position');
+    }
+
+    /**
      * @param  Builder<self>  $query
      */
     public function scopeOpen(Builder $query): void
@@ -140,12 +161,12 @@ class UgcDispute extends Model
     }
 
     /**
-     * Seul l'auteur d'une contestation la retire. Un « produit non reçu » n'a pas de retrait
-     * manuel : la Face confirme la réception.
+     * Seul l'auteur d'une contestation ou d'un signalement de produit abîmé le retire. Un « produit
+     * non reçu » n'a pas de retrait manuel : la Face confirme la réception.
      */
     public function canBeWithdrawnBy(User $user): bool
     {
-        return $this->type === UgcDisputeType::ReceptionContested
+        return in_array($this->type, [UgcDisputeType::ReceptionContested, UgcDisputeType::ProductDamaged], true)
             && $this->opened_by_user_id === $user->id;
     }
 
@@ -156,7 +177,7 @@ class UgcDispute extends Model
             && $deal->shipment?->isClosedByDispute() === true;
     }
 
-    /** Motif affiché : celui du Producteur, ou le libellé du type pour un produit non reçu. */
+    /** Motif affiché : celui de l'auteur, ou le libellé du type pour un produit non reçu. */
     public function reasonLabel(): string
     {
         return $this->reason?->label() ?? $this->type->label();

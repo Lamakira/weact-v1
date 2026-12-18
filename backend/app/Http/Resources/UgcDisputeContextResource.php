@@ -19,7 +19,7 @@ use Illuminate\Http\Resources\MissingValue;
 
 /**
  * Bloc `ugc_dispute` d'un deal UGC expédié, pour l'une de ses deux parties : le droit de
- * contester (Producteur) ou de signaler un produit non reçu (Face), la suspension de la Face
+ * contester (Producteur) ou de signaler un produit non reçu ou abîmé (Face), la suspension de la Face
  * (pour elle seule) et les litiges du deal, du plus récent au plus ancien.
  *
  * Confidentialité : `message` n'est présent que pour l'auteur du litige. L'autre partie ne
@@ -68,6 +68,7 @@ class UgcDisputeContextResource extends JsonResource
         return [
             'contest' => $this->side === self::PRODUCER ? $this->contest() : null,
             'report' => $this->side === self::FACE ? $this->report() : null,
+            'damage' => $this->side === self::FACE ? $this->damage() : null,
             'disputes' => $this->resource->ugcDisputes
                 ->map(fn (UgcDispute $dispute): array => $this->dispute($dispute))
                 ->values()
@@ -115,6 +116,22 @@ class UgcDisputeContextResource extends JsonResource
         return [
             'allowed' => $check['allowed'],
             'available_at' => $check['available_at']?->toIso8601String(),
+            'blocked_reason' => $check['blocked_reason'],
+        ];
+    }
+
+    /**
+     * Droit de signaler un produit abîmé ou différent (#314), et jusqu'à quand.
+     *
+     * @return array{allowed: bool, deadline_at: string|null, blocked_reason: string|null}
+     */
+    private function damage(): array
+    {
+        $check = app(UgcDisputeEligibility::class)->damage($this->resource);
+
+        return [
+            'allowed' => $check['allowed'],
+            'deadline_at' => $check['deadline_at']?->toIso8601String(),
             'blocked_reason' => $check['blocked_reason'],
         ];
     }

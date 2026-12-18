@@ -177,6 +177,10 @@ class UgcSuspensionService
         if (! in_array($locked->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)) {
             return null;
         }
+        // Signalement « produit abîmé » ouvert entre le SELECT du cron et ce lock : délais arrêtés (#314).
+        if ($locked->deadlinesArePaused()) {
+            return null;
+        }
 
         // 3. Motif dérivé de l'état actif. Le re-check (étape 2) narrow le type à
         //    Received|AvisPending → match exhaustif SANS default (PHPStan le confirme :
@@ -343,6 +347,7 @@ class UgcSuspensionService
                 $shipment = Shipment::query()->lockForUpdate()->find($locked->shipment_id);
                 if ($shipment !== null
                     && in_array($shipment->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)
+                    && ! $shipment->deadlinesArePaused()
                     && ! ($shipment->owner instanceof Candidature && ($this->deadlines->progressFor($shipment) ?? 1.0) < 1.0)) {
                     $shipment->update(['tunnel_status' => UgcTunnelStatus::Suspended]);
                 }

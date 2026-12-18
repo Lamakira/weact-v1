@@ -65,6 +65,8 @@ class AdminUgcDisputeResource extends JsonResource
                 ($deal instanceof Candidature ? $deal->mission?->productPhotos : $deal?->productPhotos) ?? []
             ),
             'reception_photos' => ProductPhotoResource::collection($deal?->shipment->receptionPhotos ?? []),
+            // Photos jointes par la Face à un signalement de produit abîmé (#314) : l'admin seul les voit.
+            'damage_photos' => ProductPhotoResource::collection($dispute->damagePhotos),
             // Preuve de prix (#315) : celle du booking, ou celle de la mission pour une place.
             'price_proofs' => PriceProofResource::collection(
                 ($deal instanceof Candidature ? $deal->mission?->priceProofs : $deal?->priceProofs) ?? []

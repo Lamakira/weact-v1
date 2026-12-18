@@ -56,6 +56,7 @@ class UgcDisputeOptions
         private readonly UgcDisputeAmounts $amounts,
         private readonly UgcTunnelGuard $tunnel,
         private readonly FaceEntitlementService $entitlements,
+        private readonly UgcDeadlineService $deadlines,
     ) {}
 
     /**
@@ -74,6 +75,10 @@ class UgcDisputeOptions
                 $this->receptionConfirmed($deal),
             ],
             UgcDisputeType::ProductNotReceived => $this->notReceived($deal),
+            UgcDisputeType::ProductDamaged => [
+                $this->closure($deal, UgcDisputeType::ProductDamaged),
+                $this->dealResumes($deal),
+            ],
         };
     }
 
@@ -159,15 +164,82 @@ class UgcDisputeOptions
     }
 
     /**
+     * Produit abîmé ou différent, le Producteur a raison (#314) : le deal reprend et la Face repart du
+     * temps qui lui restait au signalement. Aucun argent ne bouge.
+     *
+     * @return Option
+     */
+    private function dealResumes(Booking|Candidature $deal): array
+    {
+        $producer = $this->producerWords($deal);
+        $face = $this->faceWords($deal);
+        $ended = $this->eligibility->dealEnded($deal);
+        $shipment = $deal->shipment;
+        $left = $shipment === null ? null : $this->deadlines->pausedRemainingSecondsFor($shipment);
+        $kind = $shipment === null ? null : $this->deadlines->chronoWindowFor($shipment)['kind'] ?? null;
+        $video = $kind === null ? 'sa vidéo' : "sa vidéo {$kind->label()}";
+
+        return [
+            ...$this->side(DisputeResolutionOutcome::FavorProducer),
+            'closes_deal' => false,
+            'refund_amount' => 0,
+            'blocked_reason' => null,
+            'summary' => match (true) {
+                $ended => [
+                    $this->line('check', 'Le deal est déjà terminé'),
+                    $this->line('wallet', 'Aucun mouvement d\'argent'),
+                ],
+                default => [
+                    $this->line('check', 'Le deal reprend'),
+                    ...($left === null ? [] : [$this->line('clock', $this->duration($left).' pour '.$video)]),
+                    $this->line('wallet', 'Aucun mouvement d\'argent'),
+                ],
+            },
+            'confirm' => [
+                'title' => "Donner raison {$producer['to']}".self::NBSP.'?',
+                'consequences' => $ended
+                    ? [
+                        $this->line('check', 'Le deal est déjà terminé'.self::NBSP.': il ne change pas.'),
+                        $this->line('wallet', 'Aucun mouvement d\'argent.'),
+                    ]
+                    : [
+                        $this->line('check', 'Le deal reprend.'),
+                        $this->line('clock', $left === null
+                            ? "{$face['subject']} repart du temps qui lui restait au signalement."
+                            : "{$face['subject']} repart du temps qui lui restait au signalement".self::NBSP.': '.$this->duration($left)." pour {$video}."),
+                        $this->line('wallet', 'Aucun mouvement d\'argent.'),
+                    ],
+                'submit_label' => $ended ? 'Enregistrer la décision' : 'Reprendre le deal',
+            ],
+        ];
+    }
+
+    /** « 5 jours et 6 heures », « 1 jour », « 3 heures », « 40 minutes ». */
+    private function duration(int $seconds): string
+    {
+        $days = intdiv($seconds, 86400);
+        $hours = intdiv($seconds % 86400, 3600);
+        $plural = fn (int $count, string $unit): string => $count.self::NBSP.$unit.($count > 1 ? 's' : '');
+
+        return match (true) {
+            $days > 0 && $hours > 0 => $plural($days, 'jour').' et '.$plural($hours, 'heure'),
+            $days > 0 => $plural($days, 'jour'),
+            $hours > 0 => $plural($hours, 'heure'),
+            default => $plural(max(1, intdiv($seconds, 60)), 'minute'),
+        };
+    }
+
+    /**
      * Le choix qui clôt le deal : réception contestée et raison au Producteur, ou produit non reçu
-     * et raison à la Face. L'argent dû revient au Producteur et la place de mission se rouvre si
-     * elle le peut.
+     * ou abîmé et raison à la Face. L'argent dû revient au Producteur et la place de mission se
+     * rouvre si elle le peut.
      *
      * @return Option
      */
     private function closure(Booking|Candidature $deal, UgcDisputeType $type): array
     {
-        $forFace = $type === UgcDisputeType::ProductNotReceived;
+        $forFace = $type->closesInFavorOfFace();
+        $damaged = $type === UgcDisputeType::ProductDamaged;
         $plan = $this->settlement->plan($deal, $type);
         $refund = Money::format($plan['refund']);
         $producer = $this->producerWords($deal);
@@ -176,6 +248,8 @@ class UgcDisputeOptions
 
         $closed = $this->line('closed', 'Le deal est clos. '.$face['subject'].match (true) {
             ! $forFace => ' ne livre plus de vidéo.',
+            // Maquette A5 : la Face qui signale un produit abîmé n'est pas sanctionnée.
+            $damaged => ' n\'est pas '.($this->face($deal)?->sexe === FaceGender::HOMME ? 'sanctionné.' : 'sanctionnée.'),
             $this->isSuspended($deal) => ' n\'a pas de vidéo à livrer.',
             default => ' n\'a pas de vidéo à livrer et garde son accès à l\'UGC.',
         });
