@@ -114,7 +114,7 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
             <dt class="shrink-0 text-gray-500">Numéro de suivi</dt>
             <dd class="min-w-0 text-right font-medium break-words text-gray-900">{{ shipment.numero_suivi }}</dd>
           </div>
-          <div class="flex justify-between gap-4">
+          <div v-if="shipment.shipped_at" class="flex justify-between gap-4">
             <dt class="shrink-0 text-gray-500">Expédié le</dt>
             <dd class="text-right font-medium text-gray-900">{{ formatBusinessDateTime(shipment.shipped_at, 'long') }}</dd>
           </div>

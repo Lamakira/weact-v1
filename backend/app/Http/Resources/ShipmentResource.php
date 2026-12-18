@@ -32,7 +32,8 @@ class ShipmentResource extends JsonResource
             'note_envoi' => $this->note_envoi,
             'tunnel_status' => $this->tunnel_status->value,
             'tunnel_status_label' => $this->tunnel_status->label(),
-            'shipped_at' => $this->shipped_at->toIso8601String(),
+            // Booking prestation (#319) : ni envoi ni destinataire, ces clés sont nulles.
+            'shipped_at' => $this->shipped_at?->toIso8601String(),
             'recu_le' => $this->recu_le?->toIso8601String(),
             // Échéance Unboxing DÉRIVÉE de recu_le (D-3.3.a, NFR3) — null avant réception.
             'unboxing_deadline_at' => $isClosed ? null : app(UgcDeadlineService::class)
@@ -47,7 +48,7 @@ class ShipmentResource extends JsonResource
             // `paused_remaining_seconds` = temps qui attend la Face, figé au signalement.
             'deadlines_paused' => ! $isClosed && $shipment->deadlinesArePaused(),
             'paused_remaining_seconds' => $isClosed ? null : app(UgcDeadlineService::class)->pausedRemainingSecondsFor($shipment),
-            'destinataire' => [
+            'destinataire' => $this->destinataire_nom === null ? null : [
                 'nom' => $this->destinataire_nom,
                 'ville' => $this->destinataire_ville,
                 'pays' => $this->destinataire_pays,

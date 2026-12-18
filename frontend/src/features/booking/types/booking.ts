@@ -159,6 +159,12 @@ export interface BookingUser {
 
 export type DisputeOutcome = 'favor_face' | 'favor_producer'
 
+/** Contrepartie d'un booking UGC (#319) : un produit expédié ou une prestation. Miroir de UgcNature. */
+export type UgcNature = 'product' | 'prestation'
+
+/** Où se passe une prestation (#319). Miroir de PrestationLocation. */
+export type PrestationLocation = 'on_site' | 'at_face_home'
+
 // Booking data from API
 export interface Booking {
   id: string
@@ -185,6 +191,16 @@ export interface Booking {
   // UGC fields (null for non-UGC bookings) — mirrors BookingResource (story 1.1)
   type_compensation: string | null
   type_compensation_label: string | null
+  /** Booking UGC : `product` pour tout booking d'avant la prestation ; null hors UGC (#319). */
+  ugc_nature?: UgcNature | null
+  // Prestation (#319) : nuls pour un produit. Son nom et sa valeur sont nom_produit et valeur_produit.
+  prestation_description?: string | null
+  prestation_location?: PrestationLocation | null
+  prestation_location_label?: string | null
+  prestation_address?: string | null
+  /** Période de validité, dates calendaires `AAAA-MM-JJ`. */
+  validity_starts_on?: string | null
+  validity_ends_on?: string | null
   nom_produit: string | null
   valeur_produit: number | null
   nombre_videos: number | null
@@ -272,6 +288,13 @@ export interface CreateBookingData {
   message?: string
   // UGC fields (sent only when type_contenu === 'UGC')
   type_compensation?: 'product' | 'hybrid'
+  // Prestation (#319) : envoyés seulement pour une prestation ; nom et valeur dans nom_produit / valeur_produit
+  ugc_nature?: UgcNature
+  prestation_description?: string
+  prestation_location?: PrestationLocation
+  prestation_address?: string
+  validity_starts_on?: string
+  validity_ends_on?: string
   nom_produit?: string
   valeur_produit?: number
   nombre_videos?: number

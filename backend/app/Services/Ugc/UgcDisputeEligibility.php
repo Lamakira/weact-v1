@@ -77,11 +77,12 @@ class UgcDisputeEligibility
     public function report(Booking|Candidature $deal): array
     {
         $shipment = $deal->shipment;
-        $availableAt = $shipment?->shipped_at->copy()->addDays((int) config('ugc.not_received_report_days', 7));
+        // Rien d'expédié (booking prestation, #319) : rien à signaler comme non reçu.
+        $availableAt = $shipment?->shipped_at?->copy()->addDays((int) config('ugc.not_received_report_days', 7));
 
         $blocked = match (true) {
             $this->disputeOfType($deal, UgcDisputeType::ProductNotReceived) !== null => self::ALREADY_USED,
-            $this->dealEnded($deal) || $shipment === null => self::DEAL_ENDED,
+            $this->dealEnded($deal) || $shipment === null || $availableAt === null => self::DEAL_ENDED,
             $shipment->tunnel_status !== UgcTunnelStatus::Shipped => self::ALREADY_RECEIVED,
             now()->lessThan($availableAt) => self::TOO_EARLY,
             $this->hasOpenDispute($deal) => self::OTHER_DISPUTE_OPEN,

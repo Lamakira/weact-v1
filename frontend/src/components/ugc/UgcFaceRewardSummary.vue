@@ -15,6 +15,8 @@ defineProps<{
   montantFaceRecoit?: number | null
   /** Argent du deal rendu au Producteur : plus de rémunération à recevoir. */
   unpaid?: boolean
+  /** Booking prestation (#319) : la Face reçoit une prestation, pas un produit. */
+  prestation?: boolean
 }>()
 </script>
 
@@ -27,7 +29,7 @@ defineProps<{
 
     <div class="space-y-2">
       <div v-if="nomProduit" class="flex items-center justify-between gap-3 text-xs">
-        <span class="text-gray-500">Produit offert</span>
+        <span class="text-gray-500">{{ prestation ? 'Prestation offerte' : 'Produit offert' }}</span>
         <span class="text-right text-gray-700">{{ nomProduit }}</span>
       </div>
 

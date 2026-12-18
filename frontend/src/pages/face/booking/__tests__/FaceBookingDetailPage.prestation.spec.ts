@@ -1,0 +1,326 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import FaceBookingDetailPage from '../FaceBookingDetailPage.vue'
+
+/**
+ * Booking UGC prestation (#319, maquette F1) : la Face lit la prestation avant d'accepter ; une fois
+ * acceptée, la fiche attend le passage de la Face, sans expédition ni suivi de colis.
+ */
+
+const mockBooking = ref<Record<string, unknown> | null>(null)
+const mockFetchBooking = vi.fn()
+const mockUserableType = ref('Face')
+const mockUserId = ref(1)
+
+const echoMock = vi.hoisted(() => {
+  const channel = {
+    listen: vi.fn(() => channel),
+    stopListening: vi.fn(() => channel),
+  }
+  return { channel, privateMock: vi.fn(() => channel) }
+})
+
+vi.mock('@/plugins/echo', () => ({ echo: { private: echoMock.privateMock } }))
+
+vi.mock('@/features/booking/services/bookingApi', () => ({
+  bookingApi: { checkPaymentStatus: vi.fn(), checkCommissionStatus: vi.fn() },
+}))
+
+vi.mock('@/features/booking/composables', () => ({
+  useBookingDetail: () => ({
+    booking: mockBooking,
+    isLoading: ref(false),
+    error: ref(null),
+    fetchBooking: mockFetchBooking,
+    notFound: ref(false),
+    refresh: vi.fn(),
+  }),
+  useBookingActions: () => ({
+    isConfirming: ref(false),
+    isAccepting: ref(false),
+    isRefusing: ref(false),
+    isCancelling: ref(false),
+    isReportingNoShow: ref(false),
+    isContesting: ref(false),
+    error: ref(null),
+    errorCode: ref(null),
+    errorStatus: ref(null),
+    confirm: vi.fn(),
+    accept: vi.fn(),
+    refuse: vi.fn(),
+    cancel: vi.fn(),
+    reportNoShow: vi.fn(),
+    contest: vi.fn(),
+    clearError: vi.fn(),
+  }),
+}))
+
+vi.mock('@/composables/useUgcShipment', () => ({
+  useUgcShipment: () => ({
+    isSubmitting: ref(false),
+    error: ref(null),
+    errorCode: ref(null),
+    confirmShipment: vi.fn(),
+    confirmReceipt: vi.fn(),
+    clearError: vi.fn(),
+  }),
+}))
+
+vi.mock('@/composables/useUgcDeliverable', () => ({
+  useUgcDeliverable: () => ({
+    isUploading: ref(false),
+    uploadProgress: ref(null),
+    error: ref(null),
+    errorCode: ref(null),
+    uploadDeliverable: vi.fn(),
+    validateFile: vi.fn(() => ({ valid: true })),
+    clearError: vi.fn(),
+  }),
+}))
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    user: {
+      get id() {
+        return mockUserId.value
+      },
+      get userable_type() {
+        return mockUserableType.value
+      },
+    },
+  }),
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
+}))
+
+const HOUR = 3600 * 1000
+
+function makeBooking(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'booking-uuid-1',
+    realtime_channel_key: 7,
+    face_id: 1,
+    producer_id: 2,
+    status: 'pending',
+    date_debut: new Date(Date.now() + 5 * 24 * HOUR).toISOString(),
+    date_fin: new Date(Date.now() + 5 * 24 * HOUR).toISOString(),
+    duree_heures: 8,
+    type_contenu: 'Publicité',
+    lieu: 'Cotonou',
+    tarif_base: 100000,
+    montant_face_recoit: 85000,
+    montant_total_producteur: 110000,
+    fedapay_transaction_id: null,
+    cancellation_reason: null,
+    custom_cancellation_reason: null,
+    accepted_at: null,
+    can_accept: false,
+    can_refuse: false,
+    can_pay: false,
+    can_rate: false,
+    my_rating: null,
+    face: {
+      id: 1,
+      userable_type: 'Face',
+      userable: {
+        prenom: 'Adjoua',
+        nom: 'Kouassi',
+        username: 'adjoua',
+        ville: 'Cotonou',
+        average_rating: 4.8,
+        ratings_count: 23,
+        has_elite_badge: true,
+        thumbnail_url: null,
+        profile_photo_url: null,
+      },
+    },
+    producer: {
+      id: 2,
+      userable_type: 'Producer',
+      userable: {
+        display_name: 'Tropical Bénin',
+        type: 'agency',
+        average_rating: 4.6,
+        ratings_count: 9,
+        thumbnail_url: null,
+        profile_photo_url: null,
+      },
+    },
+    ...overrides,
+  }
+}
+
+async function mountAs(role: 'producer' | 'face', booking: Record<string, unknown>) {
+  mockUserableType.value = role === 'face' ? 'Face' : 'Producer'
+  mockUserId.value = role === 'face' ? 1 : 2
+  mockBooking.value = booking
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/face/bookings', name: 'face-bookings', component: { template: '<div/>' } },
+      { path: '/producer/bookings', name: 'producer-bookings', component: { template: '<div/>' } },
+      { path: '/face/bookings/:id', name: 'face-booking-detail', component: FaceBookingDetailPage },
+      { path: '/pricing', name: 'pricing', component: { template: '<div/>' } },
+    ],
+  })
+  await router.push('/face/bookings/booking-uuid-1')
+  await router.isReady()
+
+  const wrapper = mount(FaceBookingDetailPage, {
+    global: {
+      plugins: [router],
+      stubs: {
+        PaymentOverlay: true,
+        UgcPaymentOverlay: true,
+        UgcEngagementModal: true,
+        UgcBookingTimeline: true,
+        UgcShipmentForm: true,
+        UgcShipmentTrackingCard: true,
+        UgcFaceTrackingCard: true,
+        ConfirmModal: true,
+        BookingChat: true,
+        CancellationDialog: true,
+        BookingRatingForm: true,
+      },
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+const prestation = {
+  type_contenu: 'UGC',
+  type_compensation: 'product',
+  type_compensation_label: 'Produit seul',
+  ugc_nature: 'prestation',
+  nom_produit: 'Soin du visage complet',
+  prestation_description: 'Nettoyage, gommage et masque, une heure en cabine.',
+  prestation_location: 'on_site',
+  prestation_location_label: 'Sur place',
+  prestation_address: 'Haie Vive, Cotonou',
+  validity_starts_on: '2026-12-22',
+  validity_ends_on: '2027-01-20',
+  valeur_produit: 60000,
+  nombre_videos: 2,
+  commission_ugc: 3000,
+  montant_face_recoit: 0,
+  montant_total_producteur: 3000,
+  tarif_base: 0,
+  date_debut: null,
+  date_fin: null,
+  duree_heures: null,
+  lieu: null,
+  product_photos: [],
+}
+
+const proofs = [
+  {
+    id: 'proof-1',
+    kind: 'link',
+    name: 'https://institut.bj/tarifs',
+    mime_type: null,
+    url: 'https://institut.bj/tarifs',
+    created_at: '2026-12-18T10:00:00+00:00',
+  },
+]
+
+const awaitingVisit = {
+  id: 'shipment-1',
+  tunnel_status: 'awaiting_visit',
+  tunnel_status_label: 'En attente de passage',
+  transporteur: null,
+  numero_suivi: null,
+  shipped_at: null,
+  destinataire: null,
+  recu_le: null,
+  reception_photos: [],
+}
+
+beforeEach(() => {
+  mockBooking.value = null
+  mockFetchBooking.mockReset()
+  echoMock.privateMock.mockClear()
+})
+
+describe('fiche booking UGC prestation : avant d’accepter', () => {
+  it('la Face lit la prestation, la période, la valeur, la formule et la preuve', async () => {
+    const wrapper = await mountAs(
+      'face',
+      makeBooking({ ...prestation, status: 'commission_paid', can_accept: true, price_proofs: proofs }),
+    )
+
+    const summary = wrapper.get('[data-testid="ugc-prestation-summary"]')
+    expect(summary.text()).toContain('Soin du visage complet')
+    expect(summary.text()).toContain('Tropical Bénin · Booking prestation')
+    expect(summary.text()).toContain('Prestation')
+    expect(summary.text()).toContain('Nettoyage, gommage et masque, une heure en cabine.')
+    expect(summary.get('[data-testid="prestation-location"]').text()).toBe('Sur place · Haie Vive, Cotonou')
+    expect(summary.get('[data-testid="prestation-period"]').text()).toBe('Du 22 décembre au 20 janvier')
+    expect(summary.text().replace(/\s/g, '')).toContain('60000')
+    expect(summary.text()).toContain('UGC prestation seule')
+    expect(summary.text()).toContain('Une vidéo sur place, puis un avis')
+    expect(summary.find('[data-testid="price-proof-list"]').text()).toContain('https://institut.bj/tarifs')
+    // Une seule liste de preuves sur la fiche.
+    expect(wrapper.findAll('[data-testid="price-proof-list"]')).toHaveLength(1)
+
+    const notice = summary.get('[data-testid="prestation-accept-notice"]')
+    expect(notice.text()).toContain('Si vous acceptez')
+    expect(notice.text()).toContain('Vous fixez le créneau avec Tropical Bénin dans la conversation, ouverte dès qu’il a payé.')
+    expect(notice.text()).toContain('Sur place, vous confirmez votre passage avec 1 ou 2 photos.')
+    expect(notice.text()).toContain('Vous avez ensuite 3 jours pour livrer la vidéo sur place.')
+
+    expect(wrapper.find('[data-testid="ugc-face-reward-summary"]').text()).toContain('Prestation offerte')
+    expect(wrapper.text()).not.toMatch(/service/i)
+    wrapper.unmount()
+  })
+
+  it('UGC payant : la formule le dit', async () => {
+    const wrapper = await mountAs(
+      'face',
+      makeBooking({ ...prestation, type_compensation: 'hybrid', nombre_videos: 3, montant_face_recoit: 36000, status: 'commission_paid', can_accept: true }),
+    )
+
+    const summary = wrapper.get('[data-testid="ugc-prestation-summary"]')
+    expect(summary.text()).toContain('UGC payant')
+    expect(summary.text()).toContain('3 vidéos')
+    wrapper.unmount()
+  })
+
+  it('le Producteur relit sa prestation, sans le bloc réservé à la Face', async () => {
+    const wrapper = await mountAs('producer', makeBooking({ ...prestation, status: 'commission_paid' }))
+
+    const summary = wrapper.get('[data-testid="ugc-prestation-summary"]')
+    expect(summary.text()).toContain('Soin du visage complet')
+    expect(summary.find('[data-testid="prestation-accept-notice"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="commission-breakdown"]').text()).toContain('Valeur déclarée de la prestation')
+    wrapper.unmount()
+  })
+})
+
+describe('fiche booking UGC prestation : acceptée, en attente de passage', () => {
+  it('la Face n’a ni suivi de colis, ni réception à confirmer', async () => {
+    const wrapper = await mountAs('face', makeBooking({ ...prestation, status: 'accepted', shipment: awaitingVisit }))
+
+    expect(wrapper.find('ugc-face-tracking-card-stub').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ugc-booking-timeline-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="prestation-accept-notice"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Fixez votre passage')
+    expect(wrapper.text()).not.toContain('Confirmez la réception')
+    wrapper.unmount()
+  })
+
+  it('le Producteur n’a rien à expédier', async () => {
+    const wrapper = await mountAs('producer', makeBooking({ ...prestation, status: 'accepted', shipment: awaitingVisit }))
+
+    expect(wrapper.find('[data-testid="ugc-shipment-panel"]').exists()).toBe(false)
+    expect(wrapper.find('ugc-shipment-tracking-card-stub').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Fixez le passage de Adjoua')
+    expect(wrapper.text()).not.toContain("Confirmer l'expédition")
+    wrapper.unmount()
+  })
+})

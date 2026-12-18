@@ -6,7 +6,10 @@ namespace App\Mail;
 
 use Illuminate\Mail\Mailables\Content;
 
-/** Email Face (tutoiement, D-7.1.e) : la commission est réglée → accepte le deal pour recevoir le produit (ugc-7-3, D-7.3.d). */
+/**
+ * Email Face (tutoiement, D-7.1.e) : la commission est réglée → accepte le deal pour recevoir le produit (ugc-7-3, D-7.3.d).
+ * Booking prestation (#319) : pas de colis, le créneau se fixe dans la conversation.
+ */
 final class UgcCommissionPaidMail extends BaseMail
 {
     public function __construct(
@@ -14,6 +17,7 @@ final class UgcCommissionPaidMail extends BaseMail
         public readonly string $producerName,
         public readonly string $productName,
         public readonly string $dealUrl,
+        public readonly bool $prestation = false,
     ) {}
 
     protected function subjectLine(): string
@@ -30,6 +34,7 @@ final class UgcCommissionPaidMail extends BaseMail
                 'producerName' => $this->producerName,
                 'productName' => $this->productName,
                 'dealUrl' => $this->dealUrl,
+                'prestation' => $this->prestation,
             ],
         );
     }

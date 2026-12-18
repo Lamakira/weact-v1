@@ -161,7 +161,7 @@ class AdminUgcDisputeResource extends JsonResource
             'transporteur' => $shipment->transporteur,
             'numero_suivi' => $shipment->numero_suivi,
             'note_envoi' => $shipment->note_envoi,
-            'shipped_at' => $shipment->shipped_at->toIso8601String(),
+            'shipped_at' => $shipment->shipped_at?->toIso8601String(),
             'recu_le' => $shipment->recu_le?->toIso8601String(),
             'step_label' => $shipment->tunnel_status === UgcTunnelStatus::Received
                 ? 'Unboxing attendu'
