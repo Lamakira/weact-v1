@@ -144,6 +144,18 @@ export interface PriceProof {
 export const PRICE_PROOF_MAX = 5
 
 /**
+ * Réponse de la Face à « La valeur annoncée correspond-elle ? » (#317), envoyée avec la confirmation
+ * de réception. Obligatoire sur un deal du nouveau régime (`price_proof_required`).
+ */
+export type PriceValueAnswer = 'yes' | 'no' | 'unknown'
+
+export const PRICE_VALUE_ANSWERS: ReadonlyArray<{ value: PriceValueAnswer; label: string }> = [
+  { value: 'yes', label: 'Oui' },
+  { value: 'no', label: 'Non' },
+  { value: 'unknown', label: 'Je ne sais pas' },
+]
+
+/**
  * Métadonnées d'un livrable vidéo — miroir de DeliverableResource (4.1).
  * JAMAIS de video_path ni d'URL signée (lecture Producteur = 4.4).
  * `kind`/`validation_status` `string` OUVERTS (parité tunnel_status) :

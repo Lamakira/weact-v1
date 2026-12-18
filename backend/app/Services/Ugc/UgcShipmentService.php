@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Ugc;
 
+use App\Enums\PriceValueAnswer;
 use App\Enums\UgcTunnelStatus;
 use App\Events\ProductReceived;
 use App\Events\ShipmentConfirmed;
@@ -31,6 +32,7 @@ class UgcShipmentService
         private readonly ProductPhotoService $productPhotoService,
         private readonly UgcTunnelGuard $guard,
         private readonly UgcDisputeService $disputes,
+        private readonly ReliabilityReportService $reliability,
     ) {}
 
     /**
@@ -128,9 +130,9 @@ class UgcShipmentService
      * @param  list<\Illuminate\Http\UploadedFile>  $photos
      * @return array{outcome: string, shipment?: Shipment, closed_report?: bool}
      */
-    public function markReceived(Shipment $shipment, array $photos = []): array
+    public function markReceived(Shipment $shipment, array $photos = [], ?PriceValueAnswer $valueAnswer = null): array
     {
-        $result = DB::transaction(function () use ($shipment, $photos): array {
+        $result = DB::transaction(function () use ($shipment, $photos, $valueAnswer): array {
             /** @var Shipment $locked */
             $locked = Shipment::query()->lockForUpdate()->findOrFail($shipment->id);
 
@@ -156,8 +158,22 @@ class UgcShipmentService
                 return ['outcome' => $guard];
             }
 
+            // Question de valeur (#317) : obligatoire sur un deal du nouveau régime. Déjà refusée par
+            // ConfirmReceiptRequest ; relue ici pour tout autre appelant.
+            if ($valueAnswer === null
+                && ($owner instanceof Booking || $owner instanceof Candidature)
+                && $this->reliability->requiresAnswer($owner)) {
+                return ['outcome' => 'value_answer_required'];
+            }
+
             $closedReport = $this->disputes->withdrawReportOnReceipt($locked);
             $locked->markReceivedAt(now());
+
+            // Un « Non » crée le signalement de fiabilité, dans cette transaction ; sans effet sur
+            // l'argent du deal et sur un ancien deal.
+            if ($valueAnswer !== null) {
+                $this->reliability->record($locked, $valueAnswer);
+            }
 
             // Preuve « produit reçu » : disque privé, kind='reception'. attach()
             // écrit les originaux puis les rows DANS cette transaction ; un throw

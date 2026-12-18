@@ -37,6 +37,7 @@ import type {
   SubscriptionResumePaymentResponse,
 } from '../types'
 import type {
+  PriceValueAnswer,
   ShipmentResponse,
   DeliverableResponse,
   UgcUploadProgress,
@@ -577,12 +578,19 @@ export const faceApi = {
    *
    * Spec réception : 1-2 photos du produit reçu obligatoires — envoyées en
    * FormData multipart sous `reception_photos[]` (calque createBooking/uploadDeliverable).
+   * `value_answer` : réponse à la question de valeur (#317), obligatoire sur un deal du nouveau régime.
    */
-  async confirmShipmentReceipt(shipmentId: string, photos: File[]): Promise<ShipmentResponse> {
+  async confirmShipmentReceipt(
+    shipmentId: string,
+    photos: File[],
+    valueAnswer?: PriceValueAnswer,
+  ): Promise<ShipmentResponse> {
     await getCsrfCookie()
 
     const formData = new FormData()
     photos.forEach((photo) => formData.append('reception_photos[]', photo))
+    // Question de valeur (#317) : seulement sur un deal du nouveau régime.
+    if (valueAnswer) formData.append('value_answer', valueAnswer)
 
     const response = await apiClient.post<ShipmentResponse>(
       `/face/shipments/${shipmentId}/confirm-receipt`,
