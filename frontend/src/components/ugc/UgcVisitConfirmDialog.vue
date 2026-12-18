@@ -151,9 +151,17 @@ function onKeydown(event: KeyboardEvent): void {
           </div>
 
           <div v-if="asksValue">
-            <UgcValueQuestion v-model="valueAnswer" :producer-name="producerName" :declared-value="declaredValue" />
+            <UgcValueQuestion
+              v-model="valueAnswer"
+              :producer-name="producerName"
+              :declared-value="declaredValue"
+              :aria-describedby="answerError ? 'ugc-visit-answer-error' : undefined"
+              :aria-invalid="answerError ? 'true' : undefined"
+            />
             <p
               v-if="answerError"
+              id="ugc-visit-answer-error"
+              aria-live="polite"
               class="mt-1.5 flex items-start gap-1.5 text-[13px] leading-[18px] text-red-700"
               data-testid="ugc-visit-answer-error"
             >

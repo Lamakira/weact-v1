@@ -169,7 +169,7 @@ class UgcPrestationVisitTest extends TestCase
             ->assertJsonPath('data.unboxing_deadline_at', '2026-12-29T09:20:00+00:00')
             ->assertJsonPath('data.avis_deadline_at', null)
             ->assertJsonCount(2, 'data.reception_photos')
-            ->assertJsonPath('message', 'Passage confirmé : la vidéo sur place est à livrer sous 3 jours.');
+            ->assertJsonPath('message', "Passage confirmé\u{00A0}: la vidéo sur place est à livrer sous 3\u{00A0}jours.");
 
         $shipment = $this->shipmentOf($booking);
         $this->assertSame('received', $shipment->tunnel_status->value);
@@ -216,7 +216,7 @@ class UgcPrestationVisitTest extends TestCase
         $this->confirmVisit($booking)
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'VISIT_TOO_LATE')
-            ->assertJsonPath('error.message', 'La période de validité s\'est terminée le 5 janvier 2027 : le passage ne peut plus être confirmé.');
+            ->assertJsonPath('error.message', "La période de validité s'est terminée le 5 janvier 2027\u{00A0}: le passage ne peut plus être confirmé.");
         $this->assertStillAwaitingVisit($booking);
     }
 
@@ -392,7 +392,7 @@ class UgcPrestationVisitTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'INVALID_STATUS')
             ->assertJsonPath('error.blocked_reason', 'ugc_dispute_already_open')
-            ->assertJsonPath('error.message', 'Un litige est ouvert sur ce deal : le passage ne peut pas être confirmé tant qu\'il n\'est pas tranché ou retiré.');
+            ->assertJsonPath('error.message', "Un litige est ouvert sur ce deal\u{00A0}: le passage ne peut pas être confirmé tant qu'il n'est pas tranché ou retiré.");
         $this->assertStillAwaitingVisit($booking);
     }
 
@@ -470,7 +470,7 @@ class UgcPrestationVisitTest extends TestCase
 
         $notification = Notification::where('user_id', $this->producerUser->id)->where('type', 'ugc_visit_confirmed')->sole();
         $this->assertSame(
-            'Aïcha Bello a confirmé son passage pour « Soin visage éclat 60 min ». 2 photos jointes. La vidéo sur place est attendue sous 3 jours.',
+            "Aïcha Bello a confirmé son passage pour « Soin visage éclat 60 min ». 2 photos jointes. La vidéo sur place est attendue sous 3\u{00A0}jours.",
             data_get($notification->data, 'message'),
         );
         $this->assertSame("/producer/bookings/{$booking->uuid}", data_get($notification->data, 'url'));
@@ -542,7 +542,7 @@ class UgcPrestationVisitTest extends TestCase
             ->assertJsonPath('data.kind_label', 'Vidéo sur place')
             ->assertJsonPath('data.chrono_started_at', '2026-12-26T09:20:00+00:00')
             ->assertJsonPath('data.deadline_at', '2026-12-29T09:20:00+00:00')
-            ->assertJsonPath('message', 'Vidéo sur place déposée — en attente de validation du Producteur')
+            ->assertJsonPath('message', "Vidéo sur place déposée\u{00A0}: en attente de validation du Producteur")
             ->json('data.id');
         $this->assertSame('Vidéo sur place en validation', $this->actingAs($this->faceUser)
             ->getJson("/api/v1/bookings/{$booking->uuid}")->json('data.shipment.tunnel_status_label'));
@@ -561,7 +561,7 @@ class UgcPrestationVisitTest extends TestCase
             // 27 décembre 15:00 UTC + 7 jours.
             ->assertJsonPath('data.shipment.avis_deadline_at', '2027-01-03T15:00:00+00:00');
         $this->assertSame(
-            'Votre vidéo sur place « Soin visage éclat 60 min » est validée — vous pouvez maintenant déposer votre Avis (7 jours).',
+            "Votre vidéo sur place « Soin visage éclat 60 min » est validée\u{00A0}: vous pouvez maintenant déposer votre Avis (7 jours).",
             data_get(Notification::where('type', 'ugc_deliverable_validated')->sole()->data, 'message'),
         );
     }

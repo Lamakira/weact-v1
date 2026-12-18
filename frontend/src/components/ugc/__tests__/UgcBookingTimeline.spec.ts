@@ -89,8 +89,8 @@ describe('UgcBookingTimeline', () => {
       for (const label of ['Paiement', 'Acceptation', 'Passage', 'Sur place', 'Avis']) {
         expect(text).toContain(label)
       }
-      expect(text).toContain('Vidéo sur place sous 3 jours')
-      expect(text).toContain('Vidéo avis sous 7 jours')
+      expect(text).toContain('Vidéo sur place sous 3\u00A0jours')
+      expect(text).toContain('Vidéo avis sous 7\u00A0jours')
       expect(text).not.toContain('Expédition')
       expect(text).not.toContain('Unboxing')
     })

@@ -41,9 +41,9 @@ class UgcDeliverableUploadController extends Controller
                 // libellé exact « Vidéo Unboxing déposée … » reste pinné par le
                 // test 4.1 via kind->label().
                 // Prestation (#320) : « Vidéo sur place déposée ».
-                'message' => (Booking::ownsPrestation($result['deliverable']) && $result['deliverable']->kind === DeliverableKind::Unboxing
-                    ? 'Vidéo sur place'
-                    : "Vidéo {$result['deliverable']->kind->label()}").' déposée — en attente de validation du Producteur',
+                'message' => Booking::ownsPrestation($result['deliverable']) && $result['deliverable']->kind === DeliverableKind::Unboxing
+                    ? "Vidéo sur place déposée\u{00A0}: en attente de validation du Producteur"
+                    : "Vidéo {$result['deliverable']->kind->label()} déposée — en attente de validation du Producteur",
             ], 201),
             'already_uploaded' => response()->json(
                 // Générique : sur ce chemin le kind n'est pas toujours connu

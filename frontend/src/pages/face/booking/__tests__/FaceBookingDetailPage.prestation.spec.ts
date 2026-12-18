@@ -366,7 +366,7 @@ describe('fiche booking UGC prestation : confirmation de passage (#320)', () => 
     const wrapper = await mountAs('producer', makeBooking({ ...prestation, status: 'accepted', shipment: visited }))
 
     const card = wrapper.get('[data-testid="ugc-visit-confirmed-card"]')
-    expect(card.text()).toContain('Adjoua Kouassi a confirmé son passage le 23 décembre 2026 à 11:20')
+    expect(card.text()).toContain('Adjoua a confirmé son passage le 23 décembre 2026 à 11:20')
     expect(card.text()).toContain('Soin du visage complet · Booking prestation')
     expect(card.get('[data-testid="ugc-visit-on-site-deadline"]').text()).toContain('Avant le 26 décembre')
     expect(card.text()).not.toContain('a répondu')

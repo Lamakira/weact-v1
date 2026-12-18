@@ -96,6 +96,36 @@ describe('UgcVisitConfirmDialog', () => {
     expect(w.emitted('submit')).toBeUndefined()
   })
 
+  it('focuses the first error, links the answer error to its question and announces it', async () => {
+    const w = mountDialog()
+    await open(w)
+    await submit()
+    await nextTick()
+
+    // Pas de photo : le focus va sur « Ajouter une photo ».
+    expect(document.activeElement).toBe(q('add-product-photo'))
+    const question = q('ugc-value-question')
+    expect(question?.getAttribute('aria-describedby')).toBe('ugc-visit-answer-error')
+    expect(question?.getAttribute('aria-invalid')).toBe('true')
+    expect(q('ugc-visit-answer-error')?.getAttribute('aria-live')).toBe('polite')
+
+    // Photo ajoutée, réponse manquante : le focus va sur la question.
+    await addPhoto()
+    await submit()
+    await nextTick()
+    expect((document.activeElement as HTMLInputElement | null)?.type).toBe('radio')
+    expect(q('ugc-value-question')?.contains(document.activeElement)).toBe(true)
+  })
+
+  it('keeps its label while sending and adds a spinner', async () => {
+    const w = mountDialog({ isSubmitting: true })
+    await open(w)
+
+    const button = q('ugc-visit-submit') as HTMLButtonElement
+    expect(button.textContent).toContain('Confirmer mon passage')
+    expect(button.querySelector('svg.animate-spin')).not.toBeNull()
+  })
+
   it('tells that an administrator will check the value after a No, and sends the photo and the answer', async () => {
     const w = mountDialog()
     await open(w)

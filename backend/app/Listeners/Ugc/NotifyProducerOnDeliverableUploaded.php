@@ -57,7 +57,7 @@ class NotifyProducerOnDeliverableUploaded
                 'type' => 'ugc_deliverable_uploaded',
                 'data' => [
                     'message' => $owner instanceof Booking && $owner->isPrestation() && $deliverable->kind === DeliverableKind::Unboxing
-                        ? "Une nouvelle vidéo sur place a été déposée pour « {$productName} » — à valider sous 48 h"
+                        ? "Une nouvelle vidéo sur place a été déposée pour « {$productName} »\u{00A0}: à valider sous 48\u{00A0}h"
                         : "Une nouvelle vidéo Unboxing a été déposée pour « {$productName} » — à valider sous 48 h",
                     'deliverable_id' => $deliverable->uuid,
                     'kind' => $deliverable->kind->value,

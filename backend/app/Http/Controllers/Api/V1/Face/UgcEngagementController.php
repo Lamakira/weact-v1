@@ -101,8 +101,8 @@ class UgcEngagementController extends Controller
         return match ($result['outcome']) {
             'visited' => response()->json([
                 'data' => new ShipmentResource($result['shipment']->load('receptionPhotos')),
-                'message' => 'Passage confirmé : la vidéo sur place est à livrer sous '
-                    .(int) config('ugc.deliverable_days.prestation_on_site', 3).' jours.',
+                'message' => "Passage confirmé\u{00A0}: la vidéo sur place est à livrer sous "
+                    .(int) config('ugc.deliverable_days.prestation_on_site', 3)."\u{00A0}jours.",
             ]),
             'already' => response()->json(ErrorCodes::AlreadyVisited->envelope('Votre passage est déjà confirmé.'), 422),
             'too_early' => response()->json(ErrorCodes::VisitTooEarly->envelope(
@@ -111,10 +111,10 @@ class UgcEngagementController extends Controller
             ), 422),
             'too_late' => response()->json(ErrorCodes::VisitTooLate->envelope(
                 'La période de validité s\'est terminée le '.$this->day($booking?->validity_ends_on)
-                .' : le passage ne peut plus être confirmé.',
+                ."\u{00A0}: le passage ne peut plus être confirmé.",
             ), 422),
             'dispute_open' => response()->json(ErrorCodes::InvalidStatus->envelope(
-                'Un litige est ouvert sur ce deal : le passage ne peut pas être confirmé tant qu\'il n\'est pas tranché ou retiré.',
+                "Un litige est ouvert sur ce deal\u{00A0}: le passage ne peut pas être confirmé tant qu'il n'est pas tranché ou retiré.",
                 ['blocked_reason' => UgcDisputeEligibility::OTHER_DISPUTE_OPEN],
             ), 422),
             'value_answer_required' => response()->json([

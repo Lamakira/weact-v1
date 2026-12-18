@@ -30,8 +30,8 @@ const PRESTATION_STEPS = [
   { id: 1, short: 'Paiement', desc: 'Commission WeAct payée' },
   { id: 2, short: 'Acceptation', desc: 'La Face accepte le deal' },
   { id: 3, short: 'Passage', desc: 'Passage confirmé avec photos, le délai démarre' },
-  { id: 4, short: 'Sur place', desc: `Vidéo sur place sous ${UGC_PRESTATION_ON_SITE_DAYS} jours` },
-  { id: 5, short: 'Avis', desc: `Vidéo avis sous ${UGC_PRESTATION_AVIS_DAYS} jours` },
+  { id: 4, short: 'Sur place', desc: `Vidéo sur place sous ${UGC_PRESTATION_ON_SITE_DAYS}\u00A0jours` },
+  { id: 5, short: 'Avis', desc: `Vidéo avis sous ${UGC_PRESTATION_AVIS_DAYS}\u00A0jours` },
 ] as const
 
 const STEPS = computed(() => (props.prestation ? PRESTATION_STEPS : PRODUCT_STEPS))
@@ -54,7 +54,7 @@ const activeStep = computed(() => (props.prestation && props.current > 3 ? props
                 ? overdue
                   ? 'border-red-500 bg-white text-red-600'
                   : 'border-[#198496] bg-white text-[#198496]'
-                : 'border-gray-200 bg-white text-gray-400'
+                : 'border-gray-200 bg-white text-gray-500'
           "
           :data-step-state="step.id < activeStep ? 'done' : step.id === activeStep ? 'active' : 'future'"
         >
@@ -66,7 +66,7 @@ const activeStep = computed(() => (props.prestation && props.current > 3 ? props
           :class="
             step.id === activeStep
               ? overdue ? 'text-red-600' : 'text-[#198496]'
-              : step.id < activeStep ? 'text-gray-900' : 'text-gray-400'
+              : step.id < activeStep ? 'text-gray-900' : 'text-gray-500'
           "
         >
           {{ step.short }}
@@ -93,7 +93,7 @@ const activeStep = computed(() => (props.prestation && props.current > 3 ? props
                 ? overdue
                   ? 'border-red-500 bg-white text-red-600'
                   : 'border-[#198496] bg-white text-[#198496]'
-                : 'border-gray-200 bg-white text-gray-400'
+                : 'border-gray-200 bg-white text-gray-500'
           "
           :data-step-state="step.id < activeStep ? 'done' : step.id === activeStep ? 'active' : 'future'"
         >
@@ -112,14 +112,14 @@ const activeStep = computed(() => (props.prestation && props.current > 3 ? props
           :class="
             step.id === activeStep
               ? overdue ? 'text-red-600' : 'text-gray-900'
-              : step.id < activeStep ? 'text-gray-900' : 'text-gray-400'
+              : step.id < activeStep ? 'text-gray-900' : 'text-gray-500'
           "
         >
           {{ step.short }}
         </div>
         <div
           class="mt-0.5 text-[11px]"
-          :class="step.id <= activeStep ? 'text-gray-500' : 'text-gray-400'"
+          :class="step.id <= activeStep ? 'text-gray-500' : 'text-gray-500'"
         >
           {{ step.desc }}
         </div>

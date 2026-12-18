@@ -116,7 +116,7 @@ function removePhoto(index: number): void {
 <template>
   <div data-testid="product-photos-upload">
     <p class="mb-1.5 text-xs font-medium text-gray-600">
-      {{ title }} <span class="font-normal text-gray-400">{{ displayedHint }}</span>
+      {{ title }} <span class="font-normal text-gray-500">{{ displayedHint }}</span>
     </p>
 
     <!-- Préviews (grandes tuiles responsives, au-dessus de la zone d'ajout) -->
@@ -130,7 +130,7 @@ function removePhoto(index: number): void {
         <img :src="preview" :alt="`${photoLabel} ${index + 1}`" class="h-full w-full object-cover" />
         <button
           type="button"
-          class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"
+          class="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80 active:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/60 pointer-coarse:h-11 pointer-coarse:w-11"
           :aria-label="`Retirer la photo ${index + 1}`"
           data-testid="remove-product-photo"
           @click="removePhoto(index)"
@@ -144,7 +144,7 @@ function removePhoto(index: number): void {
     <button
       v-if="!isFull"
       type="button"
-      class="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-gray-300 py-8 text-gray-400 transition-colors hover:border-weact hover:bg-weact/5 hover:text-weact"
+      class="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-gray-300 py-8 text-gray-600 transition-colors hover:border-weact hover:bg-weact/5 hover:text-weact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2"
       data-testid="add-product-photo"
       @click="triggerFileInput"
     >
@@ -152,7 +152,7 @@ function removePhoto(index: number): void {
       <span class="text-xs font-medium">Ajouter une photo</span>
     </button>
 
-    <p class="mt-1.5 text-[11px] text-gray-400">Format JPG ou PNG. Taille max : 8 Mo par photo.</p>
+    <p class="mt-1.5 text-xs text-gray-500">Format JPG ou PNG. Taille max&nbsp;: 8&nbsp;Mo par photo.</p>
 
     <p
       v-if="displayedError"

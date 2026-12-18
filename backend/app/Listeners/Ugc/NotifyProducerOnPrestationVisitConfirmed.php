@@ -42,7 +42,7 @@ class NotifyProducerOnPrestationVisitConfirmed
                     'message' => ($faceName !== '' ? $faceName : 'La Face')
                         ." a confirmé son passage pour « {$booking->nom_produit} ». "
                         .$photosCount.' photo'.($photosCount > 1 ? 's' : '').' jointe'.($photosCount > 1 ? 's' : '').'. '
-                        ."La vidéo sur place est attendue sous {$days} jours.",
+                        ."La vidéo sur place est attendue sous {$days}\u{00A0}jours.",
                     'shipment_id' => $shipment->uuid,
                     'reception_photos_count' => $photosCount,
                     'url' => "/producer/bookings/{$booking->uuid}",

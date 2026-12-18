@@ -1152,7 +1152,7 @@ async function handleConfirmVisit(payload: { photos: File[]; valueAnswer: PriceV
     showVisitDialog.value = false
     // La 200 porte l'envoi à jour, avec l'échéance de la vidéo sur place.
     if (booking.value) booking.value.shipment = shipment
-    toast.success(`Passage confirmé. Vous avez ${UGC_PRESTATION_ON_SITE_DAYS} jours pour envoyer la vidéo sur place.`)
+    toast.success(`Passage confirmé. Vous avez ${UGC_PRESTATION_ON_SITE_DAYS}\u00A0jours pour envoyer la vidéo sur place.`)
     await nextTick()
     trackingCard.value?.focus()
     return
@@ -1789,7 +1789,7 @@ onUnmounted(() => {
             <UgcVisitConfirmedCard
               v-if="!isFace && isPrestation && booking.shipment?.recu_le"
               :shipment="booking.shipment"
-              :face-name="faceName === 'Face' ? null : faceName"
+              :face-name="otherKnownName(booking, 'producer')"
               :prestation-name="booking.nom_produit ?? null"
               :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
             />
