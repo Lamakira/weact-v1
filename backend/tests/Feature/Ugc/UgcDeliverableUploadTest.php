@@ -370,7 +370,7 @@ class UgcDeliverableUploadTest extends TestCase
         $this->actingAs($this->faceUser)
             ->postJson("/api/v1/face/shipments/{$shipment->uuid}/deliverables", ['video' => $this->fakeVideo()])
             ->assertCreated()
-            ->assertJsonPath('message', 'Vidéo Unboxing déposée — en attente de validation du Producteur')
+            ->assertJsonPath('message', "Vidéo Unboxing déposée\u{00A0}: en attente de validation du Producteur")
             ->assertJsonPath('data.kind', 'unboxing')
             ->assertJsonPath('data.kind_label', 'Unboxing')
             ->assertJsonPath('data.validation_status', 'in_review')
