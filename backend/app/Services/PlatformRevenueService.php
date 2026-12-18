@@ -45,7 +45,7 @@ class PlatformRevenueService
     {
         return (int) CommissionSupplement::query()
             ->where('status', CommissionSupplementStatus::Paid)
-            ->whereHas('reliabilityReport', fn ($report) => $report->where('owner_type', Booking::class))
+            ->whereHas('reliabilityReport', fn ($report) => $report->where('owner_type', (new Booking)->getMorphClass()))
             ->sum('amount');
     }
 

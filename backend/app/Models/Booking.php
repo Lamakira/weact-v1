@@ -848,7 +848,7 @@ class Booking extends Model
      */
     public static function ownsPrestation(Shipment|Deliverable $carrier): bool
     {
-        if ($carrier->owner_type !== self::class) {
+        if ($carrier->owner_type !== (new self)->getMorphClass()) {
             return false;
         }
 

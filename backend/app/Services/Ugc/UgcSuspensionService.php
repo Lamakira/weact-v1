@@ -441,7 +441,7 @@ class UgcSuspensionService
         return Shipment::query()
             ->where('tunnel_status', UgcTunnelStatus::Suspended->value)
             ->whereHasMorph('owner', [Booking::class], fn ($booking) => $booking
-                ->where('type_contenu', 'UGC')
+                ->whereRaw("BINARY type_contenu = 'UGC'")
                 ->where('status', BookingStatus::Accepted->value)
                 ->whereNotNull('commission_paid_at')
                 ->whereNull('commission_refunded_at')
@@ -495,7 +495,7 @@ class UgcSuspensionService
             ->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value)
             ->whereNull('recu_le')
             ->whereHasMorph('owner', [Booking::class], fn ($booking) => $booking
-                ->where('type_contenu', 'UGC')
+                ->whereRaw("BINARY type_contenu = 'UGC'")
                 ->where('ugc_nature', UgcNature::Prestation->value)
                 ->where('status', BookingStatus::Accepted->value)
                 ->whereNotNull('commission_paid_at')
