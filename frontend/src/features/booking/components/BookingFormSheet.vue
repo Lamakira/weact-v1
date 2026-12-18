@@ -195,6 +195,14 @@ const { value: montant_remuneration, errorMessage: montantRemunerationError } = 
 // fichiers locaux avec préviews, envoyés en FormData à la création.
 const productPhotos = ref<File[]>([])
 const productPhotosError = ref<string>('')
+// Preuve de prix (#315) : fichiers et liens facultatifs, envoyés à la création.
+const priceProofFiles = ref<File[]>([])
+const priceProofLinks = ref<string[]>([])
+const priceProofError = ref<string>('')
+// Une erreur du serveur s'efface dès que le Producteur corrige ses preuves.
+watch([priceProofFiles, priceProofLinks], () => {
+  priceProofError.value = ''
+})
 
 const isUgc = computed(() => type_contenu.value === 'UGC')
 
@@ -364,6 +372,9 @@ watch(
       customDaysError.value = ''
       productPhotos.value = []
       productPhotosError.value = ''
+      priceProofFiles.value = []
+      priceProofLinks.value = []
+      priceProofError.value = ''
       imageFinaliteTouched.value = false
       imageFinalite.value = defaultFinalite(type_contenu.value)
       imageSupports.value = []
@@ -444,6 +455,10 @@ function applyServerErrors(errors: Record<string, string[]>): void {
     if (messages && messages.length > 0 && field.startsWith('product_photos')) {
       productPhotosError.value = messages[0] ?? ''
     }
+    // Preuve de prix : `price_proof_files.N`, `price_proof_links.N` ou `price_proofs` (plafond commun).
+    if (messages && messages.length > 0 && field.startsWith('price_proof')) {
+      priceProofError.value = messages[0] ?? ''
+    }
     if (messages && messages.length > 0 && field.startsWith('image_terms')) {
       imageTermsError.value = messages[0] ?? null
     }
@@ -503,6 +518,8 @@ const onSubmit = handleSubmit(async (values) => {
     if (productPhotos.value.length > 0) {
       data.product_photos = productPhotos.value
     }
+    if (priceProofFiles.value.length > 0) data.price_proof_files = priceProofFiles.value
+    if (priceProofLinks.value.length > 0) data.price_proof_links = priceProofLinks.value
   } else {
     data.date_debut = values.date_debut
     data.date_fin = values.date_fin
@@ -772,11 +789,14 @@ function closeSignDialog(): void {
                   v-model:nombre-videos="nombre_videos"
                   v-model:montant-remuneration="montant_remuneration"
                   v-model:product-photos="productPhotos"
+                  v-model:price-proof-files="priceProofFiles"
+                  v-model:price-proof-links="priceProofLinks"
                   :nom-produit-error="nomProduitError"
                   :valeur-produit-error="valeurProduitError"
                   :nombre-videos-error="nombreVideosError"
                   :montant-remuneration-error="montantRemunerationError"
                   :product-photos-error="productPhotosError || undefined"
+                  :price-proof-error="priceProofError || undefined"
                   :compensation-type-error="typeCompensationError"
                   :paid-only="ugcPaidOnly"
                   :paid-only-min-amount="ugcPaidOnlyMinAmount"

@@ -151,7 +151,7 @@ class MissionController extends Controller
         $mission->setAttribute('can_replace_freed_place', $freedPlaces->canReplaceNow($mission, $freedCount));
 
         // Lot C1 : résumé du cycle de vie (barre d'étapes), détail Producer uniquement.
-        $mission->loadProducerFacts()->load(['producer', 'productPhotos']);
+        $mission->loadProducerFacts()->load(['producer', 'productPhotos', 'priceProofs']);
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
         }
@@ -199,7 +199,7 @@ class MissionController extends Controller
             ? 'Mission UGC créée. Réglez la commission pour la publier.'
             : 'Mission publiée avec succès';
 
-        $mission->loadProducerFacts()->load('productPhotos');
+        $mission->loadProducerFacts()->load(['productPhotos', 'priceProofs']);
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
         }

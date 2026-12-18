@@ -72,7 +72,7 @@ class MissionController extends Controller
      */
     public function show(Mission $mission): JsonResponse
     {
-        $mission->load('producer.user');
+        $mission->load(['producer.user', 'priceProofs']);
         $mission->loadCount('candidatures');
 
         return response()->json([

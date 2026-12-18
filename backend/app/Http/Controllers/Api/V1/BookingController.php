@@ -215,7 +215,7 @@ class BookingController extends Controller
         );
 
         return response()->json([
-            'data' => new BookingResource($booking->load(['face', 'producer', 'productPhotos', ...$this->imageContractRelations()])),
+            'data' => new BookingResource($booking->load(['face', 'producer', 'productPhotos', 'priceProofs', ...$this->imageContractRelations()])),
             'message' => 'Demande de booking envoyee',
         ], 201);
     }
@@ -233,6 +233,7 @@ class BookingController extends Controller
             'escrowTransaction',
             'deliverables',
             'productPhotos',
+            'priceProofs',
             'raterBookingRating' => function ($query) {
                 $query
                     ->where('rater_id', auth()->id())

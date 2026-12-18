@@ -19,6 +19,8 @@ export { default as UgcReceptionContestCard } from './UgcReceptionContestCard.vu
 export { default as UgcDiscoveryBanner } from './UgcDiscoveryBanner.vue'
 export { default as ProductPhotosUpload } from './ProductPhotosUpload.vue'
 export { default as ProductPhotoGallery } from './ProductPhotoGallery.vue'
+export { default as PriceProofField } from './PriceProofField.vue'
+export { default as PriceProofList } from './PriceProofList.vue'
 export {
   UGC_COMMISSION_RATE,
   UGC_COMMISSION_FLOOR,
@@ -41,6 +43,8 @@ export {
   ugcTunnelStep,
   ugcCandidatureTunnelStep,
   type ProductPhoto,
+  type PriceProof,
+  PRICE_PROOF_MAX,
   type Shipment,
   type ConfirmShipmentPayload,
   type ShipmentResponse,

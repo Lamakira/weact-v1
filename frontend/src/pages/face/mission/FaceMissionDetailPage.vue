@@ -42,6 +42,7 @@ import {
   UGC_UNBOXING_DAYS,
   ProductPhotoGallery,
   ProductPhotosUpload,
+  PriceProofList,
   UgcDisputeFormDialog,
   type UgcReportPayload,
 } from '@/components/ugc'
@@ -946,6 +947,16 @@ onMounted(() => {
           >
             <h2 class="mb-2.5 text-sm font-semibold text-gray-900">Photos du produit</h2>
             <ProductPhotoGallery :photos="mission.product_photos" />
+          </section>
+
+          <!-- Preuve de prix (#315) : vue avant de candidater ; rien pour une mission créée avant -->
+          <section
+            v-if="isUgc && mission.price_proofs?.length"
+            class="rounded-2xl border border-gray-100 bg-white p-4 min-[376px]:p-6 shadow-sm"
+            aria-labelledby="mission-price-proof-title"
+          >
+            <h2 id="mission-price-proof-title" class="mb-2.5 text-sm font-semibold text-gray-900">Preuve de prix</h2>
+            <PriceProofList :proofs="mission.price_proofs" :owner-name="producerKnownName" title="" />
           </section>
 
           <!-- Livrables UGC -->

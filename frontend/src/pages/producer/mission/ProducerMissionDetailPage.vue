@@ -27,7 +27,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
-import { UgcPaymentOverlay, candidatureIdFromHash } from '@/components/ugc'
+import { PriceProofList, UgcPaymentOverlay, candidatureIdFromHash } from '@/components/ugc'
 import UgcDeliverableReviewInbox from '@/components/ugc/UgcDeliverableReviewInbox.vue'
 import { ProducerCandidaturesSection } from '@/features/candidature/components'
 import { useAuthStore } from '@/stores/auth'
@@ -812,10 +812,21 @@ function goToEdit(): void {
           </div>
         </section>
 
-        <!-- Récapitulatif : Et ensuite ? + Paiement -->
-        <aside v-if="nextBlock && paymentCard" class="grid gap-3 lg:sticky lg:top-3">
-          <MissionNextBlock :content="nextBlock" :now="now" />
-          <MissionPaymentCard :card="paymentCard" />
+        <!-- Récapitulatif : Et ensuite ? + Paiement, puis la preuve de prix jointe (#315) -->
+        <aside v-if="(nextBlock && paymentCard) || mission.price_proofs?.length" class="grid gap-3 lg:sticky lg:top-3">
+          <template v-if="nextBlock && paymentCard">
+            <MissionNextBlock :content="nextBlock" :now="now" />
+            <MissionPaymentCard :card="paymentCard" />
+          </template>
+          <section
+            v-if="mission.price_proofs?.length"
+            class="rounded-[10px] border border-border bg-card p-3.5"
+            aria-labelledby="mission-price-proof-title"
+            data-testid="mission-price-proofs"
+          >
+            <h2 id="mission-price-proof-title" class="mb-2 text-sm font-semibold text-foreground">Preuve de prix</h2>
+            <PriceProofList :proofs="mission.price_proofs" title="" />
+          </section>
         </aside>
       </div>
 

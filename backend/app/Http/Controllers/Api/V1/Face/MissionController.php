@@ -33,7 +33,7 @@ class MissionController extends Controller
      */
     public function show(Request $request, Mission $mission): JsonResponse
     {
-        $mission->load(['producer', 'productPhotos']);
+        $mission->load(['producer', 'productPhotos', 'priceProofs']);
         // Autorisation d'image : les conditions sont visibles avant de candidater.
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');

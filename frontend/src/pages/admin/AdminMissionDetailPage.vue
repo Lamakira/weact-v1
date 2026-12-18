@@ -16,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-vue-next'
 import { useAdminMissions } from '@/features/admin/composables/useAdminMissions'
+import { PriceProofList } from '@/components/ugc'
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
 
 const route = useRoute()
@@ -120,6 +121,12 @@ function goToProducer(producerId: string): void {
             <h2 class="text-lg font-semibold text-gray-900 mb-4">Profil recherché</h2>
             <p v-if="mission.profil_recherche" class="text-sm text-gray-700 whitespace-pre-line">{{ mission.profil_recherche }}</p>
             <p v-else class="text-sm text-gray-400 italic">Non spécifié</p>
+          </div>
+
+          <!-- Preuve de prix (#315) : jointe par le Producteur à la publication -->
+          <div v-if="mission.price_proofs?.length" class="rounded-xl border border-gray-200 bg-white p-6">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">Preuve de prix</h2>
+            <PriceProofList :proofs="mission.price_proofs" title="" />
           </div>
 
           <!-- Mission Details Grid -->

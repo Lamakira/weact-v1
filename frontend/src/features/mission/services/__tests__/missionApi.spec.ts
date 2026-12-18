@@ -33,6 +33,24 @@ function makeUgcData(overrides: Partial<CreateMissionData> = {}): CreateMissionD
   }
 }
 
+describe('missionApi.createMission — preuve de prix (#315)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockPost.mockResolvedValue({ data: { data: { id: 'm-1' } } })
+    mockGetCsrfCookie.mockResolvedValue(undefined)
+  })
+
+  it('envoie les fichiers et les liens de preuve en tableaux multipart', async () => {
+    const pdf = new File(['%PDF-'], 'tarifs.pdf', { type: 'application/pdf' })
+
+    await missionApi.createMission(makeUgcData({ price_proof_files: [pdf], price_proof_links: ['https://spa-lumiere.bj'] }))
+
+    const formData = mockPost.mock.calls[0]![1] as FormData
+    expect(formData.getAll('price_proof_files[]')).toEqual([pdf])
+    expect(formData.getAll('price_proof_links[]')).toEqual(['https://spa-lumiere.bj'])
+  })
+})
+
 describe('missionApi.createMission — FormData photos produit', () => {
   beforeEach(() => {
     vi.clearAllMocks()

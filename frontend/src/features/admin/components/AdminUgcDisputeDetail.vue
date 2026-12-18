@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import ProductPhotoGallery from '@/components/ugc/ProductPhotoGallery.vue'
+import PriceProofList from '@/components/ugc/PriceProofList.vue'
 import { formatBusinessDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import type { AdminUgcDispute, AdminUgcDisputeOption, AdminUgcDisputeParty } from '../services/adminUgcDisputesApi'
@@ -106,6 +107,8 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
             <h3 class="mb-2 text-dash font-semibold text-ink">Produit envoyé</h3>
             <ProductPhotoGallery v-if="dispute.product_photos.length > 0" :photos="dispute.product_photos" photo-label="Produit envoyé" large />
             <p v-else class="text-dash text-ink-2">Aucune photo</p>
+            <!-- Preuve de prix (#315) jointe à la création du deal -->
+            <PriceProofList v-if="dispute.price_proofs?.length" class="mt-3" :proofs="dispute.price_proofs" />
           </div>
           <div v-if="showsReception">
             <h3 class="mb-2 text-dash font-semibold text-ink">Photos de réception</h3>

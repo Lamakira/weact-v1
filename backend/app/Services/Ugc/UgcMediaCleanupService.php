@@ -6,12 +6,13 @@ namespace App\Services\Ugc;
 
 use App\Models\Candidature;
 use App\Models\Mission;
+use App\Models\PriceProof;
 use App\Models\ProductPhoto;
 use App\Models\Shipment;
 use App\Support\ImageVariantGenerator;
 
 /**
- * Nettoyage explicite des médias UGC (product_photos + shipments + deliverables)
+ * Nettoyage explicite des médias UGC (product_photos + price_proofs + shipments + deliverables)
  * au hard-delete d'une mission. Une suppression de compte, elle, garde les médias
  * des deals (App\Services\Account\AccountErasure).
  *
@@ -32,6 +33,7 @@ class UgcMediaCleanupService
     public function __construct(
         private readonly ImageVariantGenerator $imageVariantGenerator,
         private readonly UgcDeliverableService $deliverableService,
+        private readonly PriceProofService $priceProofService,
     ) {}
 
     private bool $deferringFiles = false;
@@ -118,6 +120,15 @@ class UgcMediaCleanupService
                 /** @var ProductPhoto $photo */
                 $this->removeFiles(fn () => $this->imageVariantGenerator->deleteFiles($photo));
                 $photo->delete();
+            }
+        }
+
+        // Preuves de prix (#315) : portées par la Mission, fichiers sur le disque UGC privé.
+        if ($owner instanceof Mission) {
+            foreach ($owner->priceProofs()->get() as $proof) {
+                /** @var PriceProof $proof */
+                $this->removeFiles(fn () => $this->priceProofService->deleteFile($proof));
+                $proof->delete();
             }
         }
 

@@ -74,6 +74,8 @@ use Illuminate\Support\Str;
  * @property-read \App\Models\MissionPayment|null $payment
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Candidature> $candidatures
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ProductPhoto> $productPhotos
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PriceProof> $priceProofs
+ * @property bool $price_proof_required
  */
 class Mission extends Model
 {
@@ -174,6 +176,7 @@ class Mission extends Model
         'commission_refunded_at',
         'closed_by_producer_at',
         'commission_refund_reason',
+        'price_proof_required',
     ];
 
     /**
@@ -206,6 +209,7 @@ class Mission extends Model
             'commission_refunded_at' => 'datetime',
             'closed_by_producer_at' => 'datetime',
             'commission_refund_reason' => UgcRefundReason::class,
+            'price_proof_required' => 'boolean',
         ];
     }
 
@@ -263,6 +267,17 @@ class Mission extends Model
     public function productPhotos(): MorphMany
     {
         return $this->morphMany(ProductPhoto::class, 'owner')->orderBy('position');
+    }
+
+    /**
+     * Preuves de prix jointes à la création (#315) : fichiers sur le disque UGC privé, servis
+     * par URL signée (PriceProofResource), ou liens publics.
+     *
+     * @return MorphMany<PriceProof, $this>
+     */
+    public function priceProofs(): MorphMany
+    {
+        return $this->morphMany(PriceProof::class, 'owner')->orderBy('id');
     }
 
     /**

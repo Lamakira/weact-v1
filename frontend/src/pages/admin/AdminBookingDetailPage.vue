@@ -2,7 +2,7 @@
 import { onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, AlertCircle, Loader2, Mail } from 'lucide-vue-next'
-import { CLOSED_BY_DISPUTE_LABEL, StatusPill } from '@/components/ugc'
+import { CLOSED_BY_DISPUTE_LABEL, PriceProofList, StatusPill } from '@/components/ugc'
 import { useAdminBookings } from '@/features/admin/composables/useAdminBookings'
 import { getBookingStatusClass, formatBookingAmount } from '@/features/admin/utils/bookingDisplay'
 
@@ -138,6 +138,12 @@ function formatDateTime(dateString: string | null): string {
               <dt class="text-sm font-medium text-gray-500">Message</dt>
               <dd class="mt-1 text-sm text-gray-700 whitespace-pre-line">{{ booking.message }}</dd>
             </div>
+          </div>
+
+          <!-- Preuve de prix (#315) : jointe par le Producteur à la création -->
+          <div v-if="booking.price_proofs?.length" class="rounded-xl border border-gray-200 bg-white p-6">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">Preuve de prix</h2>
+            <PriceProofList :proofs="booking.price_proofs" title="" />
           </div>
 
           <!-- Cancellation (when applicable) -->

@@ -4,7 +4,7 @@
 
 import type { Component } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import type { Deliverable, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { Deliverable, PriceProof, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { ImageContract, ImageSignature, ImageTerms } from '@/features/imageContract/types'
 import type { MessageLocation } from '@/features/messaging/types'
 import type { BookingDateChange } from '@/features/dateChange/types'
@@ -220,6 +220,9 @@ export interface Booking {
   // Photos produit UGC (spec photos produit, `whenLoaded`) — clé OMISE sur les
   // listes, chargée sur show/store. URLs signées (disque privé, deux parties).
   product_photos?: ProductPhoto[]
+  // Preuve de prix (#315) : deal du nouveau régime, et preuves au détail seulement (clé omise sur les listes).
+  price_proof_required?: boolean
+  price_proofs?: PriceProof[]
   // Autorisation d'utilisation de l'image : fournie au détail seulement, null/absente sans contrat.
   image_contract?: ImageContract | null
   // Changement de date (détail et réponses des actions seulement) ; absent des listes
@@ -262,6 +265,9 @@ export interface CreateBookingData {
   montant_remuneration?: number
   // Photos produit (0-2, facultatives) — leur présence bascule l'envoi en FormData
   product_photos?: File[]
+  // Preuve de prix (#315) : facultative ; des fichiers basculent l'envoi en FormData
+  price_proof_files?: File[]
+  price_proof_links?: string[]
   // Autorisation d'image (flag serveur actif) : conditions + signature du Producteur
   image_terms?: ImageTerms
   signature?: ImageSignature

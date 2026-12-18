@@ -208,6 +208,14 @@ const { value: montant_remuneration, errorMessage: montantRemunerationError } =
 // Hors vee-validate : fichiers locaux avec préviews, envoyés en FormData.
 const productPhotos = ref<File[]>([])
 const productPhotosError = ref<string>('')
+// Preuve de prix (#315) : fichiers et liens facultatifs, envoyés à la création.
+const priceProofFiles = ref<File[]>([])
+const priceProofLinks = ref<string[]>([])
+const priceProofError = ref<string>('')
+// Une erreur du serveur s'efface dès que le Producteur corrige ses preuves.
+watch([priceProofFiles, priceProofLinks], () => {
+  priceProofError.value = ''
+})
 
 const isUgc = computed(() => type_mission.value === 'ugc')
 
@@ -334,6 +342,8 @@ const onSubmit = handleSubmit(async (values) => {
     if (props.mode === 'create' && productPhotos.value.length > 0) {
       data.product_photos = productPhotos.value
     }
+    if (props.mode === 'create' && priceProofFiles.value.length > 0) data.price_proof_files = priceProofFiles.value
+    if (props.mode === 'create' && priceProofLinks.value.length > 0) data.price_proof_links = priceProofLinks.value
   } else {
     data.budget = values.budget as number // Validated by schema before submit
     data.date_tournage = values.date_tournage
@@ -407,6 +417,10 @@ function applyServerErrors(errors: Record<string, string[]>): void {
     // hors vee-validate, affichées sous l'uploader.
     if (messages && messages.length > 0 && field.startsWith('product_photos')) {
       productPhotosError.value = messages[0] ?? ''
+    }
+    // Preuve de prix : `price_proof_files.N`, `price_proof_links.N` ou `price_proofs` (plafond commun).
+    if (messages && messages.length > 0 && field.startsWith('price_proof')) {
+      priceProofError.value = messages[0] ?? ''
     }
     if (messages && messages.length > 0 && field.startsWith('image_terms')) {
       imageTermsError.value = messages[0] ?? null
@@ -656,6 +670,8 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
             v-model:nombre-videos="nombre_videos"
             v-model:montant-remuneration="montant_remuneration"
             v-model:product-photos="productPhotos"
+            v-model:price-proof-files="priceProofFiles"
+            v-model:price-proof-links="priceProofLinks"
             :show-product-photos="mode === 'create'"
             :compensation-type-error="typeCompensationError"
             :nom-produit-error="nomProduitError"
@@ -663,6 +679,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
             :nombre-videos-error="nombreVideosError"
             :montant-remuneration-error="montantRemunerationError"
             :product-photos-error="productPhotosError || undefined"
+            :price-proof-error="priceProofError || undefined"
           />
           <CommissionBreakdown
             mode="mission"

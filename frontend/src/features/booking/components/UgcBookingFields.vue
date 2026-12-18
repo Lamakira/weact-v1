@@ -4,7 +4,7 @@ import { formatMoney } from '@/utils/money'
 import { Video, Package, Coins, Film, Wallet, Info } from 'lucide-vue-next'
 import { FloatingField } from '@/components/ui/form'
 import { clothingSizeEntries, EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
-import { CompensationToggle, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
+import { CompensationToggle, PriceProofField, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
 
 const props = withDefaults(
   defineProps<{
@@ -14,11 +14,15 @@ const props = withDefaults(
     nombreVideos: number | string | undefined
     montantRemuneration: number | string | undefined
     productPhotos?: File[]
+    /** Preuve de prix (#315) : fichiers et liens, facultatifs. */
+    priceProofFiles?: File[]
+    priceProofLinks?: string[]
     nomProduitError?: string
     valeurProduitError?: string
     nombreVideosError?: string
     montantRemunerationError?: string
     productPhotosError?: string
+    priceProofError?: string
     compensationTypeError?: string
     /** Face en « UGC payants uniquement » : produit seul indisponible, minimum de rémunération. */
     paidOnly?: boolean
@@ -29,11 +33,14 @@ const props = withDefaults(
   }>(),
   {
     productPhotos: () => [],
+    priceProofFiles: () => [],
+    priceProofLinks: () => [],
     nomProduitError: undefined,
     valeurProduitError: undefined,
     nombreVideosError: undefined,
     montantRemunerationError: undefined,
     productPhotosError: undefined,
+    priceProofError: undefined,
     compensationTypeError: undefined,
     paidOnly: false,
     paidOnlyMinAmount: null,
@@ -56,6 +63,8 @@ const emit = defineEmits<{
   'update:nombreVideos': [value: string | number]
   'update:montantRemuneration': [value: string | number]
   'update:productPhotos': [value: File[]]
+  'update:priceProofFiles': [value: File[]]
+  'update:priceProofLinks': [value: string[]]
 }>()
 </script>
 
@@ -137,6 +146,15 @@ const emit = defineEmits<{
       :error="valeurProduitError"
       required
       @update:model-value="emit('update:valeurProduit', $event)"
+    />
+
+    <!-- Preuve de prix (#315) : photo, PDF ou lien, facultative -->
+    <PriceProofField
+      :files="priceProofFiles"
+      :links="priceProofLinks"
+      :error="priceProofError"
+      @update:files="emit('update:priceProofFiles', $event)"
+      @update:links="emit('update:priceProofLinks', $event)"
     />
 
     <!-- Nombre de vidéos -->

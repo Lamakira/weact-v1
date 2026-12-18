@@ -77,6 +77,8 @@ use Illuminate\Support\Facades\Auth;
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Deliverable> $deliverables
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\UgcDispute> $ugcDisputes
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ProductPhoto> $productPhotos
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PriceProof> $priceProofs
+ * @property bool $price_proof_required
  */
 class Booking extends Model
 {
@@ -160,6 +162,7 @@ class Booking extends Model
         'dispute_admin_notes',
         'completion_reminder_sent_at',
         'face_confirmed_at',
+        'price_proof_required',
     ];
 
     /**
@@ -227,6 +230,7 @@ class Booking extends Model
             'dispute_resolved_at' => 'datetime',
             'completion_reminder_sent_at' => 'datetime',
             'face_confirmed_at' => 'datetime',
+            'price_proof_required' => 'boolean',
         ];
     }
 
@@ -704,6 +708,17 @@ class Booking extends Model
     public function productPhotos(): MorphMany
     {
         return $this->morphMany(ProductPhoto::class, 'owner')->orderBy('position');
+    }
+
+    /**
+     * Preuves de prix jointes à la création (#315) : fichiers sur le disque UGC privé, servis
+     * par URL signée (PriceProofResource), ou liens publics.
+     *
+     * @return MorphMany<PriceProof, $this>
+     */
+    public function priceProofs(): MorphMany
+    {
+        return $this->morphMany(PriceProof::class, 'owner')->orderBy('id');
     }
 
     /**

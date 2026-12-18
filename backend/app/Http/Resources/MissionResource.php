@@ -69,6 +69,10 @@ class MissionResource extends JsonResource
             // sur les listes qui ne chargent pas la relation, présente sur les détails
             // et sur la découverte UGC (vitrine des cartes, écran 6A).
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
+            // Preuve de prix (#315) : nouveau régime (C1), et preuves sur les détails seulement
+            // (whenLoaded) : jamais sur la découverte ni les listes.
+            'price_proof_required' => $this->price_proof_required,
+            'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
             // Autorisation d'image : conditions signées à la publication. Null si la fonctionnalité est
             // éteinte, si la relation n'est pas chargée (listes : pas de N+1) ou si la mission n'en porte pas.
             'image_terms' => $this->imageTermsPayload($request, $requesterIsFace),

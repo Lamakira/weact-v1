@@ -108,13 +108,15 @@ export const missionApi = {
   async createMission(data: CreateMissionData): Promise<MissionResponse> {
     await getCsrfCookie()
 
-    const { product_photos, image_terms, signature, ...scalars } = data
+    const { product_photos, price_proof_files, price_proof_links, image_terms, signature, ...scalars } = data
     const fields = {
       ...scalars,
+      ...(price_proof_links && price_proof_links.length > 0 ? { price_proof_links } : {}),
       ...(image_terms ? { image_terms } : {}),
       ...(signature ? { signature } : {}),
     }
-    if (!product_photos || product_photos.length === 0) {
+    const hasFiles = (product_photos?.length ?? 0) > 0 || (price_proof_files?.length ?? 0) > 0
+    if (!hasFiles) {
       const response = await apiClient.post<MissionResponse>('/producer/missions', fields)
       return response.data
     }
@@ -137,7 +139,10 @@ export const missionApi = {
       formData.append('signature[name]', signature.name)
       formData.append('signature[code]', signature.code)
     }
-    product_photos.forEach((file) => formData.append('product_photos[]', file))
+    product_photos?.forEach((file) => formData.append('product_photos[]', file))
+    // Preuve de prix (#315) : fichiers et liens en tableaux à crochets.
+    price_proof_files?.forEach((file) => formData.append('price_proof_files[]', file))
+    price_proof_links?.forEach((link) => formData.append('price_proof_links[]', link))
 
     const response = await apiClient.post<MissionResponse>('/producer/missions', formData, {
       headers: {

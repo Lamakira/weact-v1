@@ -77,6 +77,7 @@ import {
   receiptConfirmationText,
   ProductPhotoGallery,
   ProductPhotosUpload,
+  PriceProofList,
   ugcTunnelStep,
   UGC_UNBOXING_DAYS,
   type ConfirmShipmentPayload,
@@ -1610,6 +1611,14 @@ onUnmounted(() => {
                 class="mb-4"
                 title="Photos du produit"
                 :photos="booking.product_photos"
+              />
+              <!-- Preuve de prix (#315) : vue par la Face avant d'accepter, et par le Producteur ;
+                   rien pour un booking créé avant la preuve de prix -->
+              <PriceProofList
+                v-if="booking.price_proofs?.length"
+                class="mb-4"
+                :proofs="booking.price_proofs"
+                :owner-name="producerName === 'Producteur' ? null : producerName"
               />
               <!-- La Face ne paie rien : jamais de commission ni de « À payer » pour elle -->
               <UgcFaceRewardSummary
