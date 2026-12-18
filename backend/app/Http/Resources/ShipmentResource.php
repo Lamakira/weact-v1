@@ -44,6 +44,10 @@ class ShipmentResource extends JsonResource
             'avis_deadline_at' => $isClosed ? null : app(UgcDeadlineService::class)
                 ->avisDeadlineFor($shipment)
                 ?->toIso8601String(),
+            // Délais arrêtés par un signalement « produit abîmé » ouvert (#314, C8) : rien ne court.
+            // `paused_remaining_seconds` = temps qui attend la Face, figé au signalement.
+            'deadlines_paused' => ! $isClosed && $shipment->deadlinesArePaused(),
+            'paused_remaining_seconds' => $isClosed ? null : app(UgcDeadlineService::class)->pausedRemainingSecondsFor($shipment),
             'destinataire' => $this->destinataire_nom === null ? null : [
                 'nom' => $this->destinataire_nom,
                 'ville' => $this->destinataire_ville,

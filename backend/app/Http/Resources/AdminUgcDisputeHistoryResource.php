@@ -55,12 +55,16 @@ class AdminUgcDisputeHistoryResource extends JsonResource
         ];
     }
 
-    /** Le retrait d'une contestation est le fait du Producteur ; un signalement se ferme quand la Face confirme la réception. */
+    /**
+     * Le retrait d'une contestation est le fait du Producteur ; un signalement de produit non reçu se
+     * ferme quand la Face confirme la réception ; celui d'un produit abîmé, quand elle le retire.
+     */
     private function withdrawalLabel(UgcDisputeType $type): string
     {
         return match ($type) {
             UgcDisputeType::ReceptionContested => "Retiré\u{00A0}: contestation abandonnée",
             UgcDisputeType::ProductNotReceived => "Retiré\u{00A0}: réception confirmée",
+            UgcDisputeType::ProductDamaged => "Retiré\u{00A0}: signalement abandonné",
         };
     }
 

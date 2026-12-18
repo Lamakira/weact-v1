@@ -93,6 +93,8 @@ export interface AdminUgcDispute {
   } | null
   product_photos: ProductPhoto[]
   reception_photos: ProductPhoto[]
+  /** Photos d'un produit abîmé ou différent jointes par la Face (#314). Absent des réponses d'avant #314. */
+  damage_photos?: ProductPhoto[]
   /** Preuve de prix (#315) du booking, ou de la mission pour une place. */
   price_proofs: PriceProof[]
   /** Absent des réponses d'avant #313. */

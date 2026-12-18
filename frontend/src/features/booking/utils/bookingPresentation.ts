@@ -8,6 +8,7 @@ import {
 } from '@/components/ugc/ugc'
 import {
   currentDispute,
+  isDamageReported,
   isNotReceivedReported,
   isReceptionContested,
   isReceptionRecordedByAdmin,
@@ -217,6 +218,8 @@ function stepsFor(booking: Booking): BookingSteps {
 
 const hasOpenContest = (booking: Booking): boolean => isReceptionContested(currentDispute(booking.ugc_dispute))
 const hasOpenReport = (booking: Booking): boolean => isNotReceivedReported(currentDispute(booking.ugc_dispute))
+/** Produit abîmé signalé (#314) : délais arrêtés jusqu'à la décision. */
+const hasOpenDamage = (booking: Booking): boolean => isDamageReported(currentDispute(booking.ugc_dispute))
 
 /** Titre d'un deal UGC expédié, selon l'état du tunnel ; un état inconnu garde celui de l'expédition. */
 function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
@@ -224,6 +227,7 @@ function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
   const producer = role === 'producer'
   if (hasOpenContest(booking)) return 'Réception contestée'
   if (hasOpenReport(booking)) return 'Produit non reçu signalé'
+  if (hasOpenDamage(booking)) return 'Produit abîmé signalé'
 
   switch (booking.shipment?.tunnel_status) {
     case 'awaiting_visit':
@@ -253,7 +257,7 @@ function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | nul
   const video = upload ? VIDEO_LABELS[upload.kind] : null
   const inReview = tunnel === 'unboxing_in_review' ? 'Unboxing' : tunnel === 'avis_in_review' ? 'Avis' : null
 
-  if (hasOpenReport(booking)) {
+  if (hasOpenReport(booking) || hasOpenDamage(booking)) {
     return { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
   }
 

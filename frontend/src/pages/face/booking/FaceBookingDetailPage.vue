@@ -69,6 +69,7 @@ import {
   UgcReceptionContestCard,
   UgcDisputeCard,
   UgcDisputeFormDialog,
+  UgcDamageReportDialog,
   DISPUTE_ANCHOR,
   contestBlockedText,
   type UgcContestPayload,
@@ -90,6 +91,7 @@ import {
   resubmitPriceReview,
   type PriceReviewResubmitPayload,
   ugcTunnelStep,
+  activeUpload,
   UGC_UNBOXING_DAYS,
   type ConfirmShipmentPayload,
 } from '@/components/ugc'
@@ -109,6 +111,7 @@ import { useUgcShipment } from '@/composables/useUgcShipment'
 import { useUgcDeliverable } from '@/composables/useUgcDeliverable'
 import { useDealDispute } from '@/composables/useDealDispute'
 import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
+import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
 import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDeadline'
 import { formatApiError } from '@/services/errorFormatter'
 import {
@@ -1209,18 +1212,31 @@ const {
   reportErrors,
   reportFailure,
   report: reportNotReceived,
+  isReportingDamage,
+  damageErrors,
+  damageFailure,
+  reportDamage,
 } = useUgcDispute()
 const showReceptionContestDialog = ref(false)
 const showReportDialog = ref(false)
+const showDamageDialog = ref(false)
+/** Vidéo attendue et son échéance, pour dire à la Face le temps que son signalement mettra en pause. */
+const damageVideo = computed(() => {
+  const upload = activeUpload(booking.value?.shipment, booking.value?.deliverables ?? [])
+  return upload ? { kind: upload.kind === 'avis' ? 'Avis' : 'Unboxing', deadlineAt: upload.deadlineAt } : null
+})
 
 /** Applique la réponse : bloc à jour, ou raison du refus puis rechargement du booking. */
-async function applyDisputeResult(result: UgcDisputeResult): Promise<void> {
+/** `reloadShipment` : un signalement de produit abîmé arrête ou relance les délais du colis (#314). */
+async function applyDisputeResult(result: UgcDisputeResult, reloadShipment = false): Promise<void> {
   if (result.kind === 'retry') return // l'erreur est dans la fenêtre, la saisie est gardée
   showReceptionContestDialog.value = false
   showReportDialog.value = false
+  showDamageDialog.value = false
   if (booking.value && result.context) booking.value.ugc_dispute = result.context
   if (result.kind === 'saved') {
     toast.success(result.message)
+    if (reloadShipment) await refetchBooking()
   } else {
     toast.error(result.message)
     await refetchBooking()
@@ -1240,9 +1256,15 @@ async function handleReportNotReceived(payload: UgcReportPayload): Promise<void>
   await applyDisputeResult(await reportNotReceived('booking', booking.value.id, payload))
 }
 
+async function handleReportDamage(payload: UgcDamagePayload): Promise<void> {
+  if (!booking.value) return
+  await applyDisputeResult(await reportDamage('booking', booking.value.id, payload), true)
+}
+
 async function handleWithdrawDispute(): Promise<void> {
   if (!ugcDispute.value) return
-  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id))
+  const pausesDeadlines = ugcDispute.value.type === 'product_damaged'
+  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id, role.value), pausesDeadlines)
 }
 
 // Lien d'une notification vers le litige : la carte n'existe qu'une fois le booking chargé, donc
@@ -1585,6 +1607,7 @@ onUnmounted(() => {
           :hide-upload="isUploadInDisputeCard"
           :unpaid="booking.face_pay_returned === true"
           :report="booking.ugc_dispute?.report"
+          :damage="booking.ugc_dispute?.damage"
           :hide-receipt="isReportOpen"
           :shipment="booking.shipment"
           :current="ugcTimelineCurrent"
@@ -1595,6 +1618,7 @@ onUnmounted(() => {
           :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
           @confirm-receipt="openReceiptModal"
           @report-not-received="showReportDialog = true"
+          @report-damaged="showDamageDialog = true"
           @upload="handleUploadDeliverable"
         />
 
@@ -2098,6 +2122,21 @@ onUnmounted(() => {
       :failure="reportFailure"
       @close="showReportDialog = false"
       @submit-report="handleReportNotReceived"
+    />
+
+    <!-- Signalement d'un produit abîmé ou différent (Face, #314) : reste monté pour la même raison -->
+    <UgcDamageReportDialog
+      v-if="booking && isFace && booking.shipment"
+      :is-open="showDamageDialog"
+      :subtitle="[booking.nom_produit, producerName].filter(Boolean).join(' · ')"
+      :producer-name="otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline"
+      :deadline-at="booking.ugc_dispute?.damage?.deadline_at ?? null"
+      :video="damageVideo"
+      :is-submitting="isReportingDamage"
+      :server-errors="damageErrors"
+      :failure="damageFailure"
+      @close="showDamageDialog = false"
+      @submit="handleReportDamage"
     />
 
     <!-- UGC engagement modal (Face accept — 2.4) -->

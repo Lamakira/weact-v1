@@ -69,6 +69,8 @@ enum ErrorCodes: string
     case PriceReviewPending = 'PRICE_REVIEW_PENDING';
     case PriceReviewAlreadyDecided = 'PRICE_REVIEW_ALREADY_DECIDED';
     case PriceReviewNotCorrectable = 'PRICE_REVIEW_NOT_CORRECTABLE';
+    /** Signalement « produit abîmé » ouvert (#314) : aucune action sur les livrables du deal. */
+    case UgcDeadlinesPaused = 'UGC_DEADLINES_PAUSED';
     case GenderMismatch = 'gender_mismatch';
     case PaymentNotConfirmed = 'PAYMENT_NOT_CONFIRMED';
     case NotInFinalSelection = 'NOT_IN_FINAL_SELECTION';

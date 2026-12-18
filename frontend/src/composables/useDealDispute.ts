@@ -8,7 +8,9 @@ import {
   type UgcDisputedDeal,
   type UgcDisputeParty,
 } from '@/components/ugc/ugcDispute'
+import type { Shipment } from '@/components/ugc/ugc'
 import {
+  type PausedVideo,
   disputeDealState,
   disputeReception,
   recordedUploadDeadline,
@@ -78,6 +80,14 @@ export function useDealDispute(source: () => DealDisputeSource): UseDealDisputeR
       expectedAmount: current.value.expectedAmount,
       reception: disputeReception(shipment.value),
       isSuspended: current.value.deal.ugc_dispute?.is_suspended,
+      pausedVideo: isFace.value ? pausedVideo(shipment.value) : null,
     })),
   }
+}
+
+/** Délais arrêtés (#314) : la vidéo attendue et le temps figé au signalement, tels que l'API les donne. */
+function pausedVideo(shipment: Shipment | null | undefined): PausedVideo | null {
+  if (!shipment?.deadlines_paused || shipment.paused_remaining_seconds == null) return null
+  const label = shipment.tunnel_status === 'avis_pending' ? 'Vidéo Avis' : 'Vidéo Unboxing'
+  return { label, remainingSeconds: shipment.paused_remaining_seconds }
 }
