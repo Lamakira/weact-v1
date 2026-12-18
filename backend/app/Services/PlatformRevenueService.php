@@ -6,12 +6,15 @@ namespace App\Services;
 
 use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
+use App\Enums\CommissionSupplementStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionType;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
+use App\Models\Candidature;
+use App\Models\CommissionSupplement;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\MissionPayment;
@@ -22,7 +25,7 @@ use App\ValueObjects\BookingPricing;
 
 /**
  * Revenus de WeAct : ce que le Producteur a payé, moins ce qui lui a été rendu, moins ce qui
- * revient à la Face. Lecture seule.
+ * revient à la Face, plus les compléments de commission payés (#318). Lecture seule.
  */
 class PlatformRevenueService
 {
@@ -32,7 +35,21 @@ class PlatformRevenueService
             ->selectRaw('SUM(montant_total_producteur - montant_face_recoit) as total')
             ->value('total');
 
-        return $completed + $this->keptOnUnfinishedBookings();
+        return $completed + $this->keptOnUnfinishedBookings() + $this->paidSupplements(Booking::class);
+    }
+
+    /**
+     * Compléments de commission payés après une sous-déclaration prouvée (#318), rangés avec le deal
+     * du signalement (booking, ou place de mission).
+     *
+     * @param  class-string<Booking|Candidature>  $dealType
+     */
+    private function paidSupplements(string $dealType): int
+    {
+        return (int) CommissionSupplement::query()
+            ->where('status', CommissionSupplementStatus::Paid)
+            ->whereHas('reliabilityReport', fn ($report) => $report->where('owner_type', $dealType))
+            ->sum('amount');
     }
 
     /**
@@ -70,7 +87,7 @@ class PlatformRevenueService
 
     public function fromMissions(): int
     {
-        return $this->fromCashMissions() + $this->fromUgcMissions();
+        return $this->fromCashMissions() + $this->fromUgcMissions() + $this->paidSupplements(Candidature::class);
     }
 
     /**

@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\V1\Producer\ProfileController;
 use App\Http\Controllers\Api\V1\Producer\RatingController;
 use App\Http\Controllers\Api\V1\Producer\UgcDeliverableValidationController;
 use App\Http\Controllers\Api\V1\Producer\UgcDisputeController;
+use App\Http\Controllers\Api\V1\Producer\UgcReliabilityController;
 use App\Http\Controllers\Api\V1\Producer\UgcShipmentController;
 use App\Http\Controllers\Api\V1\UgcPriceReviewController;
 use Illuminate\Support\Facades\Route;
@@ -166,6 +167,18 @@ Route::prefix('v1/producer')->middleware(['auth:sanctum', 'api.token'])->group(f
     Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
         ->middleware('throttle:60,1')
         ->name('producer.disputes.withdraw');
+
+    // Sanctions de fiabilité (#318) : avertissement, blocage des nouveaux UGC et complément de
+    // commission à payer par FedaPay.
+    Route::get('/ugc/reliability', [UgcReliabilityController::class, 'show'])
+        ->middleware('throttle:ui-read')
+        ->name('producer.ugc.reliability');
+    Route::post('/ugc/commission-supplements/{commissionSupplement}/pay', [UgcReliabilityController::class, 'pay'])
+        ->middleware(['verified', 'throttle:30,1,commission-supplement-pay'])
+        ->name('producer.ugc.commission-supplements.pay');
+    Route::get('/ugc/commission-supplements/{commissionSupplement}/status', [UgcReliabilityController::class, 'status'])
+        ->middleware('throttle:polling')
+        ->name('producer.ugc.commission-supplements.status');
 
     // UGC deliverable validation inbox (épic 4 — écran 5A, story 4.4) :
     // liste agrégée des livrables in_review du Producteur (booking + candidature).

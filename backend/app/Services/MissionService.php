@@ -24,6 +24,7 @@ use App\Services\DateChange\DateChangeNotifier;
 use App\Services\ImageContract\ImageContractService;
 use App\Services\Ugc\PriceProofService;
 use App\Services\Ugc\UgcCommissionService;
+use App\Services\Ugc\UgcCreationGate;
 use App\Services\Ugc\UgcMediaCleanupService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -148,6 +149,7 @@ class MissionService
      */
     private function createUgcMission(Producer $producer, array $data): Mission
     {
+        app(UgcCreationGate::class)->assertCanCreate($producer); // #318 : sanctions de fiabilité
         $compensation = $data['type_compensation'];
         $valeurProduit = (int) $data['valeur_produit'];
 
@@ -579,6 +581,10 @@ class MissionService
      */
     public function addPlaces(Mission $mission, int $places): Mission
     {
+        if ($mission->type_mission === MissionType::Ugc) {
+            app(UgcCreationGate::class)->assertCanCreate($mission->producer); // #318 : de nouvelles places = de nouveaux UGC
+        }
+
         return DB::transaction(function () use ($mission, $places): Mission {
             /** @var Mission $locked */
             $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);

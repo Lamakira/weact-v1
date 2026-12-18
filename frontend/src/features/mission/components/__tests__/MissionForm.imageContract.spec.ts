@@ -8,6 +8,16 @@ import { useAuthStore } from '@/stores/auth'
 import { setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
 import { formatMoney } from '@/utils/money'
 
+// #318 : le formulaire lit les sanctions de fiabilité au choix de l'UGC ; aucune ici.
+vi.mock('@/features/producer/services/ugcReliabilityApi', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ugcReliabilityApi: {
+    getStanding: vi.fn().mockResolvedValue({ can_create: true, refusal: null, gaps_in_window: 0, warning: null, blocked_until: null, supplements: [] }),
+    paySupplement: vi.fn(),
+    getSupplementStatus: vi.fn(),
+  },
+}))
+
 // Seuls les espaces insécables sont normalisés.
 const plain = (text: string): string => text.replace(/[\u00a0\u202f]/g, ' ')
 const contrepartieLines = (wrapper: { findAll: (selector: string) => { text: () => string }[] }): string[] =>

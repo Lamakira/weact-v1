@@ -62,6 +62,7 @@ enum ErrorCodes: string
     case AlreadyAccepted = 'ALREADY_ACCEPTED';
     case AlreadyShipped = 'ALREADY_SHIPPED';
     case PrestationNotShippable = 'PRESTATION_NOT_SHIPPABLE';
+    case UgcCreationBlocked = 'UGC_CREATION_BLOCKED';
     case AlreadyReceived = 'ALREADY_RECEIVED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';

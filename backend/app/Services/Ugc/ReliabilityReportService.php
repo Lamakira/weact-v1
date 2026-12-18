@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Ugc;
 
+use App\Enums\CommissionSupplementStatus;
+use App\Enums\CompensationType;
 use App\Enums\PriceValueAnswer;
 use App\Enums\ReliabilityReportStatus;
 use App\Models\Admin;
@@ -26,6 +28,11 @@ use Illuminate\Support\Facades\Log;
  */
 class ReliabilityReportService
 {
+    public function __construct(
+        private readonly UgcCommissionService $commissions,
+        private readonly ReliabilitySanctionNotices $sanctionNotices,
+    ) {}
+
     /**
      * Deal du nouveau régime (contrat C1) : la question y est obligatoire. Pour une place de mission,
      * c'est la mission qui porte le drapeau.
@@ -88,17 +95,27 @@ class ReliabilityReportService
 
     /**
      * L'admin classe un signalement ouvert : écart prouvé ou non prouvé. Définitif : un signalement
-     * déjà classé reste tel quel (`already_decided`).
+     * déjà classé reste tel quel (`already_decided`), sans complément ni avis.
+     *
+     * Écart prouvé (#318, contrat C10) : la valeur réelle est enregistrée. Sur une sous-déclaration,
+     * le complément de commission dû est créé dans la même transaction (supplementAmount()). Après
+     * le commit, le Producteur reçoit l'avertissement (premier écart des 12 mois), l'avis de blocage
+     * (deuxième et suivants) et, s'il y en a un, l'avis du complément à payer. Rien ne touche à
+     * l'argent du deal.
      *
      * @return array{outcome: 'decided'|'already_decided', report: ReliabilityReport}
      */
-    public function decide(ReliabilityReport $report, ReliabilityReportStatus $status, Admin $admin, ?string $note): array
+    public function decide(ReliabilityReport $report, ReliabilityReportStatus $status, Admin $admin, ?string $note, ?int $actualValue = null): array
     {
         if ($status === ReliabilityReportStatus::Open) {
             throw new \InvalidArgumentException('Un signalement se classe en écart prouvé ou non prouvé.');
         }
 
-        return DB::transaction(function () use ($report, $status, $admin, $note): array {
+        if ($status === ReliabilityReportStatus::Proven && ($actualValue === null || $actualValue < 1)) {
+            throw new \InvalidArgumentException('Un écart prouvé exige la valeur réelle constatée.');
+        }
+
+        $result = DB::transaction(function () use ($report, $status, $admin, $note, $actualValue): array {
             /** @var ReliabilityReport $locked */
             $locked = ReliabilityReport::query()->lockForUpdate()->findOrFail($report->id);
 
@@ -106,15 +123,63 @@ class ReliabilityReportService
                 return ['outcome' => 'already_decided', 'report' => $locked];
             }
 
+            $proven = $status === ReliabilityReportStatus::Proven;
             $locked->update([
                 'status' => $status,
+                'actual_value' => $proven ? $actualValue : null,
                 'decided_at' => now(),
                 'decided_by' => $admin->id,
                 'admin_note' => $note === null || trim($note) === '' ? null : trim($note),
             ]);
 
+            $amount = $proven ? $this->supplementAmount($locked, (int) $actualValue) : 0;
+            if ($amount > 0) {
+                $locked->commissionSupplement()->create([
+                    'producer_user_id' => $locked->producer_user_id,
+                    'amount' => $amount,
+                    'status' => CommissionSupplementStatus::Pending,
+                ]);
+            }
+
             return ['outcome' => 'decided', 'report' => $locked];
         });
+
+        if ($result['outcome'] === 'decided' && $status === ReliabilityReportStatus::Proven) {
+            $this->sanctionNotices->send($result['report']->fresh() ?? $result['report']);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Commission que le deal aurait dû payer sur la valeur réelle, par la même fonction que la
+     * commission UGC, moins celle déjà payée. Zéro sur une sur-déclaration ou quand l'écart ne
+     * change rien à la commission (plancher).
+     *
+     * Seul un booking UGC produit seul a une commission propre au deal et assise sur la valeur
+     * déclarée. Un UGC payant paie une commission sur le cash, et une place de mission produit seul
+     * partage la commission de publication de sa mission : pas de complément, l'écart compte quand
+     * même pour les sanctions (règle à trancher par le PO).
+     */
+    public function supplementAmount(ReliabilityReport $report, int $actualValue): int
+    {
+        $deal = $report->owner;
+
+        if (! $this->supplementApplies($report) || ! $deal instanceof Booking || $actualValue <= (int) $deal->valeur_produit) {
+            return 0;
+        }
+
+        return max(0, $this->commissions->compute($actualValue) - (int) $deal->commission_ugc);
+    }
+
+    /** Le deal peut-il devoir un complément : booking UGC produit seul dont la commission est payée. */
+    public function supplementApplies(ReliabilityReport $report): bool
+    {
+        $deal = $report->owner;
+
+        return $deal instanceof Booking
+            && $deal->type_compensation === CompensationType::Product
+            && $deal->commission_paid_at !== null;
     }
 
     /** Le Producteur visé, en users.id : la clé d'un booking, résolue depuis la mission pour une place. */
