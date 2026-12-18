@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Face;
 
 use App\Enums\ErrorCodes;
+use App\Enums\PriceValueAnswer;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ugc\ConfirmReceiptRequest;
 use App\Http\Resources\ShipmentResource;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\Gate;
 
 class UgcEngagementController extends Controller
 {
+    private const VALUE_ANSWER_REQUIRED = 'Dites si la valeur annoncée correspond au produit reçu.';
+
     public function __construct(
         private readonly UgcShipmentService $shipmentService,
         private readonly UgcDisputeEligibility $eligibility,
@@ -42,6 +45,7 @@ class UgcEngagementController extends Controller
         $result = $this->shipmentService->markReceived(
             $shipment,
             array_values($request->file('reception_photos', [])),
+            $request->enum('value_answer', PriceValueAnswer::class),
         );
 
         return match ($result['outcome']) {
@@ -53,6 +57,11 @@ class UgcEngagementController extends Controller
                 ErrorCodes::AlreadyReceived->envelope($this->alreadyReceivedMessage($shipment)),
                 422
             ),
+            // Filet derrière ConfirmReceiptRequest : même forme qu'une erreur de champ.
+            'value_answer_required' => response()->json([
+                'message' => self::VALUE_ANSWER_REQUIRED,
+                'errors' => ['value_answer' => [self::VALUE_ANSWER_REQUIRED]],
+            ], 422),
             'refund_in_progress' => response()->json(
                 ErrorCodes::InvalidStatus->envelope('La commission de ce deal est en cours de remboursement — action impossible.'),
                 422
