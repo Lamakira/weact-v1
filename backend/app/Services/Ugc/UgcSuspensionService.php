@@ -460,27 +460,20 @@ class UgcSuspensionService
     public function closeAbandonedBooking(Shipment $shipment): bool
     {
         return DB::transaction(function () use ($shipment): bool {
-            /** @var Shipment|null $locked */
-            $locked = Shipment::query()->lockForUpdate()->find($shipment->getKey());
-            $booking = $locked?->owner;
-            if ($locked === null || $locked->tunnel_status !== UgcTunnelStatus::Suspended || ! $booking instanceof Booking) {
+            $booking = $shipment->owner;
+            if (! $booking instanceof Booking) {
                 return false;
             }
 
-            $faceId = (int) User::whereKey($booking->face_id)
-                ->where('userable_type', Face::class)
-                ->value('userable_id'); // booking.face_id = users.id → faces.id
-            if ($booking->ugcDisputes()->open()->lockForUpdate()->exists() || ! $this->resumeWindowPassed($locked, $faceId)) {
+            $locked = $this->refunds->lockBookingOfGoneFace(
+                $booking,
+                fn (?Shipment $s): bool => $s?->tunnel_status === UgcTunnelStatus::Suspended,
+            );
+            if ($locked === null || $locked['shipment'] === null || ! $this->resumeWindowPassed($locked['shipment'], $locked['face_id'])) {
                 return false;
             }
 
-            /** @var Booking|null $lockedBooking */
-            $lockedBooking = Booking::query()->lockForUpdate()->find($booking->getKey());
-            if ($lockedBooking === null) {
-                return false;
-            }
-
-            return $this->refunds->closeBookingOfGoneFace($lockedBooking, UgcRefundReason::FaceSuspendedWithoutResume) > 0;
+            return $this->refunds->closeBookingOfGoneFace($locked['booking'], UgcRefundReason::FaceSuspendedWithoutResume) > 0;
         }, 3);
     }
 
@@ -526,34 +519,26 @@ class UgcSuspensionService
     public function closeNoShowPrestation(Shipment $shipment): bool
     {
         $done = DB::transaction(function () use ($shipment): ?array {
-            /** @var Shipment|null $locked */
-            $locked = Shipment::query()->lockForUpdate()->find($shipment->getKey());
-            $booking = $locked?->owner;
-            if ($locked === null || $locked->tunnel_status !== UgcTunnelStatus::AwaitingVisit
-                || $locked->recu_le !== null || ! $booking instanceof Booking) {
+            $booking = $shipment->owner;
+            if (! $booking instanceof Booking) {
                 return null;
             }
 
-            if ($booking->ugcDisputes()->open()->lockForUpdate()->exists()) {
-                return null;
-            }
-
-            /** @var Booking|null $lockedBooking */
-            $lockedBooking = Booking::query()->lockForUpdate()->find($booking->getKey());
+            $lockedDeal = $this->refunds->lockBookingOfGoneFace(
+                $booking,
+                fn (?Shipment $s): bool => $s?->tunnel_status === UgcTunnelStatus::AwaitingVisit && $s->recu_le === null,
+            );
+            $locked = $lockedDeal['shipment'] ?? null;
+            $lockedBooking = $lockedDeal['booking'] ?? null;
             $closesAt = $lockedBooking?->noShowClosesAt();
-            // Mêmes gardes que closeBookingOfGoneFace, lues avant de suspendre : jamais de suspension sans clôture.
-            if ($lockedBooking === null || ! $lockedBooking->isPrestation()
-                || $lockedBooking->status !== BookingStatus::Accepted
-                || $lockedBooking->commission_paid_at === null
-                || $lockedBooking->commission_refunded_at !== null
-                || (int) $lockedBooking->commission_ugc <= 0
+            // Gardes de closeBookingOfGoneFace lues avant de suspendre : jamais de suspension sans clôture.
+            if ($locked === null || $lockedBooking === null || ! $lockedBooking->isPrestation()
+                || ! $this->refunds->goneFaceClosureApplies($lockedBooking)
                 || $closesAt === null || now()->lessThan($closesAt)) {
                 return null;
             }
 
-            $faceId = (int) User::whereKey($lockedBooking->face_id)
-                ->where('userable_type', Face::class)
-                ->value('userable_id'); // booking.face_id = users.id → faces.id
+            $faceId = $lockedDeal['face_id'];
 
             // Une seule suspension active par Face : une Face déjà suspendue ailleurs ne l'est pas deux fois.
             $faceNewlySuspended = $faceId > 0
