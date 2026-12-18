@@ -5,7 +5,7 @@ import { ArrowRight } from 'lucide-vue-next'
 import type { SortingState } from '@tanstack/vue-table'
 import DataTable from '@/components/data-table/DataTable.vue'
 import type { DataTableColumn } from '@/components/data-table/dataTableFeatures'
-import type { Booking, BookingFaceUserable, BookingProducerUserable } from '../types'
+import { isClosedWithoutVideos, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
 import {
   bookingListAction,
   bookingListAmount,
@@ -90,7 +90,7 @@ function amountOf(booking: Booking): number {
 /** Point d'état de la ligne : libellé du point de vue de la personne qui lit (lot F4). */
 function statusDot(booking: Booking): { tone: StatusTone; label: string } {
   return {
-    tone: isClosedByDispute(booking.shipment) ? 'neutral' : (bookingTones[booking.status] ?? 'neutral'),
+    tone: isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking) ? 'neutral' : (bookingTones[booking.status] ?? 'neutral'),
     label: bookingListStatusLabel(booking, props.role),
   }
 }

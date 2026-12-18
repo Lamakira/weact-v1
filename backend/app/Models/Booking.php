@@ -108,6 +108,12 @@ class Booking extends Model
     public const ACCOUNT_DELETED_REASON = 'Compte supprimé';
 
     /**
+     * Motif (`cancellation_reason`) d'un booking UGC clos parce que la Face est partie sans livrer ses
+     * vidéos (UgcRefundService::closeBookingOfGoneFace). Lu par les deux parties : jamais la cause.
+     */
+    public const FACE_GONE_CLOSURE_REASON = 'Vidéos non livrées';
+
+    /**
      * The model's default values for attributes.
      *
      * @var array<string, mixed>

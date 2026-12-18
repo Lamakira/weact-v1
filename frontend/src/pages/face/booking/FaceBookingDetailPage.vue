@@ -48,6 +48,7 @@ import {
   UGC_CHAT_VIEW_STATUSES,
   getCancellationReasonLabel,
   isCancellableBy,
+  isClosedWithoutVideos,
   type Booking,
   type BookingCancellationPayload,
   type BookingStatusType,
@@ -1485,6 +1486,7 @@ onUnmounted(() => {
           :is-uploading="isUploadingDeliverable"
           :upload-progress="uploadProgress"
           :deliverables="booking.deliverables ?? []"
+          :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
           @confirm-receipt="openReceiptModal"
           @report-not-received="showReportDialog = true"
           @upload="handleUploadDeliverable"
@@ -1658,11 +1660,12 @@ onUnmounted(() => {
               :shipment="booking.shipment"
               :hide-photos="canContestReception"
               :note="contestBlockedText(receptionContest)"
+              :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
             />
 
-            <!-- Cancellation reason (if refused/cancelled) -->
+            <!-- Cancellation reason (if refused/cancelled) ; un booking UGC clos sans les vidéos n'a pas été annulé -->
             <div
-              v-if="booking.cancellation_reason"
+              v-if="booking.cancellation_reason && !isClosedWithoutVideos(booking)"
               class="bg-red-50 rounded-[10px] border border-red-200 p-5"
             >
               <h2 class="text-sm font-semibold text-red-700 mb-2">
