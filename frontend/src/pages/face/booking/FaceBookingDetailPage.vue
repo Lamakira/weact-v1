@@ -1485,6 +1485,7 @@ onUnmounted(() => {
           :is-uploading="isUploadingDeliverable"
           :upload-progress="uploadProgress"
           :deliverables="booking.deliverables ?? []"
+          :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
           @confirm-receipt="openReceiptModal"
           @report-not-received="showReportDialog = true"
           @upload="handleUploadDeliverable"
@@ -1650,6 +1651,7 @@ onUnmounted(() => {
               :shipment="booking.shipment"
               :hide-photos="canContestReception"
               :note="contestBlockedText(receptionContest)"
+              :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
             />
 
             <!-- Cancellation reason (if refused/cancelled) ; un booking UGC clos sans les vidéos n'a pas été annulé -->

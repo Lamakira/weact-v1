@@ -674,5 +674,6 @@ describe('Booking UGC clos sans les vidéos (Face partie, commission rendue)', (
     expect(wrapper.find('[data-testid="booking-title"]').text()).toBe('Booking clos\u00A0: vidéos non livrées')
     expect(pageText()).not.toContain("Raison de l'annulation")
     expect(pageText()).not.toMatch(/annulé/i)
+    expect(pageText()).not.toMatch(/suspendu/i)
   })
 })

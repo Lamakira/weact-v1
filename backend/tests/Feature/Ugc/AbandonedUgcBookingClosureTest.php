@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature\Ugc;
 
 use App\Enums\BookingStatus;
+use App\Enums\DeliverableKind;
+use App\Enums\DeliverableValidationStatus;
+use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcSuspensionAppealStatus;
@@ -13,6 +16,7 @@ use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
 use App\Mail\WalletCreditedMail;
 use App\Models\Booking;
+use App\Models\Deliverable;
 use App\Models\FinancialEvent;
 use App\Models\ImageContract;
 use App\Models\Notification;
@@ -21,8 +25,10 @@ use App\Models\UgcSuspension;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Services\PlatformRevenueService;
+use App\Services\Ugc\UgcRefundService;
 use App\Services\Ugc\UgcSuspensionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
@@ -106,6 +112,8 @@ class AbandonedUgcBookingClosureTest extends TestCase
     {
         $this->freezeSecond();
         $booking = $this->suspendedBooking('paid_booking');
+        // Payant : le contrat signé ne prend effet qu'à la fin du deal. La clôture ne l'annule pas (C3).
+        $contract = $this->signedContract($booking, effectiveAt: null);
         $this->assertSame(36000, (int) $this->producerUser->fresh()->balance);
         $this->assertSame(8000, app(PlatformRevenueService::class)->fromBookings());
         Notification::query()->delete();
@@ -132,9 +140,63 @@ class AbandonedUgcBookingClosureTest extends TestCase
         Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail) => $mail->amount === 8000
             && $mail->motif === WalletCreditMotif::UgcBookingClosedRefund);
 
+        $this->assertNull($contract->fresh()->voided_at);
+
         $money = $this->money();
         $this->enforce();
         $this->assertSame($money, $this->money());
+    }
+
+    /**
+     * Cœur partagé (#312, #322) appelé sans aucun envoi, séquestre encore bloqué : la part de la Face et
+     * la commission sont rendues, 36 000 + 8 000. Un deuxième appel ne rend rien.
+     */
+    public function test_the_shared_closure_gives_back_a_held_escrow_and_the_commission_without_any_shipment(): void
+    {
+        $this->freezeSecond();
+        $booking = $this->makeReceivedDeal('paid_booking');
+        $booking->shipment()->delete();
+
+        $this->assertSame(44000, $this->closeAsGone($booking));
+
+        $this->assertSame(44000, (int) $this->producerUser->fresh()->balance);
+        $this->assertSame(EscrowStatus::Refunded->value, $booking->escrowTransaction()->first()->status);
+        $this->assertSame(BookingStatus::CancelledByFace, $booking->fresh()->status);
+        $this->assertSame(0, app(PlatformRevenueService::class)->fromBookings());
+        $this->assertSame(
+            sprintf(self::PRODUCER_NOTICE, "44\u{202F}000\u{00A0}F\u{00A0}CFA"),
+            Notification::query()->where('user_id', $this->producerUser->id)->sole()->data['message'],
+        );
+        Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail) => $mail->amount === 44000);
+
+        $money = $this->money();
+        $this->assertSame(0, $this->closeAsGone($booking));
+        $this->assertSame($money, $this->money());
+    }
+
+    /**
+     * Reprise, Unboxing validé, vidéo Avis encore dans les temps à la levée de la suspension. Pour un
+     * booking, la levée remet le deal en « suspendu » (UgcSuspensionService::reactivate : l'exception du
+     * PO du 2026-12-17 ne vise que les places de mission) ; le même passage clôt alors le booking et rend
+     * la commission. Comportement constaté, signalé à l'orchestrateur.
+     */
+    public function test_a_resumed_booking_with_its_next_video_still_in_time_is_closed_at_the_lift(): void
+    {
+        $this->freezeSecond();
+        $booking = $this->suspendedBooking('product_booking');
+        $this->travel(6)->days();
+        $this->resume()->assertOk();
+        Deliverable::factory()->create([
+            'owner_type' => $booking->getMorphClass(), 'owner_id' => $booking->id,
+            'kind' => DeliverableKind::Unboxing, 'validation_status' => DeliverableValidationStatus::Validated, 'validated_at' => now(),
+        ]);
+        $booking->shipment()->update(['tunnel_status' => UgcTunnelStatus::AvisPending]);
+
+        $this->travel(2)->days();
+        $this->enforce();
+
+        $this->assertSame(BookingStatus::CancelledByFace, $booking->fresh()->status);
+        $this->assertSame(3000, (int) $this->producerUser->fresh()->balance);
     }
 
     /** Reprise dans la fenêtre et vidéo envoyée à temps : le deal continue, rien n'est rendu. */
@@ -252,8 +314,21 @@ class AbandonedUgcBookingClosureTest extends TestCase
         return $booking;
     }
 
+    private function closeAsGone(Booking $booking): int
+    {
+        return DB::transaction(fn (): int => app(UgcRefundService::class)->closeBookingOfGoneFace(
+            Booking::query()->lockForUpdate()->findOrFail($booking->id),
+            UgcRefundReason::FaceSuspendedWithoutResume,
+        ));
+    }
+
     /** Produit seul reçu : le contrat d'image a pris effet à la réception. */
     private function effectiveContract(Booking $booking): ImageContract
+    {
+        return $this->signedContract($booking, effectiveAt: '2026-11-04 16:00:00');
+    }
+
+    private function signedContract(Booking $booking, ?string $effectiveAt): ImageContract
     {
         return ImageContract::create([
             'booking_id' => $booking->id,
@@ -269,7 +344,7 @@ class AbandonedUgcBookingClosureTest extends TestCase
             'face_signed_name' => 'Aïcha Dossou',
             'face_signed_at' => '2026-11-02 09:00:00',
             'face_signed_email_masked' => 'a•••••@example.com',
-            'effective_at' => '2026-11-04 16:00:00',
+            'effective_at' => $effectiveAt,
         ]);
     }
 
