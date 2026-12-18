@@ -896,6 +896,7 @@ class UgcCommissionPaymentService
         }
 
         $this->assertNotHeldForPriceReview($booking);
+        $booking->assertPrestationPeriodNotOver('la commission ne peut plus être réglée.');
 
         // Fenêtre de 48 h (lot B10) appliquée dès le checkout : tant que le cron n'est pas
         // passé la demande est encore Pending, mais plus payable.

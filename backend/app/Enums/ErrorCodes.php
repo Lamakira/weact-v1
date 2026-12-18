@@ -68,6 +68,8 @@ enum ErrorCodes: string
     case VisitTooEarly = 'VISIT_TOO_EARLY';
     case VisitTooLate = 'VISIT_TOO_LATE';
     case AlreadyVisited = 'ALREADY_VISITED';
+    // Période de validité d'une prestation finie : ni acceptation, ni paiement, ni validation, ni renvoi.
+    case PrestationPeriodOver = 'PRESTATION_PERIOD_OVER';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';
     // Vérification par l'admin d'une demande UGC sans preuve de prix (#316).

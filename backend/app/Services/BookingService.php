@@ -385,6 +385,9 @@ class BookingService
                 ]);
             }
 
+            // Prestation : plus d'acceptation après la période de validité (la Face ne pourrait plus passer).
+            $booking->assertPrestationPeriodNotOver('ce booking ne peut plus être accepté.');
+
             // Anti double-booking : les demandes Pending peuvent se chevaucher (la Face choisit),
             // mais une seule peut être acceptée par plage. On sérialise les accepts d'une même
             // Face en verrouillant sa ligne users (ordre : booking puis user, comme WalletService

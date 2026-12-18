@@ -63,6 +63,10 @@ final class PriceReviewService
     {
         $approved = DB::transaction(function () use ($owner, $admin): Booking|Mission {
             $locked = $this->lockPending($owner);
+            // Prestation dont la période est finie : la Face ne pourrait plus passer, l'admin la refuse.
+            if ($locked instanceof Booking) {
+                $locked->assertPrestationPeriodNotOver('refusez cette demande.');
+            }
 
             $locked->update([
                 'price_review_status' => PriceReviewStatus::Approved,
@@ -134,6 +138,11 @@ final class PriceReviewService
                 throw CodedValidationException::withCode(ErrorCodes::PriceReviewNotCorrectable, [
                     'status' => [self::NOT_CORRECTABLE_MESSAGE],
                 ]);
+            }
+
+            // Les dates d'une prestation ne se corrigent pas : une période finie ne repart pas.
+            if ($locked instanceof Booking) {
+                $locked->assertPrestationPeriodNotOver('cette demande ne peut plus être renvoyée.');
             }
 
             $this->creationGate->assertCanCreate($this->producerOf($locked));

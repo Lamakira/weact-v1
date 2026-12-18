@@ -8,10 +8,12 @@ use App\Concerns\HasRouteUuid;
 use App\Concerns\ScopesBookingsToProcess;
 use App\Enums\BookingStatus;
 use App\Enums\CompensationType;
+use App\Enums\ErrorCodes;
 use App\Enums\PrestationLocation;
 use App\Enums\PriceReviewStatus;
 use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
+use App\Exceptions\CodedValidationException;
 use App\Exceptions\MoneyColumnImmutableException;
 use App\Policies\BookingPolicy;
 use Carbon\CarbonInterface;
@@ -772,6 +774,31 @@ class Booking extends Model
         return Carbon::createFromFormat('!Y-m-d', $this->validity_ends_on->toDateString(), (string) config('app.business_timezone'))
             ?->addDay()
             ->utc();
+    }
+
+    /**
+     * Période de validité d'une prestation finie : le jour métier du Bénin est après son dernier jour.
+     * Plus d'acceptation, de paiement de la commission, de validation ni de renvoi de la demande.
+     */
+    public function prestationPeriodIsOver(): bool
+    {
+        return $this->isPrestation()
+            && $this->validity_ends_on !== null
+            && Mission::businessToday() > $this->validity_ends_on->toDateString();
+    }
+
+    /**
+     * Refus d'une action sur une prestation dont la période est finie, avec la suite de la phrase.
+     *
+     * @throws CodedValidationException
+     */
+    public function assertPrestationPeriodNotOver(string $consequence): void
+    {
+        if ($this->prestationPeriodIsOver()) {
+            throw CodedValidationException::withCode(ErrorCodes::PrestationPeriodOver, [
+                'status' => ["La période de validité de cette prestation est terminée\u{00A0}: {$consequence}"],
+            ]);
+        }
     }
 
     /** Instant où une prestation sans passage confirmé est close, Face suspendue (#322). Null sans période. */
