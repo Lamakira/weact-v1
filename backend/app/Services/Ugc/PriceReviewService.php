@@ -16,6 +16,8 @@ use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Mission;
 use App\Models\PriceProof;
+use App\Models\Producer;
+use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -37,6 +39,7 @@ final class PriceReviewService
     public function __construct(
         private readonly UgcCommissionService $commissions,
         private readonly PriceProofService $priceProofs,
+        private readonly UgcCreationGate $creationGate,
     ) {}
 
     /**
@@ -110,6 +113,9 @@ final class PriceReviewService
      *
      * `price_reviewed_at` marque alors la fin de la vérification : le délai de paiement de 48 h en part.
      *
+     * Un renvoi relance un nouvel UGC : il passe par la même garde que la création (#318), un
+     * Producteur bloqué reçoit le même refus.
+     *
      * @param  array{valeur_produit?: int|null, description?: string|null}  $changes
      * @param  list<UploadedFile>  $files
      * @param  list<string>  $links
@@ -129,6 +135,8 @@ final class PriceReviewService
                     'status' => [self::NOT_CORRECTABLE_MESSAGE],
                 ]);
             }
+
+            $this->creationGate->assertCanCreate($this->producerOf($locked));
 
             if ($locked->priceProofs()->count() + count($files) + count($links) > PriceProof::MAX_PER_OWNER) {
                 throw ValidationException::withMessages([
@@ -156,6 +164,16 @@ final class PriceReviewService
         }
 
         return $resubmitted;
+    }
+
+    /**
+     * Rappel FK : bookings.producer_id = users.id ; missions.producer_id = producers.id.
+     */
+    private function producerOf(Booking|Mission $owner): User|Producer
+    {
+        return $owner instanceof Booking
+            ? User::query()->findOrFail($owner->producer_id)
+            : Producer::query()->findOrFail($owner->producer_id);
     }
 
     /**

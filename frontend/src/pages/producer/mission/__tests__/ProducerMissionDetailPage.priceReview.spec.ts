@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
+import { AxiosError, type AxiosResponse } from 'axios'
 import { createPinia, setActivePinia } from 'pinia'
 import ProducerMissionDetailPage from '../ProducerMissionDetailPage.vue'
 import { missionApi } from '@/features/mission/services/missionApi'
@@ -166,5 +167,40 @@ describe('ProducerMissionDetailPage : mission retenue par l’admin (#316)', () 
     expect((body as FormData).get('valeur_produit')).toBe('30000')
     expect(toastSuccessSpy).toHaveBeenCalledWith('Mission renvoyée.')
     expect(wrapper.find('[data-testid="mission-price-review"]').exists()).toBe(false)
+  })
+
+  it('renvoi refusé par le serveur (#318, nouveaux UGC bloqués) : la fenêtre reste ouverte et affiche le refus', async () => {
+    routeState.query = { price_review: 'resubmit' }
+    const refused = ugcMission({
+      status: 'draft',
+      type_compensation: 'hybrid',
+      price_review_status: 'refused',
+      price_review_note: 'La valeur ne correspond pas aux tarifs publiés.',
+      summary: summary('draft'),
+    } as Partial<Mission>)
+    vi.mocked(missionApi.getMission).mockResolvedValue({ data: refused, message: 'ok' })
+    const refusal = 'Vous ne pouvez plus proposer d\u2019UGC tant que le complément de commission de 4 000 F CFA n\u2019est pas payé. Vos deals en cours continuent normalement.'
+    http.post.mockRejectedValue(
+      new AxiosError('Request failed with status code 422', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 422,
+        data: {
+          error: { code: 'UGC_CREATION_BLOCKED', message: 'Les données fournies ne sont pas valides', details: { ugc: [refusal] } },
+          errors: { ugc: [refusal] },
+          message: 'Les données fournies ne sont pas valides',
+        },
+      } as AxiosResponse),
+    )
+
+    const wrapper = mount(ProducerMissionDetailPage)
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="price-review-submit"]')!.click()
+    await flushPromises()
+
+    expect(http.post).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="price-review-resubmit-dialog"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="price-review-failure"]')?.textContent).toContain(refusal)
+    expect(toastSuccessSpy).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="mission-status-pill"]').text()).toBe('Refusée')
+    wrapper.unmount()
   })
 })

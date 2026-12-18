@@ -7,6 +7,7 @@ namespace Tests\Feature\Ugc;
 use App\Enums\AdminRole;
 use App\Enums\BookingStatus;
 use App\Enums\PriceReviewStatus;
+use App\Enums\ReliabilityReportStatus;
 use App\Exceptions\MoneyColumnImmutableException;
 use App\Mail\UgcPriceReviewMail;
 use App\Models\Admin;
@@ -15,6 +16,7 @@ use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\Notification;
 use App\Models\Producer;
+use App\Models\ReliabilityReport;
 use App\Models\User;
 use App\Services\FedapayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -22,6 +24,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Ugc\Concerns\DispatchesFedapayWebhooks;
 use Tests\TestCase;
@@ -468,6 +471,41 @@ class UgcPriceReviewTest extends TestCase
         $this->actingAs($this->faceUser)
             ->post('/api/v1/bookings/'.$held->uuid.'/price-review/resubmit', ['valeur_produit' => 1], ['Accept' => 'application/json'])
             ->assertForbidden();
+    }
+
+    public function test_a_blocked_producer_cannot_resend_a_refused_request(): void
+    {
+        $this->createBooking($this->productBooking())->assertCreated();
+        $booking = Booking::firstOrFail();
+        $this->actingAs($this->admin())
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['note' => 'Valeur sous-déclarée.'])
+            ->assertOk();
+        // #318 : deux écarts prouvés en 12 mois bloquent tout nouvel UGC, renvoi compris.
+        foreach (['2026-03-01 10:00:00', '2026-12-01 10:00:00'] as $decidedAt) {
+            (new ReliabilityReport)->forceFill([
+                'uuid' => (string) Str::uuid(),
+                'owner_type' => Booking::class,
+                'owner_id' => $booking->id,
+                'producer_user_id' => $this->producerUser->id,
+                'status' => ReliabilityReportStatus::Proven,
+                'decided_at' => $decidedAt,
+            ])->save();
+        }
+
+        $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings/'.$booking->uuid.'/price-review/resubmit', [
+                'valeur_produit' => 90000,
+                'price_proof_links' => ['https://boutique.example.com/karite'],
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'UGC_CREATION_BLOCKED')
+            ->assertJsonPath('errors.ugc.0', "Vous ne pouvez plus proposer d'UGC\u{00A0}: deux écarts de valeur ont été prouvés en 12 mois. Vous pourrez de nouveau en proposer le 1 mars 2027. Vos deals en cours continuent normalement.");
+
+        $fresh = $booking->fresh();
+        $this->assertSame(PriceReviewStatus::Refused, $fresh->price_review_status);
+        $this->assertSame(20000, $fresh->valeur_produit);
+        $this->assertSame(0, $fresh->priceProofs()->count());
+        $this->actingAs($this->faceUser)->getJson('/api/v1/bookings')->assertJsonCount(0, 'data');
     }
 
     public function test_an_approved_or_paid_booking_keeps_its_amounts(): void
