@@ -13,6 +13,7 @@ use App\Models\ReliabilityReport;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -63,16 +64,27 @@ final class UgcCreationGate
     }
 
     /**
+     * Écarts prouvés qui comptent encore : décidés il y a moins de WINDOW_MONTHS mois. Seule borne de
+     * la fenêtre, lue aussi par les écrans admin.
+     *
+     * @return Builder<ReliabilityReport>
+     */
+    public static function countedGapsQuery(): Builder
+    {
+        return ReliabilityReport::query()
+            ->where('status', ReliabilityReportStatus::Proven)
+            ->where('decided_at', '>', now()->subMonths(self::WINDOW_MONTHS));
+    }
+
+    /**
      * Dates des écarts prouvés qui comptent encore, de la plus récente à la plus ancienne.
      *
      * @return Collection<int, CarbonImmutable>
      */
     public function countedGaps(int $producerUserId): Collection
     {
-        return ReliabilityReport::query()
+        return self::countedGapsQuery()
             ->where('producer_user_id', $producerUserId)
-            ->where('status', ReliabilityReportStatus::Proven)
-            ->where('decided_at', '>', now()->subMonths(self::WINDOW_MONTHS))
             ->orderByDesc('decided_at')
             ->pluck('decided_at')
             ->map(fn ($decidedAt): CarbonImmutable => CarbonImmutable::parse($decidedAt))

@@ -15,6 +15,7 @@ use App\Models\Mission;
 use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\User;
+use App\Services\Ugc\UgcCreationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
@@ -210,6 +211,36 @@ class AdminUgcPriceReviewTest extends TestCase
             ->getJson('/api/v1/admin/ugc/price-reviews')
             ->assertOk()
             ->assertJsonPath('data.0.proven_gaps', 2);
+    }
+
+    /**
+     * Borne de la fenêtre (correctif de revue, point 29) : la même que la garde de création. Un écart
+     * décidé il y a exactement 12 mois ne compte plus ; une seconde plus tard, il comptait encore.
+     */
+    public function test_a_gap_decided_exactly_12_months_ago_no_longer_counts_as_for_the_gate(): void
+    {
+        $booking = $this->prestationBooking();
+        (new ReliabilityReport)->forceFill([
+            'uuid' => (string) Str::uuid(),
+            'owner_type' => Booking::class,
+            'owner_id' => $booking->id,
+            'producer_user_id' => $this->producerUser->id,
+            'status' => ReliabilityReportStatus::Proven,
+            'decided_at' => '2025-12-18 08:00:00',
+        ])->save();
+
+        $this->assertSame(0, app(UgcCreationGate::class)->countedGaps($this->producerUser->id)->count());
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.proven_gaps', 0);
+
+        $this->travelTo('2026-12-18 07:59:59');
+        $this->assertSame(1, app(UgcCreationGate::class)->countedGaps($this->producerUser->id)->count());
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/admin/ugc/price-reviews')
+            ->assertOk()
+            ->assertJsonPath('data.0.proven_gaps', 1);
     }
 
     public function test_a_refusal_needs_a_reason(): void

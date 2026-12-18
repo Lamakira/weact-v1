@@ -8,7 +8,6 @@ use App\Enums\BookingStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Enums\PriceReviewStatus;
-use App\Enums\ReliabilityReportStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\DecideUgcPriceReviewRequest;
 use App\Http\Requests\Admin\RefuseUgcPriceReviewRequest;
@@ -16,8 +15,8 @@ use App\Http\Resources\AdminUgcPriceReviewResource;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Mission;
-use App\Models\ReliabilityReport;
 use App\Services\Ugc\PriceReviewService;
+use App\Services\Ugc\UgcCreationGate;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -150,10 +149,8 @@ class AdminUgcPriceReviewController extends Controller
         $counts = [];
         $known = array_values(array_unique(array_filter($userIds)));
         if ($known !== []) {
-            $counts = ReliabilityReport::query()
+            $counts = UgcCreationGate::countedGapsQuery()
                 ->whereIn('producer_user_id', $known)
-                ->where('status', ReliabilityReportStatus::Proven->value)
-                ->where('decided_at', '>=', now()->subMonths(12))
                 ->groupBy('producer_user_id')
                 ->selectRaw('producer_user_id, COUNT(*) as total')
                 ->pluck('total', 'producer_user_id')
