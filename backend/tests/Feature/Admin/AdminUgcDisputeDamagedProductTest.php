@@ -292,7 +292,7 @@ class AdminUgcDisputeDamagedProductTest extends TestCase
 
         $notice = Notification::query()->where('user_id', $this->producerUser->id)->where('type', 'ugc_dispute_opened')->sole();
         $text = str_replace("\u{00A0}", ' ', json_encode($notice->data, JSON_UNESCAPED_UNICODE) ?: '');
-        $this->assertStringContainsString('Aïcha Dossou signale un produit abîmé ou différent', $text);
+        $this->assertStringContainsString('Aïcha Dossou signale un problème sur « Coffret karité ».', $text);
         $this->assertStringContainsString('Le produit est abîmé', $text);
         $this->assertStringContainsString('Ses délais sont arrêtés pendant ce temps.', $text);
         $this->assertStringNotContainsString('fendu', $text);
