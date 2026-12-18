@@ -88,8 +88,9 @@ class CreateUgcMissionTest extends TestCase
 
     public function test_producer_can_create_ugc_product_only_mission(): void
     {
+        // Avec une preuve de prix : pas de vérification de l'admin avant la commission (#316).
         $response = $this->actingAs($this->producerUser)
-            ->postJson('/api/v1/producer/missions', $this->getValidUgcMissionData());
+            ->postJson('/api/v1/producer/missions', [...$this->getValidUgcMissionData(), 'price_proof_links' => ['https://boutique.example.com/tenue']]);
 
         $response->assertCreated()
             ->assertJsonPath('data.status', 'pending_payment')
@@ -123,8 +124,9 @@ class CreateUgcMissionTest extends TestCase
         // ugc-8-4 (D-8.4.c) : l'hybride est publié DIRECTEMENT sans paiement
         // (commission_ugc null — la commission WeAct porte sur le cash, prélevée par-Face
         // à l'acceptation). Le produit-seul garde son gate PendingPayment + commission.
+        // Avec une preuve de prix : publiée sans attendre l'admin (#316).
         $response = $this->actingAs($this->producerUser)
-            ->postJson('/api/v1/producer/missions', $this->getValidUgcHybridMissionData());
+            ->postJson('/api/v1/producer/missions', [...$this->getValidUgcHybridMissionData(), 'price_proof_links' => ['https://boutique.example.com/tenue']]);
 
         $response->assertCreated()
             ->assertJsonPath('data.type_compensation', 'hybrid')

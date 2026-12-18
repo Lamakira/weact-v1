@@ -150,13 +150,15 @@ class UgcPriceProofTest extends TestCase
         $this->assertCount(2, Storage::disk('local')->allFiles('ugc/price-proofs'));
     }
 
-    public function test_a_request_without_proof_is_sent_as_today_in_the_new_regime(): void
+    public function test_a_request_without_proof_is_created_waiting_for_the_admin_in_the_new_regime(): void
     {
+        // #316 : sans preuve, la demande est créée mais attend la vérification de l'admin.
         $this->actingAs($this->producerUser)
             ->post('/api/v1/bookings', $this->bookingData(), ['Accept' => 'application/json'])
             ->assertCreated()
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.price_proof_required', true)
+            ->assertJsonPath('data.price_review_status', 'pending')
             ->assertJsonCount(0, 'data.price_proofs');
     }
 

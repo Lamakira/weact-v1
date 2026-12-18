@@ -259,6 +259,22 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
   const { selection, candidatures } = summary
   const shootDate = formatShortDate(mission.date_tournage)
 
+  // Mission UGC sans preuve de prix retenue par l'admin (#316) : ni commission, ni publication avant sa validation.
+  if (isUgc && mission.price_review_status === 'pending') {
+    return block(
+      'Un administrateur vérifie votre mission',
+      'Vous serez prévenu par e-mail dès qu\'il a tranché. Les Faces ne voient pas la mission avant.',
+      'Vérification en cours',
+    )
+  }
+  if (isUgc && mission.price_review_status === 'refused') {
+    return block(
+      'Corrigez votre mission',
+      'Avec une preuve de prix, la mission renvoyée part sans attendre. Sans preuve, un administrateur la vérifie de nouveau.',
+      WHO_YOU,
+    )
+  }
+
   if (summary.step === 'draft') {
     return block(
       'Brouillon',

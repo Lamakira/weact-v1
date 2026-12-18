@@ -34,8 +34,10 @@ Broadcast::channel('booking.{bookingId}', function ($user, int $bookingId): bool
         return false;
     }
 
+    // Même règle que BookingPolicy::view : une demande retenue par la vérification de prix (#316)
+    // n'existe pas encore pour la Face.
     return $user->id === $booking->producer_id
-        || $user->id === $booking->face_id;
+        || ($user->id === $booking->face_id && ! $booking->isHeldForPriceReview());
 });
 
 /**

@@ -99,6 +99,8 @@ class UgcPrestationVisitTest extends TestCase
                 'prestation_address' => 'Rue 12.104, Haie Vive, Cotonou',
                 'validity_starts_on' => '2026-12-24',
                 'validity_ends_on' => '2027-01-05',
+                // #316 : une preuve de prix évite la vérification par l'admin avant le paiement.
+                'price_proof_links' => ['https://spa-lumiere.example.com/carte'],
                 ...$extra,
             ], ['Accept' => 'application/json'])
             ->assertCreated()
@@ -424,6 +426,7 @@ class UgcPrestationVisitTest extends TestCase
                 'nom_produit' => 'Coffret Karité',
                 'valeur_produit' => 60000,
                 'product_photos' => [UploadedFile::fake()->image('produit.jpg', 600, 600)],
+                'price_proof_links' => ['https://boutique.example.com/karite'],
             ], ['Accept' => 'application/json'])
             ->assertCreated()
             ->json('data.id');

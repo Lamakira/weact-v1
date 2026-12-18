@@ -324,6 +324,8 @@ class UgcProductPhotosTest extends TestCase
         $data['nombre_videos'] = 2;
         $data['montant_remuneration'] = 15000;
         $data['product_photos'] = [UploadedFile::fake()->image('produit.jpg')];
+        // Avec une preuve de prix : publiée sans attendre l'admin (#316).
+        $data['price_proof_links'] = ['https://boutique.example.com/produit'];
 
         $this->actingAs($this->producerUser)
             ->post('/api/v1/producer/missions', $data, ['Accept' => 'application/json'])
@@ -550,6 +552,8 @@ class UgcProductPhotosTest extends TestCase
 
         $data = $this->validUgcBookingData();
         $data['product_photos'] = [UploadedFile::fake()->image('produit.jpg', 900, 900)];
+        // Avec une preuve de prix : la Face voit la demande sans attendre l'admin (#316).
+        $data['price_proof_links'] = ['https://boutique.example.com/produit'];
 
         $this->actingAs($this->producerUser)
             ->post('/api/v1/bookings', $data, ['Accept' => 'application/json'])

@@ -681,6 +681,46 @@ describe('FaceBookingDetailPage — UGC commission CTA (story 1.6)', () => {
     expect(opened.attributes('data-amount')).toBe('57500')
   })
 
+  it('#316 : une demande sans preuve en attente de l’admin ne se paie pas et propose une preuve ou l’annulation', async () => {
+    mockUserableType.value = 'Producer'
+    mockUserId.value = 2
+    const wrapper = await mountPage(
+      makeBooking({ status: 'pending', type_contenu: 'UGC', commission_ugc: 2500, producer_id: 2, price_review_status: 'pending' }),
+      { pay: '1' },
+    )
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-pay-commission-cta"]').exists()).toBe(false)
+    // ?pay=1 n'ouvre pas le tunnel tant que l'admin n'a pas validé.
+    expect(wrapper.find('[data-testid="ugc-overlay-stub"][data-open="true"]').exists()).toBe(false)
+    const notice = wrapper.get('[data-testid="booking-price-review"]')
+    expect(notice.text()).toContain('Un administrateur vérifie la valeur déclarée, en général sous 24')
+    expect(notice.find('[data-testid="price-review-add-proof"]').exists()).toBe(true)
+    expect(notice.find('[data-testid="price-review-cancel"]').text()).toBe('Annuler la demande')
+    expect(wrapper.get('[data-testid="booking-pill"]').text()).toBe('À vérifier par l’admin')
+  })
+
+  it('#316 : une demande refusée montre le motif et « Corriger et renvoyer »', async () => {
+    mockUserableType.value = 'Producer'
+    mockUserId.value = 2
+    const wrapper = await mountPage(
+      makeBooking({
+        status: 'pending',
+        type_contenu: 'UGC',
+        commission_ugc: 2500,
+        producer_id: 2,
+        price_review_status: 'refused',
+        price_review_note: 'La valeur ne correspond pas aux tarifs publiés.',
+      }),
+    )
+
+    expect(wrapper.find('[data-testid="ugc-pay-commission-cta"]').exists()).toBe(false)
+    const notice = wrapper.get('[data-testid="booking-price-review"]')
+    expect(notice.get('[data-testid="price-review-note"]').text()).toContain('La valeur ne correspond pas aux tarifs publiés.')
+    expect(notice.get('[data-testid="price-review-resubmit"]').text()).toBe('Corriger et renvoyer')
+    expect(wrapper.get('[data-testid="booking-pill"]').text()).toBe('Refusée')
+  })
+
   it('auto-opens the UgcPaymentOverlay on arrival with ?pay=1 for an eligible Producer', async () => {
     mockUserableType.value = 'Producer'
     mockUserId.value = 2

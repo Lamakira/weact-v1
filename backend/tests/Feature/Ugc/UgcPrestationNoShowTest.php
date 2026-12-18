@@ -375,6 +375,8 @@ class UgcPrestationNoShowTest extends TestCase
                 'prestation_address' => 'Rue 12.104, Haie Vive, Cotonou',
                 'validity_starts_on' => '2026-12-24',
                 'validity_ends_on' => '2027-01-05',
+                // Avec une preuve, la demande ne passe pas par la vérification de l'admin (#316).
+                'price_proof_links' => ['https://example.com/tarifs'],
                 ...$extra,
             ], ['Accept' => 'application/json'])
             ->assertCreated()

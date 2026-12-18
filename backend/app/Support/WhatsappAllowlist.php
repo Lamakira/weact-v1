@@ -111,6 +111,8 @@ final class WhatsappAllowlist
         'ugc_dispute_withdrawn' => self::NOT_IN_SCOPE,
         'ugc_dispute_resolved' => self::NOT_IN_SCOPE,
         'ugc_video_withdrawn' => self::NOT_IN_SCOPE,
+        'ugc_price_review_approved' => self::NOT_IN_SCOPE,
+        'ugc_price_review_refused' => self::NOT_IN_SCOPE,
         'ugc_reliability_warning' => self::NOT_IN_SCOPE,
         'ugc_creation_blocked' => self::NOT_IN_SCOPE,
         'ugc_commission_supplement_due' => self::NOT_IN_SCOPE,

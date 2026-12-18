@@ -86,6 +86,19 @@ describe('PublishMissionPage — toast honnête', () => {
     expect(successSpy).toHaveBeenCalledWith('Mission publiée avec succès!')
     expect(pushSpy).toHaveBeenCalledWith({ name: 'producer-mission-detail', params: { id: 'm-2' } })
   })
+
+  it.each([
+    ['pending_payment', 'm-3'],
+    ['draft', 'm-4'],
+  ])('#316 : mission UGC sans preuve (%s) → vérification de l’admin annoncée, sans tunnel de paiement', async (status, id) => {
+    const wrapper = mountPage()
+
+    wrapper.findComponent(MissionFormStub).vm.$emit('success', { status, id, price_review_status: 'pending' })
+    await nextTick()
+
+    expect(successSpy).toHaveBeenCalledWith('Mission UGC créée. Un administrateur vérifie la valeur déclarée avant de la publier.')
+    expect(pushSpy).toHaveBeenCalledWith({ name: 'producer-mission-detail', params: { id } })
+  })
 })
 
 describe('PublishMissionPage — republication (lot C9)', () => {

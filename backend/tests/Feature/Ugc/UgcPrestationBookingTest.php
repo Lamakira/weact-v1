@@ -376,7 +376,8 @@ class UgcPrestationBookingTest extends TestCase
 
     private function createdPrestation(array $extra = []): Booking
     {
-        $uuid = $this->create($this->prestationData($extra))->assertCreated()->json('data.id');
+        // Avec une preuve de prix : la commission se paie sans attendre l'admin (#316).
+        $uuid = $this->create($this->prestationData(['price_proof_links' => ['https://spa-lumiere.example.com/carte'], ...$extra]))->assertCreated()->json('data.id');
 
         return Booking::where('uuid', $uuid)->firstOrFail();
     }
@@ -554,7 +555,7 @@ class UgcPrestationBookingTest extends TestCase
 
     public function test_a_product_booking_still_ships_after_acceptance(): void
     {
-        $uuid = $this->create($this->productData())->assertCreated()->json('data.id');
+        $uuid = $this->create($this->productData(['price_proof_links' => ['https://boutique.example.com/karite']]))->assertCreated()->json('data.id');
         $booking = Booking::where('uuid', $uuid)->firstOrFail();
         $this->payCommission($booking, 951);
 

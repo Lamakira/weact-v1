@@ -200,9 +200,12 @@ class MissionController extends Controller
             $request->userAgent(),
         );
 
-        $message = $mission->status === MissionStatus::PendingPayment
-            ? 'Mission UGC créée. Réglez la commission pour la publier.'
-            : 'Mission publiée avec succès';
+        $message = match (true) {
+            // Sans preuve de prix, l'admin vérifie la valeur avant la commission et la publication (#316).
+            $mission->isHeldForPriceReview() => 'Mission UGC créée. Un administrateur vérifie la valeur déclarée avant de la publier.',
+            $mission->status === MissionStatus::PendingPayment => 'Mission UGC créée. Réglez la commission pour la publier.',
+            default => 'Mission publiée avec succès',
+        };
 
         $mission->loadProducerFacts()->load('productPhotos');
         if ($mission->type_mission === MissionType::Ugc) {
