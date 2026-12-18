@@ -11,11 +11,16 @@ import type { Deliverable, Shipment } from './ugc'
 
 export type UgcDisputeParty = 'producer' | 'face'
 
+/** Code `blocked_reason` d'un droit fermé parce qu'un autre litige du deal est ouvert, et sa phrase. */
+export const UGC_DISPUTE_ALREADY_OPEN = 'ugc_dispute_already_open'
+export const UGC_DISPUTE_ALREADY_OPEN_TEXT =
+  "Un litige est déjà ouvert sur ce deal. Vous pourrez en ouvrir un autre une fois qu'il sera tranché ou retiré."
+
 /** Droit de contester la réception. Producteur seulement. */
 export interface UgcDisputeContest {
   allowed: boolean
   deadline_at: string | null
-  /** window_expired, recorded_by_admin, already_used, deal_ended, not_received_yet. */
+  /** window_expired, recorded_by_admin, already_used, deal_ended, not_received_yet, ugc_dispute_already_open. */
   blocked_reason: string | null
 }
 
@@ -23,7 +28,7 @@ export interface UgcDisputeContest {
 export interface UgcDisputeReport {
   allowed: boolean
   available_at: string | null
-  /** too_early, already_received, already_used, deal_ended. */
+  /** too_early, already_received, already_used, deal_ended, ugc_dispute_already_open. */
   blocked_reason: string | null
 }
 
