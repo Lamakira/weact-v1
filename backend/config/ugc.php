@@ -83,4 +83,7 @@ return [
     // Litige UGC (heures) : la Face peut signaler un produit abîmé ou différent jusqu'à
     // recu_le + N h, borne incluse (#314). Ses délais s'arrêtent tant que le litige est ouvert.
     'damage_report_hours' => 72,
+    // Litige UGC (heures) : le Producteur d'un booking prestation peut signaler une fausse
+    // confirmation de passage jusqu'à recu_le + N h, borne incluse (#321).
+    'false_visit_report_hours' => 72,
 ];

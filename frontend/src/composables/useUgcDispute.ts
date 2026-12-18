@@ -8,6 +8,8 @@ import {
   type UgcDisputeContext,
   type UgcDisputeParty,
   type UgcDisputeResponse,
+  type UgcPrestationDisputeKind,
+  type UgcPrestationDisputePayload,
   type UgcReportPayload,
 } from '@/components/ugc/ugcDispute'
 
@@ -55,6 +57,15 @@ interface UseUgcDisputeReturn {
   damageErrors: Ref<UgcContestErrors>
   damageFailure: Ref<string | null>
   reportDamage: UgcDisputeForm<UgcDamagePayload>['submit']
+  /** Litiges d'une prestation (#321), booking seulement. */
+  isReportingPrestation: Ref<boolean>
+  prestationErrors: Ref<UgcContestErrors>
+  prestationFailure: Ref<string | null>
+  reportPrestation: (
+    kind: UgcPrestationDisputeKind,
+    bookingId: string,
+    payload: UgcPrestationDisputePayload,
+  ) => Promise<UgcDisputeResult>
   isWithdrawing: Ref<boolean>
   withdrawFailure: Ref<string | null>
   /** `side` : qui retire, le Producteur sa contestation ou la Face son signalement de produit abîmé. */
@@ -107,6 +118,10 @@ export function useUgcDispute(): UseUgcDisputeReturn {
   const contest = useDisputeForm<UgcContestPayload>((...args) => ugcDisputeApi.contest(...args))
   const report = useDisputeForm<UgcReportPayload>((...args) => ugcDisputeApi.report(...args))
   const damage = useDisputeForm<UgcDamagePayload>((...args) => ugcDisputeApi.reportDamage(...args))
+  // Le premier argument porte le type de litige de la prestation, pas « booking » ou « candidature ».
+  const prestation = useDisputeForm<UgcPrestationDisputePayload & { kind: UgcPrestationDisputeKind }>(
+    (_owner, bookingId, { kind, ...payload }) => ugcDisputeApi.reportPrestation(kind, bookingId, payload),
+  )
   const isWithdrawing = ref(false)
   const withdrawFailure = ref<string | null>(null)
 
@@ -137,6 +152,10 @@ export function useUgcDispute(): UseUgcDisputeReturn {
     damageErrors: damage.errors,
     damageFailure: damage.failure,
     reportDamage: damage.submit,
+    isReportingPrestation: prestation.isSubmitting,
+    prestationErrors: prestation.errors,
+    prestationFailure: prestation.failure,
+    reportPrestation: (kind, bookingId, payload) => prestation.submit('booking', bookingId, { kind, ...payload }),
     isWithdrawing,
     withdrawFailure,
     withdraw,

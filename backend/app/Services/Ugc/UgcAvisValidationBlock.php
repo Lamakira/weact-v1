@@ -16,7 +16,8 @@ use App\Support\Money;
 
 /**
  * Valider l'avis verse le séquestre à la Face et termine le deal : impossible tant que le
- * Producteur conteste la réception, l'admin ne pourrait plus rendre cet argent.
+ * Producteur conteste la réception ou le passage (fausse confirmation, #321), l'admin ne pourrait
+ * plus rendre cet argent.
  *
  * Source unique de la règle et de son explication : UgcDeliverableService::validate refuse
  * avec elle (relations lues sous le verrou de l'envoi), l'inbox de validation l'affiche.
@@ -38,23 +39,28 @@ class UgcAvisValidationBlock
         $deal = $deliverable->owner;
 
         if ($deliverable->kind !== DeliverableKind::Avis
-            || (! $deal instanceof Booking && ! $deal instanceof Candidature)
-            || ! $this->receptionIsContested($deal)) {
+            || (! $deal instanceof Booking && ! $deal instanceof Candidature)) {
+            return null;
+        }
+        $contest = $this->openContest($deal);
+        if ($contest === null) {
             return null;
         }
 
         return [
-            'reason' => UgcDisputeType::ReceptionContested->value,
+            'reason' => $contest->type->value,
             'title' => 'Validation en attente du litige',
             'message' => $this->consequence($deal)
-                .' Attendez la décision de l\'administrateur, ou retirez votre contestation.',
+                .' Attendez la décision de l\'administrateur, ou retirez votre '
+                .($contest->type === UgcDisputeType::ReceptionContested ? 'contestation.' : 'signalement.'),
         ];
     }
 
-    private function receptionIsContested(Booking|Candidature $deal): bool
+    /** Contestation ouverte par le Producteur : de la réception, ou du passage d'une prestation. */
+    private function openContest(Booking|Candidature $deal): ?UgcDispute
     {
-        return $deal->ugcDisputes->contains(
-            fn (UgcDispute $dispute): bool => $dispute->type === UgcDisputeType::ReceptionContested
+        return $deal->ugcDisputes->first(
+            fn (UgcDispute $dispute): bool => in_array($dispute->type, [UgcDisputeType::ReceptionContested, UgcDisputeType::FalseVisitConfirmation], true)
                 && $dispute->status === UgcDisputeStatus::Open,
         );
     }

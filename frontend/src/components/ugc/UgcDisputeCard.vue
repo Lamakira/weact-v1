@@ -6,7 +6,14 @@ import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcDisputeWithdrawDialog from './UgcDisputeWithdrawDialog.vue'
 import { CLOSED_BY_DISPUTE_LABEL } from './ugc'
-import { DISPUTE_ANCHOR, isDamageReported, isNotReceivedReported, isReceptionContested, type UgcDispute } from './ugcDispute'
+import {
+  DISPUTE_ANCHOR,
+  isDamageReported,
+  isNotReceivedReported,
+  isPrestationDispute,
+  isReceptionContested,
+  type UgcDispute,
+} from './ugcDispute'
 import { disputeStatement, formatPausedDuration, otherParty, type DisputeReader } from './ugcDisputeText'
 
 /**
@@ -51,8 +58,17 @@ const pill = computed(() => {
   return { kind: 'closed' as const, label: closed ? CLOSED_BY_DISPUTE_LABEL : props.dispute.status_label }
 })
 
-/** Seul l'auteur d'une contestation ou d'un signalement de produit abîmé encore ouvert le retire. */
-const canWithdraw = computed(() => (isContested.value || isDamaged.value) && props.dispute.is_author)
+/** Litige d'une prestation encore ouvert (#321) : fausse confirmation de passage ou prestation non assurée. */
+const isOpenPrestationDispute = computed(() => isOpen.value && isPrestationDispute(props.dispute))
+const isFalseVisit = computed(() => isOpenPrestationDispute.value && props.dispute.type === 'false_visit_confirmation')
+/** Seul l'auteur d'une contestation, d'un signalement de produit abîmé ou d'un litige de prestation encore ouvert le retire. */
+const canWithdraw = computed(
+  () => (isContested.value || isDamaged.value || isOpenPrestationDispute.value) && props.dispute.is_author,
+)
+const withdrawKind = computed(() => {
+  if (isOpenPrestationDispute.value) return isFalseVisit.value ? 'false_visit' : 'not_provided'
+  return isDamaged.value ? 'damage' : 'contest'
+})
 const hasMoneyBack = computed(
   () => (props.dispute.amounts?.refunded ?? 0) > 0 || (props.dispute.amounts?.already_refunded ?? 0) > 0,
 )
@@ -143,7 +159,7 @@ const secondaryButton =
       <p class="mt-1 whitespace-pre-line break-words text-sm leading-5 text-gray-700">{{ dispute.admin_note }}</p>
     </div>
 
-    <ul v-if="isContested && (isProducer || (isActive && reader.uploadDeadlineAt))" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
+    <ul v-if="(isContested || isFalseVisit) && (isProducer || (isActive && reader.uploadDeadlineAt))" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
       <template v-if="isProducer">
         <li v-if="isActive" class="flex items-start gap-2.5">
           <Check class="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
@@ -178,7 +194,7 @@ const secondaryButton =
 
     <div v-if="canWithdraw || hasMoneyBack || showMissionLink" class="flex flex-wrap gap-2.5">
       <button v-if="canWithdraw" type="button" :class="secondaryButton" data-testid="ugc-withdraw-btn" @click="isConfirming = true">
-        {{ isDamaged ? 'Retirer mon signalement' : 'Retirer ma contestation' }}
+        {{ withdrawKind === 'contest' ? 'Retirer ma contestation' : 'Retirer mon signalement' }}
       </button>
       <RouterLink v-if="hasMoneyBack" :to="{ name: 'producer-wallet' }" :class="secondaryButton" data-testid="ugc-dispute-wallet-link">
         <Wallet class="h-4 w-4" aria-hidden="true" />
@@ -192,7 +208,7 @@ const secondaryButton =
 
     <UgcDisputeWithdrawDialog
       v-if="isConfirming && canWithdraw"
-      :kind="isDamaged ? 'damage' : 'contest'"
+      :kind="withdrawKind"
       :face-name="other.inline"
       :is-submitting="isWithdrawing"
       :failure="withdrawFailure"

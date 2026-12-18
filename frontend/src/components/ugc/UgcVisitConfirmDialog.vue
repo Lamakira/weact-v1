@@ -5,7 +5,7 @@ import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import ProductPhotosUpload from './ProductPhotosUpload.vue'
 import UgcValueQuestion from './UgcValueQuestion.vue'
-import { UGC_PRESTATION_ON_SITE_DAYS, type PriceValueAnswer } from './ugc'
+import { UGC_FALSE_VISIT_DAYS, UGC_PRESTATION_ON_SITE_DAYS, type PriceValueAnswer } from './ugc'
 
 /**
  * Confirmation de passage d'un booking prestation (#320, maquette F2) : 1 ou 2 photos prises sur
@@ -185,6 +185,14 @@ function onKeydown(event: KeyboardEvent): void {
               <span class="min-w-0">
                 Vous avez {{ UGC_PRESTATION_ON_SITE_DAYS }}&nbsp;jours pour livrer la vidéo sur place. Votre passage ne
                 peut être confirmé qu'une seule fois.
+              </span>
+            </p>
+            <!-- Maquette F2 : le recours du Producteur (#321) -->
+            <p class="mt-2 flex items-start gap-2.5 text-sm leading-5 text-gray-700" data-testid="ugc-visit-false-visit-notice">
+              <Info class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+              <span class="min-w-0">
+                {{ producerName || 'Le Producteur' }} voit vos photos et peut signaler une fausse confirmation pendant
+                {{ UGC_FALSE_VISIT_DAYS }}&nbsp;jours.
               </span>
             </p>
           </section>

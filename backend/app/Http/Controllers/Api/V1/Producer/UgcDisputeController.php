@@ -10,6 +10,7 @@ use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ugc\ContestReceptionRequest;
+use App\Http\Requests\Ugc\ReportFalseVisitRequest;
 use App\Http\Resources\UgcDisputeContextResource;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -22,7 +23,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Litiges UGC ouverts par le Producteur du deal : contestation de la réception, et son retrait.
+ * Litiges UGC ouverts par le Producteur du deal : contestation de la réception, signalement d'une
+ * fausse confirmation de passage sur un booking prestation (#321), et leur retrait.
  */
 class UgcDisputeController extends Controller
 {
@@ -40,6 +42,34 @@ class UgcDisputeController extends Controller
         return $this->contest($request, $candidature);
     }
 
+    public function storeFalseVisitForBooking(ReportFalseVisitRequest $request, Booking $booking): JsonResponse
+    {
+        Gate::authorize('contest', [UgcDispute::class, $booking]);
+
+        $result = $this->disputes->open(
+            $booking,
+            UgcDisputeType::FalseVisitConfirmation,
+            $request->user(),
+            UgcDisputeReason::from($request->string('reason')->toString()),
+            $request->string('message')->toString(),
+        );
+
+        if ($result['dispute'] === null) {
+            return response()->json(
+                ErrorCodes::InvalidStatus->envelope(
+                    $this->falseVisitRefusalMessage($result['outcome']),
+                    ['blocked_reason' => $result['outcome']],
+                ),
+                422
+            );
+        }
+
+        return response()->json([
+            'data' => UgcDisputeContextResource::forViewer($booking->load(['shipment', 'ugcDisputes']), $request->user()),
+            'message' => 'Votre signalement est envoyé.',
+        ], 201);
+    }
+
     /** Retrait définitif, tant que le litige est ouvert. */
     public function withdraw(Request $request, UgcDispute $ugcDispute): JsonResponse
     {
@@ -53,17 +83,23 @@ class UgcDisputeController extends Controller
         abort_if($deal === null, 404);
         $deal->load($deal instanceof Candidature ? ['shipment', 'ugcDisputes', 'mission'] : ['shipment', 'ugcDisputes']);
         $context = UgcDisputeContextResource::forViewer($deal, $user);
+        // Le passage d'une prestation se signale (#321), la réception d'un produit se conteste.
+        $isContest = $result['dispute']->type === UgcDisputeType::ReceptionContested;
 
         return match ($result['outcome']) {
             'withdrawn' => response()->json([
                 'data' => $context,
-                'message' => 'Votre contestation est retirée.',
+                'message' => $isContest ? 'Votre contestation est retirée.' : 'Votre signalement est retiré.',
             ]),
             'already_closed' => response()->json(
                 ErrorCodes::Conflict->envelope(
-                    $result['dispute']->status === UgcDisputeStatus::Withdrawn
-                        ? 'Vous avez déjà retiré cette contestation.'
-                        : "Un administrateur a déjà tranché ce litige\u{00A0}: votre contestation ne peut plus être retirée.",
+                    match (true) {
+                        $result['dispute']->status === UgcDisputeStatus::Withdrawn => $isContest
+                            ? 'Vous avez déjà retiré cette contestation.'
+                            : 'Vous avez déjà retiré ce signalement.',
+                        $isContest => "Un administrateur a déjà tranché ce litige\u{00A0}: votre contestation ne peut plus être retirée.",
+                        default => "Un administrateur a déjà tranché ce litige\u{00A0}: votre signalement ne peut plus être retiré.",
+                    },
                     ['ugc_dispute' => $context],
                 ),
                 409
@@ -98,6 +134,21 @@ class UgcDisputeController extends Controller
             'data' => UgcDisputeContextResource::forViewer($deal->load(['shipment', 'ugcDisputes']), $request->user()),
             'message' => 'Votre contestation est envoyée.',
         ], 201);
+    }
+
+    private function falseVisitRefusalMessage(string $blockedReason): string
+    {
+        return match ($blockedReason) {
+            UgcDisputeEligibility::WINDOW_EXPIRED => sprintf(
+                'Le délai de %d h pour signaler une fausse confirmation de passage est passé.',
+                (int) config('ugc.false_visit_report_hours', 72),
+            ),
+            UgcDisputeEligibility::NOT_A_PRESTATION => "Ce deal porte sur un produit\u{00A0}: il n'y a pas de passage à signaler.",
+            UgcDisputeEligibility::ALREADY_USED => 'Vous avez déjà signalé ce passage. Un seul signalement est possible par deal.',
+            UgcDisputeEligibility::OTHER_DISPUTE_OPEN => UgcDisputeEligibility::OTHER_DISPUTE_OPEN_MESSAGE,
+            UgcDisputeEligibility::NOT_VISITED_YET => 'La Face n\'a pas encore confirmé son passage.',
+            default => "Ce deal est terminé\u{00A0}: son passage ne peut plus être signalé.",
+        };
     }
 
     private function refusalMessage(string $blockedReason): string

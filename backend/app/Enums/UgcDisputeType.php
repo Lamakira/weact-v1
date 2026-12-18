@@ -13,6 +13,10 @@ enum UgcDisputeType: string
     case ReceptionContested = 'reception_contested';
     case ProductNotReceived = 'product_not_received';
     case ProductDamaged = 'product_damaged';
+    /** Booking prestation (#321) : le Producteur dit que la Face n'est pas venue. */
+    case FalseVisitConfirmation = 'false_visit_confirmation';
+    /** Booking prestation (#321) : la Face n'a pas pu recevoir la prestation. */
+    case PrestationNotProvided = 'prestation_not_provided';
 
     public function label(): string
     {
@@ -20,6 +24,8 @@ enum UgcDisputeType: string
             self::ReceptionContested => 'Réception contestée',
             self::ProductNotReceived => 'Produit non reçu',
             self::ProductDamaged => 'Produit abîmé ou différent',
+            self::FalseVisitConfirmation => 'Fausse confirmation de passage',
+            self::PrestationNotProvided => 'Prestation non assurée',
         };
     }
 
@@ -29,27 +35,28 @@ enum UgcDisputeType: string
     public function openedBy(): string
     {
         return match ($this) {
-            self::ReceptionContested => 'producer',
-            self::ProductNotReceived, self::ProductDamaged => 'face',
+            self::ReceptionContested, self::FalseVisitConfirmation => 'producer',
+            self::ProductNotReceived, self::ProductDamaged, self::PrestationNotProvided => 'face',
         };
     }
 
     /**
      * Le choix qui clôt le deal donne raison à la Face : la faute vient du Producteur, WeAct garde sa
      * commission (même sur un booking produit seul) et le booking passe « annulé par le Producteur ».
-     * Faux pour la réception contestée, close quand le Producteur a raison.
+     * Faux pour la réception contestée et la fausse confirmation de passage, closes quand le Producteur
+     * a raison.
      */
     public function closesInFavorOfFace(): bool
     {
         return match ($this) {
-            self::ReceptionContested => false,
-            self::ProductNotReceived, self::ProductDamaged => true,
+            self::ReceptionContested, self::FalseVisitConfirmation => false,
+            self::ProductNotReceived, self::ProductDamaged, self::PrestationNotProvided => true,
         };
     }
 
     /**
      * Les délais de la Face s'arrêtent tant que ce litige est ouvert. Seul le produit abîmé le fait :
-     * les autres ne bloquent rien (ADR 0002).
+     * les autres, prestation comprise (#321), ne bloquent rien (ADR 0002).
      */
     public function pausesDeadlines(): bool
     {

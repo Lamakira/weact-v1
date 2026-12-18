@@ -161,12 +161,17 @@ class UgcDispute extends Model
     }
 
     /**
-     * Seul l'auteur d'une contestation ou d'un signalement de produit abîmé le retire. Un « produit
-     * non reçu » n'a pas de retrait manuel : la Face confirme la réception.
+     * Seul l'auteur d'une contestation, d'un signalement de produit abîmé ou d'un litige de prestation
+     * (#321) le retire. Un « produit non reçu » n'a pas de retrait manuel : la Face confirme la réception.
      */
     public function canBeWithdrawnBy(User $user): bool
     {
-        return in_array($this->type, [UgcDisputeType::ReceptionContested, UgcDisputeType::ProductDamaged], true)
+        return in_array($this->type, [
+            UgcDisputeType::ReceptionContested,
+            UgcDisputeType::ProductDamaged,
+            UgcDisputeType::FalseVisitConfirmation,
+            UgcDisputeType::PrestationNotProvided,
+        ], true)
             && $this->opened_by_user_id === $user->id;
     }
 
@@ -187,7 +192,10 @@ class UgcDispute extends Model
     public function formulaLabel(): string
     {
         $source = $this->owner instanceof Candidature ? $this->owner->mission : $this->owner;
+        if ($source?->montant_remuneration !== null) {
+            return 'UGC payant';
+        }
 
-        return $source?->montant_remuneration === null ? 'UGC produit seul' : 'UGC payant';
+        return $source instanceof Booking && $source->isPrestation() ? 'UGC prestation seule' : 'UGC produit seul';
     }
 }

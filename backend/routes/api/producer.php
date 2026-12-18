@@ -158,6 +158,10 @@ Route::prefix('v1/producer')->middleware(['auth:sanctum', 'api.token'])->group(f
     Route::post('/candidatures/{candidature}/disputes', [UgcDisputeController::class, 'storeForCandidature'])
         ->middleware('throttle:60,1')
         ->name('producer.candidatures.disputes.store');
+    // Litige d'un booking prestation (#321) : le Producteur signale une fausse confirmation de passage
+    Route::post('/bookings/{booking}/disputes/false-visit', [UgcDisputeController::class, 'storeFalseVisitForBooking'])
+        ->middleware('throttle:30,1,ugc-false-visit-reports')
+        ->name('producer.bookings.disputes.false-visit');
     Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
         ->middleware('throttle:60,1')
         ->name('producer.disputes.withdraw');

@@ -64,7 +64,9 @@ class AdminUgcDisputeHistoryResource extends JsonResource
         return match ($type) {
             UgcDisputeType::ReceptionContested => "Retiré\u{00A0}: contestation abandonnée",
             UgcDisputeType::ProductNotReceived => "Retiré\u{00A0}: réception confirmée",
-            UgcDisputeType::ProductDamaged => "Retiré\u{00A0}: signalement abandonné",
+            UgcDisputeType::ProductDamaged,
+            UgcDisputeType::FalseVisitConfirmation,
+            UgcDisputeType::PrestationNotProvided => "Retiré\u{00A0}: signalement abandonné",
         };
     }
 

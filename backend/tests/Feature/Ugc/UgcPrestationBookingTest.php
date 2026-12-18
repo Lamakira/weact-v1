@@ -441,7 +441,9 @@ class UgcPrestationBookingTest extends TestCase
             ->assertJsonPath('data.shipment.recu_le', null)
             ->assertJsonPath('data.shipment.destinataire', null)
             ->assertJsonPath('data.shipment.unboxing_deadline_at', null)
-            ->assertJsonMissingPath('data.ugc_dispute');
+            // Seul recours avant le passage (#321) : signaler une prestation non assurée.
+            ->assertJsonPath('data.ugc_dispute.not_provided.allowed', true)
+            ->assertJsonPath('data.ugc_dispute.report.blocked_reason', 'deal_ended');
 
         // La conversation s'ouvre après le paiement et l'acceptation, comme pour un produit.
         $this->actingAs($this->producerUser)

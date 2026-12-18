@@ -31,6 +31,8 @@ export const UGC_AVIS_DAYS = 14
  *  copy statique (« 3 jours », « 7 jours ») ; les échéances affichées viennent du serveur. */
 export const UGC_PRESTATION_ON_SITE_DAYS = 3
 export const UGC_PRESTATION_AVIS_DAYS = 7
+/** Miroir de backend/config/ugc.php `false_visit_report_hours` (72 h, #321) : copy statique « 3 jours ». */
+export const UGC_FALSE_VISIT_DAYS = 3
 
 export type UgcCompensationType = 'product' | 'hybrid'
 

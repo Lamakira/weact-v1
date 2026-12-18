@@ -127,6 +127,8 @@ export function formatPausedDuration(seconds: number, style: 'short' | 'long' = 
 export function disputeStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
   if (dispute.type === 'product_not_received') return notReceivedStatement(dispute, reader)
   if (dispute.type === 'product_damaged') return damagedStatement(dispute, reader)
+  if (dispute.type === 'false_visit_confirmation') return falseVisitStatement(dispute, reader)
+  if (dispute.type === 'prestation_not_provided') return notProvidedStatement(dispute, reader)
   // Un type ou un état sans copie propre reste lisible par ses libellés serveur.
   if (dispute.type !== 'reception_contested') return { title: dispute.type_label, text: [] }
 
@@ -366,6 +368,80 @@ function damagedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeSt
           }
     case 'resolved':
       return dispute.outcome === 'favor_producer' ? damageRejectedStatement(reader) : notReceivedClosing(dispute, reader)
+    default:
+      return { title: dispute.type_label, text: [] }
+  }
+}
+
+const UNDER_REVIEW: DisputeStatement = {
+  title: 'Un administrateur examine votre signalement',
+  text: ['Vous recevrez sa décision par notification et par e-mail.'],
+}
+
+/** Fausse confirmation de passage, signalée par le Producteur d'une prestation (#321). */
+function falseVisitStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const other = otherParty(reader)
+  switch (dispute.status) {
+    case 'open':
+      return isProducer
+        ? UNDER_REVIEW
+        : {
+            title: `${other.subject} signale une fausse confirmation de passage`,
+            text: [
+              `Motif${NBSP}: «${NBSP}${dispute.reason_label}${NBSP}». Un administrateur compare vos photos et va trancher.`,
+            ],
+          }
+    case 'withdrawn':
+      return isProducer
+        ? { title: 'Vous avez retiré votre signalement', text: ['Le litige est fermé. Le passage reste confirmé.'] }
+        : {
+            title: `${other.subject} a retiré son signalement`,
+            text: [`Le litige est fermé.${reader.dealState === 'active' ? ' Vos délais restent les mêmes.' : ''}`],
+          }
+    case 'resolved': {
+      if (dispute.outcome === 'favor_producer') return resolvedStatement(dispute, reader)
+      const title = isProducer ? `Un administrateur a donné raison ${other.to}` : 'Un administrateur vous a donné raison'
+      const confirmed = 'Le passage reste confirmé'
+      if (reader.dealState === 'suspended') return { title, text: [`${confirmed}. Le deal est suspendu.`] }
+      if (reader.dealState !== 'active') return { title, text: [`${confirmed}.`] }
+      return {
+        title,
+        text: [
+          `${confirmed} et le deal continue. `,
+          isProducer ? 'Vous pouvez de nouveau valider la vidéo Avis.' : 'Vos délais restent les mêmes.',
+        ],
+      }
+    }
+    default:
+      return { title: dispute.type_label, text: [] }
+  }
+}
+
+/** Prestation non assurée, signalée par la Face (#321). */
+function notProvidedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const other = otherParty(reader)
+  switch (dispute.status) {
+    case 'open':
+      return isProducer
+        ? {
+            title: `${other.subject} signale une prestation non assurée`,
+            text: [
+              `Motif${NBSP}: «${NBSP}${dispute.reason_label}${NBSP}». Un administrateur vérifie avec vous deux, puis tranche.`,
+            ],
+          }
+        : UNDER_REVIEW
+    case 'withdrawn':
+      return isProducer
+        ? { title: `${other.subject} a retiré son signalement`, text: ['Le litige est fermé et le deal continue.'] }
+        : { title: 'Vous avez retiré votre signalement', text: ['Le litige est fermé et le deal continue.'] }
+    case 'resolved': {
+      if (dispute.outcome === 'favor_face') return notReceivedClosing(dispute, reader)
+      const title = isProducer ? 'Un administrateur vous a donné raison' : `Un administrateur a donné raison ${other.to}`
+      if (reader.dealState !== 'active') return { title, text: [NOTHING_CHANGES] }
+      return { title, text: ["Le deal continue. Aucun passage n'est enregistré."] }
+    }
     default:
       return { title: dispute.type_label, text: [] }
   }

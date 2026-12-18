@@ -80,8 +80,8 @@ describe('UgcVisitConfirmDialog', () => {
     expect(dialog?.textContent).toContain('Spa Lumière ne voit pas qui a répondu.')
     expect(dialog?.textContent).toContain('Après votre confirmation')
     expect(dialog?.textContent).toContain('Vous avez 3\u00A0jours pour livrer la vidéo sur place.')
-    // Le signalement d'une fausse confirmation n'existe pas encore (#321) : rien n'est promis.
-    expect(dialog?.textContent).not.toContain('fausse confirmation')
+    // Le recours du Producteur (#321) : signaler une fausse confirmation pendant 3 jours.
+    expect(dialog?.textContent).toContain('Spa Lumière voit vos photos et peut signaler une fausse confirmation pendant 3\u00A0jours.')
   })
 
   it('keeps the submit button enabled and shows both errors when nothing is filled in', async () => {

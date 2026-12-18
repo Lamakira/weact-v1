@@ -232,6 +232,10 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     Route::post('/candidatures/{candidature}/disputes/damaged', [UgcDisputeController::class, 'storeDamagedForCandidature'])
         ->middleware(['face', 'throttle:30,1,ugc-damage-reports'])
         ->name('face.candidatures.disputes.damaged');
+    // Litige d'un booking prestation (#321) : la Face signale une prestation non assurée
+    Route::post('/bookings/{booking}/disputes/not-provided', [UgcDisputeController::class, 'storeNotProvidedForBooking'])
+        ->middleware(['face', 'throttle:30,1,ugc-not-provided-reports'])
+        ->name('face.bookings.disputes.not-provided');
     Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
         ->middleware(['face', 'throttle:30,1,ugc-dispute-withdrawals'])
         ->name('face.disputes.withdraw');
