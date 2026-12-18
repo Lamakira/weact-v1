@@ -313,6 +313,29 @@ class UgcPrestationVisitTest extends TestCase
         $this->assertStringNotContainsString('value_answer', $json->getContent());
     }
 
+    public function test_the_producer_cannot_contest_a_visit_as_a_product_reception(): void
+    {
+        $booking = $this->acceptedPrestation();
+        Carbon::setTestNow('2026-12-26 09:20:00');
+        $this->confirmVisit($booking, 'yes')->assertOk();
+
+        // La contestation d'une réception de produit ne vaut pas pour un passage : #321 portera le signalement d'une fausse confirmation.
+        $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$booking->uuid}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.ugc_dispute');
+
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/bookings/{$booking->uuid}/disputes", [
+                'reason' => 'photos_do_not_show_product',
+                'message' => 'Les photos ne montrent pas la cabine du spa.',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'INVALID_STATUS')
+            ->assertJsonPath('error.blocked_reason', 'not_a_product')
+            ->assertJsonPath('error.message', "Aucun produit n'est livré sur une prestation\u{00A0}: le passage ne se conteste pas comme une réception.");
+        $this->assertDatabaseCount('ugc_disputes', 0);
+    }
+
     // ===================================================================
     // Une seule confirmation, et seulement sur un deal en attente de passage
     // ===================================================================
