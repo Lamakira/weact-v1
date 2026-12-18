@@ -76,6 +76,8 @@ enum ErrorCodes: string
     case PriceReviewPending = 'PRICE_REVIEW_PENDING';
     case PriceReviewAlreadyDecided = 'PRICE_REVIEW_ALREADY_DECIDED';
     case PriceReviewNotCorrectable = 'PRICE_REVIEW_NOT_CORRECTABLE';
+    /** La valeur déclarée a changé depuis que l'admin l'a lue : décision refusée (409). */
+    case PriceReviewStale = 'PRICE_REVIEW_STALE';
     /** Signalement « produit abîmé » ouvert (#314) : aucune action sur les livrables du deal. */
     case UgcDeadlinesPaused = 'UGC_DEADLINES_PAUSED';
     case GenderMismatch = 'gender_mismatch';

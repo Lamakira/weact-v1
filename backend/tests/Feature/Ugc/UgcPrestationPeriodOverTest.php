@@ -137,7 +137,7 @@ class UgcPrestationPeriodOverTest extends TestCase
         $this->assertSame(PriceReviewStatus::Pending, $booking->fresh()->price_review_status);
 
         $this->actingAs($this->admin())
-            ->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/refuse", ['note' => 'La période de validité est passée.'])
+            ->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/refuse", ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'La période de validité est passée.'])
             ->assertOk();
         $this->assertSame(PriceReviewStatus::Refused, $booking->fresh()->price_review_status);
     }
@@ -147,7 +147,7 @@ class UgcPrestationPeriodOverTest extends TestCase
         $booking = $this->createPrestation(withProof: false);
         $this->travelTo('2026-12-23 10:00:00');
         $this->actingAs($this->admin())
-            ->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/refuse", ['note' => 'Valeur trop élevée pour ce soin.'])
+            ->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/refuse", ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Valeur trop élevée pour ce soin.'])
             ->assertOk();
 
         $this->travelTo(self::DAY_AFTER);
@@ -243,7 +243,7 @@ class UgcPrestationPeriodOverTest extends TestCase
 
     private function approve(Booking $booking): TestResponse
     {
-        return $this->actingAs($this->admin())->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/approve");
+        return $this->actingAs($this->admin())->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/approve", ['declared_value' => $booking->fresh()->valeur_produit]);
     }
 
     private function admin(): Admin

@@ -10,6 +10,7 @@ use App\Enums\MissionType;
 use App\Enums\PriceReviewStatus;
 use App\Enums\ReliabilityReportStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\DecideUgcPriceReviewRequest;
 use App\Http\Requests\Admin\RefuseUgcPriceReviewRequest;
 use App\Http\Resources\AdminUgcPriceReviewResource;
 use App\Models\Admin;
@@ -24,7 +25,8 @@ use Illuminate\Http\Request;
 /**
  * Demandes UGC envoyées sans preuve de prix, à vérifier (#316). Accès superadmin et admin (groupe
  * admin.role). Une décision sur une demande déjà tranchée, annulée ou supprimée est refusée
- * (PRICE_REVIEW_ALREADY_DECIDED).
+ * (PRICE_REVIEW_ALREADY_DECIDED) ; une décision sur une valeur déclarée qui a changé depuis l'affichage
+ * aussi (PRICE_REVIEW_STALE, 409).
  */
 class AdminUgcPriceReviewController extends Controller
 {
@@ -75,12 +77,12 @@ class AdminUgcPriceReviewController extends Controller
         return $this->detail($request, $mission->load(['producer.user', 'priceProofs']));
     }
 
-    public function approveBooking(Request $request, Booking $booking): JsonResponse
+    public function approveBooking(DecideUgcPriceReviewRequest $request, Booking $booking): JsonResponse
     {
         return $this->approve($request, $booking);
     }
 
-    public function approveMission(Request $request, Mission $mission): JsonResponse
+    public function approveMission(DecideUgcPriceReviewRequest $request, Mission $mission): JsonResponse
     {
         return $this->approve($request, $mission);
     }
@@ -95,11 +97,11 @@ class AdminUgcPriceReviewController extends Controller
         return $this->refuse($request, $mission);
     }
 
-    private function approve(Request $request, Booking|Mission $owner): JsonResponse
+    private function approve(DecideUgcPriceReviewRequest $request, Booking|Mission $owner): JsonResponse
     {
         /** @var Admin $admin */
         $admin = $request->user();
-        $approved = $this->priceReviews->approve($owner, $admin);
+        $approved = $this->priceReviews->approve($owner, $admin, $request->integer('declared_value'));
 
         return response()->json([
             'data' => ['id' => $approved->uuid, 'price_review_status' => $approved->price_review_status?->value],
@@ -111,7 +113,7 @@ class AdminUgcPriceReviewController extends Controller
     {
         /** @var Admin $admin */
         $admin = $request->user();
-        $refused = $this->priceReviews->refuse($owner, $admin, $request->string('note')->toString());
+        $refused = $this->priceReviews->refuse($owner, $admin, $request->string('note')->toString(), $request->integer('declared_value'));
 
         return response()->json([
             'data' => ['id' => $refused->uuid, 'price_review_status' => $refused->price_review_status?->value],

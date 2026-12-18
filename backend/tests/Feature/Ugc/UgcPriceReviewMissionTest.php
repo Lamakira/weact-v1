@@ -122,7 +122,7 @@ class UgcPriceReviewMissionTest extends TestCase
         $this->actingAs($this->faceUser)->getJson('/api/v1/face/missions/'.$mission->uuid)->assertNotFound();
 
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve')
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['declared_value' => $mission->fresh()->valeur_produit])
             ->assertOk();
 
         $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
@@ -144,10 +144,10 @@ class UgcPriceReviewMissionTest extends TestCase
         $this->assertSame([], $toProcess());
 
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$hybrid->uuid.'/refuse', ['note' => 'La valeur ne correspond pas aux tarifs publiés.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$hybrid->uuid.'/refuse', ['declared_value' => $hybrid->fresh()->valeur_produit, 'note' => 'La valeur ne correspond pas aux tarifs publiés.'])
             ->assertOk();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$product->uuid.'/approve')
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$product->uuid.'/approve', ['declared_value' => $product->fresh()->valeur_produit])
             ->assertOk();
 
         $this->assertEqualsCanonicalizing([$product->uuid, $hybrid->uuid], $toProcess());
@@ -176,7 +176,7 @@ class UgcPriceReviewMissionTest extends TestCase
         $this->createMission($this->missionData(['type_compensation' => 'product', 'nombre_videos' => null, 'montant_remuneration' => null]))->assertCreated();
         $mission = Mission::firstOrFail();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve')
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['declared_value' => $mission->fresh()->valeur_produit])
             ->assertOk();
 
         $this->actingAs($this->producerUser)->deleteJson('/api/v1/producer/missions/'.$mission->uuid)->assertStatus(422);
@@ -221,7 +221,7 @@ class UgcPriceReviewMissionTest extends TestCase
         $mission = Mission::firstOrFail();
 
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve')
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['declared_value' => $mission->fresh()->valeur_produit])
             ->assertOk();
         $this->assertSame(MissionStatus::PendingPayment, $mission->fresh()->status);
         $this->assertSame([], $this->missionsSeenByTheFace());
@@ -244,7 +244,7 @@ class UgcPriceReviewMissionTest extends TestCase
             ->assertCreated();
         $mission = Mission::firstOrFail();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['note' => 'Le coffret est vendu 90 000 F CFA en boutique.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['declared_value' => $mission->fresh()->valeur_produit, 'note' => 'Le coffret est vendu 90 000 F CFA en boutique.'])
             ->assertOk();
 
         $this->actingAs($this->producerUser)
@@ -271,7 +271,7 @@ class UgcPriceReviewMissionTest extends TestCase
         $this->createMission($this->missionData())->assertCreated();
         $mission = Mission::firstOrFail();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['note' => 'Le coffret est vendu 90 000 F CFA en boutique.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['declared_value' => $mission->fresh()->valeur_produit, 'note' => 'Le coffret est vendu 90 000 F CFA en boutique.'])
             ->assertOk();
         // #318 : deux écarts prouvés en 12 mois bloquent tout nouvel UGC, renvoi compris.
         foreach (['2026-03-01 10:00:00', '2026-12-01 10:00:00'] as $decidedAt) {
@@ -306,7 +306,7 @@ class UgcPriceReviewMissionTest extends TestCase
         $this->createMission($this->missionData())->assertCreated();
         $mission = Mission::firstOrFail();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['note' => 'Valeur à justifier.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['declared_value' => $mission->fresh()->valeur_produit, 'note' => 'Valeur à justifier.'])
             ->assertOk();
 
         $this->actingAs($this->producerUser)

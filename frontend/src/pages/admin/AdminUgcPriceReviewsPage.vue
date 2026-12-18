@@ -12,6 +12,7 @@ import AdminUgcPriceReviewRefuseDialog from '@/features/admin/components/AdminUg
 import {
   adminUgcPriceReviewsApi,
   formatSubmittedAt,
+  PRICE_REVIEW_STALE,
   type AdminUgcPriceReview,
 } from '@/features/admin/services/adminUgcPriceReviewsApi'
 
@@ -109,11 +110,27 @@ const prestationPeriod = computed(() => {
   return formatPrestationPeriod(prestation.validity_starts_on, prestation.validity_ends_on) || null
 })
 
+function errorCode(error: unknown): string | null {
+  if (!isAxiosError(error)) return null
+  const data = error.response?.data as { error?: { code?: string } } | undefined
+  return data?.error?.code ?? null
+}
+
 /** Demande traitée ailleurs entre-temps : on le dit et on recharge la liste. */
 function isAlreadyDecided(error: unknown): boolean {
-  if (!isAxiosError(error)) return false
-  const data = error.response?.data as { error?: { code?: string } } | undefined
-  return data?.error?.code === 'PRICE_REVIEW_ALREADY_DECIDED'
+  return errorCode(error) === 'PRICE_REVIEW_ALREADY_DECIDED'
+}
+
+/** Valeur déclarée changée depuis l'affichage (renvoi du Producteur) : rien n'est décidé, on recharge. */
+function isStale(error: unknown): boolean {
+  return errorCode(error) === PRICE_REVIEW_STALE
+}
+
+const STALE_MESSAGE = 'La demande a changé\u00A0: rechargez-la avant de décider.'
+
+function staleMessage(error: unknown): string {
+  const data = isAxiosError(error) ? (error.response?.data as { error?: { message?: string } } | undefined) : undefined
+  return data?.error?.message ?? STALE_MESSAGE
 }
 
 async function backToList(message: string): Promise<void> {
@@ -133,6 +150,9 @@ async function approve(): Promise<void> {
   } catch (error) {
     if (isAlreadyDecided(error)) {
       toast.error('Cette demande a déjà été traitée.')
+      await load()
+    } else if (isStale(error)) {
+      toast.error(staleMessage(error))
       await load()
     } else {
       toast.error(formatApiError(error, 'La validation n’a pas pu être enregistrée. Réessayez.'))
@@ -162,6 +182,10 @@ async function refuse(note: string): Promise<void> {
     if (isAlreadyDecided(error)) {
       isRefuseOpen.value = false
       toast.error('Cette demande a déjà été traitée.')
+      await load()
+    } else if (isStale(error)) {
+      isRefuseOpen.value = false
+      toast.error(staleMessage(error))
       await load()
     } else if (isAxiosError(error) && error.response?.status === 422) {
       noteError.value = formatApiError(error)
