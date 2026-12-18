@@ -111,6 +111,7 @@ final class PushAllowlist
         'ugc_deliverable_rejected' => self::UGC,
         'ugc_deliverable_retouche_requested' => self::UGC,
         'ugc_account_suspended' => self::UGC,
+        'ugc_booking_closed_no_visit' => self::UGC,
         'ugc_account_reactivated' => self::UGC,
         'ugc_face_suspended' => self::UGC,
         'ugc_dispute_opened' => self::UGC,

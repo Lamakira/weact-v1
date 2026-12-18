@@ -285,7 +285,10 @@ class UgcPrestationNoShowTest extends TestCase
     // Face déjà suspendue, produit
     // ===================================================================
 
-    /** Face déjà suspendue pour un autre deal : le booking est clos, sans deuxième suspension ni second avis. */
+    /**
+     * Face déjà suspendue pour un autre deal : le booking est clos, sans deuxième suspension. Elle est
+     * prévenue de la clôture, sans nouvel avis de suspension.
+     */
     public function test_a_face_already_suspended_elsewhere_is_not_suspended_twice(): void
     {
         $booking = $this->acceptedPrestation();
@@ -304,7 +307,14 @@ class UgcPrestationNoShowTest extends TestCase
         $this->assertSame(BookingStatus::CancelledByFace, $booking->fresh()->status);
         $this->assertSame(3000, (int) $this->producerUser->fresh()->balance);
         $this->assertSame([$earlier->id], UgcSuspension::query()->pluck('id')->all());
-        $this->assertSame(0, Notification::query()->where('user_id', $this->faceUser->id)->count());
+        $faceNotice = Notification::query()->where('user_id', $this->faceUser->id)->sole();
+        $this->assertSame('ugc_booking_closed_no_visit', $faceNotice->type);
+        $this->assertSame("Votre booking UGC « Soin visage éclat 60 min » est clos\u{00A0}: aucun passage n'a été confirmé pendant la période de validité.", $faceNotice->data['message']);
+        $this->assertSame("/face/bookings/{$booking->uuid}", $faceNotice->data['url']);
+
+        // Deuxième passage : rien de plus.
+        $this->processDeadlines();
+        $this->assertSame(1, Notification::query()->where('user_id', $this->faceUser->id)->count());
     }
 
     /**
