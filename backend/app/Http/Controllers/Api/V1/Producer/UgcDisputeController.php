@@ -109,6 +109,7 @@ class UgcDisputeController extends Controller
             ),
             UgcDisputeEligibility::ALREADY_USED => 'Vous avez déjà contesté cette réception. Une seule contestation est possible par deal.',
             UgcDisputeEligibility::RECORDED_BY_ADMIN => "Un administrateur a enregistré cette réception\u{00A0}: elle ne peut pas être contestée.",
+            UgcDisputeEligibility::OTHER_DISPUTE_OPEN => UgcDisputeEligibility::OTHER_DISPUTE_OPEN_MESSAGE,
             UgcDisputeEligibility::NOT_RECEIVED_YET => 'La Face n\'a pas encore confirmé la réception du produit.',
             default => "Ce deal est terminé\u{00A0}: sa réception ne peut plus être contestée.",
         };
