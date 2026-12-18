@@ -11,6 +11,7 @@ use App\Enums\ReliabilityReportStatus;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\CommissionSupplement;
 use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\Shipment;
@@ -185,6 +186,37 @@ class ReliabilityReportService
             && $deal->type_compensation === CompensationType::Product
             && $deal->commission_paid_at !== null
             && $deal->commission_refunded_at === null;
+    }
+
+    /**
+     * Commission déjà payée sur le deal, lue par le complément : celle d'un booking ; zéro pour une place
+     * de mission. Null quand elle a été rendue depuis (deal clos) : jamais présentée comme payée.
+     */
+    public static function paidCommission(ReliabilityReport $report): ?int
+    {
+        $deal = $report->owner;
+
+        if ($deal instanceof Booking && $deal->commission_refunded_at !== null) {
+            return null;
+        }
+
+        return $deal instanceof Booking ? (int) $deal->commission_ugc : 0;
+    }
+
+    /** Commission due sur la valeur réelle : celle déjà payée plus le complément. Null si elle a été rendue. */
+    public static function dueCommission(ReliabilityReport $report, CommissionSupplement $supplement): ?int
+    {
+        $paid = self::paidCommission($report);
+
+        return $paid === null ? null : $paid + $supplement->amount;
+    }
+
+    /** Nom du produit du deal : celui du booking, ou celui de la mission pour une place. */
+    public static function productName(ReliabilityReport $report): ?string
+    {
+        $deal = $report->owner;
+
+        return $deal instanceof Candidature ? $deal->mission?->nom_produit : ($deal instanceof Booking ? $deal->nom_produit : null);
     }
 
     /** Le Producteur visé, en users.id : la clé d'un booking, résolue depuis la mission pour une place. */
