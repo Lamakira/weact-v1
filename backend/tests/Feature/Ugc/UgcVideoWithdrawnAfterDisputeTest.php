@@ -60,9 +60,10 @@ class UgcVideoWithdrawnAfterDisputeTest extends TestCase
         $this->assertSame([], $this->library());
     }
 
-    public function test_the_library_shows_the_withdrawn_video_as_no_longer_available_without_any_link(): void
+    #[DataProvider('ugcDealForms')]
+    public function test_the_library_shows_the_withdrawn_video_as_no_longer_available_without_any_link(string $form): void
     {
-        $deal = $this->makeReceivedDeal('product_booking');
+        $deal = $this->makeReceivedDeal($form);
         $video = $this->validatedUnboxing($deal);
 
         $this->decide($deal);
@@ -85,17 +86,26 @@ class UgcVideoWithdrawnAfterDisputeTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: string}>
+     * @return array<string, array{0: string, 1: string}>
      */
     public static function mediaLinks(): array
     {
-        return ['vidéo' => ['video_url'], 'miniature' => ['thumbnail_url'], 'téléchargement' => ['download_url']];
+        $links = ['vidéo' => 'video_url', 'miniature' => 'thumbnail_url', 'téléchargement' => 'download_url'];
+        $forms = ['booking' => 'paid_booking', 'mission' => 'paid_mission'];
+        $cases = [];
+        foreach ($links as $linkName => $link) {
+            foreach ($forms as $formName => $form) {
+                $cases["{$linkName}, {$formName}"] = [$link, $form];
+            }
+        }
+
+        return $cases;
     }
 
     #[DataProvider('mediaLinks')]
-    public function test_a_signed_link_issued_before_the_withdrawal_no_longer_serves_the_video(string $link): void
+    public function test_a_signed_link_issued_before_the_withdrawal_no_longer_serves_the_video(string $link, string $form): void
     {
-        $deal = $this->makeReceivedDeal('paid_booking');
+        $deal = $this->makeReceivedDeal($form);
         $this->validatedUnboxing($deal);
         $url = (string) $this->library()[0][$link];
         $this->get($url)->assertOk();
@@ -140,10 +150,11 @@ class UgcVideoWithdrawnAfterDisputeTest extends TestCase
 
     // --- Avis aux deux parties ---
 
-    public function test_the_producer_is_told_in_the_app_and_by_email_and_the_face_in_the_app(): void
+    #[DataProvider('ugcDealForms')]
+    public function test_the_producer_is_told_in_the_app_and_by_email_and_the_face_in_the_app(string $form): void
     {
         Mail::fake();
-        $deal = $this->makeReceivedDeal('paid_booking');
+        $deal = $this->makeReceivedDeal($form);
         $this->validatedUnboxing($deal);
 
         $dispute = $this->decide($deal);
