@@ -28,7 +28,7 @@ class RefuseUgcPriceReviewRequest extends DecideUgcPriceReviewRequest
      */
     public function messages(): array
     {
-        $tooShort = 'Écrivez le motif du refus, au moins 5 caractères : il est envoyé au Producteur.';
+        $tooShort = "Écrivez le motif du refus, au moins 5\u{00A0}caractères\u{00A0}: il est envoyé au Producteur.";
 
         return [
             ...parent::messages(),

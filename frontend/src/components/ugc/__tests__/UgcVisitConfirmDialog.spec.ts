@@ -75,7 +75,7 @@ describe('UgcVisitConfirmDialog', () => {
     expect(dialog?.textContent).toContain('Confirmer mon passage')
     expect(dialog?.textContent).toContain('Soin visage éclat 60 min · Spa Lumière')
     expect(dialog?.textContent).toContain('Photos de votre passage')
-    expect(dialog?.textContent).toContain('La valeur annoncée correspond-elle ?')
+    expect(dialog?.textContent).toContain('La valeur annoncée correspond-elle\u00A0?')
     expect(dialog?.textContent).toContain('Spa Lumière annonce')
     expect(dialog?.textContent).toContain('Spa Lumière ne voit pas qui a répondu.')
     expect(dialog?.textContent).toContain('Après votre confirmation')

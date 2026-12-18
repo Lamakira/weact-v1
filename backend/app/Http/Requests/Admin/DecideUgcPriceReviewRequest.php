@@ -32,7 +32,7 @@ class DecideUgcPriceReviewRequest extends FormRequest
      */
     public function messages(): array
     {
-        $missing = 'La valeur déclarée affichée manque : rechargez la demande.';
+        $missing = "La valeur déclarée affichée manque\u{00A0}: rechargez la demande.";
 
         return [
             'declared_value.required' => $missing,

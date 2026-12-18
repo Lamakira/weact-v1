@@ -59,7 +59,7 @@ final class ReliabilitySanctionNotices
                 'type' => 'ugc_reliability_warning',
                 'data' => ['message' => $text, 'url' => self::URL],
             ]);
-            $this->mail($producer, 'Avertissement : écart de valeur constaté', $text, 'Voir mon tableau de bord');
+            $this->mail($producer, "Avertissement\u{00A0}: écart de valeur constaté", $text, 'Voir mon tableau de bord');
         } else {
             $text = "{$gap} Deux écarts de valeur ont été prouvés en 12 mois\u{00A0}: vous ne pouvez plus proposer d'UGC. "
                 ."Vous pourrez de nouveau en proposer le {$this->gate->day($blockedUntil)}. Vos deals en cours continuent normalement.";

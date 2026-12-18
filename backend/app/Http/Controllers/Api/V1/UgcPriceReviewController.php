@@ -61,7 +61,7 @@ class UgcPriceReviewController extends Controller
     private function message(Booking|Mission $owner): string
     {
         return $owner->isHeldForPriceReview()
-            ? 'Demande renvoyée : un administrateur la vérifie.'
+            ? "Demande renvoyée\u{00A0}: un administrateur la vérifie."
             : 'Demande renvoyée.';
     }
 }

@@ -1090,8 +1090,8 @@ describe('BookingFormSheet — UGC prestation (#319)', () => {
   })
 
   it.each([
-    ['2026-12-27', 'Choisissez une période d’au moins 7 jours : le 28/12/2026 au plus tôt.'],
-    ['2027-02-20', 'Choisissez une période de 60 jours au plus : le 19/02/2027 au plus tard.'],
+    ['2026-12-27', 'Choisissez une période d’au moins 7\u00A0jours\u00A0: le 28/12/2026 au plus tôt.'],
+    ['2027-02-20', 'Choisissez une période de 60\u00A0jours au plus\u00A0: le 19/02/2027 au plus tard.'],
   ])('refuse une période qui finit le %s', async (end, message) => {
     const wrapper = mountForm({ faceId: FACE_UUID })
     await fillValidPrestation(wrapper, { end })

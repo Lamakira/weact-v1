@@ -84,8 +84,8 @@ const supplementLabel = computed(() => {
 })
 
 const submitLabel = computed(() => {
-  if (choice.value === 'proven') return 'Enregistrer : écart prouvé'
-  if (choice.value === 'not_proven') return 'Enregistrer : écart non prouvé'
+  if (choice.value === 'proven') return 'Enregistrer\u00A0: écart prouvé'
+  if (choice.value === 'not_proven') return 'Enregistrer\u00A0: écart non prouvé'
   return 'Enregistrer'
 })
 
