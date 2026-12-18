@@ -19,6 +19,10 @@ return [
     'deliverable_days' => [
         'unboxing' => 7,
         'avis' => 14,
+        // Booking prestation (#320) : vidéo sur place à partir de la confirmation de passage, avis à
+        // partir de la validation de la vidéo sur place. Lus par UgcDeadlineService selon la nature.
+        'prestation_on_site' => 3,
+        'prestation_avis' => 7,
     ],
     // Durée d'une suspension UGC, en jours. Source UNIQUE : fenêtre « terminer en
     // retard » (resumeForLateCompletion) ET levée automatique (ugc:enforce-suspensions)

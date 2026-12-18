@@ -20,7 +20,7 @@ export const UGC_DISPUTE_ALREADY_OPEN_TEXT =
 export interface UgcDisputeContest {
   allowed: boolean
   deadline_at: string | null
-  /** window_expired, recorded_by_admin, already_used, deal_ended, not_received_yet, ugc_dispute_already_open. */
+  /** window_expired, recorded_by_admin, already_used, deal_ended, not_received_yet, no_product, ugc_dispute_already_open. */
   blocked_reason: string | null
 }
 

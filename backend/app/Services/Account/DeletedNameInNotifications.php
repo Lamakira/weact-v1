@@ -53,6 +53,7 @@ final class DeletedNameInNotifications
         'ugc_commission_paid' => [['', ' a réglé la commission ']],
         'ugc_shipment_confirmed' => [['', ' a expédié votre produit ']],
         'ugc_product_received' => [['', ' a confirmé la réception ']],
+        'ugc_visit_confirmed' => [['', ' a confirmé son passage ']],
         'ugc_deal_accepted' => [['', ' a accepté votre mission UGC ']],
         'ugc_dispute_opened' => [['', ' conteste la réception '], ['', ' signale ne pas avoir reçu '], ['', ' signale un problème sur ']],
         'ugc_dispute_withdrawn' => [['', ' a retiré sa contestation '], ['', ' a confirmé la réception'], ['', ' a retiré son signalement ']],

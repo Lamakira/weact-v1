@@ -2,8 +2,8 @@ import {
   CLOSED_BY_DISPUTE_LABEL,
   PAY_RETURNED_DONE_TEXT,
   PAY_RETURNED_UPLOAD_TEXT,
-  VIDEO_LABELS,
   activeUpload,
+  videoLabel,
   isClosedByDispute,
 } from '@/components/ugc/ugc'
 import {
@@ -162,6 +162,11 @@ function isUgc(booking: Booking): boolean {
   return booking.type_contenu === 'UGC'
 }
 
+/** Booking prestation (#319) : la Face passe chez le Producteur ou le reçoit, rien n'est expédié. */
+function isPrestationDeal(booking: Booking): boolean {
+  return booking.ugc_nature === 'prestation'
+}
+
 /** Booking prestation accepté, la Face n'est pas encore passée (#319) : rien n'est expédié. */
 function isAwaitingVisit(booking: Booking): boolean {
   return booking.shipment?.tunnel_status === 'awaiting_visit'
@@ -232,13 +237,17 @@ function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
     case 'awaiting_visit':
       return producer ? `${cap(other)} a accepté\u00A0: en attente de son passage` : 'Booking accepté\u00A0: en attente de votre passage'
     case 'received':
+      // Prestation (#320) : la confirmation de passage remplace la réception.
+      if (isPrestationDeal(booking)) return producer ? `${cap(other)} a confirmé son passage` : 'Passage confirmé'
       // La Face n'a rien confirmé : c'est une décision sur un produit non reçu.
       if (isReceptionRecordedByAdmin(booking.ugc_dispute)) return 'Réception enregistrée par un administrateur'
       return producer ? `${cap(other)} a confirmé la réception` : 'Réception confirmée'
     case 'unboxing_in_review':
-      return producer ? `${cap(other)} a envoyé sa vidéo Unboxing` : 'Vidéo Unboxing envoyée'
+      return producer
+        ? `${cap(other)} a envoyé sa vidéo ${videoLabel('unboxing', isPrestationDeal(booking))}`
+        : `Vidéo ${videoLabel('unboxing', isPrestationDeal(booking))} envoyée`
     case 'avis_pending':
-      return 'Vidéo Unboxing validée'
+      return `Vidéo ${videoLabel('unboxing', isPrestationDeal(booking))} validée`
     case 'avis_in_review':
       return producer ? `${cap(other)} a envoyé sa vidéo Avis` : 'Vidéo Avis envoyée'
     case 'suspended':
@@ -253,8 +262,11 @@ function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | nul
   const other = otherShortName(booking, role)
   const tunnel = booking.shipment?.tunnel_status
   const upload = activeUpload(booking.shipment, booking.deliverables)
-  const video = upload ? VIDEO_LABELS[upload.kind] : null
-  const inReview = tunnel === 'unboxing_in_review' ? 'Unboxing' : tunnel === 'avis_in_review' ? 'Avis' : null
+  const prestation = isPrestationDeal(booking)
+  const video = upload ? videoLabel(upload.kind, prestation) : null
+  const inReview = tunnel === 'unboxing_in_review'
+    ? videoLabel('unboxing', prestation)
+    : tunnel === 'avis_in_review' ? 'Avis' : null
 
   if (hasOpenReport(booking) || hasOpenDamage(booking)) {
     return { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
@@ -739,6 +751,7 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole, now: nu
       return producer ? 'En attente de sa réponse' : 'À vous de répondre'
     case BookingStatus.ACCEPTED:
       if (ugc && isAwaitingVisit(booking)) return 'En attente de passage'
+      if (ugc && isPrestationDeal(booking) && booking.shipment) return 'Passage confirmé'
       if (ugc) return booking.shipment ? 'Produit expédié' : "En attente de l'expédition"
       if (isPaymentLate(booking, now)) return 'Délai de paiement dépassé'
       return producer ? 'À payer' : 'En attente du paiement'
@@ -894,6 +907,8 @@ export function bookingListAction(booking: Booking, role: BookingRole, now: numb
           return tunnel === 'unboxing_in_review' || tunnel === 'avis_in_review' ? act('Valider la vidéo') : null
         }
         if (tunnel === 'shipped') return act('Confirmer la réception')
+        // Prestation (#320) : la Face confirme son passage, pendant la période de validité.
+        if (tunnel === 'awaiting_visit') return act('Confirmer mon passage')
         return tunnel === 'received' || tunnel === 'avis_pending' ? act('Envoyer la vidéo') : null
       }
       return producer && booking.can_pay ? act('Payer', 'Payer avant le', booking.payment_deadline) : null

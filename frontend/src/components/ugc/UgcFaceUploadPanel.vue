@@ -4,7 +4,7 @@ import { AlertTriangle, UploadCloud } from 'lucide-vue-next'
 import { useChrono } from '@/composables/useChrono'
 import { formatBusinessDateTime } from '@/lib/dates'
 import ChronoRing from './ChronoRing.vue'
-import { PAY_RETURNED_UPLOAD_TEXT, activeUpload, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
+import { PAY_RETURNED_UPLOAD_TEXT, activeUpload, videoLabel, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
 
 /**
  * Vidéo attendue de la Face (Unboxing puis Avis) : délai restant, motif d'un refus et choix du
@@ -22,14 +22,16 @@ const props = withDefaults(
     compact?: boolean
     /** Argent du deal rendu au Producteur : la vidéo ne sera pas payée (remplace l'avertissement de suspension). */
     unpaid?: boolean
+    /** Booking prestation (#320) : l'Unboxing est la vidéo sur place. */
+    prestation?: boolean
   }>(),
-  { deliverables: () => [], isUploading: false, uploadProgress: null, compact: false, unpaid: false },
+  { deliverables: () => [], isUploading: false, uploadProgress: null, compact: false, unpaid: false, prestation: false },
 )
 
 const emit = defineEmits<{ upload: [file: File] }>()
 
 const upload = computed(() => activeUpload(props.shipment, props.deliverables))
-const kindLabel = computed(() => (upload.value?.kind === 'avis' ? 'Avis' : 'Unboxing'))
+const kindLabel = computed(() => videoLabel(upload.value?.kind ?? 'unboxing', props.prestation))
 const { progress, remainingLabel } = useChrono(
   () => upload.value?.startedAt,
   () => upload.value?.deadlineAt,

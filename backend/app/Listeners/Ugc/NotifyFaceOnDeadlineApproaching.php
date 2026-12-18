@@ -72,7 +72,7 @@ class NotifyFaceOnDeadlineApproaching implements ShouldQueue
                 'user_id' => $faceUser->id,
                 'type' => 'ugc_deliverable_deadline_approaching',
                 'data' => [
-                    'message' => $this->message($event->level, $window['kind']->label(), $productName, $this->humanizeRemaining($window['deadline'])),
+                    'message' => $this->message($event->level, $window['kind']->labelFor(Booking::ownsPrestation($shipment)), $productName, $this->humanizeRemaining($window['deadline'])),
                     'level' => $event->level,
                     'kind' => $window['kind']->value,
                     'shipment_id' => $shipment->uuid,

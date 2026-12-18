@@ -400,4 +400,84 @@ describe('UgcFaceTrackingCard', () => {
       expect(wrapper.find('[data-testid="ugc-report-btn"]').exists()).toBe(false)
     })
   })
+
+  describe('prestation (#320)', () => {
+    const awaitingVisit = () =>
+      makeShipment({
+        transporteur: null,
+        numero_suivi: null,
+        shipped_at: null,
+        destinataire: null,
+        tunnel_status: 'awaiting_visit',
+        tunnel_status_label: 'En attente de passage',
+      })
+
+    it('offers to confirm the visit, without any parcel information', async () => {
+      const wrapper = mount(UgcFaceTrackingCard, { props: { shipment: awaitingVisit(), current: 3, prestation: true } })
+      const text = wrapper.text()
+
+      expect(text).toContain('Suivi de la prestation')
+      expect(text).not.toContain('Suivi du colis')
+      expect(text).not.toContain('Transporteur')
+      expect(text).not.toContain('Numéro de suivi')
+      expect(text).toContain('3 jours pour envoyer la vidéo sur place')
+      expect(wrapper.find('[data-testid="confirm-receipt-btn"]').exists()).toBe(false)
+
+      await wrapper.get('[data-testid="confirm-visit-btn"]').trigger('click')
+      expect(wrapper.emitted('confirm-visit')).toHaveLength(1)
+    })
+
+    it('offers no visit to confirm on a closed deal', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: { shipment: awaitingVisit(), current: 3, prestation: true, closedLabel: 'Clos' },
+      })
+
+      expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+    })
+
+    it('after the visit, asks for the on-site video with its server deadline', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: {
+          shipment: makeShipment({
+            transporteur: null,
+            numero_suivi: null,
+            shipped_at: null,
+            destinataire: null,
+            tunnel_status: 'received',
+            tunnel_status_label: 'Passage confirmé',
+            recu_le: '2026-12-23T10:20:00+00:00',
+            unboxing_deadline_at: '2026-12-26T10:20:00+00:00',
+          }),
+          current: 5,
+          prestation: true,
+        },
+      })
+      const text = wrapper.text()
+
+      expect(text).toContain('Passage confirmé le')
+      expect(text).toContain('Envoyez votre vidéo sur place')
+      expect(text).not.toContain('Unboxing')
+      expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+    })
+
+    it('names the on-site video while the Producer reviews it', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: {
+          shipment: makeShipment({
+            transporteur: null,
+            numero_suivi: null,
+            shipped_at: null,
+            destinataire: null,
+            tunnel_status: 'unboxing_in_review',
+            tunnel_status_label: 'Vidéo sur place en validation',
+            recu_le: '2026-12-23T10:20:00+00:00',
+          }),
+          current: 5,
+          prestation: true,
+        },
+      })
+
+      expect(wrapper.get('[data-testid="ugc-deliverable-review-section"]').text()).toContain('Vidéo sur place déposée')
+    })
+  })
 })

@@ -46,4 +46,18 @@ enum UgcTunnelStatus: string
             self::ClosedByDispute => 'Clos par litige',
         };
     }
+
+    /** Libellé selon la nature du deal : une prestation (#320) a un passage, pas un produit reçu. */
+    public function labelFor(bool $prestation): string
+    {
+        if (! $prestation) {
+            return $this->label();
+        }
+
+        return match ($this) {
+            self::Received => 'Passage confirmé',
+            self::UnboxingInReview => 'Vidéo sur place en validation',
+            default => $this->label(),
+        };
+    }
 }

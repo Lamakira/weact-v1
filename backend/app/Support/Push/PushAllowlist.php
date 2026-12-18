@@ -105,6 +105,7 @@ final class PushAllowlist
         'ugc_deal_accepted' => self::UGC,
         'ugc_shipment_confirmed' => self::UGC,
         'ugc_product_received' => self::UGC,
+        'ugc_visit_confirmed' => self::UGC,
         'ugc_deliverable_uploaded' => self::UGC,
         'ugc_deliverable_validated' => self::UGC,
         'ugc_deliverable_rejected' => self::UGC,

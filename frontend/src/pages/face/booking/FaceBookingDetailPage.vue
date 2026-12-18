@@ -24,6 +24,7 @@ import {
   Gift,
   CalendarDays,
   UploadCloud,
+  MapPinCheck,
 } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
@@ -83,6 +84,9 @@ import {
   type PriceValueAnswer,
   PriceProofList,
   UgcPrestationSummary,
+  UgcVisitConfirmDialog,
+  UgcVisitConfirmedCard,
+  UGC_PRESTATION_ON_SITE_DAYS,
   ugcTunnelStep,
   activeUpload,
   UGC_UNBOXING_DAYS,
@@ -179,6 +183,7 @@ const {
   errorCode: shipmentErrorCode,
   confirmShipment,
   confirmReceipt,
+  confirmVisit,
 } = useUgcShipment()
 
 // Upload du livrable Unboxing (4.2) — sibling de useUgcShipment, noms distincts
@@ -213,8 +218,9 @@ const asksValue = computed(() => booking.value?.price_proof_required === true)
 const canConfirmReceipt = computed(
   () => receiptPhotos.value.length > 0 && (!asksValue.value || receiptValueAnswer.value !== null),
 )
+// Prestation (#320) : la même carte, sans colis ; elle porte « Confirmer mon passage ».
 const showFaceTrackingCard = computed(
-  () => isFace.value && isUgc.value && !isPrestation.value && !!booking.value?.shipment,
+  () => isFace.value && isUgc.value && !!booking.value?.shipment,
 )
 // Deal clos par litige : les étapes ne mènent plus nulle part, la carte de suivi suffit.
 const isDealClosedByDispute = computed(() => isClosedByDispute(booking.value?.shipment))
@@ -230,6 +236,18 @@ function closeReceiptModal(): void {
   showReceiptModal.value = false
   receiptPhotos.value = []
 }
+
+// Confirmation de passage d'une prestation (#320, maquette F2).
+const showVisitDialog = ref(false)
+const visitFailure = ref<string | null>(null)
+// Seulement sur un deal en cours : un booking annulé ou clos garde son envoi en attente de passage.
+const isAwaitingVisit = computed(
+  () => isFace.value
+    && isPrestation.value
+    && booking.value?.status === BookingStatus.ACCEPTED
+    && booking.value.shipment?.tunnel_status === 'awaiting_visit'
+    && !isClosedWithoutVideos(booking.value),
+)
 
 // Chat (3.1 AC8) : l'UGC ouvre à Accepted ; le cash garde sa constante (D-3.2.d).
 const canShowChat = computed(() => {
@@ -592,6 +610,9 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
       loading: isUploadingDeliverable.value,
     }
   }
+  if (isAwaitingVisit.value) {
+    return { key: 'visit', label: 'Confirmer mon passage', icon: MapPinCheck, loading: isSubmittingShipment.value }
+  }
   if (canShowChat.value && current.status !== BookingStatus.COMPLETED) {
     // Colis en route : « Produit reçu » est le seul bouton plein de la page de la Face.
     const isReceiptExpected = isFace.value && current.shipment?.tunnel_status === 'shipped'
@@ -680,6 +701,9 @@ function runAction(action: BookingPrimaryActionModel | null): void {
       break
     case 'receipt':
       openReceiptModal()
+      break
+    case 'visit':
+      showVisitDialog.value = true
       break
     case 'upload':
       openUploadPicker()
@@ -1116,6 +1140,35 @@ async function handleConfirmReceipt(): Promise<void> {
   disputeCard.value?.focus()
 }
 
+async function handleConfirmVisit(payload: { photos: File[]; valueAnswer: PriceValueAnswer | null }): Promise<void> {
+  if (!booking.value?.shipment) return
+  visitFailure.value = null
+
+  const shipment = payload.valueAnswer
+    ? await confirmVisit(booking.value.shipment.id, payload.photos, payload.valueAnswer)
+    : await confirmVisit(booking.value.shipment.id, payload.photos)
+
+  if (shipment) {
+    showVisitDialog.value = false
+    // La 200 porte l'envoi à jour, avec l'échéance de la vidéo sur place.
+    if (booking.value) booking.value.shipment = shipment
+    toast.success(`Passage confirmé. Vous avez ${UGC_PRESTATION_ON_SITE_DAYS}\u00A0jours pour envoyer la vidéo sur place.`)
+    await nextTick()
+    trackingCard.value?.focus()
+    return
+  }
+
+  // Déjà confirmé (autre onglet) ou deal changé entre-temps : la page est périmée.
+  if (shipmentErrorCode.value === 'ALREADY_VISITED' || shipmentErrorCode.value === 'INVALID_STATUS') {
+    showVisitDialog.value = false
+    toast.info(shipmentError.value || 'Votre passage est déjà confirmé.')
+    await refetchBooking()
+    return
+  }
+  // Hors de la période ou envoi refusé : la fenêtre reste ouverte, les photos choisies aussi.
+  visitFailure.value = shipmentError.value || 'Le passage n\'a pas pu être confirmé. Réessayez.'
+}
+
 async function handleUploadDeliverable(file: File): Promise<void> {
   if (!booking.value?.shipment) return
 
@@ -1437,13 +1490,13 @@ onUnmounted(() => {
         <!-- UGC timeline (3.2) — pleine largeur, détaille le tunnel de livraison.
              Pour la Face avec shipment, la carte de suivi (timeline V intégrée) la remplace (D-3.4.e). -->
         <div
-          v-if="isUgc && !isPrestation && !isDealClosedByDispute && !view.steps.halted && !showFaceTrackingCard"
+          v-if="isUgc && !isDealClosedByDispute && !view.steps.halted && !showFaceTrackingCard"
           class="mb-4 overflow-x-auto rounded-[10px] border border-gray-200 bg-white p-5"
           :class="{ 'max-sm:order-1': hasLeadZone }"
           data-testid="ugc-booking-timeline-card"
         >
           <h2 class="mb-4 text-sm font-semibold text-gray-700">Progression</h2>
-          <UgcBookingTimeline :current="ugcTimelineCurrent" variant="horizontal" />
+          <UgcBookingTimeline :current="ugcTimelineCurrent" variant="horizontal" :prestation="isPrestation" />
         </div>
 
         <!-- Réception à vérifier ou litige en cours : avant la progression sur téléphone -->
@@ -1527,7 +1580,9 @@ onUnmounted(() => {
           :upload-progress="uploadProgress"
           :deliverables="booking.deliverables ?? []"
           :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
+          :prestation="isPrestation"
           @confirm-receipt="openReceiptModal"
+          @confirm-visit="showVisitDialog = true"
           @report-not-received="showReportDialog = true"
           @report-damaged="showDamageDialog = true"
           @upload="handleUploadDeliverable"
@@ -1727,6 +1782,15 @@ onUnmounted(() => {
               :shipment="booking.shipment"
               :hide-photos="canContestReception"
               :note="contestBlockedText(receptionContest)"
+              :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
+            />
+
+            <!-- Passage confirmé (Producteur, prestation #320, maquette P3) : photos et échéances -->
+            <UgcVisitConfirmedCard
+              v-if="!isFace && isPrestation && booking.shipment?.recu_le"
+              :shipment="booking.shipment"
+              :face-name="otherKnownName(booking, 'producer')"
+              :prestation-name="booking.nom_produit ?? null"
               :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
             />
 
@@ -2033,6 +2097,20 @@ onUnmounted(() => {
       :failure="reportFailure"
       @close="showReportDialog = false"
       @submit-report="handleReportNotReceived"
+    />
+
+    <!-- Confirmation de passage (Face, prestation #320, maquette F2) -->
+    <UgcVisitConfirmDialog
+      v-if="booking && isFace && isPrestation"
+      :is-open="showVisitDialog"
+      :subtitle="[booking.nom_produit, producerName === 'Producteur' ? null : producerName].filter(Boolean).join(' · ')"
+      :producer-name="producerName === 'Producteur' ? null : producerName"
+      :declared-value="booking.valeur_produit"
+      :asks-value="asksValue"
+      :is-submitting="isSubmittingShipment"
+      :failure="visitFailure"
+      @close="showVisitDialog = false; visitFailure = null"
+      @submit="handleConfirmVisit"
     />
 
     <!-- Signalement d'un produit abîmé ou différent (Face, #314) : reste monté pour la même raison -->

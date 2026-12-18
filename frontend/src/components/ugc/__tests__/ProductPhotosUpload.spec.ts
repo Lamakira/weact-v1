@@ -28,7 +28,7 @@ describe('ProductPhotosUpload', () => {
     expect(wrapper.find('[data-testid="add-product-photo"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Photos du produit')
     expect(wrapper.text()).toContain('facultatif, 2 max')
-    expect(wrapper.text()).toContain('Format JPG ou PNG. Taille max : 8 Mo par photo.')
+    expect(wrapper.text()).toContain('Format JPG ou PNG. Taille max\u00A0: 8\u00A0Mo par photo.')
     expect(wrapper.findAll('[data-testid="product-photo-preview"]')).toHaveLength(0)
   })
 
