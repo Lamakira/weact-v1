@@ -33,7 +33,11 @@ class MissionController extends Controller
      */
     public function show(Request $request, Mission $mission): JsonResponse
     {
-        $mission->load(['producer', 'productPhotos', 'priceProofs']);
+        $mission->load(['producer', 'productPhotos']);
+        // Preuve de prix (#315) : UGC seulement, aucune requête de plus pour une mission standard.
+        if ($mission->type_mission === MissionType::Ugc) {
+            $mission->load('priceProofs');
+        }
         // Autorisation d'image : les conditions sont visibles avant de candidater.
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
