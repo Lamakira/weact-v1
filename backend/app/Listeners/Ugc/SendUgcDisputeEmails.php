@@ -30,6 +30,13 @@ final class SendUgcDisputeEmails
                 }
 
                 Mail::to($notice->email)->queue(new UgcDisputeMail($notice));
+                // Vidéo retirée (#313) : la Face ne le sait que par l'app.
+                $withdrawn = $event instanceof UgcDisputeResolved && $recipient === UgcDisputeNotices::PRODUCER
+                    ? $this->notices->videoWithdrawn($event, $recipient)
+                    : null;
+                if ($withdrawn !== null && $withdrawn->email !== '') {
+                    Mail::to($withdrawn->email)->queue(new UgcDisputeMail($withdrawn));
+                }
             } catch (\Throwable $e) {
                 Log::warning('UGC dispute email failed', [
                     'ugc_dispute_id' => $event->dispute->id,

@@ -60,6 +60,10 @@ final class DeletedNameInNotifications
             ['Un administrateur a donné raison à ', '(?: sur (?:«|votre produit)| et a enregistré )'],
             ['.*(?:»|votre produit)\. ', ' a jusqu\'au [^.]+ pour envoyer sa vidéo Unboxing\.$'],
         ],
+        'ugc_video_withdrawn' => [
+            ['.*a clos le deal\. L(?:a|es) vidéos? [^.]*? d(?:e |\')', ' vous (?:est|sont) retirées?\x{a0}:'],
+            ['.*a clos le deal\. Vo(?:tre|s) vidéos? [^.]*? été retirées? à ', '\x{a0}:'],
+        ],
         'mission_place_freed' => [['', ' n\'a pas confirmé sa participation ']],
         'mission_face_confirmation_expired' => [['', ' n\'a pas confirmé sa participation ']],
         'mission_date_change_withdrawn' => [['', ' a quitté la mission ']],

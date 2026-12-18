@@ -119,6 +119,7 @@ class DeletedNameInNotificationsTest extends TestCase
             'vidéos non terminées' => ['candidature_withdrawn_unavailable', 'candidature_id', "{nom} n'a pas terminé ses vidéos pour la mission « Pub ». Sa place est libérée et rouverte aux candidatures jusqu'au 3 janvier 2027."],
             'raison donnée' => ['ugc_dispute_resolved', 'ugc_dispute_id', 'Un administrateur a donné raison à {nom} sur « Coffret ». Le deal est clos.'],
             'réception enregistrée' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur a donné raison à {nom} et a enregistré la réception de « Coffret ». {nom} a jusqu'au 3 janvier 2027 à 10:00 pour envoyer sa vidéo Unboxing."],
+            'vidéo retirée' => ['ugc_video_withdrawn', 'ugc_dispute_id', "Le litige sur « Coffret » a clos le deal. La vidéo Unboxing d'{nom} vous est retirée\u{00A0}: ne l'utilisez plus et supprimez toute copie que vous avez téléchargée."],
         ];
     }
 
@@ -139,6 +140,7 @@ class DeletedNameInNotificationsTest extends TestCase
             'booking_response_reminder' => 'Rappel : {nom} attend votre réponse à sa demande de booking.',
             'mission_attendance_absent' => "Le Producer {nom} vous a déclarée absente pour la mission «\u{a0}Pub\u{a0}».",
             'ugc_dispute_resolved' => 'Un administrateur a donné raison à {nom} sur « Coffret ».',
+            'ugc_video_withdrawn' => "Le litige sur « Coffret » a clos le deal. Votre vidéo Unboxing a été retirée à {nom}\u{00A0}: il ne peut plus la voir ni la télécharger.",
         ];
         $ids = array_map(fn (string $type): int => $this->notify($this->faceUser, $type, str_replace('{nom}', 'Nala Cosmétiques', $sentences[$type]), $keys), array_combine(array_keys($sentences), array_keys($sentences)));
 
