@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\BookingStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Events\UgcDeadlineApproaching;
+use App\Models\Booking;
 use App\Models\Shipment;
 use App\Services\Ugc\UgcDeadlineService;
 use App\Services\Ugc\UgcSuspensionService;
@@ -33,6 +35,10 @@ class ProcessUgcDeadlinesCommand extends Command
                 UgcTunnelStatus::Received->value,
                 UgcTunnelStatus::AvisPending->value,
             ])
+            // Booking clos (Face partie, litige, annulation) : plus de rappel, de retard ni de suspension (#312).
+            ->where(fn ($owner) => $owner
+                ->where('owner_type', '!=', (new Booking)->getMorphClass())
+                ->orWhereHasMorph('owner', [Booking::class], fn ($booking) => $booking->where('status', BookingStatus::Accepted->value)))
             ->with('owner')
             ->get();
 
