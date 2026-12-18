@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Listeners\Ugc;
 
 use App\Enums\EscrowStatus;
+use App\Enums\UgcSuspensionReason;
 use App\Enums\WalletCreditMotif;
 use App\Events\FaceUgcSuspended;
 use App\Mail\WalletCreditedMail;
@@ -28,6 +29,12 @@ final class SendWalletCreditedEmailOnFaceUgcSuspended
     public function handle(FaceUgcSuspended $event): void
     {
         try {
+            // Prestation sans passage (#322) : le séquestre est rendu par la clôture du booking, dont
+            // l'e-mail (UgcCommissionRefunded) porte déjà le montant total.
+            if ($event->reason === UgcSuspensionReason::VisitNotConfirmed) {
+                return;
+            }
+
             $owner = $event->shipment->owner;
             if (! $owner instanceof Booking) {
                 return; // mission (Candidature) : aucun refund escrow Producteur

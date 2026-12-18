@@ -51,6 +51,7 @@ class NotifyProducerOnUgcRefunded
                 $owner->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry => "Commission réglée après l'expiration de votre demande : le montant de {$amount} a été crédité sur votre wallet WeAct.",
                 // Neutre : le Producteur n'apprend jamais que la Face est suspendue (décision PO 2026-11-12).
                 $owner->commission_refund_reason === UgcRefundReason::FaceSuspendedWithoutResume => "Votre booking UGC « {$owner->nom_produit} » est clos\u{00A0}: la Face n'a pas livré ses vidéos. {$amount} ont été crédités sur votre portefeuille WeAct.",
+                $owner->commission_refund_reason === UgcRefundReason::FaceDidNotShowUp => "Votre booking UGC « {$owner->nom_produit} » est clos\u{00A0}: la Face n'a pas confirmé son passage pendant la période de validité. {$amount} ont été crédités sur votre portefeuille WeAct.",
                 $owner->commission_refund_reason === UgcRefundReason::FaceAccountDeletedDuringDeal => "Votre booking UGC « {$owner->nom_produit} » est clos\u{00A0}: la Face a quitté WeAct. {$amount} ont été crédités sur votre portefeuille WeAct.",
                 default => "Votre règlement UGC de {$amount} a été remboursé sur votre portefeuille WeAct.",
             };

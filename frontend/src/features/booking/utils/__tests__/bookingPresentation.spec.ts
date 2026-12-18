@@ -660,6 +660,23 @@ describe('booking UGC clos sans les vidéos (Face partie, commission rendue)', (
     expect(bookingListAction(booking, 'producer')).toBeNull()
   })
 
+  // #322 : prestation sans passage, close 48 h après la période ; l'envoi reste en attente de passage.
+  it.each(['face', 'producer'] as const)('%s : prestation sans passage, booking clos sans action', (role) => {
+    const booking = makeBooking({
+      ...closed(),
+      ugc_nature: 'prestation',
+      shipment: { tunnel_status: 'awaiting_visit', shipped_at: null, recu_le: null },
+    })
+    const view = buildBookingView(booking, role)
+
+    expect(view.title).toBe('Booking clos\u00A0: vidéos non livrées')
+    expect(view.pill).toEqual({ tone: 'mute', label: 'Clos' })
+    expect(`${view.title} ${view.next.headline} ${view.next.text}`).not.toMatch(/passage|annul|susp/i)
+    expect(bookingListSubtitle(booking, role)).toBe('Booking clos')
+    expect(bookingListStatusLabel(booking, role)).toBe('Clos, vidéos non livrées')
+    expect(bookingListAction(booking, role)).toBeNull()
+  })
+
   it('une autre annulation par la Face garde son texte', () => {
     expect(title({ ...closed(), cancellation_reason: 'schedule_conflict' }, 'face')).toBe('Vous avez annulé le booking')
   })

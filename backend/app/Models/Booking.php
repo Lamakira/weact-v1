@@ -706,6 +706,30 @@ class Booking extends Model
         return $this->type_contenu === 'UGC' && $this->ugc_nature === UgcNature::Prestation;
     }
 
+    /** Heures laissées à la Face après la période de validité pour signaler une prestation non assurée (#322). */
+    public const PRESTATION_NO_SHOW_GRACE_HOURS = 48;
+
+    /**
+     * Fin de la période de validité d'une prestation : minuit au Bénin, au soir de son dernier jour.
+     * Null sans période.
+     */
+    public function validityEndsAt(): ?CarbonInterface
+    {
+        if ($this->validity_ends_on === null) {
+            return null;
+        }
+
+        return Carbon::createFromFormat('!Y-m-d', $this->validity_ends_on->toDateString(), (string) config('app.business_timezone'))
+            ?->addDay()
+            ->utc();
+    }
+
+    /** Instant où une prestation sans passage confirmé est close, Face suspendue (#322). Null sans période. */
+    public function noShowClosesAt(): ?CarbonInterface
+    {
+        return $this->validityEndsAt()?->copy()->addHours(self::PRESTATION_NO_SHOW_GRACE_HOURS);
+    }
+
     /**
      * Le deal d'un envoi ou d'un livrable est-il une prestation (#320) ? Une place de mission ne
      * l'est jamais (aucune lecture) ; un booking est lu une fois puis gardé dans la relation `owner`.

@@ -281,8 +281,8 @@ export interface DeliverableAssetListResponse {
   withdrawn?: WithdrawnDeliverableItem[]
 }
 
-/** Motif de suspension UGC (miroir UgcSuspensionReason backend, story 5.1/5.2). */
-export type UgcSuspensionReasonCode = 'unboxing_deadline_missed' | 'avis_deadline_missed'
+/** Motif de suspension UGC (miroir UgcSuspensionReason backend, story 5.1/5.2 ; prestation sans passage : #322). */
+export type UgcSuspensionReasonCode = 'unboxing_deadline_missed' | 'avis_deadline_missed' | 'visit_not_confirmed'
 
 /** Deal en cause d'une suspension — null si shipment supprimé. */
 export interface UgcSuspensionDeal {
