@@ -981,3 +981,234 @@ describe('BookingFormSheet — mesure d\'usage', () => {
     expect(captureAnalyticsEvent).not.toHaveBeenCalledWith('booking_demande_envoyee', expect.anything())
   })
 })
+
+describe('BookingFormSheet — UGC prestation (#319)', () => {
+  const FACE_UUID = '550e8400-e29b-41d4-a716-446655440000'
+
+  const waitForValidation = async () => {
+    await flushPromises()
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await flushPromises()
+  }
+
+  const choosePrestation = async (wrapper: ReturnType<typeof mountForm>) => {
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+    await wrapper.find('[data-testid="ugc-nature-prestation"]').setValue(true)
+    await flushPromises()
+  }
+
+  /** Prestation valide du 22/12/2026 au 20/01/2027 (30 jours), lieu sur place. */
+  const fillValidPrestation = async (
+    wrapper: ReturnType<typeof mountForm>,
+    { start = '2026-12-22', end = '2027-01-20' }: { start?: string; end?: string } = {},
+  ) => {
+    await choosePrestation(wrapper)
+    await wrapper.find('#nom_produit').setValue('Soin du visage complet')
+    await wrapper.find('#prestation_description').setValue('Nettoyage, gommage et masque, une heure en cabine.')
+    await wrapper.find('#valeur_produit').setValue('60000')
+    await wrapper.find('[data-testid="prestation-location-on_site"]').setValue(true)
+    await wrapper.find('#prestation_address').setValue('Haie Vive, Cotonou')
+    await wrapper.find('#validity_starts_on').setValue(start)
+    await wrapper.find('#validity_ends_on').setValue(end)
+    await flushPromises()
+  }
+
+  beforeEach(() => {
+    createBookingMock.mockReset()
+    // 22/12/2026, 10 h au Bénin.
+    vi.useFakeTimers({ now: new Date('2026-12-22T09:00:00Z'), toFake: ['Date'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('propose un produit par défaut, puis une prestation sans photo ni taille', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID, clothingSizes: { taille_tshirt: 'M', taille_veste: null, taille_pantalon: null, pointure: null } })
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+
+    const nature = wrapper.get('[data-testid="ugc-nature"]')
+    expect(nature.text()).toContain('Que proposez-vous ?')
+    expect(nature.text()).toContain('Un produit')
+    expect(nature.text()).toContain('Vous l’envoyez à la Face par un transporteur')
+    expect(nature.text()).toContain('Une prestation')
+    expect(nature.text()).toContain('La Face vient chez vous, ou vous allez chez elle')
+    expect((wrapper.get('[data-testid="ugc-nature-product"]').element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.find('[data-testid="product-photos-upload"]').exists()).toBe(true)
+    expect(wrapper.find('#prestation_description').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ugc-face-sizes"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="ugc-nature-prestation"]').setValue(true)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="product-photos-upload"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ugc-face-sizes"]').exists()).toBe(false)
+    expect(wrapper.get('label[for="nom_produit"]').text()).toContain('Nom de la prestation')
+    expect(wrapper.get('label[for="valeur_produit"]').text()).toContain('Valeur déclarée')
+    expect(wrapper.text()).toContain('Le prix public de la prestation. La commission UGC se calcule sur cette valeur.')
+    expect(wrapper.text()).toContain('Où se passe la prestation ?')
+    expect(wrapper.text()).toContain('Période de validité')
+    expect(wrapper.find('[data-testid="price-proof-file-input"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="compensation-product"]').text()).toContain('UGC prestation seule')
+    expect(wrapper.get('[data-testid="compensation-hybrid"]').text()).toContain('UGC payant')
+    // Le bouton reste actif sans photo : une prestation n'en demande pas.
+    expect(wrapper.get('[data-testid="submit-booking"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('adapte le champ d’adresse au lieu choisi', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await choosePrestation(wrapper)
+
+    await wrapper.find('[data-testid="prestation-location-on_site"]').setValue(true)
+    expect(wrapper.get('label[for="prestation_address"]').text()).toContain('Adresse')
+    expect(wrapper.text()).not.toContain('La Face vous donne son adresse dans la conversation.')
+
+    await wrapper.find('[data-testid="prestation-location-at_face_home"]').setValue(true)
+    expect(wrapper.get('label[for="prestation_address"]').text()).toContain('Ville de la Face')
+    expect(wrapper.text()).toContain('La Face vous donne son adresse dans la conversation.')
+  })
+
+  it('compte les jours de la période, bornes comprises', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await fillValidPrestation(wrapper)
+
+    expect(wrapper.get('[data-testid="prestation-period-days"]').text()).toBe('30 jours')
+    expect(wrapper.text()).toContain('Entre 7 et 60 jours.')
+  })
+
+  it.each([
+    ['2026-12-27', 'Choisissez une période d’au moins 7 jours : le 28/12/2026 au plus tôt.'],
+    ['2027-02-20', 'Choisissez une période de 60 jours au plus : le 19/02/2027 au plus tard.'],
+  ])('refuse une période qui finit le %s', async (end, message) => {
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await fillValidPrestation(wrapper, { end })
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="validity_ends_on-error"]').text()).toBe(message)
+    expect(wrapper.find('[data-testid="prestation-period-days"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['2026-12-28', 7],
+    ['2027-02-19', 60],
+  ])('accepte une période qui finit le %s (%i jours)', async (end, days) => {
+    createBookingMock.mockResolvedValue({ success: true, data: { id: 'abc' } })
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await fillValidPrestation(wrapper, { end })
+    expect(wrapper.get('[data-testid="prestation-period-days"]').text()).toBe(`${days} jours`)
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuse une période qui commence avant aujourd’hui', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await fillValidPrestation(wrapper, { start: '2026-12-21', end: '2027-01-20' })
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="validity_starts_on-error"]').text()).toBe(
+      'La période de validité ne peut pas commencer avant aujourd’hui.',
+    )
+  })
+
+  it('exige les champs de la prestation, et eux seuls', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await choosePrestation(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="nom_produit-error"]').text()).toContain('Le nom de la prestation est obligatoire.')
+    expect(wrapper.get('[data-testid="prestation_description-error"]').text()).toContain(
+      'La description de la prestation est obligatoire.',
+    )
+    expect(wrapper.get('[data-testid="prestation-location-error"]').text()).toBe('Indiquez où se passe la prestation.')
+    expect(wrapper.get('[data-testid="prestation_address-error"]').text()).toContain(
+      "L'adresse de la prestation est obligatoire.",
+    )
+    expect(wrapper.get('[data-testid="validity_starts_on-error"]').text()).toBe(
+      'La date de début de la période de validité est obligatoire.',
+    )
+    expect(wrapper.get('[data-testid="validity_ends_on-error"]').text()).toBe(
+      'La date de fin de la période de validité est obligatoire.',
+    )
+    expect(wrapper.find('[data-testid="product-photos-error"]').exists()).toBe(false)
+  })
+
+  it('envoie la prestation sans photo, avec la commission d’un produit de même valeur', async () => {
+    createBookingMock.mockResolvedValue({ success: true, data: { id: 'abc' } })
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await fillValidPrestation(wrapper)
+
+    // 60 000 F : 5 % = 3 000 F, comme un produit.
+    expect(wrapper.get('[data-testid="submit-booking"]').text().replace(/\s/g, '')).toContain('3000')
+    expect(wrapper.get('[data-testid="commission-breakdown"]').text()).toContain('Valeur déclarée de la prestation')
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).toHaveBeenCalledTimes(1)
+    const payload = createBookingMock.mock.calls[0][0]
+    expect(payload).toMatchObject({
+      type_contenu: 'UGC',
+      type_compensation: 'product',
+      ugc_nature: 'prestation',
+      nom_produit: 'Soin du visage complet',
+      valeur_produit: 60000,
+      prestation_description: 'Nettoyage, gommage et masque, une heure en cabine.',
+      prestation_location: 'on_site',
+      prestation_address: 'Haie Vive, Cotonou',
+      validity_starts_on: '2026-12-22',
+      validity_ends_on: '2027-01-20',
+    })
+    expect(payload).not.toHaveProperty('product_photos')
+  })
+
+  it('n’envoie aucun champ de prestation pour un produit', async () => {
+    createBookingMock.mockResolvedValue({ success: true, data: { id: 'abc' } })
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+    await wrapper.find('#nom_produit').setValue('Tenue Shade Fit M')
+    await wrapper.find('#valeur_produit').setValue('45000')
+    await attachProductPhoto(wrapper)
+    await flushPromises()
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    const payload = createBookingMock.mock.calls[0][0]
+    expect(payload).not.toHaveProperty('ugc_nature')
+    expect(payload).not.toHaveProperty('prestation_description')
+    expect(payload).not.toHaveProperty('validity_starts_on')
+    expect(payload.product_photos).toHaveLength(1)
+  })
+
+  it('affiche une erreur du serveur sous la date de fin', async () => {
+    createBookingMock.mockResolvedValue({
+      success: false,
+      errors: { validity_ends_on: ['Choisissez une période de 60 jours au plus : le 19/02/2027 au plus tard.'] },
+    })
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await fillValidPrestation(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(wrapper.get('[data-testid="validity_ends_on-error"]').text()).toBe(
+      'Choisissez une période de 60 jours au plus : le 19/02/2027 au plus tard.',
+    )
+  })
+})

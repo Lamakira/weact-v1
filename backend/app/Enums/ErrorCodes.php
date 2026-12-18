@@ -61,6 +61,7 @@ enum ErrorCodes: string
     case MissionFull = 'MISSION_FULL';
     case AlreadyAccepted = 'ALREADY_ACCEPTED';
     case AlreadyShipped = 'ALREADY_SHIPPED';
+    case PrestationNotShippable = 'PRESTATION_NOT_SHIPPABLE';
     case AlreadyReceived = 'ALREADY_RECEIVED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';

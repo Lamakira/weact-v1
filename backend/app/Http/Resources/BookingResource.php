@@ -54,6 +54,15 @@ class BookingResource extends JsonResource
             'type_contenu' => $this->type_contenu,
             'type_compensation' => $this->type_compensation?->value,
             'type_compensation_label' => $this->type_compensation?->label(),
+            // Nature (#319) : `product` pour tout booking d'avant la prestation. Les champs de la
+            // prestation sont nuls pour un produit ; son nom et sa valeur sont nom_produit et valeur_produit.
+            'ugc_nature' => $this->type_contenu === 'UGC' ? $this->ugc_nature->value : null,
+            'prestation_description' => $this->prestation_description,
+            'prestation_location' => $this->prestation_location?->value,
+            'prestation_location_label' => $this->prestation_location?->label(),
+            'prestation_address' => $this->prestation_address,
+            'validity_starts_on' => $this->validity_starts_on?->toDateString(),
+            'validity_ends_on' => $this->validity_ends_on?->toDateString(),
             'nom_produit' => $this->nom_produit,
             'valeur_produit' => $this->valeur_produit,
             'nombre_videos' => $this->nombre_videos,

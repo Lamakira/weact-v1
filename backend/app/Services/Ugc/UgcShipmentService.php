@@ -54,6 +54,12 @@ class UgcShipmentService
                 $face = $locked->face; // face_id = faces.id → Face direct
             }
 
+            // Booking prestation (#319) : rien n'est jamais expédié. Avant l'idempotence : sa ligne
+            // existe dès l'acceptation, ce n'est pas une expédition « déjà confirmée ».
+            if ($locked instanceof Booking && $locked->isPrestation()) {
+                return ['outcome' => 'prestation'];
+            }
+
             if ($guard !== null) {
                 return ['outcome' => $guard];
             }
