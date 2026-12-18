@@ -585,6 +585,42 @@ describe('BookingFormSheet — UGC', () => {
     )
   })
 
+  it('preuve de prix (#315) : envoie le PDF et le lien joints avec la demande', async () => {
+    createBookingMock.mockResolvedValue({ success: true, data: { id: 'abc' } })
+    const wrapper = mountForm({ faceId: FACE_UUID })
+    await fillValidUgcForm(wrapper)
+
+    const pdf = new File(['%PDF-'], 'devis.pdf', { type: 'application/pdf' })
+    const fileInput = wrapper.find('[data-testid="price-proof-file-input"]')
+    Object.defineProperty(fileInput.element, 'files', { value: [pdf], writable: true })
+    await fileInput.trigger('change')
+    await wrapper.find('[data-testid="price-proof-add-link"]').trigger('click')
+    await wrapper.find('[data-testid="price-proof-link-input"]').setValue('https://boutique.bj/tarifs')
+    await wrapper.find('[data-testid="price-proof-link-confirm"]').trigger('click')
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock.mock.calls[0][0]).toMatchObject({
+      price_proof_files: [pdf],
+      price_proof_links: ['https://boutique.bj/tarifs'],
+    })
+  })
+
+  it('preuve de prix (#315) : une erreur 422 du serveur s’affiche sous le bloc', async () => {
+    createBookingMock.mockResolvedValue({
+      success: false,
+      errors: { 'price_proof_files.0': ['Chaque PDF ne doit pas dépasser 10 Mo.'] },
+    })
+    const wrapper = mountForm({ faceId: FACE_UUID })
+
+    await fillValidUgcForm(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(wrapper.find('[data-testid="price-proof-error"]').text()).toBe('Chaque PDF ne doit pas dépasser 10 Mo.')
+  })
+
   it('affiche le message serveur sur type_contenu quand la Face est indisponible pour l\'UGC', async () => {
     createBookingMock.mockResolvedValue({
       success: false,

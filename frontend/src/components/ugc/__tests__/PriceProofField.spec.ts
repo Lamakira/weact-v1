@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import PriceProofField from '../PriceProofField.vue'
 
 function makeFile(name: string, type: string, sizeBytes = 1024): File {
@@ -101,5 +101,22 @@ describe('PriceProofField', () => {
 
     expect(wrapper.find('[data-testid="price-proof-error"]').attributes('role')).toBe('alert')
     expect(wrapper.find('[data-testid="price-proof-error"]').text()).toBe('Chaque PDF ne doit pas dépasser 10 Mo.')
+  })
+
+  it('Échap ferme la saisie du lien sans fermer le formulaire autour, et rend le focus', async () => {
+    const parentKeydown = vi.fn()
+    const wrapper = mount(
+      { components: { PriceProofField }, template: '<div @keydown="onKey"><PriceProofField /></div>', methods: { onKey: parentKeydown } },
+      { attachTo: document.body },
+    )
+
+    await wrapper.find('[data-testid="price-proof-add-link"]').trigger('click')
+    await wrapper.find('[data-testid="price-proof-link-input"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+
+    expect(parentKeydown).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="price-proof-link-input"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.find('[data-testid="price-proof-add-link"]').element)
+    wrapper.unmount()
   })
 })

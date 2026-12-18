@@ -64,15 +64,7 @@ class PriceProofService
         }
     }
 
-    /** Efface fichiers et lignes des preuves d'un owner (avant la suppression d'une mission). */
-    public function detachAll(Booking|Mission $owner): void
-    {
-        foreach ($owner->priceProofs()->get() as $proof) {
-            $this->deleteFile($proof);
-            $proof->delete();
-        }
-    }
-
+    /** Efface le fichier d'une preuve (appelé par UgcMediaCleanupService à la suppression d'une mission). */
     public function deleteFile(PriceProof $proof): void
     {
         if ($proof->path !== null) {

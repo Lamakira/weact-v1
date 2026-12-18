@@ -108,6 +108,24 @@ class UgcPriceProofTest extends TestCase
         $this->assertSame([], Storage::disk('public')->allFiles('price-proofs'));
     }
 
+    public function test_a_file_with_an_accented_name_opens(): void
+    {
+        $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings', $this->bookingData([
+                'price_proof_files' => [$this->pdf('Carte des prix été 2026.pdf')],
+            ]), ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('data.price_proofs.0.name', 'Carte des prix été 2026.pdf');
+
+        $url = (string) $this->actingAs($this->faceUser)
+            ->getJson('/api/v1/bookings/'.Booking::firstOrFail()->uuid)
+            ->json('data.price_proofs.0.url');
+
+        $disposition = (string) $this->get($url)->assertOk()->headers->get('Content-Disposition');
+        $this->assertStringStartsWith('inline;', $disposition);
+        $this->assertStringContainsString("filename*=utf-8''Carte%20des%20prix%20%C3%A9t%C3%A9%202026.pdf", $disposition);
+    }
+
     public function test_several_proofs_photo_pdf_and_link_are_kept_in_order(): void
     {
         $this->actingAs($this->producerUser)
@@ -339,6 +357,24 @@ class UgcPriceProofTest extends TestCase
             ->json('data.price_proofs');
         $this->assertSame(['file', 'link'], array_column($faceProofs, 'kind'));
         $this->get((string) $faceProofs[0]['url'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    public function test_a_face_without_ugc_access_gets_no_mission_proof(): void
+    {
+        $missionId = (string) $this->actingAs($this->producerUser)
+            ->post('/api/v1/producer/missions', $this->missionData(['price_proof_files' => [$this->pdf()]]), ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->json('data.id');
+
+        $freeFace = User::factory()->create([
+            'userable_type' => Face::class,
+            'userable_id' => Face::factory()->create(['is_available' => true])->id,
+        ]);
+
+        $this->actingAs($freeFace)
+            ->getJson('/api/v1/face/missions/'.$missionId)
+            ->assertForbidden()
+            ->assertJsonMissingPath('data.price_proofs');
     }
 
     public function test_a_mission_refuses_a_bad_proof_and_creates_nothing(): void

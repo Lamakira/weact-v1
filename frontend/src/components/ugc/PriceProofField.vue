@@ -30,6 +30,9 @@ const emit = defineEmits<{
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const linkInputRef = ref<HTMLInputElement | null>(null)
+const listRef = ref<HTMLUListElement | null>(null)
+const addFileButtonRef = ref<HTMLButtonElement | null>(null)
+const addLinkButtonRef = ref<HTMLButtonElement | null>(null)
 const localError = ref<string | null>(null)
 const linkOpen = ref(false)
 const linkDraft = ref('')
@@ -90,10 +93,21 @@ async function openLink(): Promise<void> {
   linkInputRef.value?.focus()
 }
 
-function closeLink(): void {
+/** Ferme la saisie du lien et rend le focus au bouton qui l'a ouverte (ou au voisin). */
+async function closeLink(): Promise<void> {
   linkOpen.value = false
   linkDraft.value = ''
   localError.value = null
+  await nextTick()
+  ;(addLinkButtonRef.value ?? addFileButtonRef.value)?.focus()
+}
+
+/** Après un retrait, le focus va au bouton « Retirer » voisin, sinon à « Ajouter un fichier ». */
+async function focusAfterRemoval(position: number): Promise<void> {
+  await nextTick()
+  const buttons = listRef.value?.querySelectorAll<HTMLButtonElement>('[data-testid="price-proof-remove"]') ?? []
+  const neighbour = buttons[Math.min(position, buttons.length - 1)]
+  ;(neighbour ?? addFileButtonRef.value)?.focus()
 }
 
 function isHttpsUrl(value: string): boolean {
@@ -113,17 +127,19 @@ function confirmLink(): void {
     return
   }
   emit('update:links', [...props.links, value])
-  closeLink()
+  void closeLink()
 }
 
 function removeFile(index: number): void {
   localError.value = null
   emit('update:files', props.files.filter((_, i) => i !== index))
+  void focusAfterRemoval(index)
 }
 
 function removeLink(index: number): void {
   localError.value = null
   emit('update:links', props.links.filter((_, i) => i !== index))
+  void focusAfterRemoval(props.files.length + index)
 }
 </script>
 
@@ -136,7 +152,7 @@ function removeLink(index: number): void {
       Photo ou PDF de votre carte, d’un devis ou d’une facture, ou un lien vers votre site. La Face et l’administrateur la voient.
     </p>
 
-    <ul v-if="count > 0" class="mt-2 space-y-2">
+    <ul v-if="count > 0" ref="listRef" class="mt-2 space-y-2">
       <li
         v-for="(file, index) in files"
         :key="`file-${index}-${file.name}`"
@@ -197,7 +213,7 @@ function removeLink(index: number): void {
         class="mt-1 block min-h-11 w-full rounded-lg border border-gray-400 px-3 text-base text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600"
         data-testid="price-proof-link-input"
         @keydown.enter.prevent="confirmLink"
-        @keydown.esc.prevent="closeLink"
+        @keydown.esc.prevent.stop="closeLink"
       />
       <div class="mt-2 flex flex-wrap gap-2">
         <button
@@ -220,6 +236,7 @@ function removeLink(index: number): void {
 
     <div v-if="!isFull && !linkOpen" class="mt-2 flex flex-wrap gap-2">
       <button
+        ref="addFileButtonRef"
         type="button"
         class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600"
         data-testid="price-proof-add-file"
@@ -228,6 +245,7 @@ function removeLink(index: number): void {
         <Upload :size="16" aria-hidden="true" />Ajouter un fichier
       </button>
       <button
+        ref="addLinkButtonRef"
         type="button"
         class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600"
         data-testid="price-proof-add-link"

@@ -100,7 +100,7 @@ class BookingResource extends JsonResource
             // sur les listes (pas de photo sur les teasers), chargée sur show/store.
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
             // Preuve de prix (#315) : nouveau régime (C1), et preuves sur le détail seulement (whenLoaded).
-            'price_proof_required' => $this->price_proof_required,
+            'price_proof_required' => (bool) $this->price_proof_required,
             'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
             // Autorisation d'image : null si la fonctionnalité est désactivée, si le booking n'en
             // porte pas, ou sur les listes (relation non chargée : pas de N+1).
