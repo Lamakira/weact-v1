@@ -160,18 +160,10 @@ class UgcDispute extends Model
         });
     }
 
-    /**
-     * Seul l'auteur d'une contestation, d'un signalement de produit abîmé ou d'un litige de prestation
-     * (#321) le retire. Un « produit non reçu » n'a pas de retrait manuel : la Face confirme la réception.
-     */
+    /** Seul l'auteur le retire, et seulement pour un type qui le permet (UgcDisputeType::canBeWithdrawnByItsAuthor). */
     public function canBeWithdrawnBy(User $user): bool
     {
-        return in_array($this->type, [
-            UgcDisputeType::ReceptionContested,
-            UgcDisputeType::ProductDamaged,
-            UgcDisputeType::FalseVisitConfirmation,
-            UgcDisputeType::PrestationNotProvided,
-        ], true)
+        return $this->type->canBeWithdrawnByItsAuthor()
             && $this->opened_by_user_id === $user->id;
     }
 
