@@ -14,6 +14,8 @@ import {
   type UgcNature,
 } from '../types'
 import BookingPricingBreakdown from './BookingPricingBreakdown.vue'
+import UgcCreationBlockedNotice from '@/components/ugc/UgcCreationBlockedNotice.vue'
+import { ugcReliabilityApi, UGC_CREATION_BLOCKED } from '@/features/producer/services/ugcReliabilityApi'
 import UgcBookingFields from './UgcBookingFields.vue'
 import { EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
 import ImageTermsFields from '@/features/imageContract/components/ImageTermsFields.vue'
@@ -95,7 +97,7 @@ const emit = defineEmits<{
   success: [booking: Booking]
 }>()
 
-const { createBooking, isSubmitting, error } = useBookingCreate()
+const { createBooking, isSubmitting, error, errorCode } = useBookingCreate()
 const toast = useToast()
 const authStore = useAuthStore()
 const imageContractsEnabled = useImageContractsEnabled()
@@ -117,6 +119,21 @@ watch(
   },
   { immediate: true },
 )
+
+// Sanctions de fiabilité (#318) : un Producteur bloqué voit pourquoi dès qu'il choisit l'UGC. Le
+// serveur reste le juge (refus `UGC_CREATION_BLOCKED`, clé `ugc`), lu aussi après un envoi.
+const ugcRefusal = ref<string | null>(null)
+let ugcStandingRead = false
+
+async function readUgcStanding(): Promise<void> {
+  ugcStandingRead = true
+  try {
+    const standing = await ugcReliabilityApi.getStanding()
+    ugcRefusal.value = standing.can_create ? null : standing.refusal
+  } catch {
+    ugcStandingRead = false
+  }
+}
 
 // Focus trap
 const dialogRef = ref<HTMLElement | null>(null)
@@ -226,6 +243,14 @@ watch([priceProofFiles, priceProofLinks], () => {
 
 const isUgc = computed(() => type_contenu.value === 'UGC')
 const isPrestation = computed(() => isUgc.value && ugc_nature.value === 'prestation')
+
+watch(
+  [() => props.isOpen, isUgc],
+  ([isOpen, ugc]) => {
+    if (isOpen && ugc && !ugcStandingRead) void readUgcStanding()
+  },
+  { immediate: true },
+)
 
 // Face en « UGC payants uniquement » : « Produit + argent » d'office, y compris si le Producteur
 // passe en UGC après l'ouverture du formulaire ; « Produit seul » n'est pas sélectionnable.
@@ -474,6 +499,9 @@ type ValidField = (typeof validFields)[number]
 
 function applyServerErrors(errors: Record<string, string[]>): void {
   Object.entries(errors).forEach(([field, messages]) => {
+    if (messages && messages.length > 0 && field === 'ugc') {
+      ugcRefusal.value = messages[0] ?? null
+    }
     if (messages && messages.length > 0 && validFields.includes(field as ValidField)) {
       setFieldError(field as ValidField, messages[0])
     }
@@ -717,7 +745,7 @@ function closeSignDialog(): void {
             <form class="p-6 space-y-5" @submit="onSubmit">
               <!-- API Error -->
               <div
-                v-if="error"
+                v-if="error && errorCode !== UGC_CREATION_BLOCKED"
                 class="flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-xl text-sm text-red-700"
                 role="alert"
                 data-testid="api-error"
@@ -818,6 +846,7 @@ function closeSignDialog(): void {
 
               <!-- UGC dynamic fields -->
               <template v-if="isUgc">
+                <UgcCreationBlockedNotice v-if="ugcRefusal" :message="ugcRefusal" />
                 <UgcBookingFields
                   v-model:nature="ugc_nature"
                   v-model:prestation-description="prestation_description"
@@ -912,7 +941,7 @@ function closeSignDialog(): void {
                 <Button
                   type="submit"
                   class="w-full"
-                  :disabled="isSubmitting || ugcPhotosMissing || !!unavailableConflictDay"
+                  :disabled="isSubmitting || ugcPhotosMissing || !!unavailableConflictDay || (isUgc && !!ugcRefusal)"
                   data-testid="submit-booking"
                 >
                   <Loader2 v-if="isSubmitting" :size="18" class="animate-spin mr-2" />

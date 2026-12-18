@@ -11,6 +11,7 @@ use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Models\Booking;
+use App\Models\CommissionSupplement;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\FinancialEvent;
@@ -134,6 +135,12 @@ final class OpenPaymentCheck
                 ->where('producer_id', $user->userable_id)
                 ->where('status', MissionStatus::PendingPayment->value)
                 ->whereNull('commission_paid_at')
+                ->whereNotNull('fedapay_transaction_id')
+                ->pluck('updated_at', 'fedapay_transaction_id'))
+            // Complément de commission (#318) dont le paiement est ouvert.
+            ->union(CommissionSupplement::query()
+                ->pending()
+                ->where('producer_user_id', $user->id)
                 ->whereNotNull('fedapay_transaction_id')
                 ->pluck('updated_at', 'fedapay_transaction_id'));
     }

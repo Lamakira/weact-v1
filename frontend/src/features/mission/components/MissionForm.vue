@@ -24,6 +24,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { FloatingField, FloatingTextarea, FloatingSelect } from '@/components/ui/form'
 import UgcDotationFields from './UgcDotationFields.vue'
+import UgcCreationBlockedNotice from '@/components/ugc/UgcCreationBlockedNotice.vue'
+import { ugcReliabilityApi, UGC_CREATION_BLOCKED } from '@/features/producer/services/ugcReliabilityApi'
 import ImageTermsFields from '@/features/imageContract/components/ImageTermsFields.vue'
 import ImageContractCodeNotice from '@/features/imageContract/components/ImageContractCodeNotice.vue'
 import ImageContractSignDialog from '@/features/imageContract/components/ImageContractSignDialog.vue'
@@ -219,6 +221,26 @@ watch([priceProofFiles, priceProofLinks], () => {
 
 const isUgc = computed(() => type_mission.value === 'ugc')
 
+// Sanctions de fiabilité (#318) : un Producteur bloqué voit pourquoi dès qu'il choisit l'UGC. Le
+// serveur reste le juge (refus `UGC_CREATION_BLOCKED`, clé `ugc`), lu aussi après un envoi.
+const ugcRefusal = ref<string | null>(null)
+let ugcStandingRead = false
+
+watch(
+  isUgc,
+  async (ugc) => {
+    if (!ugc || props.mode !== 'create' || ugcStandingRead) return
+    ugcStandingRead = true
+    try {
+      const standing = await ugcReliabilityApi.getStanding()
+      ugcRefusal.value = standing.can_create ? null : standing.refusal
+    } catch {
+      ugcStandingRead = false
+    }
+  },
+  { immediate: true },
+)
+
 // Conditions d'image (flag serveur) : saisies ici, signature dans la fenêtre dédiée.
 const initialImageTerms = props.initialValues?.image_terms
 const imageFinalite = ref(initialImageTerms?.finalite ?? '')
@@ -297,7 +319,7 @@ watch([selectedDureePreset, customDureeJours], () => {
   }
 })
 
-const apiError = computed(() => error.value)
+const apiError = computed(() => (errorCode.value === UGC_CREATION_BLOCKED ? null : error.value))
 
 const pricingHint = computed(() => {
   const b = Number(budget.value) || 0
@@ -410,6 +432,9 @@ type ValidField = (typeof validFields)[number]
 
 function applyServerErrors(errors: Record<string, string[]>): void {
   Object.entries(errors).forEach(([field, messages]) => {
+    if (messages && messages.length > 0 && field === 'ugc') {
+      ugcRefusal.value = messages[0] ?? null
+    }
     if (messages && messages.length > 0 && validFields.includes(field as ValidField)) {
       setFieldError(field as ValidField, messages[0])
     }
@@ -663,6 +688,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
 
         <!-- Bloc Dotation UGC (création + type UGC) -->
         <div v-if="isUgc" class="md:col-span-2 space-y-4">
+          <UgcCreationBlockedNotice v-if="ugcRefusal && mode === 'create'" :message="ugcRefusal" />
           <UgcDotationFields
             v-model:compensation-type="type_compensation"
             v-model:nom-produit="nom_produit"
@@ -866,7 +892,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
         </Button>
         <Button
           type="submit"
-          :disabled="isProcessing || ugcPhotosMissing"
+          :disabled="isProcessing || ugcPhotosMissing || (isUgc && mode === 'create' && !!ugcRefusal)"
           class="min-w-[180px] bg-weact hover:bg-weact/90 text-white shadow-lg shadow-weact/20"
           data-testid="submit-button"
         >

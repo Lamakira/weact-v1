@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { CircleAlert, Loader2, X } from 'lucide-vue-next'
+import { CircleAlert, Loader2, TriangleAlert, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import PriceProofList from '@/components/ugc/PriceProofList.vue'
 import ProductPhotoGallery from '@/components/ugc/ProductPhotoGallery.vue'
@@ -12,6 +12,9 @@ import type { AdminReliabilityReport, ReliabilityReportDecision } from '../servi
  * Classer un signalement de fiabilité (#317, maquette A4) : la preuve de prix, les photos de
  * réception et la valeur déclarée, puis « Écart prouvé » ou « Écart non prouvé », avec une note
  * facultative. Un signalement déjà classé s'affiche en lecture seule.
+ *
+ * Écart prouvé (#318) : la valeur réelle est exigée ; la fenêtre annonce la commission sur la
+ * valeur réelle et le complément dû (grille lue au serveur), puis la sanction qui suivra.
  */
 const NOTE_MAX = 1000
 
@@ -24,14 +27,19 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
-  decide: [status: ReliabilityReportDecision, note: string]
+  decide: [status: ReliabilityReportDecision, note: string, actualValue: number | null]
 }>()
+
+const ACTUAL_REQUIRED = 'Indiquez la valeur réelle constatée, en F CFA.'
 
 const choice = ref<ReliabilityReportDecision | null>(null)
 const note = ref('')
 const choiceError = ref<string | null>(null)
 const dialogRef = ref<HTMLDivElement | null>(null)
 const choicesRef = ref<HTMLFieldSetElement | null>(null)
+const actualInput = ref('')
+const actualError = ref<string | null>(null)
+const actualRef = ref<HTMLInputElement | null>(null)
 const { prepareModalFocus, restoreFocus, trapModalFocus } = useModalFocusTrap()
 
 onMounted(() => prepareModalFocus(dialogRef))
@@ -45,6 +53,36 @@ const noteLength = computed(() => [...note.value.trim()].length)
 const noteError = computed(() =>
   noteLength.value > NOTE_MAX ? `La note ne peut pas dépasser ${formatNumber(NOTE_MAX)} caractères.` : null,
 )
+/** Valeur réelle saisie, chiffres seuls (« 120 000 » → 120000), null si vide. */
+const actualValue = computed<number | null>(() => {
+  const digits = actualInput.value.replace(/\D/g, '')
+  return digits === '' ? null : Number(digits)
+})
+const commissionOnActual = computed<number | null>(() => {
+  if (!props.report.supplement_applies || actualValue.value === null) return null
+  const { rate, floor } = props.report.commission_rule
+  return Math.max(floor, Math.round(actualValue.value * rate))
+})
+const supplement = computed<number>(() => {
+  const paid = props.report.deal?.commission ?? 0
+  const declared = props.report.declared_value ?? 0
+  if (commissionOnActual.value === null || (actualValue.value ?? 0) <= declared) return 0
+  return Math.max(0, commissionOnActual.value - paid)
+})
+/** Sanction annoncée : le compte d'écarts du Producteur une fois celui-ci enregistré. */
+const sanction = computed(() => {
+  const gaps = props.report.gaps_in_window + 1
+  const unpaid = supplement.value > 0 ? ' Il ne peut plus proposer d\'UGC tant que le complément n\'est pas payé.' : ''
+  if (gaps === 1) return `Premier écart prouvé de ${producerName.value}\u00A0: il reçoit un avertissement.${unpaid}`
+  const rank = gaps === 2 ? 'Deuxième' : `${gaps}e`
+  return `${rank} écart prouvé de ${producerName.value} en 12\u00A0mois\u00A0: il ne peut plus proposer d'UGC.${unpaid}`
+})
+const supplementLabel = computed(() => {
+  const due = props.report.supplement
+  if (due === null) return null
+  return `${formatMoney(due.amount)}, ${due.status === 'paid' ? 'payé' : 'à payer'}`
+})
+
 const submitLabel = computed(() => {
   if (choice.value === 'proven') return 'Enregistrer : écart prouvé'
   if (choice.value === 'not_proven') return 'Enregistrer : écart non prouvé'
@@ -64,7 +102,17 @@ async function submit(): Promise<void> {
     choicesRef.value?.querySelector('input')?.focus()
     return
   }
-  emit('decide', choice.value, note.value.trim())
+  if (choice.value === 'proven' && actualValue.value === null) {
+    actualError.value = ACTUAL_REQUIRED
+    await nextTick()
+    actualRef.value?.focus()
+    return
+  }
+  emit('decide', choice.value, note.value.trim(), choice.value === 'proven' ? actualValue.value : null)
+}
+
+function onActualInput(): void {
+  actualError.value = null
 }
 
 function select(value: ReliabilityReportDecision): void {
@@ -178,6 +226,61 @@ function onKeydown(event: KeyboardEvent): void {
               </p>
             </fieldset>
 
+            <template v-if="choice === 'proven'">
+              <div data-testid="reliability-actual">
+                <label for="reliability-actual-value" class="block text-dash font-semibold text-ink">Valeur réelle constatée</label>
+                <p id="reliability-actual-hint" class="mt-1 text-[13px] leading-[18px] text-ink-2">
+                  <template v-if="report.supplement_applies">Si elle est plus haute que la valeur déclarée, {{ producerName }} doit un complément.</template>
+                  <template v-else>La commission de ce deal ne dépend pas de la valeur déclarée seule&nbsp;: pas de complément.</template>
+                </p>
+                <div
+                  class="mt-2 flex min-h-11 items-center gap-2 rounded-lg border bg-white px-3 focus-within:ring-2"
+                  :class="actualError ? 'border-red-600 focus-within:ring-red-600' : 'border-gray-500 focus-within:ring-weact-600'"
+                >
+                  <input
+                    id="reliability-actual-value"
+                    ref="actualRef"
+                    v-model="actualInput"
+                    type="text"
+                    inputmode="numeric"
+                    name="reliability-actual-value"
+                    autocomplete="off"
+                    placeholder="120 000"
+                    class="min-w-0 flex-1 border-0 bg-transparent p-0 text-base tabular-nums text-ink focus:outline-none"
+                    :aria-invalid="actualError ? 'true' : undefined"
+                    :aria-describedby="actualError ? 'reliability-actual-error reliability-actual-hint' : 'reliability-actual-hint'"
+                    :readonly="isSubmitting"
+                    data-testid="reliability-actual-value"
+                    @input="onActualInput"
+                  />
+                  <span class="whitespace-nowrap text-dash text-ink-2">F CFA</span>
+                </div>
+                <p v-if="actualError" id="reliability-actual-error" class="mt-1.5 flex items-start gap-1.5 text-xs text-red-700">
+                  <CircleAlert class="mt-px h-3.5 w-3.5 flex-none" aria-hidden="true" />
+                  {{ actualError }}
+                </p>
+              </div>
+
+              <dl v-if="commissionOnActual !== null" class="space-y-2 rounded-lg bg-gray-50 px-3.5 py-3" data-testid="reliability-supplement">
+                <div class="flex justify-between gap-4">
+                  <dt class="flex-none text-ink-2">Commission sur la valeur réelle</dt>
+                  <dd class="min-w-0 text-right font-medium tabular-nums text-ink">{{ formatMoney(commissionOnActual) }}</dd>
+                </div>
+                <div class="flex justify-between gap-4">
+                  <dt class="flex-none text-ink-2">Complément dû</dt>
+                  <dd class="min-w-0 text-right tabular-nums text-ink"><strong>{{ formatMoney(supplement) }}</strong></dd>
+                </div>
+              </dl>
+
+              <p
+                class="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-100 px-3.5 py-3 text-dash text-amber-800"
+                data-testid="reliability-sanction"
+              >
+                <TriangleAlert class="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
+                <span class="min-w-0">{{ sanction }}</span>
+              </p>
+            </template>
+
             <div>
               <label for="reliability-note" class="block text-dash font-semibold text-ink">Note</label>
               <p id="reliability-note-hint" class="mt-1 text-xs text-ink-2">Facultative, visible des administrateurs seulement.</p>
@@ -213,6 +316,14 @@ function onKeydown(event: KeyboardEvent): void {
               <dd class="min-w-0 text-right text-ink">
                 {{ formatBusinessDateTime(report.decided_at, 'long') }}<template v-if="report.decided_by_name">, par {{ report.decided_by_name }}</template>
               </dd>
+            </div>
+            <div v-if="report.actual_value !== null" class="flex justify-between gap-4">
+              <dt class="flex-none text-ink-2">Valeur réelle</dt>
+              <dd class="min-w-0 text-right tabular-nums text-ink">{{ formatMoney(report.actual_value) }}</dd>
+            </div>
+            <div v-if="supplementLabel" class="flex justify-between gap-4">
+              <dt class="flex-none text-ink-2">Complément</dt>
+              <dd class="min-w-0 text-right tabular-nums text-ink">{{ supplementLabel }}</dd>
             </div>
             <div v-if="report.admin_note" class="pt-1">
               <dt class="text-ink-2">Note</dt>

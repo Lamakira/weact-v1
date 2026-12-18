@@ -1,0 +1,153 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import UgcReliabilityPanel from '../UgcReliabilityPanel.vue'
+
+/** Sanctions de fiabilité sur le tableau de bord du Producteur (#318, maquette P6). */
+
+const { getStandingMock, payMock, statusMock, redirectMock, routeState, replaceMock, toastSuccess } = vi.hoisted(() => ({
+  getStandingMock: vi.fn(),
+  payMock: vi.fn(),
+  statusMock: vi.fn(),
+  redirectMock: vi.fn(),
+  routeState: { path: '/producer/dashboard', query: {} as Record<string, string> },
+  replaceMock: vi.fn(),
+  toastSuccess: vi.fn(),
+}))
+
+vi.mock('../../services/ugcReliabilityApi', () => ({
+  ugcReliabilityApi: { getStanding: getStandingMock, paySupplement: payMock, getSupplementStatus: statusMock },
+}))
+vi.mock('@/lib/redirectToCheckout', () => ({ redirectToCheckout: redirectMock }))
+vi.mock('@/lib/analytics', () => ({ captureAnalyticsEvent: vi.fn() }))
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({ success: toastSuccess, error: vi.fn(), info: vi.fn() }),
+}))
+vi.mock('vue-router', () => ({
+  useRoute: () => routeState,
+  useRouter: () => ({ replace: replaceMock }),
+}))
+
+const supplement = {
+  id: 'sup-1',
+  amount: 3500,
+  status: 'pending' as const,
+  paid_at: null,
+  product_name: 'Sérum Éclat',
+  declared_value: 30000,
+  actual_value: 120000,
+  commission_paid: 2500,
+  commission_due: 6000,
+}
+
+const standing = (overrides: Record<string, unknown> = {}) => ({
+  can_create: true,
+  refusal: null,
+  gaps_in_window: 0,
+  warning: null,
+  blocked_until: null,
+  supplements: [],
+  ...overrides,
+})
+
+const read = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  routeState.query = {}
+})
+
+describe('UgcReliabilityPanel', () => {
+  it('sans sanction : rien n’est affiché', async () => {
+    getStandingMock.mockResolvedValue(standing())
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-reliability-panel"]').exists()).toBe(false)
+  })
+
+  it('lecture en échec : rien n’est affiché', async () => {
+    getStandingMock.mockRejectedValue(new Error('réseau'))
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-reliability-panel"]').exists()).toBe(false)
+  })
+
+  it('premier écart : l’avertissement nomme le produit, les deux valeurs et la fin de la période', async () => {
+    getStandingMock.mockResolvedValue(standing({
+      gaps_in_window: 1,
+      warning: { product_name: 'Sérum Éclat', declared_value: 30000, actual_value: 120000, counts_until: '2027-12-18T10:00:00+00:00' },
+    }))
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    const text = read(wrapper.get('[data-testid="ugc-reliability-warning"]').text())
+    expect(text).toContain('Avertissement')
+    expect(text).toContain('Sérum Éclat')
+    expect(text).toContain('déclaré 30 000 F CFA, valeur réelle 120 000 F CFA')
+    expect(text).toContain("Au prochain écart prouvé d'ici le 18 décembre 2027, vous ne pourrez plus proposer d'UGC.")
+  })
+
+  it('complément dû : montants et bouton « Payer 3 500 F CFA » qui part vers FedaPay', async () => {
+    getStandingMock.mockResolvedValue(standing({ can_create: false, supplements: [supplement] }))
+    payMock.mockResolvedValue({ data: supplement, checkout_url: 'https://checkout.fedapay.test/x' })
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    const card = wrapper.get('[data-testid="ugc-reliability-supplement"]')
+    const rows = card.findAll('dl > div').map((row) => [read(row.get('dt').text()), read(row.get('dd').text())])
+    expect(rows).toEqual([
+      ['Commission sur la valeur réelle', '6 000 F CFA'],
+      ['Déjà payée', '2 500 F CFA'],
+      ['Complément', '3 500 F CFA'],
+    ])
+    const button = wrapper.get('[data-testid="ugc-reliability-pay"]')
+    expect(read(button.text())).toBe('Payer 3 500 F CFA')
+
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(payMock).toHaveBeenCalledWith('sup-1')
+    expect(redirectMock).toHaveBeenCalledWith('https://checkout.fedapay.test/x', { type: 'complement_commission' })
+  })
+
+  it('paiement refusé au lancement : l’erreur s’affiche et le bouton revient', async () => {
+    getStandingMock.mockResolvedValue(standing({ can_create: false, supplements: [supplement] }))
+    payMock.mockRejectedValue({ response: { data: { message: 'Paiement indisponible.' } } })
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="ugc-reliability-pay"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-reliability-pay-error"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="ugc-reliability-pay"]').attributes('disabled')).toBeUndefined()
+    expect(redirectMock).not.toHaveBeenCalled()
+  })
+
+  it('deux écarts : la carte de blocage donne la date de reprise', async () => {
+    getStandingMock.mockResolvedValue(standing({ can_create: false, gaps_in_window: 2, blocked_until: '2027-03-01T11:00:00+00:00' }))
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    const text = read(wrapper.get('[data-testid="ugc-reliability-blocked"]').text())
+    expect(text).toContain("Vous ne pouvez plus proposer d'UGC")
+    expect(text).toContain('Vous pourrez de nouveau en proposer le 1 mars 2027.')
+    expect(wrapper.find('[data-testid="ugc-reliability-warning"]').exists()).toBe(false)
+  })
+
+  it('retour de FedaPay : le statut est vérifié, le panneau relu et le toast confirme', async () => {
+    routeState.query = { payment_return: 'commission_supplement', supplement: 'sup-1' }
+    getStandingMock
+      .mockResolvedValueOnce(standing({ can_create: false, supplements: [supplement] }))
+      .mockResolvedValue(standing())
+    statusMock.mockResolvedValue({ data: { ...supplement, status: 'paid' }, payment_status: 'paid' })
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    expect(statusMock).toHaveBeenCalledWith('sup-1')
+    expect(getStandingMock).toHaveBeenCalledTimes(2)
+    expect(toastSuccess).toHaveBeenCalledWith('Complément de commission payé.')
+    expect(wrapper.find('[data-testid="ugc-reliability-supplement"]').exists()).toBe(false)
+  })
+})

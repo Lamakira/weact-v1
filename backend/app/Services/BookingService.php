@@ -39,6 +39,7 @@ use App\Services\Agenda\FaceAgendaService;
 use App\Services\ImageContract\ImageContractService;
 use App\Services\Ugc\PriceProofService;
 use App\Services\Ugc\UgcCommissionService;
+use App\Services\Ugc\UgcCreationGate;
 use App\Services\Ugc\UgcRefundService;
 use App\Services\Ugc\UgcTunnelGuard;
 use App\Support\FedapayPollCache;
@@ -231,6 +232,7 @@ class BookingService
      */
     private function createUgcBooking(array $data, User $producer, User $faceUser, Face $face): Booking
     {
+        app(UgcCreationGate::class)->assertCanCreate($producer); // #318 : sanctions de fiabilité
         $compensation = $data['type_compensation'];
         $valeurProduit = (int) $data['valeur_produit'];
         $isHybrid = $compensation === CompensationType::Hybrid->value;

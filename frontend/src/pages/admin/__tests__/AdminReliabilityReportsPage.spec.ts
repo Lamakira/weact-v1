@@ -40,6 +40,11 @@ function report(overrides: Json = {}): Json {
     admin_note: null,
     decided_at: null,
     decided_by_name: null,
+    actual_value: null,
+    gaps_in_window: 0,
+    supplement: null,
+    supplement_applies: true,
+    commission_rule: { rate: 0.05, floor: 2500 },
     ...overrides,
   }
 }
@@ -50,6 +55,7 @@ const decided = (overrides: Json = {}): Json =>
     status_label: 'Écart prouvé',
     decided_at: '2026-12-12T07:30:00+00:00',
     decided_by_name: 'Afi Mensah',
+    gaps_in_window: 1,
     ...overrides,
   })
 
@@ -89,6 +95,13 @@ async function click(selector: string): Promise<void> {
   await flushPromises()
 }
 
+async function type(selector: string, value: string): Promise<void> {
+  const input = document.querySelector<HTMLInputElement>(selector)!
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+
 async function choose(value: 'proven' | 'not_proven'): Promise<void> {
   const input = document.querySelector<HTMLInputElement>(`[data-testid="reliability-choice-${value}"] input`)!
   input.checked = true
@@ -123,11 +136,14 @@ describe('liste des signalements', () => {
       '50 000 F CFA',
       'Inès Agbo',
       'Il y a 1 jour',
+      '0',
       'À classer',
       'Ouvrir',
     ])
     expect(rows[1]!.findAll('td').map((cell) => read(cell.text()))[0]).toBe('Atelier Koba')
-    expect(rows[1]!.findAll('td').map((cell) => read(cell.text()))[5]).toBe('Écart prouvé')
+    expect(rows[1]!.findAll('td').map((cell) => read(cell.text()))[5]).toBe('1')
+    expect(rows[1]!.findAll('td').map((cell) => read(cell.text()))[6]).toBe('Écart prouvé')
+    expect(texts('[data-testid="reliability-list"] li').at(1)).toContain('Écart prouvé · Il y a 1 jour · 1 écart sur 12 mois')
   })
 
   it('liste vide : dit ce qui apparaîtra ici', async () => {
@@ -190,6 +206,7 @@ describe('classer un signalement', () => {
     await openPage({ signalement: 'signalement-1' })
     await choose('proven')
     expect(read(document.querySelector('[data-testid="reliability-submit"]')?.textContent)).toBe('Enregistrer : écart prouvé')
+    await type('[data-testid="reliability-actual-value"]', '120 000')
     const note = document.querySelector<HTMLTextAreaElement>('[data-testid="reliability-note"]')!
     note.value = '  La facture montre 30 000 F CFA.  '
     note.dispatchEvent(new Event('input'))
@@ -203,6 +220,7 @@ describe('classer un signalement', () => {
     expect(http.post).toHaveBeenCalledWith('/admin/ugc/reliability-reports/signalement-1/decide', {
       status: 'proven',
       note: 'La facture montre 30 000 F CFA.',
+      actual_value: 120000,
     })
     expect(toast.success).toHaveBeenCalledWith('Signalement classé')
     expect(dialog()).toBeNull()
@@ -243,6 +261,7 @@ describe('classer un signalement', () => {
     listReturns([report()])
     await openPage({ signalement: 'signalement-1' })
     await choose('proven')
+    await type('[data-testid="reliability-actual-value"]', '120000')
 
     http.post.mockRejectedValue(new Error('réseau'))
     await click('[data-testid="reliability-submit"]')
@@ -251,5 +270,70 @@ describe('classer un signalement', () => {
       'Le classement n\'a pas été enregistré. Vérifiez votre connexion, puis réessayez.',
     )
     expect(document.querySelector<HTMLInputElement>('[data-testid="reliability-choice-proven"] input')!.checked).toBe(true)
+  })
+
+  it('écart prouvé sans valeur réelle : rien n’est envoyé et la valeur est demandée', async () => {
+    listReturns([report()])
+    await openPage({ signalement: 'signalement-1' })
+    await choose('proven')
+
+    await click('[data-testid="reliability-submit"]')
+
+    expect(http.post).not.toHaveBeenCalled()
+    expect(read(dialog()?.textContent)).toContain('Indiquez la valeur réelle constatée, en F CFA.')
+    expect(document.activeElement).toBe(document.querySelector('[data-testid="reliability-actual-value"]'))
+  })
+})
+
+describe('sanctions annoncées avant d’enregistrer (#318, maquette A4)', () => {
+  it('sous-déclaration : commission sur la valeur réelle, complément et avertissement', async () => {
+    // Déclaré 50 000, commission payée 2 500 ; réel 120 000 : 5 % = 6 000, complément 3 500.
+    listReturns([report()])
+    await openPage({ signalement: 'signalement-1' })
+    await choose('proven')
+    await type('[data-testid="reliability-actual-value"]', '120 000')
+
+    expect(read(document.querySelector('[data-testid="reliability-actual"]')?.textContent)).toContain(
+      'Si elle est plus haute que la valeur déclarée, Maison Tissée doit un complément.',
+    )
+    expect(facts()).toContain('Commission sur la valeur réelle 6 000 F CFA')
+    expect(facts()).toContain('Complément dû 3 500 F CFA')
+    expect(read(document.querySelector('[data-testid="reliability-sanction"]')?.textContent)).toBe(
+      'Premier écart prouvé de Maison Tissée : il reçoit un avertissement. Il ne peut plus proposer d\'UGC tant que le complément n\'est pas payé.',
+    )
+  })
+
+  it('valeur réelle sous le plancher : pas de complément, avertissement seul', async () => {
+    // Réel 45 000 : 5 % = 2 250, plancher 2 500, rien de plus que la commission payée.
+    listReturns([report()])
+    await openPage({ signalement: 'signalement-1' })
+    await choose('proven')
+    await type('[data-testid="reliability-actual-value"]', '45000')
+
+    expect(facts()).toContain('Complément dû 0 F CFA')
+    expect(read(document.querySelector('[data-testid="reliability-sanction"]')?.textContent)).toBe(
+      'Premier écart prouvé de Maison Tissée : il reçoit un avertissement.',
+    )
+  })
+
+  it('deuxième écart sur 12 mois : le blocage est annoncé', async () => {
+    listReturns([report({ gaps_in_window: 1, supplement_applies: false, deal: { kind: 'booking', kind_label: 'Booking', id: 'b', product_name: 'Sac cabas en wax', commission: 8000 } })])
+    await openPage({ signalement: 'signalement-1' })
+    await choose('proven')
+    await type('[data-testid="reliability-actual-value"]', '120000')
+
+    expect(document.querySelector('[data-testid="reliability-supplement"]')).toBeNull()
+    expect(read(document.querySelector('[data-testid="reliability-actual"]')?.textContent)).toContain('pas de complément')
+    expect(read(document.querySelector('[data-testid="reliability-sanction"]')?.textContent)).toBe(
+      'Deuxième écart prouvé de Maison Tissée en 12 mois : il ne peut plus proposer d\'UGC.',
+    )
+  })
+
+  it('un écart classé montre la valeur réelle et le complément', async () => {
+    listReturns([decided({ actual_value: 120000, supplement: { id: 'c-1', amount: 3500, status: 'pending', paid_at: null } })])
+    await openPage({ signalement: 'signalement-1' })
+
+    expect(facts()).toContain('Valeur réelle 120 000 F CFA')
+    expect(facts()).toContain('Complément 3 500 F CFA, à payer')
   })
 })
