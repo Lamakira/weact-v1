@@ -50,9 +50,10 @@ const dialogRef = ref<HTMLDivElement | null>(null)
 const valueRef = ref<HTMLInputElement | null>(null)
 const { prepareModalFocus, restoreFocus, trapModalFocus } = useModalFocusTrap()
 
+// Immédiat : la fenêtre peut être montée déjà ouverte (action choisie depuis la liste).
 watch(
   () => props.isOpen,
-  (open) => {
+  (open, wasOpen) => {
     if (open) {
       valueInput.value = String(props.value)
       descriptionInput.value = props.description ?? ''
@@ -61,10 +62,11 @@ watch(
       valueError.value = null
       proofError.value = undefined
       void prepareModalFocus(dialogRef)
-    } else {
+    } else if (wasOpen) {
       restoreFocus()
     }
   },
+  { immediate: true },
 )
 onBeforeUnmount(() => {
   if (props.isOpen) restoreFocus()

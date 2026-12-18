@@ -269,7 +269,7 @@ watch(
     const query = { ...route.query }
     delete query.pay
     void router.replace({ query })
-    if (isUgcMissionType(m) && m.status === 'pending_payment') isUgcPayOpen.value = true
+    if (isUgcMissionType(m) && m.status === 'pending_payment' && !isHeldForPriceReview(m)) isUgcPayOpen.value = true
   },
   { immediate: true },
 )

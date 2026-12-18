@@ -108,6 +108,13 @@ describe('UgcPriceReviewResubmitDialog', () => {
     })
   })
 
+  it('montée déjà ouverte (action choisie depuis la liste) : les champs sont remplis', () => {
+    mountDialog({ isOpen: true, mode: 'add-proof' })
+
+    expect(field<HTMLInputElement>('price-review-value')!.value).toBe('150000')
+    expect(field<HTMLTextAreaElement>('price-review-description')!.value).toBe('Soin complet.')
+  })
+
   it('refuse une valeur illisible sans rien envoyer', async () => {
     const wrapper = mountDialog({ description: null })
     await wrapper.setProps({ isOpen: true })

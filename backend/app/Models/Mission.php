@@ -737,7 +737,10 @@ class Mission extends Model
     public function deletionBlocker(): ?string
     {
         return match (true) {
-            in_array($this->status, [MissionStatus::Closed, MissionStatus::PendingPayment, MissionStatus::Completed], true) => 'Une mission clôturée, en attente de paiement ou terminée ne peut pas être supprimée',
+            // Une mission UGC retenue par la vérification de prix n'a encore rien pu payer (#316) :
+            // « Annuler la demande » la supprime, sous les autres règles ci-dessous.
+            in_array($this->status, [MissionStatus::Closed, MissionStatus::PendingPayment, MissionStatus::Completed], true)
+                && ! ($this->status === MissionStatus::PendingPayment && $this->isHeldForPriceReview()) => 'Une mission clôturée, en attente de paiement ou terminée ne peut pas être supprimée',
             $this->status === MissionStatus::PendingAttendanceValidation => 'Une mission en attente de validation des présences ne peut pas être supprimée',
             // Whatever its status, a mission holding cash escrow (paid or settled) is never deletable.
             $this->producerFact('has_cash_payment') => 'Une mission dont le paiement a été effectué ne peut pas être supprimée.',

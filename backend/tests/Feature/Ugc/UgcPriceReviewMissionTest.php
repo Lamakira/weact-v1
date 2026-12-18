@@ -150,6 +150,36 @@ class UgcPriceReviewMissionTest extends TestCase
         $this->assertEqualsCanonicalizing([$product->uuid, $hybrid->uuid], $toProcess());
     }
 
+    public function test_the_producer_can_cancel_a_held_mission_by_deleting_it(): void
+    {
+        $this->createMission($this->missionData(['type_compensation' => 'product', 'nombre_videos' => null, 'montant_remuneration' => null]))->assertCreated();
+        $this->createMission($this->missionData(['titre' => 'Avis du savon noir']))->assertCreated();
+        [$product, $hybrid] = Mission::query()->orderBy('id')->get()->all();
+        $this->assertSame(MissionStatus::PendingPayment, $product->status);
+        $this->assertSame(MissionStatus::Draft, $hybrid->status);
+
+        $this->actingAs($this->producerUser)->getJson('/api/v1/producer/missions/'.$product->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.can_delete', true)
+            ->assertJsonPath('data.summary.can_edit', false);
+
+        $this->actingAs($this->producerUser)->deleteJson('/api/v1/producer/missions/'.$product->uuid)->assertOk();
+        $this->actingAs($this->producerUser)->deleteJson('/api/v1/producer/missions/'.$hybrid->uuid)->assertOk();
+        $this->assertSame(0, Mission::query()->count());
+    }
+
+    public function test_an_approved_product_mission_waiting_for_its_commission_still_cannot_be_deleted(): void
+    {
+        $this->createMission($this->missionData(['type_compensation' => 'product', 'nombre_videos' => null, 'montant_remuneration' => null]))->assertCreated();
+        $mission = Mission::firstOrFail();
+        $this->actingAs($this->admin())
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve')
+            ->assertOk();
+
+        $this->actingAs($this->producerUser)->deleteJson('/api/v1/producer/missions/'.$mission->uuid)->assertStatus(422);
+        $this->assertNotNull($mission->fresh());
+    }
+
     public function test_a_hybrid_mission_with_a_proof_is_published_at_once(): void
     {
         $this->createMission($this->missionData(['price_proof_links' => ['https://boutique.example.com/karite']]))

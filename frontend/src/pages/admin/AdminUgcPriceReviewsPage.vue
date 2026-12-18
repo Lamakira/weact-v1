@@ -82,10 +82,10 @@ function contextLine(review: AdminUgcPriceReview): string {
   return [review.producer.name, `${kind} pour ${review.face?.name ?? 'la Face'}`, when ? `envoyé ${when}` : null].filter(Boolean).join(' · ')
 }
 
-/** Ce qui se passe à la validation : la commission d'abord, puis l'envoi. */
+/** Ce qui se passe à la validation (texte de la maquette A2 pour un booking). */
 function approvalOutcome(review: AdminUgcPriceReview): string {
   if (review.kind === 'booking') {
-    return `Si vous validez, ${review.producer.name} peut régler la commission. La demande part ensuite vers ${review.face?.name ?? 'la Face'} avec une fenêtre d’acceptation complète de ${review.acceptance_window_days} jours.`
+    return `Si vous validez, la demande part vers ${review.face?.name ?? 'la Face'} avec une fenêtre d’acceptation complète de ${review.acceptance_window_days} jours.`
   }
   return review.type_compensation === 'hybrid'
     ? 'Si vous validez, la mission est publiée et les Faces peuvent y candidater.'

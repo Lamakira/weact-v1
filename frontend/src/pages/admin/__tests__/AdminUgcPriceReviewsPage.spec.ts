@@ -177,7 +177,7 @@ describe('AdminUgcPriceReviewsPage', () => {
       'Écarts prouvés de Spa Lumière Aucun en 12 mois',
     ])
     expect(norm(page.get('[data-testid="price-review-outcome"]').text())).toBe(
-      'Si vous validez, Spa Lumière peut régler la commission. La demande part ensuite vers Aïcha Dossou avec une fenêtre d’acceptation complète de 7 jours.',
+      'Si vous validez, la demande part vers Aïcha Dossou avec une fenêtre d’acceptation complète de 7 jours.',
     )
   })
 

@@ -66,10 +66,12 @@ function getNotificationIcon(type: string): 'check' | 'x' | 'bell' {
     NotificationType.BOOKING_PAID,
     NotificationType.BOOKING_WALLET_CREDITED,
     NotificationType.BOOKING_COMPLETED,
+    NotificationType.UGC_PRICE_REVIEW_APPROVED,
   ]
   const negativeTypes: string[] = [
     NotificationType.BOOKING_REFUSED,
     NotificationType.BOOKING_CANCELLED,
+    NotificationType.UGC_PRICE_REVIEW_REFUSED,
   ]
   if (positiveTypes.includes(type)) return 'check'
   if (negativeTypes.includes(type)) return 'x'

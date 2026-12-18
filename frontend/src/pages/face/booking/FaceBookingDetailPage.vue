@@ -192,7 +192,7 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
     toast.success(
       isHeldForPriceReview(updated)
         ? 'Demande renvoyée. Un administrateur la vérifie avant de l’envoyer.'
-        : 'Demande renvoyée. Réglez la commission pour qu’elle parte vers la Face.',
+        : 'Demande renvoyée. Vous pouvez régler la commission.',
     )
   } catch (error) {
     priceReviewFailure.value = formatApiError(error, 'La demande n’a pas pu être renvoyée. Réessayez.')

@@ -63,7 +63,7 @@ final class PriceReviewNotices
         $hours = Booking::UGC_COMMISSION_PAYMENT_WINDOW_HOURS;
 
         if ($owner instanceof Booking) {
-            return "Un administrateur a validé votre demande «\u{00A0}{$title}\u{00A0}». Réglez la commission sous {$hours}\u{00A0}h pour qu'elle parte vers la Face.";
+            return "Un administrateur a validé votre demande «\u{00A0}{$title}\u{00A0}». Réglez la commission sous {$hours}\u{00A0}h pour lancer la demande.";
         }
 
         return $owner->type_compensation?->value === 'product'
