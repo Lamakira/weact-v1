@@ -7,6 +7,7 @@ namespace App\Services\Ugc;
 use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\DisputeResolutionOutcome;
+use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
@@ -41,6 +42,11 @@ class UgcDisputeEligibility
 
     public const ALREADY_RECEIVED = 'already_received';
 
+    /** Un autre litige du deal est ouvert : un seul à la fois, quel que soit le type. */
+    public const OTHER_DISPUTE_OPEN = 'ugc_dispute_already_open';
+
+    public const OTHER_DISPUTE_OPEN_MESSAGE = 'Un litige est déjà ouvert sur ce deal. Vous pourrez en ouvrir un autre une fois qu\'il sera tranché ou retiré.';
+
     /**
      * Contestation de la réception par le Producteur.
      *
@@ -56,6 +62,7 @@ class UgcDisputeEligibility
             $this->dealEnded($deal) => self::DEAL_ENDED,
             $deadline === null => self::NOT_RECEIVED_YET,
             now()->greaterThan($deadline) => self::WINDOW_EXPIRED,
+            $this->hasOpenDispute($deal) => self::OTHER_DISPUTE_OPEN,
             default => null,
         };
 
@@ -77,6 +84,7 @@ class UgcDisputeEligibility
             $this->dealEnded($deal) || $shipment === null => self::DEAL_ENDED,
             $shipment->tunnel_status !== UgcTunnelStatus::Shipped => self::ALREADY_RECEIVED,
             now()->lessThan($availableAt) => self::TOO_EARLY,
+            $this->hasOpenDispute($deal) => self::OTHER_DISPUTE_OPEN,
             default => null,
         };
 
@@ -102,6 +110,16 @@ class UgcDisputeEligibility
             [UgcTunnelStatus::Completed, UgcTunnelStatus::ClosedByDispute],
             true,
         );
+    }
+
+    /**
+     * Un litige ouvert sur le deal. Appelé après le contrôle « déjà utilisé » du même type : il ne
+     * désigne donc qu'un autre type. Placé en dernier, pour qu'un délai passé ou un deal terminé
+     * ne soit jamais mis sur le compte du litige ouvert.
+     */
+    private function hasOpenDispute(Booking|Candidature $deal): bool
+    {
+        return $deal->ugcDisputes->contains(fn (UgcDispute $dispute): bool => $dispute->status === UgcDisputeStatus::Open);
     }
 
     private function disputeOfType(Booking|Candidature $deal, UgcDisputeType $type): ?UgcDispute

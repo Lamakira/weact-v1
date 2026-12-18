@@ -2,6 +2,8 @@ import { formatBusinessDateTime, formatBusinessDay } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import {
   isNotReceivedReported,
+  UGC_DISPUTE_ALREADY_OPEN,
+  UGC_DISPUTE_ALREADY_OPEN_TEXT,
   isReceptionRecordedByAdmin,
   type UgcDispute,
   type UgcDisputeContest,
@@ -83,6 +85,8 @@ export function contestBlockedText(contest: UgcDisputeContest | null | undefined
         : 'Le délai pour contester la réception est terminé.'
     case 'recorded_by_admin':
       return 'Réception enregistrée par un administrateur après le litige. Elle ne peut pas être contestée.'
+    case UGC_DISPUTE_ALREADY_OPEN:
+      return UGC_DISPUTE_ALREADY_OPEN_TEXT
     default:
       return null
   }
