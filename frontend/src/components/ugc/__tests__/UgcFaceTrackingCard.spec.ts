@@ -4,6 +4,7 @@ import UgcFaceTrackingCard from '../UgcFaceTrackingCard.vue'
 import UgcFaceUploadPanel from '../UgcFaceUploadPanel.vue'
 import StatusPill from '../StatusPill.vue'
 import ChronoRing from '../ChronoRing.vue'
+import type { UgcDisputeReport } from '../ugcDispute'
 import { PAY_RETURNED_UPLOAD_TEXT, type Deliverable, type Shipment, type UgcUploadProgress } from '../ugc'
 
 function makeShipment(overrides: Partial<Shipment> = {}): Shipment {
@@ -359,5 +360,44 @@ describe('UgcFaceTrackingCard', () => {
     expect(compact(true).get('[data-testid="ugc-upload-unpaid"]').text()).toBe(PAY_RETURNED_UPLOAD_TEXT)
     expect(compact(false).find('[data-testid="ugc-upload-unpaid"]').exists()).toBe(false)
     expect(compact(false).text()).not.toContain('automatiquement suspendu')
+  })
+
+  describe('signalement « produit non reçu » et litige déjà ouvert', () => {
+    const OPEN_TEXT =
+      "Un litige est déjà ouvert sur ce deal. Vous pourrez en ouvrir un autre une fois qu'il sera tranché ou retiré."
+    const mountReport = (report: UgcDisputeReport) =>
+      mount(UgcFaceTrackingCard, { props: { shipment: makeShipment(), current: 3, report } })
+
+    it('autre litige ouvert : le bouton reste visible mais désactivé, avec la phrase dessous', () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'ugc_dispute_already_open' })
+      const button = wrapper.get('[data-testid="ugc-report-btn"]')
+
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(wrapper.get('[data-testid="ugc-report-blocked"]').text()).toBe(OPEN_TEXT)
+      expect(button.attributes('aria-describedby')).toBe('ugc-report-blocked')
+    })
+
+    it('un clic sur le bouton désactivé n\'émet rien', async () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'ugc_dispute_already_open' })
+      await wrapper.get('[data-testid="ugc-report-btn"]').trigger('click')
+
+      expect(wrapper.emitted('report-not-received')).toBeUndefined()
+    })
+
+    it('signalement permis : bouton actif, aucune phrase de blocage', async () => {
+      const wrapper = mountReport({ allowed: true, available_at: null, blocked_reason: null })
+      const button = wrapper.get('[data-testid="ugc-report-btn"]')
+
+      expect(button.attributes('disabled')).toBeUndefined()
+      expect(wrapper.find('[data-testid="ugc-report-blocked"]').exists()).toBe(false)
+      await button.trigger('click')
+      expect(wrapper.emitted('report-not-received')).toHaveLength(1)
+    })
+
+    it('autre raison de blocage : pas de bouton', () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'already_used' })
+
+      expect(wrapper.find('[data-testid="ugc-report-btn"]').exists()).toBe(false)
+    })
   })
 })

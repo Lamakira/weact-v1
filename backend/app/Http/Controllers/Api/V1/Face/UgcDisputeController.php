@@ -75,6 +75,7 @@ class UgcDisputeController extends Controller
                 $this->reportableFrom($deal),
             ),
             UgcDisputeEligibility::ALREADY_USED => 'Vous avez déjà signalé ce produit comme non reçu. Un seul signalement est possible par deal.',
+            UgcDisputeEligibility::OTHER_DISPUTE_OPEN => UgcDisputeEligibility::OTHER_DISPUTE_OPEN_MESSAGE,
             UgcDisputeEligibility::ALREADY_RECEIVED => "La réception de ce produit est déjà enregistrée\u{00A0}: il ne peut plus être signalé comme non reçu.",
             default => $deal->shipment === null
                 ? 'Aucun produit n\'a encore été expédié pour ce deal.'

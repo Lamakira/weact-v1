@@ -6,7 +6,7 @@ import StatusPill from './StatusPill.vue'
 import UgcFaceUploadPanel from './UgcFaceUploadPanel.vue'
 import UgcBookingTimeline from './UgcBookingTimeline.vue'
 import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
-import type { UgcDisputeReport } from './ugcDispute'
+import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputeReport } from './ugcDispute'
 
 // Carte de suivi Face (écran 8A, story 3.4) — présentationnel pur : l'API,
 // la modal de confirmation et les toasts vivent dans les pages (D-3.4.a).
@@ -49,6 +49,9 @@ const emit = defineEmits<{ 'confirm-receipt': []; 'report-not-received': []; upl
 const reportAvailableAt = computed(() =>
   props.report?.blocked_reason === 'too_early' ? props.report.available_at : null,
 )
+
+/** Un autre litige est ouvert : le bouton reste là, grisé, avec la raison dessous. */
+const isReportBlockedByOpenDispute = computed(() => props.report?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
 
 const headingRef = ref<HTMLHeadingElement | null>(null)
 const uploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
@@ -126,9 +129,11 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
             Produit reçu
           </button>
           <button
-            v-if="report?.allowed"
+            v-if="report?.allowed || isReportBlockedByOpenDispute"
             type="button"
-            class="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
+            class="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-white pointer-coarse:min-h-11"
+            :disabled="isReportBlockedByOpenDispute"
+            :aria-describedby="isReportBlockedByOpenDispute ? 'ugc-report-blocked' : undefined"
             data-testid="ugc-report-btn"
             @click="emit('report-not-received')"
           >
@@ -138,6 +143,14 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
           <p v-else-if="reportAvailableAt" class="mt-3 text-sm leading-5 text-pretty text-gray-700" data-testid="ugc-report-available-at">
             Le colis n'est pas arrivé&nbsp;? Vous pourrez le signaler à partir du
             <strong class="font-bold text-gray-900">{{ formatBusinessDateTime(reportAvailableAt, 'long') }}</strong>.
+          </p>
+          <p
+            v-if="isReportBlockedByOpenDispute"
+            id="ugc-report-blocked"
+            class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
+            data-testid="ugc-report-blocked"
+          >
+            {{ UGC_DISPUTE_ALREADY_OPEN_TEXT }}
           </p>
         </div>
 
