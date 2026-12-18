@@ -204,6 +204,8 @@ export interface DeliverableReviewItem {
   mission_id: string | null
   /** Pourquoi la vidéo ne peut pas être validée ; null si elle peut l'être. */
   validation_block: DeliverableValidationBlock | null
+  /** Signalement « produit abîmé » ouvert (#314) : ni validation, ni refus, ni retouche avant la décision. */
+  review_paused?: boolean
   face_name: string | null
   product_name: string | null
   video_url: string

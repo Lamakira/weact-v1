@@ -33,10 +33,10 @@ class DeliverableResource extends JsonResource
             'validated_at' => $this->validated_at?->toIso8601String(),
             'chrono_started_at' => $this->chrono_started_at->toIso8601String(),
             'deadline_at' => $this->deadline_at->toIso8601String(),
-            // SLA review Producteur (D-4.3.g) : submitted_at + 48 h, dérivé serveur,
-            // exposé UNIQUEMENT tant que le livrable est in_review (sinon null).
-            'review_due_at' => $this->validation_status === DeliverableValidationStatus::InReview && $this->submitted_at !== null
-                ? $this->submitted_at->copy()->addHours((int) config('ugc.deliverable_review_sla_hours', 48))->toIso8601String()
+            // SLA review Producteur (D-4.3.g) : submitted_at + 48 h (+ pause d'un signalement « produit
+            // abîmé », #314), dérivé serveur, exposé UNIQUEMENT tant que le livrable est in_review.
+            'review_due_at' => $this->validation_status === DeliverableValidationStatus::InReview
+                ? $this->resource->reviewDueAt()?->toIso8601String()
                 : null,
             'duree_seconds' => $this->duree_seconds,
             'created_at' => $this->created_at?->toIso8601String(),

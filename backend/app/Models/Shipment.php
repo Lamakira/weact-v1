@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Concerns\HasRouteUuid;
+use App\Enums\DeliverableValidationStatus;
 use App\Enums\UgcTunnelStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -115,6 +116,13 @@ class Shipment extends Model
             'deadline_extension_seconds' => (int) $this->deadline_extension_seconds + $paused,
             'deadlines_paused_at' => null,
         ]);
+
+        // La vidéo qui attendait le Producteur n'a pas pu être traitée : son échéance de revue recule.
+        Deliverable::query()
+            ->where('owner_type', $this->owner_type)
+            ->where('owner_id', $this->owner_id)
+            ->where('validation_status', DeliverableValidationStatus::InReview->value)
+            ->increment('review_paused_seconds', $paused);
     }
 
     public function deadlinesArePaused(): bool

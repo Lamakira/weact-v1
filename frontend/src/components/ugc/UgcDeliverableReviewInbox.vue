@@ -43,6 +43,8 @@ const selected = computed(() => items.value.find((d) => d.id === selectedId.valu
 
 // Litige UGC : c'est l'API qui dit si la vidéo est bloquée, et pourquoi.
 const validationBlock = computed(() => selected.value?.validation_block ?? null)
+/** Délais arrêtés par un signalement « produit abîmé » (#314) : aucune décision possible, la raison seule. */
+const isReviewPaused = computed(() => selected.value?.review_paused === true)
 const PAY_RETURNED_PRODUCER_TEXT =
   'L\'argent de ce deal vous a déjà été rendu\u00A0: valider cette vidéo ne verse rien à la Face.'
 const isPayReturned = computed(() => selected.value?.face_pay_returned === true)
@@ -101,7 +103,7 @@ async function afterAction(deliverable: unknown, okMessage: string): Promise<voi
     emit('changed')
     return
   }
-  if (errorCode.value === 'INVALID_STATUS') {
+  if (errorCode.value === 'INVALID_STATUS' || errorCode.value === 'UGC_DEADLINES_PAUSED') {
     toast.error(error.value || 'Ce livrable n’est plus en attente de validation.')
     // Vidéo toujours dans la file (un litige vient de s'ouvrir) : rester dessus, note et
     // focus gardés, pour que la raison s'affiche à côté du bouton.
@@ -128,12 +130,12 @@ function requireNote(): boolean {
 }
 
 async function onReject(): Promise<void> {
-  if (!selected.value || isSubmitting.value || !requireNote()) return
+  if (!selected.value || isSubmitting.value || isReviewPaused.value || !requireNote()) return
   await afterAction(await reject(selected.value.id, reviewNote.value.trim()), 'Livrable refusé')
 }
 
 async function onRetouche(): Promise<void> {
-  if (!selected.value || isSubmitting.value || !requireNote()) return
+  if (!selected.value || isSubmitting.value || isReviewPaused.value || !requireNote()) return
   await afterAction(await requestRetouche(selected.value.id, reviewNote.value.trim()), 'Retouche demandée')
 }
 </script>
@@ -313,64 +315,67 @@ async function onRetouche(): Promise<void> {
               {{ PAY_RETURNED_PRODUCER_TEXT }}
             </p>
 
-            <!-- aria-disabled plutôt que disabled : le bouton reste atteignable au clavier, avec sa raison -->
-            <button
-              type="button"
-              class="w-full rounded-md border px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-              :class="[
-                validationBlock
-                  ? 'mt-3 cursor-not-allowed border-gray-200 bg-gray-100 text-gray-500'
-                  : [isPayReturned ? 'mt-2' : 'mt-5', 'border-transparent bg-[#198496] text-white hover:bg-[#147486]'],
-              ]"
-              :disabled="isSubmitting"
-              :aria-disabled="validationBlock ? 'true' : undefined"
-              :aria-describedby="validateDescribedBy"
-              data-testid="ugc-review-validate"
-              @click="onValidate"
-            >
-              Valider
-            </button>
-
-            <div class="mt-5">
-              <label class="mb-1.5 block text-xs font-medium text-gray-700" for="ugc-review-note">
-                Note pour {{ selected.face_name ?? 'la Face' }}
-              </label>
-              <textarea
-                id="ugc-review-note"
-                v-model="reviewNote"
-                rows="3"
-                class="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-xs focus:border-[#198496] focus:outline-none focus:ring-2 focus:ring-[#198496]/20"
-                aria-describedby="ugc-review-note-hint"
-                data-testid="ugc-review-note"
-              />
-              <p id="ugc-review-note-hint" class="mt-1 text-[11px] text-gray-500">
-                Obligatoire pour demander une retouche ou rejeter
-              </p>
-              <p v-if="noteError" class="mt-1 text-[11px] text-red-600" data-testid="ugc-review-note-error">
-                {{ noteError }}
-              </p>
-            </div>
-
-            <div class="mt-3 grid grid-cols-2 gap-2">
+            <!-- Délais arrêtés (#314) : aucune décision, seule la raison ci-dessus reste -->
+            <template v-if="!isReviewPaused">
+              <!-- aria-disabled plutôt que disabled : le bouton reste atteignable au clavier, avec sa raison -->
               <button
                 type="button"
-                class="w-full rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                class="w-full rounded-md border px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                :class="[
+                  validationBlock
+                    ? 'mt-3 cursor-not-allowed border-gray-200 bg-gray-100 text-gray-500'
+                    : [isPayReturned ? 'mt-2' : 'mt-5', 'border-transparent bg-[#198496] text-white hover:bg-[#147486]'],
+                ]"
                 :disabled="isSubmitting"
-                data-testid="ugc-review-retouche"
-                @click="onRetouche"
+                :aria-disabled="validationBlock ? 'true' : undefined"
+                :aria-describedby="validateDescribedBy"
+                data-testid="ugc-review-validate"
+                @click="onValidate"
               >
-                Demander retouche
+                Valider
               </button>
-              <button
-                type="button"
-                class="w-full rounded-md border border-red-300 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                :disabled="isSubmitting"
-                data-testid="ugc-review-reject"
-                @click="onReject"
-              >
-                Rejeter
-              </button>
-            </div>
+
+              <div class="mt-5">
+                <label class="mb-1.5 block text-xs font-medium text-gray-700" for="ugc-review-note">
+                  Note pour {{ selected.face_name ?? 'la Face' }}
+                </label>
+                <textarea
+                  id="ugc-review-note"
+                  v-model="reviewNote"
+                  rows="3"
+                  class="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-xs focus:border-[#198496] focus:outline-none focus:ring-2 focus:ring-[#198496]/20"
+                  aria-describedby="ugc-review-note-hint"
+                  data-testid="ugc-review-note"
+                />
+                <p id="ugc-review-note-hint" class="mt-1 text-[11px] text-gray-500">
+                  Obligatoire pour demander une retouche ou rejeter
+                </p>
+                <p v-if="noteError" class="mt-1 text-[11px] text-red-600" data-testid="ugc-review-note-error">
+                  {{ noteError }}
+                </p>
+              </div>
+
+              <div class="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  :disabled="isSubmitting"
+                  data-testid="ugc-review-retouche"
+                  @click="onRetouche"
+                >
+                  Demander retouche
+                </button>
+                <button
+                  type="button"
+                  class="w-full rounded-md border border-red-300 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  :disabled="isSubmitting"
+                  data-testid="ugc-review-reject"
+                  @click="onReject"
+                >
+                  Rejeter
+                </button>
+              </div>
+            </template>
           </div>
         </div>
       </div>
