@@ -100,6 +100,25 @@ class UgcDeletedAccountMessagesTest extends TestCase
         $deal = $this->makeReceivedDeal($form, ['recu_le' => now()->subDays(8)]);
         $this->deleteAccountOf($this->faceUser);
 
+        if ($deal instanceof Booking) {
+            // #312 : la suppression a déjà clos le booking et rendu la commission. À l'échéance, il ne
+            // bouge plus : ni suspension, ni avis au Producteur, ni argent.
+            $balance = (int) $this->producerUser->fresh()->balance;
+            $this->assertSame(BookingStatus::CancelledByFace, $deal->fresh()->status);
+            $this->assertSame(['ugc_commission_refunded'], $this->typesSentTo($this->producerUser));
+
+            $this->processDeadlines();
+
+            $this->assertSame(UgcTunnelStatus::Received, $deal->shipment()->first()->tunnel_status);
+            $this->assertSame(0, UgcSuspension::query()->count());
+            $this->assertSame(['ugc_commission_refunded'], $this->typesSentTo($this->producerUser));
+            $this->assertSame($balance, (int) $this->producerUser->fresh()->balance);
+            $this->assertNothingSentTo($this->faceUser);
+            $this->assertNoFailureWasSwallowed();
+
+            return;
+        }
+
         $this->processDeadlines();
 
         $this->assertDealStoppedAndOnlyTheProducerTold($deal);
@@ -136,7 +155,11 @@ class UgcDeletedAccountMessagesTest extends TestCase
         $this->processDeadlines();
 
         $this->assertNothingSentTo($deleted);
-        $this->assertSame(UgcTunnelStatus::Suspended, $late->shipment()->first()->tunnel_status);
+        // #312 : un booking a été clos par la suppression, il ne bouge plus ; une place va jusqu'à la suspension.
+        $this->assertSame(
+            $late instanceof Booking ? UgcTunnelStatus::Received : UgcTunnelStatus::Suspended,
+            $late->shipment()->first()->tunnel_status,
+        );
         $this->assertSame(['ugc_deliverable_deadline_approaching'], $this->typesSentTo($this->faceUser));
         Mail::assertQueued(UgcDeadlineApproachingMail::class, 1);
         Mail::assertQueued(UgcDeadlineApproachingMail::class, fn (UgcDeadlineApproachingMail $mail): bool => $mail->hasTo($this->faceUser->email));

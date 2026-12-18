@@ -14,10 +14,12 @@ use App\Mail\WalletCreditedMail;
 use App\Models\Booking;
 use App\Models\FinancialEvent;
 use App\Models\Notification;
+use App\Models\UgcSuspension;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Services\Account\AccountErasure;
 use App\Services\PlatformRevenueService;
+use App\Services\Ugc\UgcSuspensionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -203,6 +205,64 @@ class DeletedFaceUgcBookingClosureTest extends TestCase
         $this->assertNull($booking->fresh()->commission_refunded_at);
         $this->assertSame(0, (int) $this->producerUser->fresh()->balance);
         $this->assertSame(0, WalletTransaction::query()->count());
+    }
+
+    /** Booking clos par la suppression, produit reçu : au délai dépassé, rien ne repart (pas de rappel, de retard ni de suspension). */
+    public function test_a_closed_booking_gets_no_reminder_nor_suspension(): void
+    {
+        $booking = $this->productOnlyBooking('received');
+        $this->deleteAccountOf($this->faceUser);
+        $money = $this->money();
+
+        foreach ([3, 2, 1, 2] as $days) {
+            $this->travel($days)->days();
+            $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        }
+
+        $shipment = $booking->shipment()->first();
+        $this->assertSame(UgcTunnelStatus::Received, $shipment->tunnel_status);
+        $this->assertSame(0, (int) $shipment->last_notified_threshold);
+        $this->assertSame(0, UgcSuspension::query()->count());
+        $this->assertSame(['ugc_commission_refunded'], $this->typesSentTo($this->producerUser));
+        $this->assertSame([], $this->typesSentTo($this->faceUser));
+        $this->assertSame($money, $this->money());
+    }
+
+    /** Envoi lu par le cron avant la clôture : la suspension relit le booking sous verrou et ne fait rien. */
+    public function test_a_suspension_racing_the_closure_does_nothing(): void
+    {
+        $booking = $this->makeReceivedDeal('product_booking', ['recu_le' => now()->subDays(8)]);
+        $booking->update(['fedapay_transaction_id' => self::TRANSACTION]);
+        $stale = $booking->shipment()->first();
+        $this->deleteAccountOf($this->faceUser);
+
+        app(UgcSuspensionService::class)->suspendForOverdueShipment($stale);
+
+        $this->assertSame(UgcTunnelStatus::Received, $booking->shipment()->first()->tunnel_status);
+        $this->assertSame(0, UgcSuspension::query()->count());
+        $this->assertSame(['ugc_commission_refunded'], $this->typesSentTo($this->producerUser));
+        $this->assertNoFailureWasSwallowed();
+    }
+
+    /** Face suspendue puis partie : la levée et la fin de la fenêtre de reprise ne font rien repartir. */
+    public function test_the_suspension_sweep_leaves_a_closed_booking_alone(): void
+    {
+        $booking = $this->productOnlyBooking('suspended');
+        $this->deleteAccountOf($this->faceUser);
+        $money = $this->money();
+
+        foreach ([7, 1, 1] as $days) {
+            $this->travel($days)->days();
+            $this->artisan('ugc:enforce-suspensions')->assertSuccessful();
+            $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        }
+
+        $this->assertSame(BookingStatus::CancelledByFace, $booking->fresh()->status);
+        $this->assertSame(UgcRefundReason::FaceAccountDeletedDuringDeal, $booking->fresh()->commission_refund_reason);
+        $this->assertSame(UgcTunnelStatus::Suspended, $booking->shipment()->first()->tunnel_status);
+        $this->assertSame(['ugc_commission_refunded'], $this->typesSentTo($this->producerUser));
+        $this->assertSame($money, $this->money());
+        $this->assertNoFailureWasSwallowed();
     }
 
     public function test_resuming_the_deletion_gives_nothing_more(): void
