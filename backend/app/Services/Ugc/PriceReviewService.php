@@ -156,14 +156,18 @@ final class PriceReviewService
             $this->priceProofs->attach($locked, $files, $links);
             $released = $locked->priceProofs()->exists();
 
-            $locked->update([
+            $attributes = [
                 ...$this->corrections($locked, $changes),
                 'price_review_status' => $released ? null : PriceReviewStatus::Pending,
                 'price_reviewed_at' => $released ? now() : null,
                 'price_reviewed_by' => null,
                 'price_review_note' => null,
                 ...($released ? $this->publication($locked) : []),
-            ]);
+            ];
+            // Booking : seul le renvoi lève la garde d'immuabilité, et sur la valeur et la commission seulement.
+            $locked instanceof Booking
+                ? $locked->correctDeclaredValueBeforeReview($attributes)
+                : $locked->update($attributes);
 
             return $locked->fresh() ?? $locked;
         });
@@ -230,11 +234,11 @@ final class PriceReviewService
             $attributes['valeur_produit'] = $value;
 
             if ($locked->type_compensation === CompensationType::Product) {
-                $commission = $this->commissions->compute($value);
-                $attributes['commission_ugc'] = $commission;
+                $amounts = $this->commissions->productOnlyAmounts($value);
+                $attributes['commission_ugc'] = $amounts['commission_ugc'];
 
                 if ($locked instanceof Booking) {
-                    $attributes['montant_total_producteur'] = $commission;
+                    $attributes['montant_total_producteur'] = $amounts['montant_total_producteur'];
                 }
             }
         }

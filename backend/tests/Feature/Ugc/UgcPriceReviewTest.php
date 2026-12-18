@@ -520,6 +520,36 @@ class UgcPriceReviewTest extends TestCase
         $booking->fresh()->update(['valeur_produit' => 90000]);
     }
 
+    /** Une demande retenue n'ouvre ses montants qu'au renvoi : aucune autre écriture ne les change. */
+    public function test_a_held_request_never_rewrites_what_the_face_receives(): void
+    {
+        $this->createBooking($this->productBooking())->assertCreated();
+        $booking = Booking::firstOrFail();
+        $this->assertSame(PriceReviewStatus::Pending, $booking->price_review_status);
+
+        $this->expectException(MoneyColumnImmutableException::class);
+        $booking->update(['montant_face_recoit' => 5000]);
+    }
+
+    public function test_a_held_request_keeps_its_commission_outside_the_resubmission(): void
+    {
+        $this->createBooking($this->productBooking())->assertCreated();
+        $booking = Booking::firstOrFail();
+
+        try {
+            $booking->update(['valeur_produit' => 90000, 'commission_ugc' => 4500, 'montant_total_producteur' => 4500]);
+            $this->fail('Les montants d\'une demande retenue ont été réécrits hors du renvoi.');
+        } catch (MoneyColumnImmutableException) {
+        }
+
+        $fresh = $booking->fresh();
+        $this->assertSame(20000, $fresh->valeur_produit);
+        // max(2 500, 5 % de 20 000 = 1 000) = 2 500 F CFA.
+        $this->assertSame(2500, $fresh->commission_ugc);
+        $this->assertSame(2500, $fresh->montant_total_producteur);
+        $this->assertSame(0, $fresh->montant_face_recoit);
+    }
+
     // --- Anciens deals ---
 
     public function test_a_deal_from_before_the_rule_is_never_held(): void

@@ -252,9 +252,10 @@ class BookingService
             $montantFaceRecoit = $pricing->faceReceives;           // cash − round(cash×palier)
         } else {
             $montantRemuneration = 0;
-            $commission = $this->ugcCommissionService->compute($valeurProduit); // produit seul (inchangé)
-            $montantTotalProducteur = $commission;
-            $montantFaceRecoit = 0;
+            $amounts = $this->ugcCommissionService->productOnlyAmounts($valeurProduit); // produit seul
+            $commission = $amounts['commission_ugc'];
+            $montantTotalProducteur = $amounts['montant_total_producteur'];
+            $montantFaceRecoit = $amounts['montant_face_recoit'];
         }
 
         // Nature (#319) : absente = produit. Une prestation n'a ni photo produit ni expédition ; un

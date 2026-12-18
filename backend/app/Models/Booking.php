@@ -212,21 +212,56 @@ class Booking extends Model
     ];
 
     /**
+     * Seules colonnes de montant que le renvoi d'une demande retenue peut changer (#316) : la valeur
+     * déclarée et la commission qui en découle. Ce que reçoit la Face ne bouge jamais.
+     *
+     * @var list<string>
+     */
+    private const PRICE_CORRECTION_COLUMNS = [
+        'valeur_produit',
+        'commission_ugc',
+        'montant_total_producteur',
+    ];
+
+    /** Posé seulement pendant correctDeclaredValueBeforeReview(), jamais lu ailleurs. */
+    private bool $priceCorrectionAllowed = false;
+
+    /**
      * Empêche toute mutation d'une colonne de montant après création.
      */
     protected static function booted(): void
     {
         static::updating(function (Booking $model): void {
-            if ($model->isDirty(self::IMMUTABLE_MONEY_COLUMNS) && ! $model->moneyCorrectableBeforeReview()) {
+            $dirty = array_keys(array_intersect_key($model->getDirty(), array_flip(self::IMMUTABLE_MONEY_COLUMNS)));
+            $allowed = $model->priceCorrectionAllowed && $model->moneyCorrectableBeforeReview()
+                ? self::PRICE_CORRECTION_COLUMNS
+                : [];
+            $refused = array_values(array_diff($dirty, $allowed));
+
+            if ($refused !== []) {
                 throw new MoneyColumnImmutableException(
-                    $model::class.' : colonnes de montant immuables après création ('
-                    .implode(', ', array_keys(array_intersect_key(
-                        $model->getDirty(),
-                        array_flip(self::IMMUTABLE_MONEY_COLUMNS)
-                    ))).')'
+                    $model::class.' : colonnes de montant immuables après création ('.implode(', ', $refused).')'
                 );
             }
         });
+    }
+
+    /**
+     * Renvoi d'une demande retenue par la vérification de prix (#316), appelé par PriceReviewService
+     * seulement : la nouvelle valeur déclarée recalcule la commission tant que rien n'est payé. Toute
+     * autre colonne de montant reste refusée.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function correctDeclaredValueBeforeReview(array $attributes): void
+    {
+        $this->priceCorrectionAllowed = true;
+
+        try {
+            $this->update($attributes);
+        } finally {
+            $this->priceCorrectionAllowed = false;
+        }
     }
 
     /**
@@ -655,8 +690,8 @@ class Booking extends Model
     }
 
     /**
-     * Correction d'une demande retenue par la vérification de prix (#316) : tant que rien n'est payé,
-     * la nouvelle valeur déclarée recalcule la commission. Lu sur l'état d'avant la modification.
+     * Demande retenue par la vérification de prix (#316) et encore impayée : le renvoi peut en corriger la
+     * valeur déclarée. Lu sur l'état d'avant la modification.
      */
     private function moneyCorrectableBeforeReview(): bool
     {
