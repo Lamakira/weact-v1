@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { createTestingPinia } from '@pinia/testing'
 import { createRouter, createWebHistory } from 'vue-router'
 import MissionForm from '../MissionForm.vue'
@@ -10,21 +11,38 @@ import { setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
  * voit le refus dès qu'il choisit l'UGC ; une mission classique n'est jamais concernée.
  */
 
+global.URL.createObjectURL = vi.fn(() => 'blob:mock-url')
+global.URL.revokeObjectURL = vi.fn()
+
 const REFUSAL = "Vous ne pouvez plus proposer d'UGC tant que le complément de commission de 3 500 F CFA n'est pas payé. Vos deals en cours continuent normalement."
 
-const { getStandingMock } = vi.hoisted(() => ({ getStandingMock: vi.fn() }))
+const { getStandingMock, createMissionMock, failure } = vi.hoisted(() => ({
+  getStandingMock: vi.fn(),
+  createMissionMock: vi.fn(),
+  failure: { set: (_message: string | null, _code: string | null): void => {} },
+}))
 vi.mock('@/features/producer/services/ugcReliabilityApi', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ugcReliabilityApi: { getStanding: getStandingMock, paySupplement: vi.fn(), getSupplementStatus: vi.fn() },
 }))
-vi.mock('../../composables/useMissionCreate', () => ({
-  useMissionCreate: () => ({
-    createMission: vi.fn(),
-    isSubmitting: { value: false },
-    error: { value: null },
-    errorCode: { value: null },
-  }),
-}))
+vi.mock('../../composables/useMissionCreate', async () => {
+  const { ref } = await import('vue')
+  const error = ref<string | null>(null)
+  const errorCode = ref<string | null>(null)
+  failure.set = (message, code) => {
+    error.value = message
+    errorCode.value = code
+  }
+  return {
+    useMissionCreate: () => ({
+      createMission: createMissionMock,
+      isSubmitting: ref(false),
+      error,
+      errorCode,
+      clearError: vi.fn(),
+    }),
+  }
+})
 vi.mock('@/features/auth/services/authApi', () => ({ authApi: { resendVerificationEmail: vi.fn() } }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
@@ -56,6 +74,8 @@ const standing = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   getStandingMock.mockReset()
+  createMissionMock.mockReset()
+  failure.set(null, null)
 })
 
 describe('MissionForm — sanctions de fiabilité', () => {
@@ -82,5 +102,45 @@ describe('MissionForm — sanctions de fiabilité', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="ugc-creation-blocked"]').exists()).toBe(false)
+  })
+
+  it('le refus du serveur à l’envoi s’affiche au-dessus des champs UGC, sans message générique', async () => {
+    getStandingMock.mockResolvedValue(standing())
+    createMissionMock.mockImplementation(async () => {
+      failure.set('Les données fournies ne sont pas valides', 'UGC_CREATION_BLOCKED')
+      return { success: false, errors: { ugc: [REFUSAL] }, message: 'Les données fournies ne sont pas valides', errorCode: 'UGC_CREATION_BLOCKED' }
+    })
+    const wrapper = mountForm()
+    await setSelectValue(wrapper, '#type_mission', 'ugc')
+    await flushPromises()
+    await wrapper.find('#titre').setValue('Campagne sérum')
+    await wrapper.find('#description').setValue('Description détaillée valide')
+    await wrapper.find('#profil_recherche').setValue('Profil influenceuse beauté')
+    const deadline = new Date()
+    deadline.setDate(deadline.getDate() + 30)
+    await wrapper.find('#date_limite_candidature').setValue(deadline.toISOString().slice(0, 10))
+    await wrapper.find('#nom_produit').setValue('Sérum éclat')
+    await wrapper.find('#valeur_produit').setValue('25000')
+    const input = wrapper.find('[data-testid="product-photos-input"]')
+    const file = new File(['x'], 'produit.jpg', { type: 'image/jpeg' })
+    Object.defineProperty(file, 'size', { value: 1024 })
+    Object.defineProperty(input.element, 'files', { value: [file], writable: true })
+    await input.trigger('change')
+    await flushPromises()
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await flushPromises()
+
+    expect(createMissionMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="ugc-creation-blocked"]').text()).toContain(REFUSAL)
+    expect(wrapper.find('[data-testid="api-error"]').exists()).toBe(false)
+
+    // Témoin : toute autre erreur garde le message générique.
+    failure.set('Les données fournies ne sont pas valides', 'VALIDATION_ERROR')
+    await nextTick()
+    expect(wrapper.find('[data-testid="api-error"]').exists()).toBe(true)
   })
 })

@@ -13,16 +13,24 @@ import { setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
 const BLOCKED = "Vous ne pouvez plus proposer d'UGC : deux écarts de valeur ont été prouvés en 12 mois. Vous pourrez de nouveau en proposer le 4 mars 2027. Vos deals en cours continuent normalement."
 const UNPAID = "Vous ne pouvez plus proposer d'UGC tant que le complément de commission de 3 500 F CFA n'est pas payé. Vos deals en cours continuent normalement."
 
-const { createBookingMock, errorCode } = vi.hoisted(() => ({ createBookingMock: vi.fn(), errorCode: { value: null as string | null } }))
+// Le composable expose `error` et `errorCode` : le test les pose comme le ferait une 422.
+const { createBookingMock, failure } = vi.hoisted(() => ({
+  createBookingMock: vi.fn(),
+  failure: { set: (_message: string | null, _code: string | null): void => {} },
+}))
 vi.mock('../../composables/useBookingCreate', async () => {
   const { ref: vueRef } = await import('vue')
+  const error = vueRef<string | null>(null)
   const code = vueRef<string | null>(null)
-  Object.defineProperty(errorCode, 'value', { get: () => code.value, set: (v) => { code.value = v } })
+  failure.set = (message, value) => {
+    error.value = message
+    code.value = value
+  }
   return {
     useBookingCreate: () => ({
       createBooking: createBookingMock,
       isSubmitting: vueRef(false),
-      error: vueRef(null),
+      error,
       errorCode: code,
       validationErrors: vueRef(null),
     }),
@@ -67,7 +75,7 @@ const read = (text: string): string => text.replace(/\s+/g, ' ').trim()
 beforeEach(() => {
   createBookingMock.mockReset()
   getStandingMock.mockReset()
-  errorCode.value = null
+  failure.set(null, null)
 })
 
 describe('BookingFormSheet — sanctions de fiabilité', () => {
@@ -108,7 +116,7 @@ describe('BookingFormSheet — sanctions de fiabilité', () => {
   it('le refus du serveur à l’envoi s’affiche au même endroit, sans message générique', async () => {
     getStandingMock.mockResolvedValue(standing())
     createBookingMock.mockImplementation(async () => {
-      errorCode.value = 'UGC_CREATION_BLOCKED'
+      failure.set('Les données fournies ne sont pas valides', 'UGC_CREATION_BLOCKED')
       return { success: false, errors: { ugc: [UNPAID] }, message: 'Les données fournies ne sont pas valides', errorCode: 'UGC_CREATION_BLOCKED' }
     })
     const wrapper = mountForm()
@@ -131,5 +139,10 @@ describe('BookingFormSheet — sanctions de fiabilité', () => {
     expect(createBookingMock).toHaveBeenCalledTimes(1)
     expect(read(wrapper.get('[data-testid="ugc-creation-blocked"]').text())).toContain(read(UNPAID))
     expect(wrapper.find('[data-testid="api-error"]').exists()).toBe(false)
+
+    // Témoin : toute autre erreur garde le message générique.
+    failure.set('Les données fournies ne sont pas valides', 'VALIDATION_ERROR')
+    await nextTick()
+    expect(wrapper.find('[data-testid="api-error"]').exists()).toBe(true)
   })
 })
