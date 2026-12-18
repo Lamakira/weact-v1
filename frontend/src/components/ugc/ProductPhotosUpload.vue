@@ -20,6 +20,8 @@ const props = withDefaults(
     title?: string
     /** Parenthèse d'aide à droite du titre (défaut spec A : « (facultatif, N max) »). */
     hint?: string
+    /** Nom d'une photo pour le texte alternatif (« Photo du produit 1 ») ; « Photo de votre passage » pour une prestation. */
+    photoLabel?: string
   }>(),
   {
     modelValue: () => [],
@@ -27,6 +29,7 @@ const props = withDefaults(
     error: undefined,
     title: 'Photos du produit',
     hint: undefined,
+    photoLabel: 'Photo du produit',
   },
 )
 
@@ -121,7 +124,7 @@ function removePhoto(index: number): void {
         class="relative aspect-[4/3] overflow-hidden rounded-lg border border-gray-200"
         data-testid="product-photo-preview"
       >
-        <img :src="preview" :alt="`Photo du produit ${index + 1}`" class="h-full w-full object-cover" />
+        <img :src="preview" :alt="`${photoLabel} ${index + 1}`" class="h-full w-full object-cover" />
         <button
           type="button"
           class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"

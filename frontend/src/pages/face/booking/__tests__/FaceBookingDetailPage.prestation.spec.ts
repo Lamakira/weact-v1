@@ -11,6 +11,7 @@ import FaceBookingDetailPage from '../FaceBookingDetailPage.vue'
 
 const mockBooking = ref<Record<string, unknown> | null>(null)
 const mockFetchBooking = vi.fn()
+const mockConfirmVisit = vi.fn()
 const mockUserableType = ref('Face')
 const mockUserId = ref(1)
 
@@ -64,6 +65,7 @@ vi.mock('@/composables/useUgcShipment', () => ({
     errorCode: ref(null),
     confirmShipment: vi.fn(),
     confirmReceipt: vi.fn(),
+    confirmVisit: mockConfirmVisit,
     clearError: vi.fn(),
   }),
 }))
@@ -244,6 +246,7 @@ const awaitingVisit = {
 beforeEach(() => {
   mockBooking.value = null
   mockFetchBooking.mockReset()
+  mockConfirmVisit.mockReset()
   echoMock.privateMock.mockClear()
 })
 
@@ -306,8 +309,9 @@ describe('fiche booking UGC prestation : acceptée, en attente de passage', () =
   it('la Face n’a ni suivi de colis, ni réception à confirmer', async () => {
     const wrapper = await mountAs('face', makeBooking({ ...prestation, status: 'accepted', shipment: awaitingVisit }))
 
-    expect(wrapper.find('ugc-face-tracking-card-stub').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="ugc-booking-timeline-card"]').exists()).toBe(false)
+    // #320 : la carte de suivi, en variante prestation, porte « Confirmer mon passage ».
+    const card = wrapper.get('ugc-face-tracking-card-stub')
+    expect(card.attributes('prestation')).toBe('true')
     expect(wrapper.find('[data-testid="prestation-accept-notice"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Fixez votre passage')
     expect(wrapper.text()).not.toContain('Confirmez la réception')
@@ -321,6 +325,51 @@ describe('fiche booking UGC prestation : acceptée, en attente de passage', () =
     expect(wrapper.find('ugc-shipment-tracking-card-stub').exists()).toBe(false)
     expect(wrapper.text()).toContain('Fixez le passage de Adjoua')
     expect(wrapper.text()).not.toContain("Confirmer l'expédition")
+    wrapper.unmount()
+  })
+})
+
+describe('fiche booking UGC prestation : confirmation de passage (#320)', () => {
+  const visited = {
+    ...awaitingVisit,
+    tunnel_status: 'received',
+    tunnel_status_label: 'Passage confirmé',
+    recu_le: '2026-12-23T10:20:00+00:00',
+    unboxing_deadline_at: '2026-12-26T10:20:00+00:00',
+    avis_deadline_at: null,
+    reception_photos: [],
+  }
+
+  it('la Face confirme son passage depuis la barre d’action : la fenêtre F2 s’ouvre', async () => {
+    const wrapper = await mountAs('face', makeBooking({ ...prestation, status: 'accepted', shipment: awaitingVisit, price_proof_required: true }))
+
+    const bar = wrapper.get('[data-testid="booking-action-bar"]')
+    const button = bar.findAll('button').find((b) => b.text().includes('Confirmer mon passage'))
+    expect(button).toBeDefined()
+    await button!.trigger('click')
+    await flushPromises()
+
+    const dialog = document.body.querySelector('[data-testid="ugc-visit-dialog"]')
+    expect(dialog?.textContent).toContain('Soin du visage complet · Tropical Bénin')
+    expect(document.body.querySelector('[data-testid="ugc-value-question"]')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('une fois le passage confirmé, le Producteur voit la carte P3 sans la réponse de la Face', async () => {
+    const wrapper = await mountAs('producer', makeBooking({ ...prestation, status: 'accepted', shipment: visited }))
+
+    const card = wrapper.get('[data-testid="ugc-visit-confirmed-card"]')
+    expect(card.text()).toContain('Adjoua Kouassi a confirmé son passage le 23 décembre 2026 à 11:20')
+    expect(card.text()).toContain('Soin du visage complet · Booking prestation')
+    expect(card.get('[data-testid="ugc-visit-on-site-deadline"]').text()).toContain('Avant le 26 décembre')
+    expect(card.text()).not.toContain('a répondu')
+    wrapper.unmount()
+  })
+
+  it('le Producteur ne voit pas la carte P3 avant le passage', async () => {
+    const wrapper = await mountAs('producer', makeBooking({ ...prestation, status: 'accepted', shipment: awaitingVisit }))
+
+    expect(wrapper.find('[data-testid="ugc-visit-confirmed-card"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

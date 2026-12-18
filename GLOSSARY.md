@@ -48,6 +48,10 @@ _Avoid_ : UGC hybride (dans les textes visibles), UGC rémunéré
 Plage de dates fixée par le Producteur pendant laquelle la Face peut recevoir la prestation.
 _Avoid_ : fenêtre, date de tournage
 
+**Confirmation de passage** :
+Déclaration de la Face, avec 1 ou 2 photos, qu'elle a reçu la prestation pendant la période de validité ; elle joue pour une prestation le rôle de la réception pour un produit et lance le délai de la vidéo sur place.
+_Avoid_ : check-in, réception (réservée au produit)
+
 **Preuve de prix** :
 Photo, lien public, devis ou facture fourni par le Producteur, qui montre le prix réel du produit ou de la prestation dont il déclare la valeur.
 _Avoid_ : justificatif

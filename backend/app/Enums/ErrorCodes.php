@@ -63,6 +63,10 @@ enum ErrorCodes: string
     case AlreadyShipped = 'ALREADY_SHIPPED';
     case PrestationNotShippable = 'PRESTATION_NOT_SHIPPABLE';
     case AlreadyReceived = 'ALREADY_RECEIVED';
+    // Confirmation de passage d'un booking prestation (#320) : hors de la période de validité, ou déjà faite.
+    case VisitTooEarly = 'VISIT_TOO_EARLY';
+    case VisitTooLate = 'VISIT_TOO_LATE';
+    case AlreadyVisited = 'ALREADY_VISITED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';
     case GenderMismatch = 'gender_mismatch';

@@ -605,6 +605,25 @@ export const faceApi = {
   },
 
   /**
+   * Confirmation de passage d'un booking prestation (#320) : 1 ou 2 photos prises sur place, et la
+   * question de valeur sur un deal du nouveau régime. Remplace la réception d'un produit.
+   */
+  async confirmVisit(shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer): Promise<ShipmentResponse> {
+    await getCsrfCookie()
+
+    const formData = new FormData()
+    photos.forEach((photo) => formData.append('visit_photos[]', photo))
+    if (valueAnswer) formData.append('value_answer', valueAnswer)
+
+    const response = await apiClient.post<ShipmentResponse>(`/face/shipments/${shipmentId}/confirm-visit`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    })
+    return response.data
+  },
+
+  /**
    * Upload de la vidéo livrable Unboxing (UGC 4.2). Endpoint owner-agnostic
    * (binding Shipment, 4.1). 201 → DeliverableResource (PAS le shipment) :
    * l'appelant refetch le deal pour lire le nouveau tunnel_status (D-4.2.d).

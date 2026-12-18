@@ -51,9 +51,13 @@ class NotifyFaceOnDeliverableValidated
                 return;
             }
 
-            $message = $deliverable->kind === DeliverableKind::Unboxing
-                ? "Votre Unboxing « {$productName} » est validé — vous pouvez maintenant déposer votre Avis (14 jours)."
-                : "Votre deal UGC « {$productName} » est terminé — bravo, votre Avis est validé !";
+            $message = match (true) {
+                // Prestation (#320) : la vidéo sur place, et le délai de l'avis d'une prestation.
+                $deliverable->kind === DeliverableKind::Unboxing && $owner instanceof Booking && $owner->isPrestation() => "Votre vidéo sur place « {$productName} » est validée — vous pouvez maintenant déposer votre Avis ("
+                    .(int) config('ugc.deliverable_days.prestation_avis', 7).' jours).',
+                $deliverable->kind === DeliverableKind::Unboxing => "Votre Unboxing « {$productName} » est validé — vous pouvez maintenant déposer votre Avis (14 jours).",
+                default => "Votre deal UGC « {$productName} » est terminé — bravo, votre Avis est validé !",
+            };
 
             Notification::create([
                 'user_id' => $faceUser->id,

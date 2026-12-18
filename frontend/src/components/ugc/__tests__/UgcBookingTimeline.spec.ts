@@ -80,4 +80,33 @@ describe('UgcBookingTimeline', () => {
     expect(wrapper.findAll('[data-step-state="done"]')).toHaveLength(0)
     expect(wrapper.findAll('[data-step-state="active"]')).toHaveLength(0)
   })
+
+  describe('prestation (#320)', () => {
+    it('shows the five prestation steps, without shipping', () => {
+      const wrapper = mount(UgcBookingTimeline, { props: { current: 3, prestation: true, variant: 'vertical' } })
+      const text = wrapper.text()
+
+      for (const label of ['Paiement', 'Acceptation', 'Passage', 'Sur place', 'Avis']) {
+        expect(text).toContain(label)
+      }
+      expect(text).toContain('Vidéo sur place sous 3 jours')
+      expect(text).toContain('Vidéo avis sous 7 jours')
+      expect(text).not.toContain('Expédition')
+      expect(text).not.toContain('Unboxing')
+    })
+
+    it('awaits the visit at step 3, then the on-site video and the review on the product scale', () => {
+      const awaiting = mount(UgcBookingTimeline, { props: { current: 3, prestation: true } })
+      expect(awaiting.findAll('[data-step-state="done"]')).toHaveLength(2)
+      expect(awaiting.get('[data-step-state="active"]').text()).toBe('3')
+
+      // ugcTunnelStep : received = 5 (produit) → 4 « Sur place » pour une prestation.
+      const onSite = mount(UgcBookingTimeline, { props: { current: 5, prestation: true } })
+      expect(onSite.findAll('[data-step-state="done"]')).toHaveLength(3)
+
+      // completed = 7 → toutes les étapes faites.
+      const done = mount(UgcBookingTimeline, { props: { current: 7, prestation: true } })
+      expect(done.findAll('[data-step-state="done"]')).toHaveLength(5)
+    })
+  })
 })

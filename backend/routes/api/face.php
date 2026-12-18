@@ -213,6 +213,11 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     Route::post('/shipments/{shipment}/confirm-receipt', [UgcEngagementController::class, 'confirmReceipt'])
         ->middleware(['face', 'throttle:30,1']);
 
+    // Booking prestation (#320) : la Face confirme son passage, le délai de la vidéo sur place démarre
+    Route::post('/shipments/{shipment}/confirm-visit', [UgcEngagementController::class, 'confirmVisit'])
+        ->middleware(['face', 'throttle:30,1,ugc-visit'])
+        ->name('face.shipments.confirm-visit');
+
     // Litige UGC : la Face signale un produit non reçu
     Route::post('/bookings/{booking}/disputes', [UgcDisputeController::class, 'storeForBooking'])
         ->middleware(['face', 'throttle:60,1'])

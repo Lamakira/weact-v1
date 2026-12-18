@@ -23,12 +23,15 @@ export { default as PriceProofField } from './PriceProofField.vue'
 export { default as PriceProofList } from './PriceProofList.vue'
 export { default as UgcValueQuestion } from './UgcValueQuestion.vue'
 export { default as UgcPrestationSummary } from './UgcPrestationSummary.vue'
+export { default as UgcVisitConfirmDialog } from './UgcVisitConfirmDialog.vue'
+export { default as UgcVisitConfirmedCard } from './UgcVisitConfirmedCard.vue'
 export {
   UGC_COMMISSION_RATE,
   UGC_COMMISSION_FLOOR,
   UGC_PRODUCT_ONLY_VIDEO_COUNT,
   UGC_PRODUCER_SERVICE_RATE,
   UGC_UNBOXING_DAYS,
+  UGC_PRESTATION_ON_SITE_DAYS,
   computeUgcCommission,
   computeUgcHybridProducerTotal,
   type UgcCompensationType,

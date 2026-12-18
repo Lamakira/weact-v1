@@ -27,6 +27,11 @@ export const UGC_UNBOXING_DAYS = 7
  *  (`avis_deadline_at`), jamais d'un calcul front (NFR3, D-4.6.a). */
 export const UGC_AVIS_DAYS = 14
 
+/** Miroirs de backend/config/ugc.php `deliverable_days.prestation_on_site` et `prestation_avis` (#320) :
+ *  copy statique (« 3 jours », « 7 jours ») ; les échéances affichées viennent du serveur. */
+export const UGC_PRESTATION_ON_SITE_DAYS = 3
+export const UGC_PRESTATION_AVIS_DAYS = 7
+
 export type UgcCompensationType = 'product' | 'hybrid'
 
 /** Commission WeAct (live preview ; le serveur reste autoritatif). */
@@ -391,6 +396,14 @@ export interface ActiveUpload {
 }
 
 export const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
+
+/**
+ * Nom d'une vidéo dans une phrase (« votre vidéo … ») : sur une prestation (#320), l'Unboxing est la
+ * vidéo sur place.
+ */
+export function videoLabel(kind: 'unboxing' | 'avis', prestation: boolean): string {
+  return prestation && kind === 'unboxing' ? 'sur place' : VIDEO_LABELS[kind]
+}
 
 export function activeUpload(shipment: Shipment | null | undefined, deliverables: Deliverable[] = []): ActiveUpload | null {
   if (shipment?.tunnel_status === 'received' && shipment.recu_le && shipment.unboxing_deadline_at) {

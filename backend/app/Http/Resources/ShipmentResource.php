@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Models\Booking;
 use App\Services\Ugc\UgcDeadlineService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -31,7 +32,7 @@ class ShipmentResource extends JsonResource
             'numero_suivi' => $this->numero_suivi,
             'note_envoi' => $this->note_envoi,
             'tunnel_status' => $this->tunnel_status->value,
-            'tunnel_status_label' => $this->tunnel_status->label(),
+            'tunnel_status_label' => $this->tunnel_status->labelFor(Booking::ownsPrestation($shipment)),
             // Booking prestation (#319) : ni envoi ni destinataire, ces clés sont nulles.
             'shipped_at' => $this->shipped_at?->toIso8601String(),
             'recu_le' => $this->recu_le?->toIso8601String(),

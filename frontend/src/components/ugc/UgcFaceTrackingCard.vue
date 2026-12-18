@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BadgeCheck, Loader2, PackageCheck, PackageX, Truck } from 'lucide-vue-next'
+import { BadgeCheck, Loader2, MapPinCheck, PackageCheck, PackageX, Truck } from 'lucide-vue-next'
 import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcFaceUploadPanel from './UgcFaceUploadPanel.vue'
 import UgcBookingTimeline from './UgcBookingTimeline.vue'
-import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
+import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_PRESTATION_ON_SITE_DAYS, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
 import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputeReport } from './ugcDispute'
 
 // Carte de suivi Face (écran 8A, story 3.4) — présentationnel pur : l'API,
@@ -32,6 +32,8 @@ const props = withDefaults(
     unpaid?: boolean
     /** Deal clos hors litige (booking clos sans les vidéos) : ce libellé, neutre, remplace l'état de l'envoi. */
     closedLabel?: string | null
+    /** Booking prestation (#320) : ni colis ni transporteur, la Face confirme son passage. */
+    prestation?: boolean
   }>(),
   {
     isSubmitting: false,
@@ -43,10 +45,11 @@ const props = withDefaults(
     hideReceipt: false,
     unpaid: false,
     closedLabel: null,
+    prestation: false,
   },
 )
 
-const emit = defineEmits<{ 'confirm-receipt': []; 'report-not-received': []; upload: [file: File] }>()
+const emit = defineEmits<{ 'confirm-receipt': []; 'confirm-visit': []; 'report-not-received': []; upload: [file: File] }>()
 
 /** Date d'ouverture du signalement ; null quand il est possible, ou qu'il ne le sera pas. */
 const reportAvailableAt = computed(() =>
@@ -67,13 +70,17 @@ defineExpose({
 const pillKind = computed(() => props.closedLabel ? 'closed' : tunnelStatusToPillKind(props.shipment.tunnel_status))
 const isClosed = computed(() => isClosedByDispute(props.shipment) || !!props.closedLabel)
 const isShipped = computed(() => props.shipment.tunnel_status === 'shipped')
+const isAwaitingVisit = computed(() => props.shipment.tunnel_status === 'awaiting_visit')
 const hasActiveUpload = computed(() => activeUpload(props.shipment, props.deliverables) !== null)
 
 // --- Phase « en attente de validation » : Unboxing (4.2) OU Avis (4.6), même bloc. ---
 const isUnboxingInReview = computed(() => props.shipment.tunnel_status === 'unboxing_in_review')
 const isAvisInReview = computed(() => props.shipment.tunnel_status === 'avis_in_review')
 const isInReview = computed(() => isUnboxingInReview.value || isAvisInReview.value)
-const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposée' : 'Vidéo Unboxing déposée'))
+const reviewTitle = computed(() => {
+  if (isAvisInReview.value) return 'Vidéo Avis déposée'
+  return props.prestation ? 'Vidéo sur place déposée' : 'Vidéo Unboxing déposée'
+})
 </script>
 
 <template>
@@ -84,8 +91,9 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
         tabindex="-1"
         class="flex items-center gap-2 rounded-sm text-sm font-semibold text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2"
       >
-        <Truck class="h-4 w-4 text-weact" aria-hidden="true" />
-        Suivi du colis
+        <MapPinCheck v-if="prestation" class="h-4 w-4 text-weact" aria-hidden="true" />
+        <Truck v-else class="h-4 w-4 text-weact" aria-hidden="true" />
+        {{ prestation ? 'Suivi de la prestation' : 'Suivi du colis' }}
       </h2>
       <StatusPill class="shrink-0" :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>
     </div>
@@ -94,11 +102,11 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
     <div class="flex flex-col gap-4" :class="{ '@xl:grid @xl:grid-cols-[230px_minmax(0,1fr)] @xl:items-start @xl:gap-7': !isClosed }">
       <div class="min-w-0 @xl:col-start-2">
         <dl class="space-y-2 text-sm">
-          <div class="flex justify-between gap-4">
+          <div v-if="!prestation" class="flex justify-between gap-4">
             <dt class="shrink-0 text-gray-500">Transporteur</dt>
             <dd class="min-w-0 text-right font-medium break-words text-gray-900">{{ shipment.transporteur }}</dd>
           </div>
-          <div class="flex justify-between gap-4">
+          <div v-if="!prestation" class="flex justify-between gap-4">
             <dt class="shrink-0 text-gray-500">Numéro de suivi</dt>
             <dd class="min-w-0 text-right font-medium break-words text-gray-900">{{ shipment.numero_suivi }}</dd>
           </div>
@@ -107,7 +115,7 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
             <dd class="text-right font-medium text-gray-900">{{ formatBusinessDateTime(shipment.shipped_at, 'long') }}</dd>
           </div>
           <div v-if="shipment.recu_le" class="flex justify-between gap-4">
-            <dt class="shrink-0 text-gray-500">Reçu le</dt>
+            <dt class="shrink-0 text-gray-500">{{ prestation ? 'Passage confirmé le' : 'Reçu le' }}</dt>
             <dd class="text-right font-medium text-gray-900">{{ formatBusinessDateTime(shipment.recu_le, 'long') }}</dd>
           </div>
         </dl>
@@ -157,6 +165,25 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
           </p>
         </div>
 
+        <!-- Prestation (#320) : la Face confirme son passage, avec 1 ou 2 photos -->
+        <div v-if="isAwaitingVisit" :class="{ 'mt-4 border-t border-gray-100 pt-4': shipment.recu_le }" data-testid="ugc-visit-cta-zone">
+          <p class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
+            Confirmez une fois la prestation reçue, pendant la période de validité&nbsp;: vous aurez ensuite
+            {{ UGC_PRESTATION_ON_SITE_DAYS }}&nbsp;jours pour envoyer la vidéo sur place.
+          </p>
+          <button
+            type="button"
+            class="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress pointer-coarse:min-h-11"
+            :disabled="isSubmitting"
+            data-testid="confirm-visit-btn"
+            @click="emit('confirm-visit')"
+          >
+            <Loader2 v-if="isSubmitting" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <MapPinCheck v-else class="h-4 w-4" aria-hidden="true" />
+            Confirmer mon passage
+          </button>
+        </div>
+
         <!-- Étape 5/6 : vidéo attendue, Unboxing puis Avis -->
         <UgcFaceUploadPanel
           v-else-if="hasActiveUpload && !hideUpload"
@@ -167,6 +194,7 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
           :is-uploading="isUploading"
           :upload-progress="uploadProgress"
           :unpaid="unpaid"
+          :prestation="prestation"
           @upload="emit('upload', $event)"
         />
 
@@ -190,6 +218,7 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
       <UgcBookingTimeline
         v-if="!isClosed"
         :current="current"
+        :prestation="prestation"
         variant="vertical"
         class="border-t border-gray-100 pt-4 @xl:col-start-1 @xl:row-start-1 @xl:border-t-0 @xl:pt-0"
       />

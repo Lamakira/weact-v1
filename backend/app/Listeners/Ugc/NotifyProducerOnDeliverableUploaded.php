@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Listeners\Ugc;
 
+use App\Enums\DeliverableKind;
 use App\Events\DeliverableUploaded;
 use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
@@ -55,7 +56,9 @@ class NotifyProducerOnDeliverableUploaded
                 'user_id' => $producerUser->id,
                 'type' => 'ugc_deliverable_uploaded',
                 'data' => [
-                    'message' => "Une nouvelle vidéo Unboxing a été déposée pour « {$productName} » — à valider sous 48 h",
+                    'message' => $owner instanceof Booking && $owner->isPrestation() && $deliverable->kind === DeliverableKind::Unboxing
+                        ? "Une nouvelle vidéo sur place a été déposée pour « {$productName} » — à valider sous 48 h"
+                        : "Une nouvelle vidéo Unboxing a été déposée pour « {$productName} » — à valider sous 48 h",
                     'deliverable_id' => $deliverable->uuid,
                     'kind' => $deliverable->kind->value,
                     'url' => $url,
