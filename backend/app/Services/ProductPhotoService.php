@@ -9,6 +9,7 @@ use App\Models\Booking;
 use App\Models\Mission;
 use App\Models\ProductPhoto;
 use App\Models\Shipment;
+use App\Models\UgcDispute;
 use App\Support\ImageVariantGenerator;
 use App\Support\UploadedMedia;
 use Illuminate\Http\UploadedFile;
@@ -30,8 +31,9 @@ class ProductPhotoService
     /**
      * @param  list<UploadedFile>  $photos
      * @param  string  $kind  'product' (Booking|Mission, à la création) | 'reception' (Shipment, à la réception)
+     *                        | 'damage' (UgcDispute, au signalement d'un produit abîmé)
      */
-    public function attach(Booking|Mission|Shipment $owner, array $photos, string $disk, string $kind = 'product'): void
+    public function attach(Booking|Mission|Shipment|UgcDispute $owner, array $photos, string $disk, string $kind = 'product'): void
     {
         if ($photos === []) {
             return;
@@ -47,7 +49,11 @@ class ProductPhotoService
                 // ce cas pour déclencher le cleanup + rollback ci-dessous (sinon
                 // row pointant un fichier absent). Original ré-encodé (EXIF/GPS
                 // supprimé), extension dérivée du contenu (jamais du nom client).
-                $filename = UploadedMedia::storeImage($disk, $storagePath, $photo, $kind === 'reception' ? 'reception_photos' : 'product_photos');
+                $filename = UploadedMedia::storeImage($disk, $storagePath, $photo, match ($kind) {
+                    'reception' => 'reception_photos',
+                    ProductPhoto::KIND_DAMAGE => 'damage_photos',
+                    default => 'product_photos',
+                });
                 $stored[] = $filename;
 
                 /** @var ProductPhoto $productPhoto */

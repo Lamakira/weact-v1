@@ -225,6 +225,16 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     Route::post('/candidatures/{candidature}/disputes', [UgcDisputeController::class, 'storeForCandidature'])
         ->middleware(['face', 'throttle:60,1'])
         ->name('face.candidatures.disputes.store');
+    // Litige UGC : la Face signale un produit abîmé ou différent (#314), et le retire
+    Route::post('/bookings/{booking}/disputes/damaged', [UgcDisputeController::class, 'storeDamagedForBooking'])
+        ->middleware(['face', 'throttle:30,1,ugc-damage-reports'])
+        ->name('face.bookings.disputes.damaged');
+    Route::post('/candidatures/{candidature}/disputes/damaged', [UgcDisputeController::class, 'storeDamagedForCandidature'])
+        ->middleware(['face', 'throttle:30,1,ugc-damage-reports'])
+        ->name('face.candidatures.disputes.damaged');
+    Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
+        ->middleware(['face', 'throttle:30,1,ugc-dispute-withdrawals'])
+        ->name('face.disputes.withdraw');
 
     // UGC deliverable upload — la Face dépose sa vidéo Unboxing sous chrono (FR6 étape 5, UGC 4.1)
     Route::post('/shipments/{shipment}/deliverables', [UgcDeliverableUploadController::class, 'store'])

@@ -16,11 +16,14 @@ use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\ImageContract;
+use App\Models\ProductPhoto;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Models\User;
+use App\Services\ProductPhotoService;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -38,12 +41,17 @@ class UgcDisputeService
         private readonly UgcDisputeEligibility $eligibility,
         private readonly UgcDisputeOptions $options,
         private readonly UgcDisputeSettlement $settlement,
+        private readonly ProductPhotoService $photos,
     ) {}
 
     /**
      * Ouvre un litige. L'issue vaut `opened`, ou le motif de blocage d'UgcDisputeEligibility.
      * L'appelant a déjà vérifié que l'auteur est la bonne partie du deal (policy).
      *
+     * Produit abîmé (#314) : les photos sont jointes au litige et les délais de la Face s'arrêtent,
+     * dans la même transaction.
+     *
+     * @param  list<UploadedFile>  $photos  Photos jointes au litige (produit abîmé seulement)
      * @return array{outcome: string, dispute: UgcDispute|null}
      */
     public function open(
@@ -52,9 +60,10 @@ class UgcDisputeService
         User $author,
         ?UgcDisputeReason $reason,
         string $message,
+        array $photos = [],
     ): array {
         try {
-            $result = DB::transaction(function () use ($owner, $type, $author, $reason, $message): array {
+            $result = DB::transaction(function () use ($owner, $type, $author, $reason, $message, $photos): array {
                 $shipment = $this->lockShipment($owner::class, (int) $owner->id);
                 /** @var Booking|Candidature $deal */
                 $deal = $owner->newQuery()->lockForUpdate()->findOrFail($owner->id);
@@ -63,6 +72,7 @@ class UgcDisputeService
                 $check = match ($type) {
                     UgcDisputeType::ReceptionContested => $this->eligibility->contest($deal),
                     UgcDisputeType::ProductNotReceived => $this->eligibility->report($deal),
+                    UgcDisputeType::ProductDamaged => $this->eligibility->damage($deal),
                 };
                 if ($check['blocked_reason'] !== null) {
                     return ['outcome' => $check['blocked_reason'], 'dispute' => null];
@@ -76,6 +86,13 @@ class UgcDisputeService
                     'status' => UgcDisputeStatus::Open,
                     'opened_at' => now(),
                 ]);
+
+                if ($type === UgcDisputeType::ProductDamaged) {
+                    $this->photos->attach($dispute, $photos, (string) config('ugc.storage_disk', 'local'), ProductPhoto::KIND_DAMAGE);
+                }
+                if ($type->pausesDeadlines()) {
+                    $shipment?->pauseDeadlines();
+                }
 
                 return ['outcome' => 'opened', 'dispute' => $dispute];
             });
@@ -92,7 +109,8 @@ class UgcDisputeService
     }
 
     /**
-     * Retire définitivement une contestation de la réception. Issues : `withdrawn` ;
+     * Retire définitivement une contestation de la réception ou un signalement de produit abîmé ;
+     * les délais arrêtés par ce dernier repartent du temps qui restait. Issues : `withdrawn` ;
      * `already_closed` (tranchée ou retirée entre-temps : le litige renvoyé porte son état) ;
      * `unavailable` (pas l'auteur, ou type sans retrait manuel).
      *
@@ -101,7 +119,7 @@ class UgcDisputeService
     public function withdraw(UgcDispute $dispute, User $author): array
     {
         $result = DB::transaction(function () use ($dispute, $author): array {
-            $this->lockShipment($dispute->owner_type, $dispute->owner_id);
+            $shipment = $this->lockShipment($dispute->owner_type, $dispute->owner_id);
             $locked = UgcDispute::query()->lockForUpdate()->findOrFail($dispute->id);
 
             if (! $locked->canBeWithdrawnBy($author)) {
@@ -112,6 +130,9 @@ class UgcDisputeService
             }
 
             $this->markWithdrawn($locked);
+            if ($locked->type->pausesDeadlines()) {
+                $shipment?->resumeDeadlines();
+            }
 
             return ['outcome' => 'withdrawn', 'dispute' => $locked];
         });
@@ -194,6 +215,11 @@ class UgcDisputeService
                 && $outcome === DisputeResolutionOutcome::FavorProducer
                 && ! $this->eligibility->dealEnded($deal)) {
                 $this->recordReception($deal, $decidedAt);
+            }
+            // Produit abîmé : un deal qui continue repart du temps restant ; un deal clos n'a plus de
+            // délai, la pause est quand même levée (C8).
+            if ($locked->type->pausesDeadlines()) {
+                $option['closes_deal'] ? $shipment?->update(['deadlines_paused_at' => null]) : $shipment?->resumeDeadlines();
             }
 
             $locked->update([

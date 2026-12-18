@@ -9,6 +9,7 @@ use App\Http\Resources\Concerns\DescribesUgcDealParties;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\ReliabilityReport;
+use App\Services\Ugc\ReliabilityReportService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -38,6 +39,7 @@ class AdminReliabilityReportResource extends JsonResource
             'status_label' => $report->status->label(),
             'reported_at' => $report->created_at?->toIso8601String(),
             'declared_value' => $report->declared_value,
+            'actual_value' => $report->actual_value,
             // Un signalement n'existe que par un « Non » : c'est la réponse de la Face.
             'answer_label' => PriceValueAnswer::No->label(),
             'face' => $this->face($deal),
@@ -50,6 +52,20 @@ class AdminReliabilityReportResource extends JsonResource
             'admin_note' => $report->admin_note,
             'decided_at' => $report->decided_at?->toIso8601String(),
             'decided_by_name' => $report->decidedBy?->name,
+            // #318 : écarts prouvés du Producteur sur 12 mois (posé par le contrôleur), le complément
+            // de commission, et de quoi l'annoncer avant d'enregistrer (A4).
+            'gaps_in_window' => (int) ($report->getAttribute('gaps_in_window') ?? 0),
+            'supplement' => $report->commissionSupplement === null ? null : [
+                'id' => $report->commissionSupplement->uuid,
+                'amount' => $report->commissionSupplement->amount,
+                'status' => $report->commissionSupplement->status->value,
+                'paid_at' => $report->commissionSupplement->paid_at?->toIso8601String(),
+            ],
+            'supplement_applies' => app(ReliabilityReportService::class)->supplementApplies($report),
+            'commission_rule' => [
+                'rate' => (float) config('ugc.commission_rate'),
+                'floor' => (int) config('ugc.commission_floor'),
+            ],
         ];
     }
 

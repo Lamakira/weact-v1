@@ -331,7 +331,7 @@ class UgcPrestationVisitTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'INVALID_STATUS')
-            ->assertJsonPath('error.blocked_reason', 'not_a_product')
+            ->assertJsonPath('error.blocked_reason', 'no_product')
             ->assertJsonPath('error.message', "Aucun produit n'est livré sur une prestation\u{00A0}: le passage ne se conteste pas comme une réception.");
         $this->assertDatabaseCount('ugc_disputes', 0);
     }

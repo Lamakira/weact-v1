@@ -20,7 +20,7 @@ export const UGC_DISPUTE_ALREADY_OPEN_TEXT =
 export interface UgcDisputeContest {
   allowed: boolean
   deadline_at: string | null
-  /** window_expired, recorded_by_admin, already_used, deal_ended, not_received_yet, not_a_product, ugc_dispute_already_open. */
+  /** window_expired, recorded_by_admin, already_used, deal_ended, not_received_yet, no_product, ugc_dispute_already_open. */
   blocked_reason: string | null
 }
 
@@ -29,6 +29,15 @@ export interface UgcDisputeReport {
   allowed: boolean
   available_at: string | null
   /** too_early, already_received, already_used, deal_ended, ugc_dispute_already_open. */
+  blocked_reason: string | null
+}
+
+/** Droit de signaler un produit abîmé ou différent (#314). Face seulement ; null pour le Producteur. */
+export interface UgcDisputeDamage {
+  allowed: boolean
+  /** Fin des 72 h après la réception ; null avant la réception. */
+  deadline_at: string | null
+  /** no_product (prestation), window_expired, not_received_yet, already_used, deal_ended, ugc_dispute_already_open. */
   blocked_reason: string | null
 }
 
@@ -52,7 +61,7 @@ export interface UgcDisputePlace {
 
 export interface UgcDispute {
   id: string
-  /** reception_contested, product_not_received. */
+  /** reception_contested, product_not_received, product_damaged. */
   type: string
   type_label: string
   /** open, resolved, withdrawn. */
@@ -77,6 +86,7 @@ export interface UgcDispute {
 export interface UgcDisputeContext {
   contest: UgcDisputeContest | null
   report?: UgcDisputeReport | null
+  damage?: UgcDisputeDamage | null
   /** Du plus récent au plus ancien. */
   disputes: UgcDispute[]
   /** Compte de la Face suspendu, par ce deal ou un autre ; absent pour le Producteur. */
@@ -99,6 +109,18 @@ export const UGC_DISPUTE_REASONS = [
 
 export type UgcDisputeReasonCode = (typeof UGC_DISPUTE_REASONS)[number]['value']
 
+/** Motifs d'un produit abîmé ou différent, dans l'ordre du formulaire (miroir d'UgcDisputeReason::forType). */
+export const UGC_DAMAGE_REASONS = [
+  { value: 'damaged_product', label: 'Le produit est abîmé' },
+  { value: 'not_the_announced_product', label: 'Ce n’est pas le produit annoncé' },
+  { value: 'missing_part', label: 'Il manque une partie du produit' },
+] as const
+
+export type UgcDamageReasonCode = (typeof UGC_DAMAGE_REASONS)[number]['value']
+
+/** Photos jointes à un signalement de produit abîmé, comme les photos de réception. */
+export const UGC_DAMAGE_PHOTOS_MAX = 2
+
 export interface UgcContestPayload {
   reason: UgcDisputeReasonCode
   message: string
@@ -106,6 +128,17 @@ export interface UgcContestPayload {
 
 export interface UgcReportPayload {
   message: string
+}
+
+export interface UgcDamagePayload {
+  reason: UgcDamageReasonCode
+  message: string
+  photos: File[]
+}
+
+/** Produit signalé abîmé ou différent par la Face, décision attendue : ses délais sont arrêtés. */
+export function isDamageReported(dispute: UgcDispute | null): boolean {
+  return dispute?.type === 'product_damaged' && dispute.status === 'open'
 }
 
 /** Produit signalé non reçu par la Face, décision attendue. */
@@ -165,10 +198,28 @@ export const ugcDisputeApi = {
     return response.data
   },
 
-  /** Retire définitivement sa contestation. */
-  async withdraw(disputeId: string): Promise<UgcDisputeResponse> {
+  /** Retire définitivement sa contestation (Producteur) ou son signalement de produit abîmé (Face). */
+  async withdraw(disputeId: string, side: UgcDisputeParty = 'producer'): Promise<UgcDisputeResponse> {
     await getCsrfCookie()
-    const response = await apiClient.post<UgcDisputeResponse>(`/producer/disputes/${disputeId}/withdraw`)
+    const response = await apiClient.post<UgcDisputeResponse>(`/${side}/disputes/${disputeId}/withdraw`)
+    return response.data
+  },
+
+  /** La Face signale un produit abîmé ou différent, avec 1 ou 2 photos. */
+  async reportDamage(
+    kind: 'booking' | 'candidature',
+    ownerId: string,
+    payload: UgcDamagePayload,
+  ): Promise<UgcDisputeResponse> {
+    await getCsrfCookie()
+    const path = kind === 'booking' ? 'bookings' : 'candidatures'
+    const form = new FormData()
+    form.append('reason', payload.reason)
+    form.append('message', payload.message)
+    payload.photos.forEach((photo) => form.append('damage_photos[]', photo))
+    const response = await apiClient.post<UgcDisputeResponse>(`/face/${path}/${ownerId}/disputes/damaged`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
     return response.data
   },
 

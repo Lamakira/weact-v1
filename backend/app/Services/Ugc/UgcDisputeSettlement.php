@@ -26,9 +26,9 @@ use Illuminate\Support\Collection;
  * se rouvre (`placeOpenUntil`), puis les effets eux-mêmes (`close`). L'écran de l'admin et la
  * décision lisent les mêmes fonctions : ce qui est annoncé et ce qui est fait ont une seule source.
  *
- * Deux litiges closent un deal : la réception contestée quand le Producteur a raison, le produit
- * non reçu quand la Face a raison. Même règlement, sauf la commission d'un booking produit seul :
- * rendue dans le premier cas, gardée dans le second.
+ * Trois litiges closent un deal : la réception contestée quand le Producteur a raison, le produit
+ * non reçu ou abîmé (#314) quand la Face a raison. Même règlement, sauf la commission d'un booking
+ * produit seul : rendue dans le premier cas, gardée dans les deux autres (faute du Producteur).
  *
  * @phpstan-type Plan array{case: self::*, refund: int}
  */
@@ -175,10 +175,9 @@ class UgcDisputeSettlement
             default => 0,
         };
 
-        $deal->update(['status' => match ($dispute->type) {
-            UgcDisputeType::ReceptionContested => BookingStatus::CancelledByFace,
-            UgcDisputeType::ProductNotReceived => BookingStatus::CancelledByProducer,
-        }]);
+        $deal->update(['status' => $dispute->type->closesInFavorOfFace()
+            ? BookingStatus::CancelledByProducer
+            : BookingStatus::CancelledByFace]);
         // Le service d'argent écrit sur sa propre instance : ne pas laisser l'ancienne aux listeners.
         $deal->unsetRelation('escrowTransaction');
         ImageContract::voidForBooking($deal->id);
@@ -207,12 +206,12 @@ class UgcDisputeSettlement
 
     /**
      * Payant : part de la Face bloquée, au montant du booking. Produit seul : commission encaissée,
-     * ou 0 pour un produit non reçu. Null : introuvable.
+     * ou 0 quand la Face a raison (produit non reçu ou abîmé : WeAct la garde). Null : introuvable.
      */
     private function bookingRefund(Booking $deal, UgcDisputeType $type): ?int
     {
         if (! $this->amounts->isPaidFormula($deal)) {
-            if ($type === UgcDisputeType::ProductNotReceived) {
+            if ($type->closesInFavorOfFace()) {
                 return 0;
             }
 

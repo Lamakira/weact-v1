@@ -80,4 +80,7 @@ return [
     // Litige UGC (jours) : la Face peut signaler un produit non reçu à partir de
     // shipped_at + N jours, borne incluse.
     'not_received_report_days' => 7,
+    // Litige UGC (heures) : la Face peut signaler un produit abîmé ou différent jusqu'à
+    // recu_le + N h, borne incluse (#314). Ses délais s'arrêtent tant que le litige est ouvert.
+    'damage_report_hours' => 72,
 ];

@@ -28,6 +28,16 @@ export interface AdminReliabilityReport {
   admin_note: string | null
   decided_at: string | null
   decided_by_name: string | null
+  /** Valeur réelle constatée par l'admin pour un écart prouvé (#318). */
+  actual_value: number | null
+  /** Écarts prouvés du Producteur sur les 12 derniers mois (colonne de la liste). */
+  gaps_in_window: number
+  /** Complément de commission dû après une sous-déclaration prouvée. */
+  supplement: { id: string; amount: number; status: 'pending' | 'paid'; paid_at: string | null } | null
+  /** Le deal peut devoir un complément : booking UGC produit seul dont la commission est payée. */
+  supplement_applies: boolean
+  /** Grille de la commission UGC, lue au serveur, pour annoncer le complément avant d'enregistrer. */
+  commission_rule: { rate: number; floor: number }
 }
 
 export interface AdminReliabilityReportList {
@@ -42,11 +52,12 @@ export const adminReliabilityReportsApi = {
     return { data: response.data.data, meta: response.data.meta }
   },
 
-  async decide(id: string, status: ReliabilityReportDecision, note: string): Promise<AdminReliabilityReport> {
+  /** `actualValue` : la valeur réelle, exigée pour un écart prouvé (#318), jamais envoyée sinon. */
+  async decide(id: string, status: ReliabilityReportDecision, note: string, actualValue: number | null = null): Promise<AdminReliabilityReport> {
     await getCsrfCookie()
     const response = await adminApiClient.post<{ data: AdminReliabilityReport; message: string }>(
       `/admin/ugc/reliability-reports/${id}/decide`,
-      { status, note: note === '' ? null : note },
+      { status, note: note === '' ? null : note, ...(status === 'proven' ? { actual_value: actualValue } : {}) },
     )
     return response.data.data
   },

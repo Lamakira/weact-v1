@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Webhooks;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
+use App\Models\CommissionSupplement;
 use App\Models\FaceSubscription;
 use App\Models\Mission;
 use App\Models\MissionPayment;
@@ -99,7 +100,13 @@ class FedapayReturnController extends Controller
             return "{$frontendUrl}/producer/bookings/{$booking->uuid}?payment_return={$kind}";
         }
 
-        // 5. Abonnement Face.
+        // 5. Complément de commission dû après une sous-déclaration prouvée (#318).
+        $supplement = CommissionSupplement::where('fedapay_transaction_id', $transactionId)->first();
+        if ($supplement) {
+            return "{$frontendUrl}/producer/dashboard?payment_return=commission_supplement&supplement={$supplement->uuid}";
+        }
+
+        // 6. Abonnement Face.
         if (FaceSubscription::where('provider_reference', $transactionId)->exists()) {
             return "{$frontendUrl}/face/billing?payment_return=subscription";
         }

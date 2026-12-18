@@ -42,8 +42,8 @@ class UgcDisputeEligibility
 
     public const ALREADY_RECEIVED = 'already_received';
 
-    /** Booking prestation (#320) : rien n'est livré, le passage ne se conteste pas comme une réception. */
-    public const NOT_A_PRODUCT = 'not_a_product';
+    /** Booking prestation (#319, #320) : aucun produit, donc rien à signaler abîmé ni de réception à contester. */
+    public const NO_PRODUCT = 'no_product';
 
     /** Un autre litige du deal est ouvert : un seul à la fois, quel que soit le type. */
     public const OTHER_DISPUTE_OPEN = 'ugc_dispute_already_open';
@@ -60,7 +60,7 @@ class UgcDisputeEligibility
         $deadline = $deal->shipment?->recu_le?->copy()->addHours((int) config('ugc.reception_contest_hours', 72));
 
         $blocked = match (true) {
-            $deal instanceof Booking && $deal->isPrestation() => self::NOT_A_PRODUCT,
+            $deal instanceof Booking && $deal->isPrestation() => self::NO_PRODUCT,
             $this->disputeOfType($deal, UgcDisputeType::ReceptionContested) !== null => self::ALREADY_USED,
             $this->receptionRecordedByAdmin($deal) => self::RECORDED_BY_ADMIN,
             $this->dealEnded($deal) => self::DEAL_ENDED,
@@ -94,6 +94,29 @@ class UgcDisputeEligibility
         };
 
         return ['allowed' => $blocked === null, 'available_at' => $availableAt, 'blocked_reason' => $blocked];
+    }
+
+    /**
+     * Signalement d'un produit abîmé ou différent par la Face (#314), sous 72 h après la réception.
+     * Jamais sur une prestation (#319) : il n'y a pas de produit.
+     *
+     * @return array{allowed: bool, deadline_at: CarbonInterface|null, blocked_reason: string|null}
+     */
+    public function damage(Booking|Candidature $deal): array
+    {
+        $deadline = $deal->shipment?->recu_le?->copy()->addHours((int) config('ugc.damage_report_hours', 72));
+
+        $blocked = match (true) {
+            $deal instanceof Booking && $deal->isPrestation() => self::NO_PRODUCT,
+            $this->disputeOfType($deal, UgcDisputeType::ProductDamaged) !== null => self::ALREADY_USED,
+            $this->dealEnded($deal) => self::DEAL_ENDED,
+            $deadline === null => self::NOT_RECEIVED_YET,
+            now()->greaterThan($deadline) => self::WINDOW_EXPIRED,
+            $this->hasOpenDispute($deal) => self::OTHER_DISPUTE_OPEN,
+            default => null,
+        };
+
+        return ['allowed' => $blocked === null, 'deadline_at' => $deadline, 'blocked_reason' => $blocked];
     }
 
     /** Réception enregistrée par décision de l'admin : un fait dérivé, aucune colonne ne le marque. */

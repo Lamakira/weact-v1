@@ -51,6 +51,12 @@ class UgcDeliverableUploadController extends Controller
                 ErrorCodes::AlreadyUploaded->envelope('Cette vidéo a déjà été déposée pour ce deal.'),
                 422
             ),
+            'deadlines_paused' => response()->json(
+                ErrorCodes::UgcDeadlinesPaused->envelope(
+                    "Un signalement est en cours\u{00A0}: l'envoi de votre vidéo attend la décision de l'administrateur.",
+                ),
+                422
+            ),
             'refund_in_progress' => response()->json(
                 ErrorCodes::InvalidStatus->envelope('La commission de ce deal est en cours de remboursement — action impossible.'),
                 422

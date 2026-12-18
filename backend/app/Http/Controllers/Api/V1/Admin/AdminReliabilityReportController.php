@@ -14,12 +14,15 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\ReliabilityReport;
 use App\Services\Ugc\ReliabilityReportService;
+use App\Services\Ugc\UgcCreationGate;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Collection;
 
 /**
  * Signalements de fiabilité (#317) : liste et classement. Accès superadmin et admin (groupe
- * admin.role). Aucune sanction ici : avertissement, blocage et complément sont le ticket #318.
+ * admin.role). Le classement d'un écart prouvé porte la valeur réelle ; le complément de commission
+ * et les avis au Producteur sont faits par ReliabilityReportService (#318).
  */
 class AdminReliabilityReportController extends Controller
 {
@@ -51,8 +54,10 @@ class AdminReliabilityReportController extends Controller
             ->limit(self::DECIDED_SHOWN)
             ->get();
 
+        $reports = $this->withGapCounts($open->concat($decided));
+
         return response()->json([
-            'data' => AdminReliabilityReportResource::collection($open->concat($decided))->resolve(),
+            'data' => AdminReliabilityReportResource::collection($reports)->resolve(),
             'meta' => ['open' => $open->count()],
         ]);
     }
@@ -67,8 +72,9 @@ class AdminReliabilityReportController extends Controller
             ReliabilityReportStatus::from($request->string('status')->toString()),
             $admin,
             $request->filled('note') ? $request->string('note')->toString() : null,
+            $request->filled('actual_value') ? $request->integer('actual_value') : null,
         );
-        $report = $result['report']->load($this->detailRelations());
+        $report = $this->withGapCounts(collect([$result['report']->load($this->detailRelations())]))->first();
 
         if ($result['outcome'] === 'already_decided') {
             return response()->json(
@@ -91,12 +97,33 @@ class AdminReliabilityReportController extends Controller
     }
 
     /**
+     * Écarts prouvés de chaque Producteur sur la fenêtre des sanctions (colonne « Écarts sur 12
+     * mois »), en une requête pour toute la liste.
+     *
+     * @param  Collection<int, ReliabilityReport>  $reports
+     * @return Collection<int, ReliabilityReport>
+     */
+    private function withGapCounts(Collection $reports): Collection
+    {
+        $counts = ReliabilityReport::query()
+            ->whereIn('producer_user_id', $reports->pluck('producer_user_id')->unique()->values())
+            ->where('status', ReliabilityReportStatus::Proven)
+            ->where('decided_at', '>', now()->subMonths(UgcCreationGate::WINDOW_MONTHS))
+            ->groupBy('producer_user_id')
+            ->selectRaw('producer_user_id, COUNT(*) as gaps')
+            ->pluck('gaps', 'producer_user_id');
+
+        return $reports->each(fn (ReliabilityReport $report) => $report->setAttribute('gaps_in_window', (int) ($counts[$report->producer_user_id] ?? 0)));
+    }
+
+    /**
      * @return array<int|string, mixed>
      */
     private function detailRelations(): array
     {
         return [
             'decidedBy',
+            'commissionSupplement',
             'shipment.receptionPhotos',
             'owner' => function (MorphTo $owner): void {
                 $owner->morphWith([

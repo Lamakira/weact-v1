@@ -169,7 +169,12 @@ class AdminReliabilityReportTest extends TestCase
     {
         return $this->actingAs($this->admin)->postJson(
             "/api/v1/admin/ugc/reliability-reports/{$report->uuid}/decide",
-            ['status' => $status, ...($note === null ? [] : ['note' => $note])],
+            [
+                'status' => $status,
+                // #318 : un écart prouvé porte la valeur réelle ; égale à la valeur déclarée, pas de complément.
+                ...($status === 'proven' ? ['actual_value' => 60000] : []),
+                ...($note === null ? [] : ['note' => $note]),
+            ],
         );
     }
 

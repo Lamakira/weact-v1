@@ -62,6 +62,7 @@ enum ErrorCodes: string
     case AlreadyAccepted = 'ALREADY_ACCEPTED';
     case AlreadyShipped = 'ALREADY_SHIPPED';
     case PrestationNotShippable = 'PRESTATION_NOT_SHIPPABLE';
+    case UgcCreationBlocked = 'UGC_CREATION_BLOCKED';
     case AlreadyReceived = 'ALREADY_RECEIVED';
     // Confirmation de passage d'un booking prestation (#320) : hors de la période de validité, ou déjà faite.
     case VisitTooEarly = 'VISIT_TOO_EARLY';
@@ -69,6 +70,8 @@ enum ErrorCodes: string
     case AlreadyVisited = 'ALREADY_VISITED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';
+    /** Signalement « produit abîmé » ouvert (#314) : aucune action sur les livrables du deal. */
+    case UgcDeadlinesPaused = 'UGC_DEADLINES_PAUSED';
     case GenderMismatch = 'gender_mismatch';
     case PaymentNotConfirmed = 'PAYMENT_NOT_CONFIRMED';
     case NotInFinalSelection = 'NOT_IN_FINAL_SELECTION';

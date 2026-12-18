@@ -20,6 +20,10 @@ use Illuminate\Support\Carbon;
  * ShipmentResource (D-3.3.a). 4.1 persiste Deliverable.deadline_at à l'upload ;
  * 4.3 ajoute avisDeadlineFor (chrono Avis = validation Unboxing + 14 j). Le
  * progress/les seuils d'escalade (4.5/5.1) étendront ce service.
+ *
+ * Gel des délais (#314, C8) : chaque échéance ajoute `shipments.deadline_extension_seconds`, le
+ * temps déjà passé en litige « produit abîmé ». Tant que `deadlines_paused_at` est posé, aucun
+ * chrono ne court (progressFor() renvoie null : ni rappel, ni retard, ni suspension).
  */
 class UgcDeadlineService
 {
@@ -34,7 +38,9 @@ class UgcDeadlineService
             return null;
         }
 
-        return $shipment->recu_le->copy()->addDays($this->deliverableDays($shipment, DeliverableKind::Unboxing));
+        return $shipment->recu_le->copy()
+            ->addDays($this->deliverableDays($shipment, DeliverableKind::Unboxing))
+            ->addSeconds($this->extensionOf($shipment));
     }
 
     /**
@@ -50,7 +56,9 @@ class UgcDeadlineService
             return null;
         }
 
-        return $unboxing->validated_at->copy()->addDays($this->deliverableDays($shipment, DeliverableKind::Avis));
+        return $unboxing->validated_at->copy()
+            ->addDays($this->deliverableDays($shipment, DeliverableKind::Avis))
+            ->addSeconds($this->extensionOf($shipment));
     }
 
     /**
@@ -68,6 +76,28 @@ class UgcDeadlineService
         return $kind === DeliverableKind::Unboxing
             ? (int) config('ugc.deliverable_days.unboxing', 7)
             : (int) config('ugc.deliverable_days.avis', 14);
+    }
+
+    /**
+     * Temps qui restait à la Face au moment où ses délais se sont arrêtés, en secondes. Null hors
+     * pause ou sans chrono actif.
+     */
+    public function pausedRemainingSecondsFor(Shipment $shipment): ?int
+    {
+        if ($shipment->deadlines_paused_at === null) {
+            return null;
+        }
+        $window = $this->chronoWindowFor($shipment);
+
+        return $window === null
+            ? null
+            : max(0, $window['deadline']->getTimestamp() - $shipment->deadlines_paused_at->getTimestamp());
+    }
+
+    /** Temps déjà passé en litige « produit abîmé », ajouté à chaque échéance. */
+    private function extensionOf(Shipment $shipment): int
+    {
+        return (int) $shipment->deadline_extension_seconds;
     }
 
     /** Livrables déjà chargés avec le deal (listes) : aucune requête par ligne. Sinon, lecture en base. */
@@ -103,7 +133,10 @@ class UgcDeadlineService
                 return null;
             }
 
-            return ['kind' => DeliverableKind::Unboxing, 'start' => $shipment->recu_le, 'deadline' => $deadline];
+            // Le début glisse avec l'échéance : la progression reprend où elle s'était arrêtée.
+            $start = $shipment->recu_le->copy()->addSeconds($this->extensionOf($shipment));
+
+            return ['kind' => DeliverableKind::Unboxing, 'start' => $start, 'deadline' => $deadline];
         }
 
         if ($shipment->tunnel_status === UgcTunnelStatus::AvisPending) {
@@ -120,9 +153,15 @@ class UgcDeadlineService
         return null;
     }
 
-    /** progress ∈ [0,1] du chrono actif (NFR3, serveur autoritatif). Null si pas de chrono actif. 4.5. */
+    /**
+     * progress ∈ [0,1] du chrono actif (NFR3, serveur autoritatif). Null si pas de chrono actif, ou
+     * délais arrêtés par un signalement « produit abîmé ». 4.5.
+     */
     public function progressFor(Shipment $shipment, ?Carbon $now = null): ?float
     {
+        if ($shipment->deadlines_paused_at !== null) {
+            return null;
+        }
         $window = $this->chronoWindowFor($shipment);
         if ($window === null) {
             return null;

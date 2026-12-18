@@ -55,11 +55,12 @@ final class DeletedNameInNotifications
         'ugc_product_received' => [['', ' a confirmé la réception ']],
         'ugc_visit_confirmed' => [['', ' a confirmé son passage ']],
         'ugc_deal_accepted' => [['', ' a accepté votre mission UGC ']],
-        'ugc_dispute_opened' => [['', ' conteste la réception '], ['', ' signale ne pas avoir reçu ']],
-        'ugc_dispute_withdrawn' => [['', ' a retiré sa contestation '], ['', ' a confirmé la réception']],
+        'ugc_dispute_opened' => [['', ' conteste la réception '], ['', ' signale ne pas avoir reçu '], ['', ' signale un problème sur ']],
+        'ugc_dispute_withdrawn' => [['', ' a retiré sa contestation '], ['', ' a confirmé la réception'], ['', ' a retiré son signalement ']],
         'ugc_dispute_resolved' => [
             ['Un administrateur a donné raison à ', '(?: sur (?:«|votre produit)| et a enregistré )'],
-            ['.*(?:»|votre produit)\. ', ' a jusqu\'au [^.]+ pour envoyer sa vidéo Unboxing\.$'],
+            ['.*(?:»|votre produit)\. (?!Le deal reprend)', ' a jusqu\'au [^.]+ pour envoyer sa vidéo Unboxing\.$'],
+            ['.*»\. Le deal reprend\x{a0}: ', ' a jusqu\'au [^.]+ pour envoyer sa vidéo (?:Unboxing|Avis)\.$'],
         ],
         'ugc_video_withdrawn' => [
             ['.*a clos le deal\. L(?:a|es) vidéos? [^.]*? d(?:e |\')', ' vous (?:est|sont) retirées?\x{a0}:'],

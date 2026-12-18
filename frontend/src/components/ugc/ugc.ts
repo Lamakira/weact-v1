@@ -82,6 +82,10 @@ export interface Shipment {
   unboxing_deadline_at: string | null
   /** Échéance Avis dérivée serveur (validated_at Unboxing + config) — null hors avis_pending (4.6). */
   avis_deadline_at: string | null
+  /** Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court. */
+  deadlines_paused?: boolean
+  /** Temps qui attend la Face, figé au signalement, en secondes ; null hors pause. */
+  paused_remaining_seconds?: number | null
   /** Null pour un booking prestation (#319) : aucun destinataire de colis. */
   destinataire: {
     nom: string
@@ -217,6 +221,8 @@ export interface DeliverableReviewItem {
   mission_id: string | null
   /** Pourquoi la vidéo ne peut pas être validée ; null si elle peut l'être. */
   validation_block: DeliverableValidationBlock | null
+  /** Signalement « produit abîmé » ouvert (#314) : ni validation, ni refus, ni retouche avant la décision. */
+  review_paused?: boolean
   face_name: string | null
   product_name: string | null
   video_url: string
@@ -406,6 +412,8 @@ export function videoLabel(kind: 'unboxing' | 'avis', prestation: boolean): stri
 }
 
 export function activeUpload(shipment: Shipment | null | undefined, deliverables: Deliverable[] = []): ActiveUpload | null {
+  // Délais arrêtés (#314) : aucun chrono ne court, la carte du litige dit le temps qui attend la Face.
+  if (shipment?.deadlines_paused) return null
   if (shipment?.tunnel_status === 'received' && shipment.recu_le && shipment.unboxing_deadline_at) {
     return { kind: 'unboxing', startedAt: shipment.recu_le, deadlineAt: shipment.unboxing_deadline_at }
   }
