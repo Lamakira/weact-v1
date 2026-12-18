@@ -675,7 +675,7 @@ class FaceDashboardTodoService
             $deadline = $shipment->recu_le->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Unboxing))->addSeconds($extension);
         } elseif ($shipment->tunnel_status === UgcTunnelStatus::AvisPending && $unboxingValidatedAt !== null) {
             $kind = 'Avis';
-            $deadline = $unboxingValidatedAt->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Avis))->addSeconds($extension);
+            $deadline = $unboxingValidatedAt->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Avis))->addSeconds($deadlines->avisExtensionOf($shipment));
         } else {
             return null;
         }

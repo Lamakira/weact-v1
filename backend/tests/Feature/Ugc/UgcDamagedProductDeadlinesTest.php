@@ -8,6 +8,7 @@ use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
 use App\Models\UgcDispute;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -159,6 +160,61 @@ class UgcDamagedProductDeadlinesTest extends TestCase
         $this->assertDatabaseCount('ugc_suspensions', 0);
     }
 
+    // --- Chaque échéance n'est décalée que de la pause survenue pendant qu'elle courait (user story 67) ---
+
+    /**
+     * Pause de 3 jours pendant l'Unboxing (du 14 au 17 décembre à 10:00), Unboxing validé le 18 décembre à
+     * 10:00 : l'Avis est dû 14 jours après, le 1er janvier à 10:00, sans les 3 jours déjà rendus à l'Unboxing.
+     */
+    #[DataProvider('ugcDealForms')]
+    public function test_a_pause_during_the_unboxing_does_not_move_the_avis(string $form): void
+    {
+        $deal = $this->reportedDeal($form);
+        $this->travelTo('2026-12-17 10:00:00');
+        $this->resolve($this->dispute(), 0, 'favor_producer')->assertOk();
+        $this->assertSame(3 * 86400, $deal->shipment()->first()->deadline_extension_seconds);
+
+        $this->travelTo('2026-12-18 10:00:00');
+        $this->validateUnboxing($deal);
+
+        $this->assertAvisDueAt($deal, '2027-01-01T10:00:00+00:00');
+
+        // La liste « à faire » de la Face lit la même échéance : 19 h avant, le 31 décembre à 15:00.
+        $this->travelTo('2026-12-31 15:00:00');
+        $item = collect($this->actingAs($this->faceUser)->getJson('/api/v1/face/dashboard/todo')->assertOk()->json('data'))
+            ->firstWhere('type', 'ugc_deliverable');
+        $this->assertStringContainsString('Avis', $item['title']);
+        $this->assertSame('reste 19 h', $item['urgent_meta']);
+
+        $this->travelTo('2027-01-01 09:59:59');
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        $this->assertDatabaseCount('ugc_suspensions', 0);
+
+        $this->travelTo('2027-01-01 10:00:00');
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        $this->assertDatabaseCount('ugc_suspensions', 1);
+    }
+
+    /**
+     * Unboxing validé le 13 décembre à 10:00 (Avis dû le 27 décembre à 10:00), puis pause de 3 jours pendant
+     * l'Avis (du 14 au 17 décembre à 10:00) : l'Avis est décalé de 3 jours, au 30 décembre à 10:00.
+     */
+    #[DataProvider('ugcDealForms')]
+    public function test_a_pause_during_the_avis_moves_the_avis_by_the_time_in_dispute(string $form): void
+    {
+        $this->travelTo('2026-12-13 10:00:00');
+        $deal = $this->makeReceivedDeal($form, ['recu_le' => '2026-12-12 10:00:00']);
+        $this->validateUnboxing($deal);
+        $this->assertAvisDueAt($deal, '2026-12-27T10:00:00+00:00');
+
+        $this->travelTo('2026-12-14 10:00:00');
+        $this->reportDamagedProduct($deal)->assertCreated();
+        $this->travelTo('2026-12-17 10:00:00');
+        $this->resolve($this->dispute(), 0, 'favor_producer')->assertOk();
+
+        $this->assertAvisDueAt($deal, '2026-12-30T10:00:00+00:00');
+    }
+
     // --- Les autres litiges ne gèlent rien (ADR 0002) ---
 
     /** Témoin : une réception contestée, ouverte pendant le délai, laisse la suspension tomber à l'heure. */
@@ -187,6 +243,31 @@ class UgcDamagedProductDeadlinesTest extends TestCase
     private function dispute(): UgcDispute
     {
         return UgcDispute::query()->where('type', UgcDisputeType::ProductDamaged)->sole();
+    }
+
+    /** La Face a envoyé son Unboxing, le Producteur le valide maintenant : le chrono de l'Avis démarre. */
+    private function validateUnboxing(Booking|Candidature $deal): void
+    {
+        $deal->shipment()->first()->update(['tunnel_status' => UgcTunnelStatus::UnboxingInReview]);
+        $unboxing = Deliverable::factory()->for($deal, 'owner')->create([
+            'chrono_started_at' => '2026-12-12 10:00:00',
+            'submitted_at' => now(),
+        ]);
+
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/deliverables/{$unboxing->uuid}/validate")
+            ->assertOk();
+        $this->assertSame(UgcTunnelStatus::AvisPending, $deal->shipment()->first()->tunnel_status);
+    }
+
+    private function assertAvisDueAt(Booking|Candidature $deal, string $expected): void
+    {
+        [$url, $path] = $deal instanceof Booking
+            ? ["/api/v1/bookings/{$deal->uuid}", 'data.shipment']
+            : ["/api/v1/face/missions/{$deal->mission->uuid}", 'candidature.shipment'];
+
+        $this->actingAs($this->faceUser)->getJson($url)->assertOk()
+            ->assertJsonPath("{$path}.avis_deadline_at", $expected);
     }
 
     private function assertUnboxingDueAt(Booking|Candidature $deal, string $expected): void

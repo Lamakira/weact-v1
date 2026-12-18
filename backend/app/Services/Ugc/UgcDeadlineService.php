@@ -21,8 +21,9 @@ use Illuminate\Support\Carbon;
  * 4.3 ajoute avisDeadlineFor (chrono Avis = validation Unboxing + 14 j). Le
  * progress/les seuils d'escalade (4.5/5.1) étendront ce service.
  *
- * Gel des délais (#314, C8) : chaque échéance ajoute `shipments.deadline_extension_seconds`, le
- * temps déjà passé en litige « produit abîmé ». Tant que `deadlines_paused_at` est posé, aucun
+ * Gel des délais (#314, C8) : chaque échéance n'est décalée que du temps passé en litige « produit
+ * abîmé » pendant qu'elle courait : l'Unboxing ajoute tout `shipments.deadline_extension_seconds`, l'Avis
+ * seulement ce qui s'est cumulé après la validation de l'Unboxing. Tant que `deadlines_paused_at` est posé, aucun
  * chrono ne court (progressFor() renvoie null : ni rappel, ni retard, ni suspension).
  */
 class UgcDeadlineService
@@ -58,7 +59,7 @@ class UgcDeadlineService
 
         return $unboxing->validated_at->copy()
             ->addDays($this->deliverableDays($shipment, DeliverableKind::Avis))
-            ->addSeconds($this->extensionOf($shipment));
+            ->addSeconds($this->avisExtensionOf($shipment));
     }
 
     /**
@@ -98,6 +99,15 @@ class UgcDeadlineService
     private function extensionOf(Shipment $shipment): int
     {
         return (int) $shipment->deadline_extension_seconds;
+    }
+
+    /**
+     * Pause survenue pendant l'Avis seulement : la base retient le cumul au moment où l'Unboxing est
+     * validé, temps déjà rendu à l'Unboxing (C8, user story 67).
+     */
+    public function avisExtensionOf(Shipment $shipment): int
+    {
+        return max(0, $this->extensionOf($shipment) - (int) $shipment->avis_extension_base_seconds);
     }
 
     /** Livrables déjà chargés avec le deal (listes) : aucune requête par ligne. Sinon, lecture en base. */
