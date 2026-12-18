@@ -234,8 +234,23 @@ export interface DeliverableAssetItem {
   download_url: string
 }
 
+/**
+ * Vidéo retirée au Producteur par un litige qui a clos le deal (#313) : hors de la liste, sans
+ * aucun lien. `notice` est l'avis reçu par le Producteur, identique pour les vidéos d'un même deal.
+ */
+export interface WithdrawnDeliverableItem {
+  id: string
+  kind_label: string
+  face_name: string | null
+  product_name: string | null
+  withdrawn_at: string | null
+  notice: string | null
+}
+
 export interface DeliverableAssetListResponse {
   data: DeliverableAssetItem[]
+  /** Absent des réponses d'avant le retrait. */
+  withdrawn?: WithdrawnDeliverableItem[]
 }
 
 /** Motif de suspension UGC (miroir UgcSuspensionReason backend, story 5.1/5.2). */

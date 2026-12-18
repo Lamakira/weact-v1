@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminAttendanceDisputeController;
 use App\Http\Controllers\Api\V1\Admin\AdminBookingDisputeController;
 use App\Http\Controllers\Api\V1\Admin\AdminController;
 use App\Http\Controllers\Api\V1\Admin\AdminDashboardController;
+use App\Http\Controllers\Api\V1\Admin\AdminDeliverableMediaController;
 use App\Http\Controllers\Api\V1\Admin\AdminEngagementController;
 use App\Http\Controllers\Api\V1\Admin\AdminFaceSubscriptionController;
 use App\Http\Controllers\Api\V1\Admin\AdminFinanceController;
@@ -284,4 +285,15 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
             ->middleware('throttle:30,1')
             ->name('admin.admins.two-factor.reset');
     });
+});
+
+// Vidéos UGC d'un deal en litige, pour la fiche admin (#313). HORS du groupe auth:sanctum+api.token :
+// un <video src> ne peut pas porter le header api.token, la signature EST la garde (calque des photos
+// produit de la même fiche). URLs émises seulement par AdminUgcDisputeResource. Ne regarde pas
+// `withdrawn_at` : l'admin garde la preuve d'une vidéo retirée au Producteur.
+Route::prefix('v1/admin/ugc')->middleware(['signed', 'throttle:120,1,admin-ugc-media'])->group(function (): void {
+    Route::get('/deliverables/{deliverable}/video', [AdminDeliverableMediaController::class, 'video'])
+        ->name('admin.ugc-deliverables.video');
+    Route::get('/deliverables/{deliverable}/thumbnail', [AdminDeliverableMediaController::class, 'thumbnail'])
+        ->name('admin.ugc-deliverables.thumbnail');
 });

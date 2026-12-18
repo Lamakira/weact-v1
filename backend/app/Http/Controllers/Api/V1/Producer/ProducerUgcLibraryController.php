@@ -11,6 +11,7 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
 use App\Models\Producer;
+use App\Services\Ugc\UgcDisputeNotices;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -34,7 +35,7 @@ class ProducerUgcLibraryController extends Controller
      * (D-4.7.d). Les URLs média signées (lecture inline + download) sont mintées dans
      * DeliverableAssetResource (réponse Producteur-scopée — la signature EST la garde).
      */
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request, UgcDisputeNotices $notices): AnonymousResourceCollection
     {
         $user = $request->user();
         $producer = $user->userable;
@@ -58,6 +59,28 @@ class ProducerUgcLibraryController extends Controller
             ->orderByDesc('validated_at')
             ->get();
 
-        return DeliverableAssetResource::collection($deliverables);
+        // Retirées par un litige qui a clos le deal (#313) : hors de la liste, sans aucun lien.
+        // La page les montre « plus disponibles », avec l'avis reçu par le Producteur.
+        $withdrawn = $deliverables->whereNotNull('withdrawn_at');
+
+        return DeliverableAssetResource::collection($deliverables->whereNull('withdrawn_at')->values())
+            ->additional(['withdrawn' => $withdrawn->map(function (Deliverable $video) use ($withdrawn, $notices): array {
+                $owner = $video->owner;
+                $asset = (new DeliverableAssetResource($video))->resolve();
+
+                return [
+                    'id' => $video->uuid,
+                    'kind_label' => $asset['kind_label'],
+                    'face_name' => $asset['face_name'],
+                    'product_name' => $asset['product_name'],
+                    'withdrawn_at' => $video->withdrawn_at?->toIso8601String(),
+                    'notice' => $owner === null ? null : $notices->withdrawal(
+                        $owner,
+                        $withdrawn->filter(fn (Deliverable $other): bool => $other->owner_type === $video->owner_type
+                            && $other->owner_id === $video->owner_id)->values(),
+                        toFace: false,
+                    )[1],
+                ];
+            })->values()]);
     }
 }

@@ -13,10 +13,12 @@ use App\Events\UgcDisputeWithdrawn;
 use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
 use App\Models\UgcDispute;
 use App\Support\Money;
 use App\ValueObjects\UgcDisputeNotice;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 
 /**
  * Qui prévenir d'un litige UGC, et avec quels mots. Source unique de la notification dans
@@ -96,6 +98,73 @@ class UgcDisputeNotices
             reason: $reason,
             url: $this->pathFor($deal, $toFace),
         );
+    }
+
+    /**
+     * Vidéo validée retirée au Producteur par la décision qui a clos le deal (#313) : un avis à part
+     * de la décision, aux deux parties. Null sans vidéo retirée, ou dans les cas de `for()`.
+     */
+    public function videoWithdrawn(UgcDisputeResolved $event, string $recipient): ?UgcDisputeNotice
+    {
+        $deal = $event->dispute->owner()->first();
+        if (! $deal instanceof Booking && ! $deal instanceof Candidature) {
+            return null;
+        }
+        if (($deal instanceof Candidature && $deal->mission === null) || ! $deal->shipment?->isClosedByDispute()) {
+            return null;
+        }
+        // Un deal n'est clos qu'une fois par litige : ses vidéos retirées le sont par cette décision.
+        $videos = $deal->deliverables()->whereNotNull('withdrawn_at')->get();
+        if ($videos->isEmpty()) {
+            return null;
+        }
+
+        $toFace = $recipient === self::FACE;
+        $user = $toFace ? $this->faceUserFor($deal) : $this->producerUserFor($deal);
+        if ($user === null) {
+            return null;
+        }
+
+        [$subject, $text] = $this->withdrawal($deal, $videos, $toFace);
+
+        return new UgcDisputeNotice(
+            userId: $user->id,
+            email: trim((string) $user->email),
+            recipientName: $toFace ? $this->faceNameFor($deal) : $this->producerNameFor($deal),
+            subject: $subject,
+            text: $text,
+            reasonTitle: '',
+            reason: '',
+            url: $this->pathFor($deal, $toFace),
+        );
+    }
+
+    /**
+     * Titre et texte de l'avis de vidéo retirée, repris tels quels par la bibliothèque du Producteur.
+     *
+     * @param  Collection<int, Deliverable>  $videos  Les vidéos retirées du deal
+     * @return array{0: string, 1: string}
+     */
+    public function withdrawal(Booking|Candidature $deal, Collection $videos, bool $toFace): array
+    {
+        $one = $videos->count() === 1;
+        $kinds = $videos->map(fn (Deliverable $video): string => $video->kind->label())->join(', ', ' et ');
+        $closed = "Le litige sur {$this->product($deal)} a clos le deal.";
+
+        return $toFace
+            ? [
+                $one ? 'Votre vidéo a été retirée au Producteur' : 'Vos vidéos ont été retirées au Producteur',
+                $one
+                    ? "{$closed} Votre vidéo {$kinds} a été retirée {$this->toOther($deal, true)}\u{00A0}: il ne peut plus la voir ni la télécharger."
+                    : "{$closed} Vos vidéos {$kinds} ont été retirées {$this->toOther($deal, true)}\u{00A0}: il ne peut plus les voir ni les télécharger.",
+            ]
+            : [
+                $one ? 'Vidéo retirée' : 'Vidéos retirées',
+                $one
+                    ? "{$closed} La vidéo {$kinds} {$this->faceOf($deal)} vous est retirée\u{00A0}: ne l'utilisez plus et supprimez toute copie que vous avez téléchargée."
+                    : "{$closed} Les vidéos {$kinds} {$this->faceOf($deal)} vous sont retirées\u{00A0}: ne les utilisez plus et supprimez toute copie que vous avez téléchargée.",
+            ];
+
     }
 
     /**
@@ -290,6 +359,17 @@ class UgcDisputeNotices
             $toFace => 'au Producteur',
             default => 'à la Face',
         };
+    }
+
+    /** « d'Aïcha Dossou », « de Kofi » ; sans nom connu, « de la Face ». */
+    private function faceOf(Booking|Candidature $deal): string
+    {
+        $name = $this->faceNameFor($deal);
+        if ($name === '') {
+            return 'de la Face';
+        }
+
+        return (preg_match('/^[aàâäeéèêëiîïoôöuùûüœæ]/iu', $name) === 1 ? "d'" : 'de ').$name;
     }
 
     private function pathFor(Booking|Candidature $deal, bool $toFace): string
