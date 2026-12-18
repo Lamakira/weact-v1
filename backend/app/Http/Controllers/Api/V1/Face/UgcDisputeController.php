@@ -125,6 +125,7 @@ class UgcDisputeController extends Controller
                 'Le délai de %d h pour signaler un produit abîmé ou différent est passé.',
                 (int) config('ugc.damage_report_hours', 72),
             ),
+            UgcDisputeEligibility::NO_PRODUCT => "Ce deal est une prestation\u{00A0}: il n'y a pas de produit à signaler.",
             UgcDisputeEligibility::ALREADY_USED => 'Vous avez déjà signalé ce produit. Un seul signalement est possible par deal.',
             UgcDisputeEligibility::OTHER_DISPUTE_OPEN => UgcDisputeEligibility::OTHER_DISPUTE_OPEN_MESSAGE,
             UgcDisputeEligibility::NOT_RECEIVED_YET => "Confirmez d'abord la réception du produit\u{00A0}: vous pourrez ensuite le signaler abîmé ou différent.",

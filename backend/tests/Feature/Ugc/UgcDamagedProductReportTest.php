@@ -8,6 +8,7 @@ use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Enums\UgcNature;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -197,7 +198,17 @@ class UgcDamagedProductReportTest extends TestCase
 
     public function test_a_prestation_cannot_be_reported_damaged(): void
     {
-        $this->markTestIncomplete('#314 : bookings.ugc_nature n\'existe pas encore (#319). Garde « jamais sur une prestation » à écrire quand la colonne existe.');
+        // Même un suivi marqué reçu ne rend pas signalable une prestation : il n'y a pas de produit.
+        $deal = $this->makeReceivedDeal('paid_booking');
+        $deal->update(['ugc_nature' => UgcNature::Prestation]);
+
+        $this->assertRefused(
+            $this->damage($deal),
+            'no_product',
+            "Ce deal est une prestation : il n'y a pas de produit à signaler.",
+        );
+        $this->assertDatabaseCount('ugc_disputes', 0);
+        $this->assertNull($deal->shipment->fresh()->deadlines_paused_at);
     }
 
     // --- Droits ---

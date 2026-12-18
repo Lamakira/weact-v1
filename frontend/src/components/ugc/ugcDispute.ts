@@ -37,7 +37,7 @@ export interface UgcDisputeDamage {
   allowed: boolean
   /** Fin des 72 h après la réception ; null avant la réception. */
   deadline_at: string | null
-  /** window_expired, not_received_yet, already_used, deal_ended, ugc_dispute_already_open. */
+  /** no_product (prestation), window_expired, not_received_yet, already_used, deal_ended, ugc_dispute_already_open. */
   blocked_reason: string | null
 }
 
