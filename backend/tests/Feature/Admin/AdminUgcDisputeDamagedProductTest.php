@@ -280,6 +280,9 @@ class AdminUgcDisputeDamagedProductTest extends TestCase
         $this->assertStringContainsString('/product-photos/', $item['damage_photos'][0]['photo_url']);
         $this->assertArrayHasKey('product_photos', $item);
         $this->get($item['damage_photos'][0]['photo_url'])->assertOk();
+        // Délais arrêtés : aucune échéance ne court, la fiche le dit au lieu d'une date périmée.
+        $this->assertTrue($item['shipment']['deadlines_paused']);
+        $this->assertNull($item['shipment']['face_deadline_at']);
     }
 
     public function test_the_producer_is_told_the_reason_and_never_the_message(): void

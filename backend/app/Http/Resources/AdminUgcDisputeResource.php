@@ -166,7 +166,11 @@ class AdminUgcDisputeResource extends JsonResource
             'step_label' => $shipment->tunnel_status === UgcTunnelStatus::Received
                 ? 'Unboxing attendu'
                 : $shipment->tunnel_status->label(),
-            'face_deadline_at' => (app(UgcDeadlineService::class)->chronoWindowFor($shipment)['deadline'] ?? null)?->toIso8601String(),
+            // Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court.
+            'deadlines_paused' => $shipment->deadlinesArePaused(),
+            'face_deadline_at' => $shipment->deadlinesArePaused()
+                ? null
+                : (app(UgcDeadlineService::class)->chronoWindowFor($shipment)['deadline'] ?? null)?->toIso8601String(),
         ];
     }
 }

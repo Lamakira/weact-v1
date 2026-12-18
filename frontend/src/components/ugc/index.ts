@@ -71,6 +71,7 @@ export {
   candidatureIdFromHash,
   currentDispute,
   isNotReceivedReported,
+  isDamageReported,
   type UgcContestPayload,
   type UgcDisputeContext,
   type UgcReportPayload,

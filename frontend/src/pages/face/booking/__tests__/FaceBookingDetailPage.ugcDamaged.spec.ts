@@ -94,8 +94,8 @@ function booking(ugcDispute: Json, overrides: Json = {}): Json {
     realtime_channel_key: 7,
     face_id: 1,
     producer_id: 2,
-    status: 'paid',
-    status_label: 'Payé',
+    status: 'accepted',
+    status_label: 'Accepté',
     type_contenu: 'UGC',
     type_compensation: 'product_only',
     type_compensation_label: 'Produit seul',
@@ -323,8 +323,14 @@ describe('Face : délais arrêtés (F5)', () => {
     expect(shown).toContain('Produit abîmé ou différent · envoyé le 19 décembre 2026 à 10:05')
     expect(pausedRows()).toEqual(['Vidéo Unboxing | 6 j restants, en pause', 'Votre motif | Le produit est abîmé'])
     expect(shown).toContain('Un administrateur examine votre photo et celles de Nala Cosmétiques.')
-    // Aucun chrono ne court pendant la pause.
+    // Aucun chrono ne court pendant la pause : ni date d'envoi, ni dépôt de vidéo, nulle part sur la page.
     expect(wrapper.find('[data-testid="ugc-damage-zone"]').exists()).toBe(false)
+    expect(read(wrapper.get('[data-testid="booking-title"]').text())).toBe('Produit abîmé signalé')
+    const page = read(wrapper.text())
+    expect(page).toContain('Décision en attente')
+    expect(page).not.toContain('Envoyez votre vidéo')
+    expect(page).not.toContain('25 décembre')
+    expect(wrapper.find('[data-testid="ugc-choose-video"]').exists()).toBe(false)
   })
 
   it('retirer son signalement : confirmation, puis appel côté Face et relecture', async () => {
@@ -365,5 +371,10 @@ describe('Producteur : le signalement ouvert', () => {
     expect(shown).toContain('Ses délais sont arrêtés pendant ce temps.')
     expect(shown).not.toContain(MESSAGE)
     expect(shown).not.toContain('Retirer')
+    // Pas d'échéance périmée pendant la pause.
+    expect(read(wrapper.get('[data-testid="booking-title"]').text())).toBe('Produit abîmé signalé')
+    const page = read(wrapper.text())
+    expect(page).toContain('Décision en attente')
+    expect(page).not.toContain('attendue avant le')
   })
 })

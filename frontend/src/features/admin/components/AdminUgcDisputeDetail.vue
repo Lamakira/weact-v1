@@ -68,7 +68,12 @@ const shipmentFacts = computed((): Fact[] => {
     { label: 'Expédié le', value: date(shipment.shipped_at) },
     { label: 'Reçu le', value: date(shipment.recu_le) },
     { label: 'Étape', value: shipment.step_label },
-    { label: 'Délai de la Face', value: shipment.face_deadline_at ? date(shipment.face_deadline_at) : 'Aucun en cours' },
+    {
+      label: 'Délai de la Face',
+      value: shipment.deadlines_paused
+        ? 'Arrêté jusqu’à la décision'
+        : shipment.face_deadline_at ? date(shipment.face_deadline_at) : 'Aucun en cours',
+    },
     ...(shipment.note_envoi ? [{ label: 'Note d\'envoi', value: shipment.note_envoi }] : []),
   ]
 })

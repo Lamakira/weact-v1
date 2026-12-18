@@ -36,7 +36,8 @@ function makeDispute(overrides: Partial<AdminUgcDispute> = {}): AdminUgcDispute 
       shipped_at: '2026-12-15T08:30:00+00:00',
       recu_le: '2026-12-18T09:05:00+00:00',
       step_label: 'Unboxing attendu',
-      face_deadline_at: '2026-12-25T09:05:00+00:00',
+      deadlines_paused: true,
+      face_deadline_at: null,
     },
     product_photos: [photo('envoi-1'), photo('envoi-2')],
     reception_photos: [photo('recu-1')],
@@ -128,6 +129,7 @@ describe('AdminUgcDisputeDetail, produit abîmé ou différent', () => {
     const text = read(page.text())
     expect(text).toContain('Le produit est abîmé')
     expect(text).toContain(MESSAGE)
+    expect(text).toContain('Délai de la FaceArrêté jusqu’à la décision')
   })
 
   it('les deux décisions viennent de l’API : clore et rendre, ou reprendre le deal', () => {
