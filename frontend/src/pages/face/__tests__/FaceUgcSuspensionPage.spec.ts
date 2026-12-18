@@ -255,6 +255,38 @@ describe('FaceUgcSuspensionPage', () => {
     expect(wrapper.find('[data-testid="ugc-suspension-appeal"]').exists()).toBe(true)
   })
 
+  it('dit pourquoi une prestation sans passage est suspendue et ne propose pas de la terminer (#322)', async () => {
+    mockIsSuspended.value = true
+    const base = bookingSuspension()
+    mockSuspension.value = bookingSuspension({
+      reason: 'visit_not_confirmed',
+      reason_label: 'Passage non confirmé pendant la période de validité',
+      deal: {
+        ...base.deal!,
+        product_name: 'Soin visage éclat 60 min',
+        missed_deadline_at: '2027-01-05T23:00:00+00:00',
+        face_pay_returned: false,
+      },
+    })
+
+    const wrapper = mount(FaceUgcSuspensionPage)
+    await flushPromises()
+
+    const why = wrapper.get('[data-testid="ugc-suspension-why"]').text()
+    expect(why).toContain('Passage non confirmé pendant la période de validité')
+    expect(why).toContain('Soin visage éclat 60 min · Aucun passage confirmé pendant la période de validité.')
+    expect(why).not.toMatch(/deadline dépassée|livrable/i)
+
+    const how = wrapper.get('[data-testid="ugc-suspension-how"]').text()
+    expect(how).toContain('Ce booking est clos\u00A0: vous n’avez plus rien à faire dessus.')
+    expect(how).not.toContain('litige')
+    expect(wrapper.find('[data-testid="ugc-suspension-terminer"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/terminez la mission|terminer la mission/i)
+    const numbers = wrapper.findAll('[data-testid="ugc-suspension-step-number"]').map((n) => n.text())
+    expect(numbers).toEqual(['1', '2'])
+    expect(wrapper.find('[data-testid="ugc-suspension-appeal"]').exists()).toBe(true)
+  })
+
   it('renders the neutral state for a non-suspended Face with a dashboard link', async () => {
     mockIsSuspended.value = false
     mockSuspension.value = null
