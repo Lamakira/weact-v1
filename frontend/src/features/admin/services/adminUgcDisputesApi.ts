@@ -40,6 +40,18 @@ export interface AdminUgcDisputeOption {
   }
 }
 
+/** Vidéo du deal, lue par les routes de l'admin : une vidéo retirée au Producteur y reste lisible. */
+export interface AdminUgcDisputeVideo {
+  id: string
+  kind_label: string
+  validation_status_label: string
+  validated_at: string | null
+  /** Retirée au Producteur par un litige qui a clos le deal. */
+  withdrawn_at: string | null
+  video_url: string
+  thumbnail_url: string | null
+}
+
 export interface AdminUgcDispute {
   id: string
   type: string
@@ -81,6 +93,8 @@ export interface AdminUgcDispute {
   } | null
   product_photos: ProductPhoto[]
   reception_photos: ProductPhoto[]
+  /** Absent des réponses d'avant #313. */
+  videos?: AdminUgcDisputeVideo[]
   /** Vide dès que le litige n'est plus ouvert. */
   options: AdminUgcDisputeOption[]
   outcome: string | null

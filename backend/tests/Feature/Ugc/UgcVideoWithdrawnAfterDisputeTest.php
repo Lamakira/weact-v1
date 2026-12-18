@@ -148,6 +148,46 @@ class UgcVideoWithdrawnAfterDisputeTest extends TestCase
         $this->assertArrayNotHasKey('warning', $this->producerOption()['confirm']);
     }
 
+    // --- L'admin garde la vidéo (user story 74) ---
+
+    #[DataProvider('ugcDealForms')]
+    public function test_the_admin_still_reads_the_withdrawn_video_and_its_thumbnail_in_the_dispute(string $form): void
+    {
+        $deal = $this->makeReceivedDeal($form);
+        $video = $this->validatedUnboxing($deal);
+        $dispute = $this->makeDispute($deal);
+
+        $listed = $this->resolve($dispute, expectedRefund: $this->producerOption($dispute)['refund_amount'])
+            ->assertOk()
+            ->json('data.videos');
+
+        $this->assertCount(1, $listed);
+        $this->assertSame([
+            'id' => $video->uuid,
+            'kind_label' => 'Unboxing',
+            'validation_status_label' => 'Validée',
+            'withdrawn_at' => now()->toIso8601String(),
+        ], array_intersect_key($listed[0], array_flip(['id', 'kind_label', 'validation_status_label', 'withdrawn_at'])));
+        $this->assertSame('video-unboxing', $this->get($listed[0]['video_url'])->assertOk()->streamedContent());
+        $this->assertSame('miniature-unboxing', $this->get($listed[0]['thumbnail_url'])->assertOk()->streamedContent());
+    }
+
+    public function test_the_admin_video_routes_refuse_anyone_without_the_admin_link(): void
+    {
+        $deal = $this->makeReceivedDeal('paid_booking');
+        $video = $this->validatedUnboxing($deal);
+        $producerLink = (string) $this->library()[0]['video_url'];
+        $stranger = User::factory()->create();
+
+        foreach (['video', 'thumbnail'] as $media) {
+            foreach ([$this->producerUser, $this->faceUser, $stranger] as $user) {
+                $this->actingAs($user)->get("/api/v1/admin/ugc/deliverables/{$video->uuid}/{$media}")->assertForbidden();
+            }
+        }
+        // Le lien signé du Producteur ne vaut rien sur la route de l'admin.
+        $this->get(str_replace('/api/v1/producer/', '/api/v1/admin/ugc/', $producerLink))->assertForbidden();
+    }
+
     // --- Avis aux deux parties ---
 
     #[DataProvider('ugcDealForms')]
