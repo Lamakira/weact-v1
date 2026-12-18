@@ -68,7 +68,13 @@ const shipmentFacts = computed((): Fact[] => {
     { label: 'Expédié le', value: date(shipment.shipped_at) },
     { label: 'Reçu le', value: date(shipment.recu_le) },
     { label: 'Étape', value: shipment.step_label },
-    { label: 'Délai de la Face', value: shipment.face_deadline_at ? date(shipment.face_deadline_at) : 'Aucun en cours' },
+    {
+      label: 'Délai de la Face',
+      // Produit abîmé signalé (#314) : les délais de la Face sont arrêtés jusqu'à la décision.
+      value: props.dispute.type === 'product_damaged' && props.dispute.status === 'open'
+        ? 'Arrêté jusqu’à la décision'
+        : shipment.face_deadline_at ? date(shipment.face_deadline_at) : 'Aucun en cours',
+    },
     ...(shipment.note_envoi ? [{ label: 'Note d\'envoi', value: shipment.note_envoi }] : []),
   ]
 })
@@ -114,6 +120,11 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
             <h3 class="mb-2 text-dash font-semibold text-ink">Photos de réception</h3>
             <ProductPhotoGallery v-if="dispute.reception_photos.length > 0" :photos="dispute.reception_photos" photo-label="Photo de réception" large />
             <p v-else class="text-dash text-ink-2">Aucune photo</p>
+          </div>
+          <!-- Produit abîmé ou différent (#314) : la photo de la Face, à comparer aux deux autres. -->
+          <div v-if="dispute.damage_photos?.length" class="min-w-0" data-testid="ugc-dispute-damage-photos">
+            <h3 class="mb-2 text-dash font-semibold text-ink">Photos du problème</h3>
+            <ProductPhotoGallery :photos="dispute.damage_photos" photo-label="Photo du problème" large />
           </div>
           <!-- Sans photos de réception, le message prend leur colonne. -->
           <div class="min-w-0 self-start rounded-lg bg-gray-50 p-3.5 text-dash" :class="showsReception && '@md:col-span-2'">

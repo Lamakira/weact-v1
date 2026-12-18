@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BadgeCheck, Loader2, PackageCheck, PackageX, Truck } from 'lucide-vue-next'
+import { BadgeCheck, Loader2, PackageCheck, PackageX, ShieldAlert, Truck } from 'lucide-vue-next'
 import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcFaceUploadPanel from './UgcFaceUploadPanel.vue'
 import UgcBookingTimeline from './UgcBookingTimeline.vue'
 import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
-import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputeReport } from './ugcDispute'
+import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputeDamage, type UgcDisputeReport } from './ugcDispute'
 
 // Carte de suivi Face (écran 8A, story 3.4) — présentationnel pur : l'API,
 // la modal de confirmation et les toasts vivent dans les pages (D-3.4.a).
@@ -28,6 +28,8 @@ const props = withDefaults(
     report?: UgcDisputeReport | null
     /** « Produit reçu » est déjà proposé ailleurs sur la page (carte du litige). */
     hideReceipt?: boolean
+    /** Droit de signaler un produit abîmé ou différent (#314), tel que l'API le donne. */
+    damage?: UgcDisputeDamage | null
     /** Argent du deal rendu au Producteur : la vidéo attendue ne sera pas payée. */
     unpaid?: boolean
     /** Deal clos hors litige (booking clos sans les vidéos) : ce libellé, neutre, remplace l'état de l'envoi. */
@@ -41,12 +43,22 @@ const props = withDefaults(
     hideUpload: false,
     report: null,
     hideReceipt: false,
+    damage: null,
     unpaid: false,
     closedLabel: null,
   },
 )
 
-const emit = defineEmits<{ 'confirm-receipt': []; 'report-not-received': []; upload: [file: File] }>()
+const emit = defineEmits<{
+  'confirm-receipt': []
+  'report-not-received': []
+  'report-damaged': []
+  upload: [file: File]
+}>()
+
+/** Sous 72 h après la réception : signaler, ou lire pourquoi pas tant qu'un autre litige est ouvert. */
+const isDamageBlockedByOpenDispute = computed(() => props.damage?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
+const showDamage = computed(() => props.damage?.allowed === true || isDamageBlockedByOpenDispute.value)
 
 /** Date d'ouverture du signalement ; null quand il est possible, ou qu'il ne le sera pas. */
 const reportAvailableAt = computed(() =>
@@ -183,6 +195,36 @@ const reviewTitle = computed(() => (isAvisInReview.value ? 'Vidéo Avis déposé
               En attente de validation du Producteur (sous 48&nbsp;h). Vous serez notifiée dès qu'il aura statué.
             </p>
           </div>
+        </div>
+
+        <!-- Produit abîmé ou différent (#314) : sous 72 h après la réception -->
+        <div v-if="showDamage && !isClosed" class="mt-4 border-t border-gray-100 pt-4" data-testid="ugc-damage-zone">
+          <p class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
+            Produit abîmé ou différent de l'annonce&nbsp;? Signalez-le
+            <template v-if="damage?.deadline_at">
+              avant le <strong class="font-semibold text-gray-900">{{ formatBusinessDateTime(damage.deadline_at, 'long') }}</strong>
+            </template>
+            &nbsp;: vos délais s'arrêteront.
+          </p>
+          <button
+            type="button"
+            class="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-white pointer-coarse:min-h-11"
+            :disabled="isDamageBlockedByOpenDispute"
+            :aria-describedby="isDamageBlockedByOpenDispute ? 'ugc-damage-blocked' : undefined"
+            data-testid="ugc-damage-btn"
+            @click="emit('report-damaged')"
+          >
+            <ShieldAlert class="h-4 w-4" aria-hidden="true" />
+            Signaler un produit abîmé
+          </button>
+          <p
+            v-if="isDamageBlockedByOpenDispute"
+            id="ugc-damage-blocked"
+            class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
+            data-testid="ugc-damage-blocked"
+          >
+            {{ UGC_DISPUTE_ALREADY_OPEN_TEXT }}
+          </p>
         </div>
       </div>
 

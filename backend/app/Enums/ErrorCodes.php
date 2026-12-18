@@ -65,6 +65,8 @@ enum ErrorCodes: string
     case AlreadyReceived = 'ALREADY_RECEIVED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';
     case VideoWithdrawn = 'VIDEO_WITHDRAWN';
+    /** Signalement « produit abîmé » ouvert (#314) : aucune action sur les livrables du deal. */
+    case UgcDeadlinesPaused = 'UGC_DEADLINES_PAUSED';
     case GenderMismatch = 'gender_mismatch';
     case PaymentNotConfirmed = 'PAYMENT_NOT_CONFIRMED';
     case NotInFinalSelection = 'NOT_IN_FINAL_SELECTION';

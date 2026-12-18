@@ -65,6 +65,8 @@ class AdminUgcDisputeResource extends JsonResource
                 ($deal instanceof Candidature ? $deal->mission?->productPhotos : $deal?->productPhotos) ?? []
             ),
             'reception_photos' => ProductPhotoResource::collection($deal?->shipment->receptionPhotos ?? []),
+            // Photos jointes par la Face à un signalement de produit abîmé (#314) : l'admin seul les voit.
+            'damage_photos' => ProductPhotoResource::collection($dispute->damagePhotos),
             // Preuve de prix (#315) : celle du booking, ou celle de la mission pour une place.
             'price_proofs' => PriceProofResource::collection(
                 ($deal instanceof Candidature ? $deal->mission?->priceProofs : $deal?->priceProofs) ?? []
@@ -164,7 +166,10 @@ class AdminUgcDisputeResource extends JsonResource
             'step_label' => $shipment->tunnel_status === UgcTunnelStatus::Received
                 ? 'Unboxing attendu'
                 : $shipment->tunnel_status->label(),
-            'face_deadline_at' => (app(UgcDeadlineService::class)->chronoWindowFor($shipment)['deadline'] ?? null)?->toIso8601String(),
+            // Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court.
+            'face_deadline_at' => $shipment->deadlinesArePaused()
+                ? null
+                : (app(UgcDeadlineService::class)->chronoWindowFor($shipment)['deadline'] ?? null)?->toIso8601String(),
         ];
     }
 }
