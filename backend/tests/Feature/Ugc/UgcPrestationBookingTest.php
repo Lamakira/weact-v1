@@ -524,7 +524,9 @@ class UgcPrestationBookingTest extends TestCase
     {
         $booking = $this->acceptedPrestation();
 
-        Carbon::setTestNow('2027-04-30 10:00:00'); // bien après la fin de la période
+        // Période finie le 20 janvier (23:00 UTC) ; dernière seconde avant les 48 h de la règle « la Face ne
+        // vient pas » (#322, UgcPrestationNoShowTest), qui clôt ensuite le deal.
+        Carbon::setTestNow('2027-01-22 22:59:59');
         $this->artisan('ugc:process-deadlines')->assertSuccessful();
         $this->artisan('ugc:enforce-suspensions')->assertSuccessful();
 
