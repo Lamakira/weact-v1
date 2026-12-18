@@ -10,6 +10,7 @@ use App\Enums\EscrowStatus;
 use App\Enums\FaceSubscriptionStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcRefundReason;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -25,14 +26,16 @@ use App\Services\CandidatureWithdrawal;
 use App\Services\FaceSubscriptionPaymentService;
 use App\Services\MissionPaymentService;
 use App\Services\MissionService;
+use App\Services\Ugc\UgcRefundService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Ferme ce qu'un compte supprimé laissait en attente : candidatures, bookings pas encore payés,
  * sélections, places et abonnement en cours de paiement, places UGC dont le produit n'est pas encore
- * envoyé. L'autre partie est prévenue tout de suite. Un produit déjà envoyé n'est pas touché ici, ni un
- * booking UGC dont la commission est payée.
+ * envoyé. L'autre partie est prévenue tout de suite. Un produit de mission déjà envoyé n'est pas touché
+ * ici. Un booking UGC dont la commission est payée est clos et sa commission rendue au Producteur (spec
+ * #308, décision 1), sauf litige ouvert : l'admin tranche.
  *
  * À appeler APRÈS le commit de l'anonymisation : chaque élément a sa propre transaction, avec
  * l'ordre de verrous de son flux, et un échec n'empêche ni la suppression ni les autres. Ce qui
@@ -46,6 +49,7 @@ final class DeletedAccountCleanup
         private readonly BookingService $bookings,
         private readonly CandidatureWithdrawal $withdrawal,
         private readonly FaceSubscriptionPaymentService $subscriptions,
+        private readonly UgcRefundService $ugcRefunds,
     ) {}
 
     public function run(User $user): void
@@ -75,6 +79,15 @@ final class DeletedAccountCleanup
                 ->with('face')
                 ->get()
                 ->each(fn (FaceSubscription $subscription) => $this->safely($subscription, fn () => $this->subscriptions->cancelOwnPending($subscription->face)));
+
+            // Booking UGC payé et en cours : clos, commission rendue au Producteur (séquestre déjà rendu, sinon
+            // la suppression aurait été refusée). Avant la boucle générale, qui ignore ces bookings.
+            Booking::query()
+                ->where('face_id', $user->id)
+                ->where('status', BookingStatus::Accepted->value)
+                ->whereRaw("BINARY type_contenu = 'UGC'")
+                ->get()
+                ->each(fn (Booking $booking) => $this->safely($booking, fn () => $this->closeUgcBookingOfDeletedFace($booking)));
         }
 
         if ($user->userable_type === Producer::class) {
@@ -148,6 +161,29 @@ final class DeletedAccountCleanup
                 'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
             ],
         ]);
+    }
+
+    /**
+     * Verrous dans l'ordre des litiges (envoi, litige, puis booking), comme
+     * UgcSuspensionService::closeAbandonedBooking. Un litige ouvert, même arrivé entre-temps, gagne.
+     */
+    private function closeUgcBookingOfDeletedFace(Booking $booking): void
+    {
+        DB::transaction(function () use ($booking): void {
+            $booking->shipment()->lockForUpdate()->first();
+
+            if ($booking->ugcDisputes()->open()->lockForUpdate()->exists()) {
+                return;
+            }
+
+            /** @var Booking|null $locked */
+            $locked = Booking::query()->lockForUpdate()->find($booking->getKey());
+            if ($locked === null) {
+                return;
+            }
+
+            $this->ugcRefunds->closeBookingOfGoneFace($locked, UgcRefundReason::FaceAccountDeletedDuringDeal);
+        }, 3);
     }
 
     private function dropSelection(MissionPayment $payment): void

@@ -642,6 +642,24 @@ describe('booking UGC clos sans les vidéos (Face partie, commission rendue)', (
     )
   })
 
+  // #312 : clos par la suppression du compte de la Face, produit reçu ou pas encore envoyé.
+  it.each([
+    ['produit reçu', { tunnel_status: 'received', shipped_at: '2026-11-03T11:00:00+00:00', recu_le: '2026-11-04T16:00:00+00:00' }],
+    ['produit pas encore envoyé', null],
+  ])('Producteur, compte de la Face supprimé (%s) : booking clos, argent rendu', (_label, shipment) => {
+    const booking = makeBooking({ ...closed(), shipment })
+    const view = buildBookingView(booking, 'producer')
+
+    expect(view.title).toBe('Booking clos\u00A0: vidéos non livrées')
+    expect(view.pill).toEqual({ tone: 'mute', label: 'Clos' })
+    expect(view.next.text).toBe(
+      'Les vidéos n’ont pas été livrées. L’argent payé pour ce booking vous a été rendu sur votre portefeuille WeAct.',
+    )
+    expect(bookingListSubtitle(booking, 'producer')).toBe('Booking clos')
+    expect(bookingListStatusLabel(booking, 'producer')).toBe('Clos, vidéos non livrées')
+    expect(bookingListAction(booking, 'producer')).toBeNull()
+  })
+
   it('une autre annulation par la Face garde son texte', () => {
     expect(title({ ...closed(), cancellation_reason: 'schedule_conflict' }, 'face')).toBe('Vous avez annulé le booking')
   })
