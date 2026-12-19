@@ -32,7 +32,8 @@ class ExpireUnpaidUgcBookingsCommand extends Command
         $bookings = Booking::where('status', BookingStatus::Pending->value)
             ->whereRaw("BINARY type_contenu = 'UGC'")
             ->whereNull('commission_paid_at')
-            // Vérification de prix (#316) : une demande en attente de l'admin ou refusée n'expire pas ;
+            // Vérification de prix (#316) : une demande en attente de l'admin ou refusée a son
+            // expiration propre (ExpireHeldUgcRequestsCommand) ;
             // vérifiée, son délai court de la fin de la vérification (Booking::ugcCommissionPaymentDeadline).
             ->notHeldForPriceReview()
             ->whereRaw('COALESCE(price_reviewed_at, created_at) <= ?', [now()->subHours(Booking::UGC_COMMISSION_PAYMENT_WINDOW_HOURS)])

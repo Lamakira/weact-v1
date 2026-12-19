@@ -606,12 +606,14 @@ class Mission extends Model
     }
 
     /**
-     * Peut-on ajouter des places ? UGC publiée ou fermée (pleine), jamais remboursée.
+     * Peut-on ajouter des places ? UGC publiée ou fermée (pleine), jamais remboursée ni retenue par la vérification de prix.
      */
     public function canAddPlaces(): bool
     {
         return $this->type_mission === MissionType::Ugc
             && in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
+            // Close sans avoir passé la vérification de prix : jamais remise en ligne.
+            && ! $this->isHeldForPriceReview()
             && ! $this->commissionGivenBack();
     }
 
@@ -636,7 +638,7 @@ class Mission extends Model
      */
     public function canReopen(): bool
     {
-        if ($this->status !== MissionStatus::Closed || $this->commissionGivenBack()) {
+        if ($this->status !== MissionStatus::Closed || $this->isHeldForPriceReview() || $this->commissionGivenBack()) {
             return false;
         }
 
@@ -830,6 +832,18 @@ class Mission extends Model
     {
         return $this->date_limite_candidature !== null
             && $this->date_limite_candidature->toDateString() < self::businessToday();
+    }
+
+    /** Fin du dernier jour de candidature : minuit au Bénin. Null sans date limite. */
+    public function candidatureDeadlineEndsAt(): ?CarbonInterface
+    {
+        if ($this->date_limite_candidature === null) {
+            return null;
+        }
+
+        return Carbon::createFromFormat('!Y-m-d', $this->date_limite_candidature->toDateString(), (string) config('app.business_timezone'))
+            ?->addDay()
+            ->utc();
     }
 
     /**
@@ -1111,6 +1125,7 @@ class Mission extends Model
         $deadline = $this->date_limite_candidature;
         if (! in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
             || $this->closed_by_producer_at !== null
+            || $this->isHeldForPriceReview()
             || $this->commissionGivenBack()
             || $deadline === null
             || $deadline->toDateString() < self::businessToday()) {

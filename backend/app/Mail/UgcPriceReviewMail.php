@@ -8,7 +8,7 @@ use Illuminate\Mail\Mailables\Content;
 
 /**
  * Décision de l'admin sur une demande UGC sans preuve de prix (#316) : validée, ou refusée avec le
- * motif. Pour le Producteur.
+ * motif ; ou expiration de cette demande. Pour le Producteur.
  */
 final class UgcPriceReviewMail extends BaseMail
 {

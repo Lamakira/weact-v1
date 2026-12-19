@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Ugc;
 
+use App\Enums\PriceReviewExpiryReason;
 use App\Enums\PriceReviewStatus;
 use App\Models\Booking;
 use App\Models\Mission;
@@ -19,21 +20,21 @@ final class PriceReviewNotices
 
     public const TYPE_REFUSED = 'ugc_price_review_refused';
 
+    public const TYPE_EXPIRED = 'ugc_price_review_expired';
+
     /**
      * @return array{recipient: User, type: string, subject: string, text: string, reason: string, url: string, cta: string}|null
      */
     public static function forProducer(Booking|Mission $owner): ?array
     {
-        $recipient = $owner instanceof Booking
-            ? User::query()->find($owner->producer_id)
-            : $owner->loadMissing('producer.user')->producer?->user;
+        $recipient = self::recipient($owner);
 
-        if (! $recipient instanceof User) {
+        if ($recipient === null) {
             return null;
         }
 
-        $title = $owner instanceof Booking ? (string) $owner->nom_produit : (string) $owner->titre;
-        $url = $owner instanceof Booking ? "/producer/bookings/{$owner->uuid}" : "/producer/missions/{$owner->uuid}";
+        $title = self::title($owner);
+        $url = self::url($owner);
 
         return match ($owner->price_review_status) {
             PriceReviewStatus::Approved => [
@@ -49,13 +50,81 @@ final class PriceReviewNotices
                 'recipient' => $recipient,
                 'type' => self::TYPE_REFUSED,
                 'subject' => 'Votre demande UGC est refusée',
-                'text' => "Un administrateur a refusé votre demande «\u{00A0}{$title}\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande.",
+                'text' => "Un administrateur a refusé votre demande «\u{00A0}{$title}\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande ".self::resendDelay($owner).'. Passé ce délai, elle expire.',
                 'reason' => (string) $owner->price_review_note,
                 'url' => $url,
                 'cta' => 'Corriger la demande',
             ],
             default => null,
         };
+    }
+
+    /**
+     * Demande retenue arrivée à échéance : booking expiré, mission clôturée.
+     *
+     * @return array{recipient: User, type: string, subject: string, text: string, reason: string, url: string, cta: string}|null
+     */
+    public static function expired(Booking|Mission $owner, PriceReviewExpiryReason $reason): ?array
+    {
+        $recipient = self::recipient($owner);
+
+        if ($recipient === null) {
+            return null;
+        }
+
+        $title = self::title($owner);
+        $why = match ($reason) {
+            PriceReviewExpiryReason::PeriodOver => 'la période de validité de la prestation est terminée',
+            PriceReviewExpiryReason::DeadlinePassed => 'sa date limite de candidature est passée',
+            PriceReviewExpiryReason::NotCorrected => "elle a été refusée et vous ne l'avez pas renvoyée sous ".PriceReviewService::correctionDays()."\u{00A0}jours",
+        };
+        $isBooking = $owner instanceof Booking;
+
+        return [
+            'recipient' => $recipient,
+            'type' => self::TYPE_EXPIRED,
+            'subject' => $isBooking ? 'Votre demande UGC a expiré' : 'Votre mission UGC est clôturée',
+            'text' => ($isBooking
+                ? "Votre demande «\u{00A0}{$title}\u{00A0}» a expiré"
+                : "Votre mission «\u{00A0}{$title}\u{00A0}» est clôturée sans avoir été publiée")
+                ."\u{00A0}: {$why}. Vous n'avez rien payé.",
+            'reason' => '',
+            'url' => self::url($owner),
+            'cta' => $isBooking ? 'Voir la demande' : 'Voir la mission',
+        ];
+    }
+
+    /** Délai de renvoi d'une demande refusée, avec la date de fin de la demande elle-même si elle en a une. */
+    private static function resendDelay(Booking|Mission $owner): string
+    {
+        $end = match (true) {
+            $owner instanceof Mission => $owner->date_limite_candidature === null
+                ? null
+                : 'sa date limite de candidature ('.$owner->date_limite_candidature->format('d/m/Y').')',
+            $owner->isPrestation() && $owner->validity_ends_on !== null => 'la fin de sa période de validité ('.$owner->validity_ends_on->format('d/m/Y').')',
+            default => null,
+        };
+
+        return 'sous '.PriceReviewService::correctionDays()."\u{00A0}jours".($end === null ? '' : ", et avant {$end}");
+    }
+
+    private static function recipient(Booking|Mission $owner): ?User
+    {
+        $recipient = $owner instanceof Booking
+            ? User::query()->find($owner->producer_id)
+            : $owner->loadMissing('producer.user')->producer?->user;
+
+        return $recipient instanceof User ? $recipient : null;
+    }
+
+    private static function title(Booking|Mission $owner): string
+    {
+        return $owner instanceof Booking ? (string) $owner->nom_produit : (string) $owner->titre;
+    }
+
+    private static function url(Booking|Mission $owner): string
+    {
+        return $owner instanceof Booking ? "/producer/bookings/{$owner->uuid}" : "/producer/missions/{$owner->uuid}";
     }
 
     private static function approvedText(Booking|Mission $owner, string $title): string
