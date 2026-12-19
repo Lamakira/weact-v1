@@ -124,6 +124,7 @@ final class PushAllowlist
         'ugc_reliability_warning' => self::UGC,
         'ugc_creation_blocked' => self::UGC,
         'ugc_commission_supplement_due' => self::PAYMENT,
+        'ugc_commission_supplement_cancelled' => self::PAYMENT,
 
         // Face subscription
         'face_subscription_activated' => self::SUBSCRIPTION,

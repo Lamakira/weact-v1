@@ -10,12 +10,14 @@ use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Face;
+use App\Models\Mission;
 use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 
 /**
  * Filtre « À traiter » de la liste des bookings : ceux où l'utilisateur connecté doit agir
@@ -134,9 +136,13 @@ trait ScopesBookingsToProcess
                 ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::Shipped->value)))
             ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo())
             // Passage à confirmer (prestation, #320) : refusé tant qu'un litige est ouvert (UgcShipmentService::confirmVisit).
+            // Du premier jour de la période à la clôture automatique (Booking::noShowClosesAt) : la période finie, il
+            // reste à signaler une prestation non assurée. Jours du Bénin, comme noShowPrestationShipments.
             ->orWhere(fn (Builder $b) => $b
                 ->where('status', BookingStatus::Accepted->value)
                 ->whereRaw(self::UGC_SQL)
+                ->where('validity_starts_on', '<=', Mission::businessToday())
+                ->where('validity_ends_on', '>', self::lastValidityDayClosed())
                 ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
                 ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->where('status', UgcDisputeStatus::Open->value)))
             // Absence / annulation tardive contestable : escrow bloqué, délai de contestation ouvert.
@@ -144,6 +150,14 @@ trait ScopesBookingsToProcess
                 ->pendingSettlement()
                 ->where('settlement_due_at', '>', $now)
                 ->whereNull('disputed_at'));
+    }
+
+    /** Dernier jour de validité dont la clôture automatique est déjà passée (Booking::noShowClosesAt). */
+    private static function lastValidityDayClosed(): string
+    {
+        return Carbon::parse(Mission::businessToday())
+            ->subDays(1 + intdiv(Booking::PRESTATION_NO_SHOW_GRACE_HOURS, 24))
+            ->toDateString();
     }
 
     /**

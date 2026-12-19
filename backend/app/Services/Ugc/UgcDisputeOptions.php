@@ -235,7 +235,8 @@ class UgcDisputeOptions
 
     /**
      * Produit abîmé ou différent, le Producteur a raison (#314) : le deal reprend et la Face repart du
-     * temps qui lui restait au signalement. Aucun argent ne bouge.
+     * temps qui lui restait au signalement. Aucun argent ne bouge. Deal déjà suspendu au signalement (le
+     * délai de 72 h repoussé par un autre litige le permet) : il le reste.
      *
      * @return Option
      */
@@ -245,6 +246,7 @@ class UgcDisputeOptions
         $face = $this->faceWords($deal);
         $ended = $this->eligibility->dealEnded($deal);
         $shipment = $deal->shipment;
+        $suspended = ! $ended && $shipment?->tunnel_status === UgcTunnelStatus::Suspended;
         $left = $shipment === null ? null : $this->deadlines->pausedRemainingSecondsFor($shipment);
         $kind = $shipment === null ? null : $this->deadlines->chronoWindowFor($shipment)['kind'] ?? null;
         $video = $kind === null ? 'sa vidéo' : "sa vidéo {$kind->label()}";
@@ -259,6 +261,10 @@ class UgcDisputeOptions
                     $this->line('check', 'Le deal est déjà terminé'),
                     $this->line('wallet', 'Aucun mouvement d\'argent'),
                 ],
+                $suspended => [
+                    $this->line('check', 'Le deal reste suspendu'),
+                    $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision'),
+                ],
                 default => [
                     $this->line('check', 'Le deal reprend'),
                     ...($left === null ? [] : [$this->line('clock', $this->duration($left).' pour '.$video)]),
@@ -267,19 +273,25 @@ class UgcDisputeOptions
             },
             'confirm' => [
                 'title' => "Donner raison {$producer['to']}".self::NBSP.'?',
-                'consequences' => $ended
-                    ? [
+                'consequences' => match (true) {
+                    $ended => [
                         $this->line('check', 'Le deal est déjà terminé'.self::NBSP.': il ne change pas.'),
                         $this->line('wallet', 'Aucun mouvement d\'argent.'),
-                    ]
-                    : [
+                    ],
+                    $suspended => [
+                        $this->line('check', 'Le deal reste suspendu'.self::NBSP.': la suspension en cours n\'est pas levée.'),
+                        $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision.'),
+                        ...$this->withoutResume($deal),
+                    ],
+                    default => [
                         $this->line('check', 'Le deal reprend.'),
                         $this->line('clock', $left === null
                             ? "{$face['subject']} repart du temps qui lui restait au signalement."
                             : "{$face['subject']} repart du temps qui lui restait au signalement".self::NBSP.': '.$this->duration($left)." pour {$video}."),
                         $this->line('wallet', 'Aucun mouvement d\'argent.'),
                     ],
-                'submit_label' => $ended ? 'Enregistrer la décision' : 'Reprendre le deal',
+                },
+                'submit_label' => $ended || $suspended ? 'Enregistrer la décision' : 'Reprendre le deal',
             ],
         ];
     }
@@ -381,6 +393,11 @@ class UgcDisputeOptions
         $producer = $this->producerWords($deal);
         $face = $this->faceWords($deal);
         $paid = $this->amounts->isPaidFormula($deal);
+        // Booking payant gagné par le Producteur : la commission est rendue aussi, WeAct ne garde rien.
+        $keeps = $paid && (int) $this->amounts->kept($deal, $plan['refund']) > 0;
+        $paidBackInFull = $paid && ! $keeps;
+        // Ce que la suspension de la Face avait déjà rendu : la décision ne rend plus que la commission.
+        $earlier = $this->amounts->returned($deal);
 
         $closed = $this->line('closed', 'Le deal est clos. '.$face['subject'].match (true) {
             ! $forFace => ' ne livre plus de vidéo.',
@@ -393,13 +410,16 @@ class UgcDisputeOptions
             UgcDisputeSettlement::DUE => [
                 [
                     $this->line('closed', 'Deal clos par litige'),
-                    $this->line('wallet', $paid ? "rendus {$producer['to']}" : "de commission rendus {$producer['to']}", $refund),
-                    ...($paid ? [$this->line('fee', 'WeAct garde '.Money::format($this->amounts->kept($deal, $plan['refund'])))] : []),
+                    $this->line('wallet', ($paid && $earlier === 0 ? '' : 'de commission ')."rendus {$producer['to']}"
+                        .($earlier > 0 ? ', en plus des '.Money::format($earlier).' déjà rendus' : ''), $refund),
+                    ...($keeps ? [$this->line('fee', 'WeAct garde '.Money::format($this->amounts->kept($deal, $plan['refund'])))] : []),
                 ],
                 [
                     $closed,
-                    $this->line('wallet', ($paid ? '' : 'de commission ').'sont crédités sur le portefeuille '.$producer['of'].'.', $refund),
-                    ...($paid ? [$this->line('fee', $this->keptDetail($deal, $plan['refund']))] : []),
+                    $this->line('wallet', ($paid && $earlier === 0 ? '' : 'de commission ').'sont crédités sur le portefeuille '.$producer['of']
+                        .($paidBackInFull && $earlier === 0 ? self::NBSP.': tout ce qu\'il a payé, commission comprise.' : '.'), $refund),
+                    ...($earlier > 0 ? [$this->line('wallet', ucfirst($this->alreadyReturned($deal)))] : []),
+                    ...($keeps ? [$this->line('fee', $this->keptDetail($deal, $plan['refund']))] : []),
                 ],
             ],
             UgcDisputeSettlement::NOTHING_DUE => [
@@ -582,6 +602,7 @@ class UgcDisputeOptions
     private function moneyMissing(Booking|Candidature $deal, bool $forFace): string
     {
         [$problem, $toCheck] = match (true) {
+            $deal instanceof Booking && ! $forFace && ! $this->settlement->commissionCollected($deal) => ['La commission de ce booking n\'est pas enregistrée comme payée.', 'le booking'],
             $deal instanceof Candidature => ['Le séquestre de cette place est introuvable ou ne correspond pas à la mission.', 'la mission'],
             $this->amounts->isPaidFormula($deal) => ['Le séquestre de ce booking n\'est ni bloqué ni déjà rendu.', 'le booking'],
             default => ['La commission de ce booking n\'est pas enregistrée comme payée.', 'le booking'],
@@ -637,9 +658,12 @@ class UgcDisputeOptions
             default => ['Le deal continue', 'Le deal continue. Les délais de la Face ne changent pas.'],
         };
 
+        // Deal suspendu : la décision ne rend rien, mais la fin de la fenêtre de reprise le fera.
+        $noMoney = 'Aucun mouvement d\'argent'.(! $ended && $suspended ? ' avec cette décision' : '');
         $consequences = [
             $this->line('check', $detail),
-            $this->line('wallet', 'Aucun mouvement d\'argent.'),
+            $this->line('wallet', $noMoney.'.'),
+            ...(! $ended && $suspended ? $this->withoutResume($deal) : []),
         ];
         if (! $ended && ! $suspended) {
             $consequences[] = $this->line('check', $this->producerWords($deal)['subject'].' peut de nouveau valider la vidéo Avis.');
@@ -652,7 +676,7 @@ class UgcDisputeOptions
             'blocked_reason' => null,
             'summary' => [
                 $this->line('check', $summary),
-                $this->line('wallet', 'Aucun mouvement d\'argent'),
+                $this->line('wallet', $noMoney),
             ],
             'confirm' => [
                 'title' => 'Donner raison '.$this->faceWords($deal)['to'].self::NBSP.'?',
@@ -660,6 +684,25 @@ class UgcDisputeOptions
                 'submit_label' => $visit ? 'Confirmer le passage' : 'Confirmer la réception',
             ],
         ];
+    }
+
+    /**
+     * Ce qui suivra un deal laissé suspendu si la Face ne le reprend pas (UgcSuspensionService::
+     * closeAbandonedBooking et releaseAbandonedPlace). Vide quand un booking n'a plus rien à rendre.
+     *
+     * @return list<Consequence>
+     */
+    private function withoutResume(Booking|Candidature $deal): array
+    {
+        $unless = "Si {$this->faceWords($deal)['inline']} ne reprend pas le deal avant la fin de sa fenêtre de reprise, ";
+        if ($deal instanceof Candidature) {
+            return [$this->line('clock', $unless.'sa place sera libérée, sans mouvement d\'argent.')];
+        }
+
+        $refund = $this->refunds->goneFaceRefundAmount($deal);
+
+        return $refund === 0 ? [] : [$this->line('clock', $unless.'le booking sera clos et la commission de '
+            .Money::format($refund)." sera rendue {$this->producerWords($deal)['to']}.")];
     }
 
     /**

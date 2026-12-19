@@ -13,6 +13,7 @@ use App\Enums\PrestationLocation;
 use App\Enums\PriceReviewStatus;
 use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
 use App\Exceptions\CodedValidationException;
 use App\Exceptions\MoneyColumnImmutableException;
 use App\Policies\BookingPolicy;
@@ -841,6 +842,20 @@ class Booking extends Model
     public function noShowClosesAt(): ?CarbonInterface
     {
         return $this->validityEndsAt()?->copy()->addHours(self::PRESTATION_NO_SHOW_GRACE_HOURS);
+    }
+
+    /**
+     * Clôture automatique à venir d'une prestation acceptée dont le passage n'est pas confirmé ; null sinon.
+     * Lit l'envoi déjà chargé seulement : une liste ne coûte aucune requête par ligne.
+     */
+    public function noShowClosesAtWhileAwaited(): ?CarbonInterface
+    {
+        $awaited = $this->isPrestation()
+            && $this->status === BookingStatus::Accepted
+            && $this->relationLoaded('shipment')
+            && $this->shipment?->tunnel_status === UgcTunnelStatus::AwaitingVisit;
+
+        return $awaited ? $this->noShowClosesAt() : null;
     }
 
     /**

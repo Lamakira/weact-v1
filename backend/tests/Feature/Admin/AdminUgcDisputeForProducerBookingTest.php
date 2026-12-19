@@ -44,7 +44,7 @@ use Tests\TestCase;
 
 /**
  * Réception contestée sur un booking, raison au Producteur (#269) : le deal est clos par litige
- * et l'argent dû revient au Producteur. Montants de référence : voir BuildsUgcDisputes.
+ * et l'argent dû revient au Producteur, commission comprise dans les deux formules. Montants de référence : voir BuildsUgcDisputes.
  */
 class AdminUgcDisputeForProducerBookingTest extends TestCase
 {
@@ -64,28 +64,30 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
 
     // --- Mouvements d'argent ---
 
-    public function test_a_paid_booking_is_closed_and_the_escrow_goes_back_to_the_producer(): void
+    public function test_a_paid_booking_is_closed_and_everything_paid_goes_back_to_the_producer(): void
     {
         $deal = $this->makeReceivedDeal('paid_booking');
         $dispute = $this->makeDispute($deal);
 
-        $this->resolve($dispute, expectedRefund: 36000)
+        $this->resolve($dispute, expectedRefund: 44000)
             ->assertOk()
             ->assertJsonPath('message', 'Décision enregistrée.')
             ->assertJsonPath('data.status', 'resolved')
             ->assertJsonPath('data.outcome_label', 'Le Producteur a raison')
             ->assertJsonPath('data.options', []);
 
-        $this->assertDecided($dispute, refunded: 36000);
-        $this->assertBalances(producer: 36000, face: 0);
+        $this->assertDecided($dispute, refunded: 44000);
+        $this->assertBalances(producer: 44000, face: 0);
         $this->assertClosedByDispute($deal);
         $this->assertDatabaseHas('escrow_transactions', [
             'booking_id' => $deal->id, 'amount' => 36000, 'status' => 'refunded', 'refunded_at' => now(), 'released_at' => null,
         ]);
-        // WeAct garde ses frais : la commission n'est pas marquée remboursée.
-        $this->assertNull($deal->fresh()->commission_refunded_at);
-        $this->assertNull($deal->fresh()->commission_refund_reason);
-        $this->assertSingleCredit($deal, $dispute, 36000);
+        $this->assertDatabaseHas('bookings', [
+            'id' => $deal->id,
+            'commission_refunded_at' => now(),
+            'commission_refund_reason' => 'dispute_for_producer',
+        ]);
+        $this->assertCredits($deal, $dispute, [36000, 8000]);
     }
 
     public function test_a_product_only_booking_is_closed_and_the_commission_goes_back_to_the_producer(): void
@@ -104,7 +106,7 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
             'commission_refund_reason' => 'dispute_for_producer',
         ]);
         $this->assertDatabaseCount('escrow_transactions', 0);
-        $this->assertSingleCredit($deal, $dispute, 3000);
+        $this->assertCredits($deal, $dispute, [3000]);
     }
 
     /**
@@ -122,20 +124,20 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $dispute = $this->makeDispute($deal);
         $this->suspendFace($deal, $resumed);
 
-        $this->resolve($dispute, expectedRefund: 0)->assertOk();
+        $this->resolve($dispute, expectedRefund: 8000)->assertOk();
 
-        $this->assertDecided($dispute, refunded: 0);
-        $this->assertBalances(producer: 36000, face: 0);
+        $this->assertDecided($dispute, refunded: 8000);
+        $this->assertBalances(producer: 44000, face: 0);
         $this->assertClosedByDispute($deal);
         $this->assertDatabaseHas('escrow_transactions', ['booking_id' => $deal->id, 'status' => 'refunded']);
-        // Le seul mouvement reste celui de la suspension, avec son libellé et son audit d'origine.
+        // Le séquestre reste rendu par la suspension, avec son libellé et son audit d'origine ; la décision rend la commission.
         $this->assertSame(
-            'Remboursement : vidéo UGC non livrée dans les délais',
-            WalletTransaction::query()->sole()->description,
+            [[36000, 'Remboursement : vidéo UGC non livrée dans les délais'], [8000, 'Remboursement suite à un litige UGC']],
+            WalletTransaction::query()->orderBy('id')->get()->map(fn (WalletTransaction $credit): array => [$credit->amount, $credit->description])->all(),
         );
         $this->assertEquals(
             ['refund_channel' => 'wallet', 'kind' => 'ugc_suspension'],
-            FinancialEvent::query()->sole()->metadata,
+            FinancialEvent::query()->oldest('id')->first()->metadata,
         );
         $this->assertNull(UgcSuspension::query()->sole()->reactivated_at, 'La suspension posée n\'est pas levée.');
     }
@@ -146,7 +148,7 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $deal = $this->makeReceivedDeal('paid_booking');
         $this->makeDispute($deal);
         $this->suspendFace($deal);
-        $this->resolve(UgcDispute::query()->sole(), expectedRefund: 0)->assertOk();
+        $this->resolve(UgcDispute::query()->sole(), expectedRefund: 8000)->assertOk();
         $before = $this->moneyAndStates($deal);
         $suspension = UgcSuspension::query()->sole();
 
@@ -253,7 +255,7 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $this->resolve($dispute, outcome: 'favor_face')->assertConflict();
 
         $this->assertSame($before, $this->moneyAndStates($deal));
-        $this->assertSingleCredit($deal, $dispute, $amount);
+        $this->assertCredits($deal, $dispute, $form === 'paid_booking' ? [36000, 8000] : [3000]);
     }
 
     /**
@@ -304,9 +306,9 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
     public static function announcedAmounts(): array
     {
         return [
-            'payant' => ['paid_booking', false, 36000],
+            'payant' => ['paid_booking', false, 44000],
             'produit seul' => ['product_booking', false, 3000],
-            'payant, séquestre déjà rendu' => ['paid_booking', true, 0],
+            'payant, séquestre déjà rendu' => ['paid_booking', true, 8000],
             'produit seul, Face suspendue' => ['product_booking', true, 3000],
         ];
     }
@@ -343,12 +345,12 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
             ->assertJsonPath('error.message', 'Le montant à rendre a changé depuis l\'affichage de ce litige. Relisez ce qui va se passer, puis confirmez de nouveau.')
             ->assertJsonPath('error.dispute.status', 'open')
             ->assertJsonPath('error.dispute.options.0.outcome', 'favor_producer')
-            ->assertJsonPath('error.dispute.options.0.refund_amount', 0)
-            ->assertJsonPath('error.dispute.options.0.confirm.submit_label', 'Clore sans remboursement');
+            ->assertJsonPath('error.dispute.options.0.refund_amount', 8000)
+            ->assertJsonPath('error.dispute.options.0.confirm.submit_label', "Clore et rendre 8\u{202F}000\u{00A0}F\u{00A0}CFA");
 
         $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
         $this->assertSame($before, $this->moneyAndStates($deal));
-        $this->resolve($dispute, expectedRefund: 0)->assertOk();
+        $this->resolve($dispute, expectedRefund: 8000)->assertOk();
     }
 
     public function test_money_is_never_returned_without_having_been_announced(): void
@@ -357,7 +359,7 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $dispute = $this->makeDispute($deal);
 
         $this->resolve($dispute)->assertConflict();
-        $this->resolve($dispute, expectedRefund: 35999)->assertConflict();
+        $this->resolve($dispute, expectedRefund: 36000)->assertConflict();
         $this->resolve($dispute, expectedRefund: -1)->assertUnprocessable()->assertJsonValidationErrors(['expected_refund']);
 
         $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
@@ -432,22 +434,20 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
             'title' => 'Le Producteur a raison',
             'action_label' => 'Donner raison au Producteur',
             'closes_deal' => true,
-            'refund_amount' => 36000,
+            'refund_amount' => 44000,
             'blocked_reason' => null,
             'summary' => [
                 ['closed', null, 'Deal clos par litige'],
-                ['wallet', '36 000 F CFA', 'rendus à Nala Cosmétiques'],
-                ['fee', null, 'WeAct garde 8 000 F CFA'],
+                ['wallet', '44 000 F CFA', 'rendus à Nala Cosmétiques'],
             ],
             'confirm' => [
                 'title' => 'Donner raison à Nala Cosmétiques ?',
                 'consequences' => [
                     ['closed', null, 'Le deal est clos. Aïcha Dossou ne livre plus de vidéo.'],
-                    ['wallet', '36 000 F CFA', 'sont crédités sur le portefeuille de Nala Cosmétiques.'],
-                    ['fee', null, 'WeAct garde 8 000 F CFA : 4 000 F CFA de frais et 4 000 F CFA de part de palier.'],
+                    ['wallet', '44 000 F CFA', 'sont crédités sur le portefeuille de Nala Cosmétiques : tout ce qu\'il a payé, commission comprise.'],
                     ['person', null, "Aïcha Dossou n'est pas suspendue."],
                 ],
-                'submit_label' => 'Clore et rendre 36 000 F CFA',
+                'submit_label' => 'Clore et rendre 44 000 F CFA',
             ],
         ], $this->readable($this->producerOption()));
     }
@@ -484,14 +484,15 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $this->assertTrue($option['closes_deal']);
         $this->assertSame([
             ['closed', null, 'Deal clos par litige'],
-            ['wallet', '0 F CFA', 'à rendre : 36 000 F CFA déjà rendus'],
+            ['wallet', '8 000 F CFA', 'de commission rendus à Nala Cosmétiques, en plus des 36 000 F CFA déjà rendus'],
         ], $option['summary']);
         $this->assertSame([
-            ['closed', null, 'Le deal est clos par litige.'],
-            ['wallet', '0 F CFA', "à rendre : les 36 000 F CFA ont déjà été rendus le 22 décembre 2026, à la suspension d'Aïcha Dossou."],
+            ['closed', null, 'Le deal est clos. Aïcha Dossou ne livre plus de vidéo.'],
+            ['wallet', '8 000 F CFA', 'de commission sont crédités sur le portefeuille de Nala Cosmétiques.'],
+            ['wallet', null, "Les 36 000 F CFA ont déjà été rendus le 22 décembre 2026, à la suspension d'Aïcha Dossou."],
             ['person', null, "La suspension en cours n'est pas levée."],
         ], $option['confirm']['consequences']);
-        $this->assertSame('Clore sans remboursement', $option['confirm']['submit_label']);
+        $this->assertSame('Clore et rendre 8 000 F CFA', $option['confirm']['submit_label']);
     }
 
     public function test_the_consequences_explain_an_escrow_already_paid_to_the_face(): void
@@ -571,7 +572,7 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $this->artisan('bookings:backfill-cancelled-wallet-refunds')->assertSuccessful();
 
         $this->assertSame(1, WalletTransaction::query()->where('booking_id', $witness->id)->count());
-        $this->assertSame(1, WalletTransaction::query()->where('booking_id', $deal->id)->count());
+        $this->assertSame($form === 'paid_booking' ? 2 : 1, WalletTransaction::query()->where('booking_id', $deal->id)->count());
     }
 
     /**
@@ -622,10 +623,10 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
             throw new \RuntimeException('Serveur d\'envoi indisponible');
         });
 
-        $this->resolve($dispute, expectedRefund: 36000)->assertOk();
+        $this->resolve($dispute, expectedRefund: 44000)->assertOk();
 
-        $this->assertDecided($dispute, refunded: 36000);
-        $this->assertBalances(producer: 36000, face: 0);
+        $this->assertDecided($dispute, refunded: 44000);
+        $this->assertBalances(producer: 44000, face: 0);
         $this->assertClosedByDispute($deal);
     }
 
@@ -661,8 +662,8 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
     public static function producerBalances(): array
     {
         return [
-            'payant' => ['paid_booking', false, ['refunded' => 36000, 'already_refunded' => 0, 'kept' => 8000, 'paid' => 44000]],
-            'payant, séquestre rendu par la suspension' => ['paid_booking', true, ['refunded' => 0, 'already_refunded' => 36000, 'kept' => 8000, 'paid' => 44000]],
+            'payant' => ['paid_booking', false, ['refunded' => 44000, 'already_refunded' => 0, 'kept' => 0, 'paid' => 44000]],
+            'payant, séquestre rendu par la suspension' => ['paid_booking', true, ['refunded' => 8000, 'already_refunded' => 36000, 'kept' => 0, 'paid' => 44000]],
             'produit seul' => ['product_booking', false, ['refunded' => 3000, 'already_refunded' => 0, 'kept' => null, 'paid' => 3000]],
         ];
     }
@@ -712,7 +713,7 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
 
         $this->actingAs($this->producerUser);
         DB::enableQueryLog();
-        $this->getJson('/api/v1/bookings')->assertOk()->assertJsonPath('data.2.ugc_dispute.disputes.0.amounts.kept', 8000);
+        $this->getJson('/api/v1/bookings')->assertOk()->assertJsonPath('data.2.ugc_dispute.disputes.0.amounts.kept', 0);
         $queries = array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], '`escrow_transactions`'));
         DB::disableQueryLog();
 
@@ -731,18 +732,23 @@ class AdminUgcDisputeForProducerBookingTest extends TestCase
         $this->assertNull($fresh->settlement_due_at);
     }
 
-    /** Une seule écriture de portefeuille et une seule ligne d'audit, propres au litige. */
-    private function assertSingleCredit(Booking|Candidature $deal, UgcDispute $dispute, int $amount): void
+    /**
+     * Les écritures de portefeuille et les lignes d'audit, propres au litige, dans l'ordre : la part de
+     * la Face puis la commission.
+     *
+     * @param  list<int>  $amounts
+     */
+    private function assertCredits(Booking|Candidature $deal, UgcDispute $dispute, array $amounts): void
     {
-        $credit = WalletTransaction::query()->sole();
         $this->assertSame(
-            [$this->producerUser->id, $deal->id, 'credit', $amount, 'Remboursement suite à un litige UGC'],
-            [$credit->user_id, $credit->booking_id, $credit->type, $credit->amount, $credit->description],
+            array_map(fn (int $amount): array => [$this->producerUser->id, $deal->id, 'credit', $amount, 'Remboursement suite à un litige UGC'], $amounts),
+            WalletTransaction::query()->orderBy('id')->get()
+                ->map(fn (WalletTransaction $credit): array => [$credit->user_id, $credit->booking_id, $credit->type, $credit->amount, $credit->description])->all(),
         );
-
-        $event = FinancialEvent::query()->sole();
-        $this->assertSame(['refund', $deal->id, $amount], [$event->type->value, $event->booking_id, $event->amount]);
-        $this->assertSame('ugc_dispute', $event->metadata['kind']);
-        $this->assertSame($dispute->id, $event->metadata['ugc_dispute_id']);
+        $this->assertSame(
+            array_map(fn (int $amount): array => ['refund', $deal->id, $amount, 'ugc_dispute', $dispute->id], $amounts),
+            FinancialEvent::query()->orderBy('id')->get()
+                ->map(fn (FinancialEvent $event): array => [$event->type->value, $event->booking_id, $event->amount, $event->metadata['kind'], $event->metadata['ugc_dispute_id']])->all(),
+        );
     }
 }
