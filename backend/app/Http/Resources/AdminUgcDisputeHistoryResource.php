@@ -48,7 +48,7 @@ class AdminUgcDisputeHistoryResource extends JsonResource
             'status_label' => $dispute->status->label(),
             'decision_label' => $isWithdrawn ? $this->withdrawalLabel($dispute->type) : ($dispute->outcome?->shortLabel() ?? 'Tranché'),
             'admin_note' => $isWithdrawn ? null : $dispute->admin_note,
-            // Rendu PAR la décision, 0 compris ; un retrait ne rend rien.
+            // Rendu PAR la décision, 0 compris ; un retrait ne rend rien, sauf s'il clôt le booking d'une Face au compte supprimé.
             'refunded_amount' => (int) $dispute->refunded_amount,
             'closed_at' => ($dispute->resolved_at ?? $dispute->withdrawn_at)?->toIso8601String(),
             'closed_by' => $this->closedBy($dispute, $face, $producer),

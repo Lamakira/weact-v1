@@ -70,7 +70,10 @@ const withdrawKind = computed(() => {
   return isDamaged.value ? 'damage' : 'contest'
 })
 const hasMoneyBack = computed(
-  () => (props.dispute.amounts?.refunded ?? 0) > 0 || (props.dispute.amounts?.already_refunded ?? 0) > 0,
+  () =>
+    (props.dispute.amounts?.refunded ?? 0) > 0
+    || (props.dispute.amounts?.already_refunded ?? 0) > 0
+    || (props.dispute.face_gone_refund ?? 0) > 0,
 )
 const showMissionLink = computed(() => props.missionTo !== null && props.dispute.place !== null)
 

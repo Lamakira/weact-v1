@@ -186,6 +186,20 @@ class UgcRefundService
     }
 
     /**
+     * Montant que closeBookingOfGoneFace créditerait maintenant : la commission, plus le séquestre encore
+     * bloqué. Zéro quand la clôture ne s'applique pas. N'écrit rien.
+     */
+    public function goneFaceRefundAmount(Booking $booking): int
+    {
+        if (! $this->goneFaceClosureApplies($booking)) {
+            return 0;
+        }
+
+        return (int) $booking->commission_ugc
+            + ($this->escrow->holdsFaceShare($booking) ? (int) $booking->montant_face_recoit : 0);
+    }
+
+    /**
      * Booking UGC payé dont la Face est partie sans finir son deal (décision 1 du PO, 2026-12-17) :
      * suspendue sans reprise, ou compte supprimé. Dans les deux formules, produit envoyé ou non :
      * - séquestre d'un UGC payant encore bloqué rendu au Producteur (déjà rendu : rien de plus) ;

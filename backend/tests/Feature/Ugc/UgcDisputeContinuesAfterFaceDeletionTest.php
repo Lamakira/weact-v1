@@ -70,7 +70,10 @@ class UgcDisputeContinuesAfterFaceDeletionTest extends TestCase
 
         $listed = collect($this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')->assertOk()->json('data'))
             ->firstWhere('id', $dispute->uuid);
-        $continues = collect($listed['options'])->firstWhere('closes_deal', false);
+        // Le choix qui laisserait continuer : il s'annonce maintenant comme une clôture, avec son montant (point 32).
+        $continues = collect($listed['options'])->firstWhere('outcome', $type->closesInFavorOfFace() ? 'favor_producer' : 'favor_face');
+        $this->assertTrue($continues['closes_deal']);
+        $this->assertSame(3000, $continues['refund_amount']);
         $this->resolve($dispute, $continues['refund_amount'], $continues['outcome'])->assertOk();
 
         $this->assertSame(UgcDisputeStatus::Resolved, $dispute->fresh()->status);

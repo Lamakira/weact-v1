@@ -31,6 +31,9 @@ use Carbon\CarbonInterface;
  * `confirm.warning`, présent seulement quand le choix clôt un deal dont une vidéo est validée : elle
  * sera retirée au Producteur (UgcDisputeSettlement::close), la page l'annonce avant de confirmer.
  *
+ * `face_gone`, présent seulement sur un choix qui laisserait le deal continuer alors que la Face d'un
+ * booking a supprimé son compte : il clôt le booking et rend `refund_amount` (closureWithoutFace).
+ *
  * Icônes connues de la page : check, closed, wallet, fee, person, place, clock, lock. `lead` est un début de
  * phrase en gras (un montant).
  *
@@ -40,6 +43,7 @@ use Carbon\CarbonInterface;
  *     title: string,
  *     action_label: string,
  *     closes_deal: bool,
+ *     face_gone?: true,
  *     refund_amount: int,
  *     blocked_reason: string|null,
  *     summary: list<Consequence>,
@@ -57,6 +61,7 @@ class UgcDisputeOptions
         private readonly UgcTunnelGuard $tunnel,
         private readonly FaceEntitlementService $entitlements,
         private readonly UgcDeadlineService $deadlines,
+        private readonly UgcRefundService $refunds,
     ) {}
 
     /**
@@ -69,7 +74,7 @@ class UgcDisputeOptions
             return [];
         }
 
-        return match ($dispute->type) {
+        $options = match ($dispute->type) {
             UgcDisputeType::ReceptionContested => [
                 $this->closure($deal, UgcDisputeType::ReceptionContested),
                 $this->receptionConfirmed($deal),
@@ -88,6 +93,49 @@ class UgcDisputeOptions
                 $this->visitStillAwaited($deal),
             ],
         };
+
+        $refund = $deal instanceof Booking && $deal->face?->hasAnonymizedEmail() === true
+            ? $this->refunds->goneFaceRefundAmount($deal)
+            : 0;
+
+        return $refund === 0 ? $options : array_map(
+            fn (array $option): array => $option['closes_deal'] ? $option : $this->closureWithoutFace($deal, $option, $refund),
+            $options,
+        );
+    }
+
+    /**
+     * Le choix laisserait le deal continuer, mais la Face a supprimé son compte : le booking est clos et
+     * l'argent rendu dans la même transaction (UgcDisputeService::closeBookingWithoutFace).
+     *
+     * @param  Option  $option
+     * @return Option
+     */
+    private function closureWithoutFace(Booking $deal, array $option, int $refund): array
+    {
+        $producer = $this->producerWords($deal);
+        $amount = Money::format($refund);
+        // Séquestre déjà rendu, ou aucun : il ne reste que la commission.
+        $commission = $refund === (int) $deal->commission_ugc ? 'de commission ' : '';
+
+        return [
+            ...$option,
+            'closes_deal' => true,
+            'face_gone' => true,
+            'refund_amount' => $refund,
+            'summary' => [
+                $this->line('closed', 'Booking clos'.self::NBSP.': la Face a supprimé son compte'),
+                $this->line('wallet', "{$commission}rendus {$producer['to']}", $amount),
+            ],
+            'confirm' => [
+                'title' => $option['confirm']['title'],
+                'consequences' => [
+                    $this->line('closed', 'Le booking est clos'.self::NBSP.': la Face a supprimé son compte et ne livrera pas ses vidéos.'),
+                    $this->line('wallet', "{$commission}sont crédités sur le portefeuille {$producer['of']}.", $amount),
+                ],
+                'submit_label' => "Clore et rendre {$amount}",
+            ],
+        ];
     }
 
     /**

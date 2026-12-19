@@ -142,7 +142,10 @@ class UgcDisputeService
             if ($locked->type->pausesDeadlines()) {
                 $shipment?->resumeDeadlines();
             }
-            $this->closeBookingWithoutFace($deal);
+            $credited = $this->closeBookingWithoutFace($deal);
+            if ($credited > 0) {
+                $locked->update(['refunded_amount' => $credited]);
+            }
 
             return ['outcome' => 'withdrawn', 'dispute' => $locked];
         }, 3);
@@ -220,7 +223,10 @@ class UgcDisputeService
             }
 
             $decidedAt = now();
-            $effects = $option['closes_deal'] ? $this->settlement->close($deal, $locked) : ['refunded_amount' => 0];
+            // Face au compte supprimé : le choix clôt le booking à sa place, pas par le litige.
+            $faceGone = $option['face_gone'] ?? false;
+            $closesByDispute = $option['closes_deal'] && ! $faceGone;
+            $effects = $closesByDispute ? $this->settlement->close($deal, $locked) : ['refunded_amount' => 0];
             if ($locked->type === UgcDisputeType::ProductNotReceived
                 && $outcome === DisputeResolutionOutcome::FavorProducer
                 && ! $this->eligibility->dealEnded($deal)) {
@@ -229,7 +235,11 @@ class UgcDisputeService
             // Produit abîmé : un deal qui continue repart du temps restant ; un deal clos n'a plus de
             // délai, la pause est quand même levée (C8).
             if ($locked->type->pausesDeadlines()) {
-                $option['closes_deal'] ? $shipment?->update(['deadlines_paused_at' => null]) : $shipment?->resumeDeadlines();
+                $closesByDispute ? $shipment?->update(['deadlines_paused_at' => null]) : $shipment?->resumeDeadlines();
+            }
+
+            if ($faceGone) {
+                $effects['refunded_amount'] = $this->closeBookingWithoutFace($deal);
             }
 
             $locked->update([
@@ -240,10 +250,6 @@ class UgcDisputeService
                 'resolved_at' => $decidedAt,
                 ...$effects,
             ]);
-
-            if (! $option['closes_deal']) {
-                $this->closeBookingWithoutFace($deal);
-            }
 
             return ['outcome' => 'resolved', 'dispute' => $locked];
         }, 3); // Rejoue un interblocage avec un chemin qui verrouille la mission avant ses candidatures.
@@ -287,12 +293,14 @@ class UgcDisputeService
      * Compte de la Face supprimé pendant le litige (#312) : la suppression a laissé le booking au litige.
      * Un deal que la décision ou le retrait laisse continuer est clos maintenant, sous les mêmes verrous,
      * comme à la suppression. Sans effet sur une place de mission ou une Face toujours là.
+     *
+     * @return int Montant crédité au Producteur ; 0 si rien n'est clos
      */
-    private function closeBookingWithoutFace(Booking|Candidature|null $deal): void
+    private function closeBookingWithoutFace(Booking|Candidature|null $deal): int
     {
-        if ($deal instanceof Booking && User::isDeletedAccount((int) $deal->face_id)) {
-            $this->refunds->closeBookingOfGoneFace($deal, UgcRefundReason::FaceAccountDeletedDuringDeal);
-        }
+        return $deal instanceof Booking && User::isDeletedAccount((int) $deal->face_id)
+            ? $this->refunds->closeBookingOfGoneFace($deal, UgcRefundReason::FaceAccountDeletedDuringDeal)
+            : 0;
     }
 
     /**

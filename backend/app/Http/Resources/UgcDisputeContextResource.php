@@ -193,6 +193,8 @@ class UgcDisputeContextResource extends JsonResource
                 ? app(UgcDisputeAmounts::class)->closingBalance($this->resource, $dispute)
                 : null,
             'place' => $this->place($dispute),
+            // Booking clos parce que la Face a supprimé son compte : ce que le Producteur a reçu. Clé absente pour la Face.
+            ...($this->side === self::PRODUCER ? ['face_gone_refund' => $dispute->goneFaceRefund($this->resource)] : []),
         ];
     }
 

@@ -285,6 +285,12 @@ class UgcDisputeNotices
             ]))];
         }
 
+        // Face au compte supprimé : elle ne reçoit rien (for()), seul le Producteur lit ces mots.
+        $goneFaceRefund = $dispute->goneFaceRefund($deal);
+        if (! $toFace && $goneFaceRefund !== null) {
+            return [$subject, "{$verdict} ".self::closedWithoutFace($goneFaceRefund)];
+        }
+
         if ($this->eligibility->dealEnded($deal)) {
             return [$subject, "{$verdict} Le deal était déjà terminé\u{00A0}: rien ne change."];
         }
@@ -316,6 +322,12 @@ class UgcDisputeNotices
         }
 
         return $this->receptionRecorded($subject, $deal, $toFace);
+    }
+
+    /** Booking clos par la décision ou le retrait parce que la Face a supprimé son compte, lu par le Producteur. */
+    public static function closedWithoutFace(int $credited): string
+    {
+        return "Le booking est clos\u{00A0}: la Face a supprimé son compte. ".Money::format($credited).' ont été crédités sur votre portefeuille.';
     }
 
     /**

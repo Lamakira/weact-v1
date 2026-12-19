@@ -203,6 +203,21 @@ class EscrowService
         );
     }
 
+    /** Part de la Face encore bloquée, donc à rendre si le booking est clos sans elle. Lit la relation `escrowTransaction`. */
+    public function holdsFaceShare(Booking $booking): bool
+    {
+        return $booking->escrowTransaction !== null && $this->isRefundable($booking->escrowTransaction);
+    }
+
+    private function isRefundable(EscrowTransaction $escrow): bool
+    {
+        return ! in_array($escrow->status, [
+            EscrowStatus::Released->value,
+            EscrowStatus::Refunded->value,
+            EscrowStatus::Pending->value,
+        ], true);
+    }
+
     /**
      * @param  array<string, mixed>  $auditMetadata
      */
@@ -219,11 +234,7 @@ class EscrowService
             return false; // produit-seul : rien de séquestré
         }
 
-        if (in_array($escrow->status, [
-            EscrowStatus::Released->value,
-            EscrowStatus::Refunded->value,
-            EscrowStatus::Pending->value,
-        ], true)) {
+        if (! $this->isRefundable($escrow)) {
             return false; // idempotent
         }
 
