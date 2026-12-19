@@ -113,7 +113,7 @@ describe('UgcDisputeFormDialog, prestation non assurée (F6)', () => {
     expect(text).toContain('Seul l\'administrateur lit ce message ; Spa Lumière verra le motif.')
     expect(text).toContain('Un administrateur vérifie avec vous et Spa Lumière, puis tranche.')
     // Contrat A3 : jusqu'à 48 h après la fin de la période, à 00:00 au Bénin.
-    expect(text).toContain('Possible jusqu\'au 8 janvier 2027 à 00:00, 48 h après la fin de la période de validité.')
+    expect(text).toContain('Possible jusqu\'au 7 janvier 2027, 48 h après la fin de la période de validité.')
   })
 })
 

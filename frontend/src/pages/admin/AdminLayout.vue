@@ -45,7 +45,7 @@ const allSidebarItems = computed((): SidebarItem[] => [
   { label: 'Demandes à vérifier', icon: SearchCheck, to: '/admin/ugc/price-reviews', badge: openPriceReviews.value ?? undefined },
   { label: 'Litiges UGC', icon: PackageX, to: '/admin/ugc/disputes', badge: openUgcDisputes.value ?? undefined },
   { label: 'Suspensions UGC', icon: Ban, to: '/admin/ugc/suspensions' },
-  { label: 'Signalements de fiabilité', icon: Flag, to: '/admin/ugc/reliability-reports', badge: openReliabilityReports.value ?? undefined },
+  { label: 'Signalements', icon: Flag, to: '/admin/ugc/reliability-reports', badge: openReliabilityReports.value ?? undefined },
   { label: 'Abonnements', icon: CreditCard, to: '/admin/subscriptions' },
   { label: 'Finances', icon: TrendingUp, to: '/admin/finance' },
   { label: 'Sécurité', icon: Lock, to: '/admin/security' },

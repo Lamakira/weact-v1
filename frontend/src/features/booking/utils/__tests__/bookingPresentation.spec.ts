@@ -868,7 +868,7 @@ describe('booking UGC prestation : avant, pendant et après la période de valid
     expect(view.title).toBe('Période de validité terminée\u00A0: passage non confirmé')
     expect(view.next).toEqual({
       headline: 'La période de validité est terminée',
-      text: "Si Tropical Bénin n'a pas assuré la prestation, vous pouvez le signaler jusqu'au 31 décembre à 00:00. Sinon, le booking sera clos et votre accès à l'UGC suspendu 7\u00A0jours.",
+      text: "Si Tropical Bénin n'a pas assuré la prestation, vous pouvez le signaler jusqu'au 30 décembre 2026. Sinon, le booking sera clos et votre accès à l'UGC suspendu 7\u00A0jours.",
       who: "À vous d'agir",
       deadlineAt: '2026-12-30T23:00:00+00:00',
     })

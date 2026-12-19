@@ -141,7 +141,7 @@ function isStale(error: unknown): boolean {
   return errorCode(error) === PRICE_REVIEW_STALE
 }
 
-const STALE_MESSAGE = 'La demande a changé\u00A0: rechargez-la avant de décider.'
+const STALE_MESSAGE = 'La demande a changé\u00A0: relisez-la avant de décider.'
 
 function staleMessage(error: unknown): string {
   const data = isAxiosError(error) ? (error.response?.data as { error?: { message?: string } } | undefined) : undefined

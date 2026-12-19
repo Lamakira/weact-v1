@@ -44,13 +44,13 @@ describe('AdminLayout : entrée Signalements de fiabilité', () => {
     const items = menu(await openBackOffice('admin'))
     const labels = items.map((item) => item.label)
 
-    expect(items.find((item) => item.label === 'Signalements de fiabilité')?.to).toBe('/admin/ugc/reliability-reports')
-    expect(labels.indexOf('Signalements de fiabilité')).toBe(labels.indexOf('Suspensions UGC') + 1)
+    expect(items.find((item) => item.label === 'Signalements')?.to).toBe('/admin/ugc/reliability-reports')
+    expect(labels.indexOf('Signalements')).toBe(labels.indexOf('Suspensions UGC') + 1)
   })
 
   it('un éditeur ne la voit pas', async () => {
     const labels = menu(await openBackOffice('editor')).map((item) => item.label)
 
-    expect(labels).not.toContain('Signalements de fiabilité')
+    expect(labels).not.toContain('Signalements')
   })
 })

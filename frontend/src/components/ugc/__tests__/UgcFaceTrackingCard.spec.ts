@@ -537,7 +537,7 @@ describe('UgcFaceTrackingCard', () => {
         expect(wrapper.find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(true)
         const text = flat(wrapper.get('[data-testid="ugc-visit-phase"]').text())
         expect(text).toContain('La période de validité est terminée.')
-        expect(text).toContain("vous pouvez le signaler jusqu'au 31 décembre à 00:00")
+        expect(text).toContain("vous pouvez le signaler jusqu'au 30 décembre 2026")
         expect(text).toContain("le booking sera clos et votre accès à l'UGC suspendu 7 jours")
       })
 

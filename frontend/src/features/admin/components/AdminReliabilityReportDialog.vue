@@ -259,7 +259,7 @@ function onKeydown(event: KeyboardEvent): void {
               <div data-testid="reliability-actual">
                 <label for="reliability-actual-value" class="block text-dash font-semibold text-ink">Valeur réelle constatée</label>
                 <p id="reliability-actual-hint" class="mt-1 text-[13px] leading-[18px] text-ink-2">
-                  <template v-if="report.supplement_applies">Si elle est plus haute que la valeur déclarée, {{ producerName }} doit un complément.</template>
+                  <template v-if="report.supplement_applies">Si elle est plus haute que la valeur déclarée, {{ producerName }} peut devoir un complément.</template>
                   <template v-else>La commission de ce deal ne dépend pas de la valeur déclarée seule&nbsp;: pas de complément.</template>
                 </p>
                 <div

@@ -224,7 +224,7 @@ describe('AdminUgcPriceReviewsPage', () => {
           statusText: '',
           headers: {},
           config: { headers: new AxiosHeaders() },
-          data: { error: { code: 'PRICE_REVIEW_STALE', message: 'La demande a changé\u00A0: rechargez-la avant de décider.' } },
+          data: { error: { code: 'PRICE_REVIEW_STALE', message: 'La demande a changé\u00A0: relisez-la avant de décider.' } },
         },
       }),
     )
@@ -234,7 +234,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await page.get('[data-testid="price-review-approve"]').trigger('click')
     await flushPromises()
 
-    expect(toast.error).toHaveBeenCalledWith('La demande a changé\u00A0: rechargez-la avant de décider.')
+    expect(toast.error).toHaveBeenCalledWith('La demande a changé\u00A0: relisez-la avant de décider.')
     expect(toast.success).not.toHaveBeenCalled()
     expect(http.get).toHaveBeenCalledTimes(2)
     const lines = page.get('[data-testid="price-review-detail"]').findAll('dl > div').map((line) => words(line.element))

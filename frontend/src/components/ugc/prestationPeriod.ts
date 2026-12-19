@@ -1,4 +1,4 @@
-import { businessTodayIso, formatBusinessShortDateTime } from '@/lib/dates'
+import { businessTodayIso, formatBusinessLastMoment, formatBusinessShortDateTime } from '@/lib/dates'
 
 /**
  * Période de validité d'un booking prestation (#319). Miroir de CreateBookingRequest :
@@ -102,7 +102,7 @@ export const PRESTATION_PERIOD_OVER_TITLE = 'La période de validité est termin
 
 /** Période finie, vue par la Face : signaler tant que c'est possible, sinon la clôture et la suspension. */
 export function visitOverFaceText(producer: string, closesAt: string | null | undefined, canReport: boolean): string {
-  const until = closesAt ? ` jusqu'au ${formatBusinessShortDateTime(closesAt)}` : ''
+  const until = closesAt ? ` jusqu'au ${formatBusinessLastMoment(closesAt)}` : ''
   if (canReport) {
     return `Si ${producer} n'a pas assuré la prestation, vous pouvez le signaler${until}. Sinon, le booking sera clos et votre accès à l'UGC suspendu 7\u00A0jours.`
   }
