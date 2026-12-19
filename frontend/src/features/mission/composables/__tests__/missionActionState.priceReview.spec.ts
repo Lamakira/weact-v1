@@ -18,4 +18,10 @@ describe('mission UGC sans preuve de prix retenue par l’admin (#316)', () => {
     expect(missionDisplayStatusDot(ugc({ price_review_status: 'pending', display_status: 'commission_due', display_status_label: 'Commission à régler' } as Partial<Mission>))).toEqual({ tone: 'pending', label: 'À vérifier par l’admin' })
     expect(missionDisplayStatusDot(ugc({ status: 'draft', price_review_status: 'refused' }))).toEqual({ tone: 'danger', label: 'Refusée' })
   })
+
+  it('clôturée pendant la vérification : la liste montre « Clôturée », pas l’ancienne vérification', () => {
+    for (const price_review_status of ['pending', 'refused'] as const) {
+      expect(missionDisplayStatusDot(ugc({ status: 'closed', price_review_status, display_status: 'closed', display_status_label: 'Clôturée' } as Partial<Mission>)).label).toBe('Clôturée')
+    }
+  })
 })

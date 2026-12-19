@@ -203,4 +203,40 @@ describe('ProducerMissionDetailPage : mission retenue par l’admin (#316)', () 
     expect(wrapper.get('[data-testid="mission-status-pill"]').text()).toBe('Refusée')
     wrapper.unmount()
   })
+
+  it('renvoi refusé pour la description : l’erreur est sous le champ, pas en bas de la fenêtre', async () => {
+    routeState.query = { price_review: 'resubmit' }
+    vi.mocked(missionApi.getMission).mockResolvedValue({ data: ugcMission({ price_review_status: 'refused' } as Partial<Mission>), message: 'ok' })
+    http.post.mockRejectedValue(
+      new AxiosError('Request failed with status code 422', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 422,
+        data: { errors: { description: ['La description est obligatoire.'] }, message: 'La description est obligatoire.' },
+      } as AxiosResponse),
+    )
+
+    const wrapper = mount(ProducerMissionDetailPage)
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="price-review-submit"]')!.click()
+    await flushPromises()
+
+    expect(document.body.querySelector('#price-review-description-error')?.textContent).toContain('La description est obligatoire.')
+    expect(document.body.querySelector('[data-testid="price-review-failure"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it.each(['pending', 'refused'] as const)('clôturée pendant la vérification (%s) : ni bloc, ni action, ni fenêtre de renvoi', async (review) => {
+    routeState.query = { price_review: 'resubmit' }
+    vi.mocked(missionApi.getMission).mockResolvedValue({
+      data: ugcMission({ status: 'closed', status_label: 'Clôturée', display_status: 'closed', display_status_label: 'Clôturée', can_reopen: false, price_review_status: review, summary: summary('closed') } as Partial<Mission>),
+      message: 'ok',
+    })
+    const wrapper = mount(ProducerMissionDetailPage)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="mission-status-pill"]').text()).toBe('Clôturée')
+    expect(wrapper.find('[data-testid="mission-price-review"]').exists()).toBe(false)
+    expect(document.body.querySelector('[data-testid="price-review-resubmit-dialog"]')).toBeNull()
+    expect(wrapper.text()).toContain('Mission clôturée avant sa publication')
+    wrapper.unmount()
+  })
 })

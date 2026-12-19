@@ -9,6 +9,7 @@ use App\Enums\ImageContractTerritoire;
 use App\Models\Admin;
 use App\Models\Face;
 use App\Models\Producer;
+use App\Services\Ugc\PriceReviewService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -82,6 +83,7 @@ class MissionResource extends JsonResource
                 || ($request->user()?->userable instanceof Producer && $request->user()->userable->id === $this->producer_id)
                 ? $this->price_review_note
                 : null,
+            'price_review_expires_at' => (PriceReviewService::expiry($this->resource)['at'] ?? null)?->toIso8601String(),
             // Autorisation d'image : conditions signées à la publication. Null si la fonctionnalité est
             // éteinte, si la relation n'est pas chargée (listes : pas de N+1) ou si la mission n'en porte pas.
             'image_terms' => $this->imageTermsPayload($request, $requesterIsFace),

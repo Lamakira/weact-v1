@@ -158,8 +158,8 @@ class ReliabilityReportService
 
     /**
      * Commission que le deal aurait dû payer sur la valeur réelle, par la même fonction que la
-     * commission UGC, moins celle déjà payée. Zéro sur une sur-déclaration ou quand l'écart ne
-     * change rien à la commission (plancher).
+     * commission UGC, moins celle déjà payée. Zéro sur une sur-déclaration, quand l'écart ne
+     * change rien à la commission (plancher), ou sous le minimum réclamé (ugc.commission_supplement_min).
      *
      * Seul un booking UGC produit seul a une commission propre au deal et assise sur la valeur
      * déclarée. Un UGC payant paie une commission sur le cash, et une place de mission produit seul
@@ -174,7 +174,44 @@ class ReliabilityReportService
             return 0;
         }
 
-        return max(0, $this->commissions->compute($actualValue) - (int) $deal->commission_ugc);
+        $amount = $this->commissions->compute($actualValue) - (int) $deal->commission_ugc;
+
+        return $amount < max(1, (int) config('ugc.commission_supplement_min')) ? 0 : $amount;
+    }
+
+    /**
+     * L'admin annule un complément encore dû : plus rien à payer, et le Producteur peut proposer un UGC si
+     * rien d'autre ne le bloque. L'écart prouvé reste compté. Sous le même verrou que le règlement du
+     * paiement (CommissionSupplementPaymentService) : un paiement reçu ensuite est noté à rembourser.
+     *
+     * `unavailable` (pas de complément, déjà payé ou déjà annulé) : rien n'est enregistré.
+     *
+     * @return array{outcome: 'cancelled'|'unavailable', report: ReliabilityReport}
+     */
+    public function cancelSupplement(ReliabilityReport $report, Admin $admin, string $note): array
+    {
+        $cancelled = DB::transaction(function () use ($report, $admin, $note): bool {
+            /** @var CommissionSupplement|null $locked */
+            $locked = $report->commissionSupplement()->lockForUpdate()->first();
+
+            if ($locked === null || ! $locked->canBeCancelled()) {
+                return false;
+            }
+
+            return $locked->update([
+                'status' => CommissionSupplementStatus::Cancelled,
+                'cancelled_at' => now(),
+                'cancelled_by' => $admin->id,
+                'cancel_note' => trim($note),
+            ]);
+        });
+
+        $fresh = $report->fresh() ?? $report;
+        if ($cancelled) {
+            $this->sanctionNotices->supplementCancelled($fresh);
+        }
+
+        return ['outcome' => $cancelled ? 'cancelled' : 'unavailable', 'report' => $fresh];
     }
 
     /**

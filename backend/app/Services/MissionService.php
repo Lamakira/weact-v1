@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Services\DateChange\DateChangeNotifier;
 use App\Services\ImageContract\ImageContractService;
 use App\Services\Ugc\PriceProofService;
+use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcCommissionService;
 use App\Services\Ugc\UgcCreationGate;
 use App\Services\Ugc\UgcMediaCleanupService;
@@ -107,6 +108,8 @@ class MissionService
         if ($failure !== null) {
             throw $failure;
         }
+
+        app(PriceReviewService::class)->announceIfHeld($mission);
 
         return $mission;
     }

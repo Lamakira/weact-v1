@@ -38,9 +38,9 @@ import {
   isHeldForPriceReview,
   priceReviewIntentFrom,
   resubmitPriceReview,
+  splitResubmitError,
   type PriceReviewResubmitPayload,
 } from '@/components/ugc'
-import { formatApiError } from '@/services/errorFormatter'
 import UgcDeliverableReviewInbox from '@/components/ugc/UgcDeliverableReviewInbox.vue'
 import { ProducerCandidaturesSection } from '@/features/candidature/components'
 import { useAuthStore } from '@/stores/auth'
@@ -342,9 +342,11 @@ const priceReview = computed<'pending' | 'refused' | null>(() => {
 const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
 const isResubmittingPriceReview = ref(false)
 const priceReviewFailure = ref<string | null>(null)
+const priceReviewDescriptionError = ref<string | null>(null)
 
 function openPriceReviewDialog(mode: 'add-proof' | 'resubmit'): void {
   priceReviewFailure.value = null
+  priceReviewDescriptionError.value = null
   priceReviewDialogMode.value = mode
 }
 
@@ -352,6 +354,7 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
   if (!mission.value || isResubmittingPriceReview.value) return
   isResubmittingPriceReview.value = true
   priceReviewFailure.value = null
+  priceReviewDescriptionError.value = null
   try {
     await resubmitPriceReview<Mission>('mission', mission.value.id, payload)
     priceReviewDialogMode.value = null
@@ -362,7 +365,9 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
         : 'Mission renvoyée.',
     )
   } catch (failure) {
-    priceReviewFailure.value = formatApiError(failure, 'La mission n’a pas pu être renvoyée. Réessayez.')
+    const refusal = splitResubmitError(failure, 'La mission n’a pas pu être renvoyée. Réessayez.')
+    priceReviewFailure.value = refusal.failure
+    priceReviewDescriptionError.value = refusal.description
   } finally {
     isResubmittingPriceReview.value = false
   }
@@ -744,6 +749,7 @@ function goToEdit(): void {
           :status="priceReview"
           audience="Les Faces ne voient votre mission qu’après."
           :note="mission.price_review_note ?? null"
+          :expires-at="mission.price_review_expires_at"
           :can-cancel="actionState?.canDelete === true"
           hide-pill
           @add-proof="openPriceReviewDialog('add-proof')"
@@ -954,6 +960,7 @@ function goToEdit(): void {
     />
     <UgcPriceReviewResubmitDialog
       v-if="mission && priceReview"
+      kind="mission"
       :is-open="priceReviewDialogMode !== null"
       :mode="priceReviewDialogMode ?? 'resubmit'"
       :subtitle="mission.titre"
@@ -964,6 +971,7 @@ function goToEdit(): void {
       :existing-proofs="mission.price_proofs?.length ?? 0"
       :is-submitting="isResubmittingPriceReview"
       :failure="priceReviewFailure"
+      :description-error="priceReviewDescriptionError"
       @close="priceReviewDialogMode = null"
       @submit="handlePriceReviewResubmit"
     />

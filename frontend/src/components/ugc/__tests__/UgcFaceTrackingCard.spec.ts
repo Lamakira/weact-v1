@@ -415,6 +415,16 @@ describe('UgcFaceTrackingCard', () => {
     })
   })
 
+  it('délais arrêtés : la validation n’annonce plus « sous 48 h »', () => {
+    const inReview = { tunnel_status: 'unboxing_in_review', tunnel_status_label: 'Unboxing en validation', recu_le: '2026-06-12T12:00:00+00:00' }
+    const running = mountCard(makeShipment(inReview)).get('[data-testid="ugc-deliverable-review-section"]').text()
+    const paused = mountCard(makeShipment({ ...inReview, deadlines_paused: true })).get('[data-testid="ugc-deliverable-review-section"]').text()
+
+    expect(running.replace(/\s+/g, ' ')).toContain('(sous 48 h)')
+    expect(paused).not.toContain('48')
+    expect(paused).toContain('Les délais sont arrêtés')
+  })
+
   describe('prestation (#320)', () => {
     const awaitingVisit = () =>
       makeShipment({
@@ -492,6 +502,53 @@ describe('UgcFaceTrackingCard', () => {
       it('offers nothing once the period is over, or on a closed deal', () => {
         expect(mountWith(right(false, 'window_expired')).find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(false)
         expect(mountWith(right(true, null), 'Clos').find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(false)
+      })
+    })
+
+    describe('avant, pendant et après la période de validité', () => {
+      const period = { startsOn: '2026-12-22', endsOn: '2026-12-28', closesAt: '2026-12-30T23:00:00+00:00' }
+      const right = (allowed: boolean) => ({ allowed, deadline_at: '2026-12-30T23:00:00+00:00', blocked_reason: allowed ? null : 'already_used' })
+      const mountAt = (now: string, extra: Record<string, unknown> = {}) =>
+        mount(UgcFaceTrackingCard, {
+          props: { shipment: awaitingVisit(), current: 3, prestation: true, period, now: Date.parse(now), notProvided: right(true), ...extra },
+        })
+      const flat = (text: string) => text.replace(/\s+/g, ' ')
+
+      it('avant le premier jour : bouton grisé, avec le jour où il s’ouvre', () => {
+        const wrapper = mountAt('2026-12-21T22:30:00Z')
+        const button = wrapper.get('[data-testid="confirm-visit-btn"]')
+
+        expect(button.attributes('disabled')).toBeDefined()
+        expect(button.attributes('aria-describedby')).toBe('ugc-visit-phase')
+        expect(flat(wrapper.get('#ugc-visit-phase').text())).toBe('Vous pourrez confirmer votre passage à partir du 22 décembre.')
+      })
+
+      it('le premier jour au Bénin : le bouton s’ouvre sans rechargement', async () => {
+        const wrapper = mountAt('2026-12-21T22:30:00Z')
+        await wrapper.setProps({ now: Date.parse('2026-12-21T23:00:00Z') })
+
+        expect(wrapper.get('[data-testid="confirm-visit-btn"]').attributes('disabled')).toBeUndefined()
+      })
+
+      it('après le dernier jour : plus de bouton, signaler ou booking clos et accès suspendu', () => {
+        const wrapper = mountAt('2026-12-28T23:30:00Z')
+
+        expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(true)
+        const text = flat(wrapper.get('[data-testid="ugc-visit-phase"]').text())
+        expect(text).toContain('La période de validité est terminée.')
+        expect(text).toContain("vous pouvez le signaler jusqu'au 30 décembre 2026")
+        expect(text).toContain("le booking sera clos et votre accès à l'UGC suspendu 7 jours")
+      })
+
+      it('signalement ouvert et période finie : attendre la décision, jamais le retrait', () => {
+        const wrapper = mountAt('2026-12-28T23:30:00Z', { notProvided: right(false), visitBlocked: true })
+
+        expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('retirez')
+        expect(flat(wrapper.get('[data-testid="ugc-visit-phase"]').text())).toBe(
+          'La période de validité est terminée. Votre signalement est ouvert : attendez la décision de l\'administrateur.',
+        )
       })
     })
 

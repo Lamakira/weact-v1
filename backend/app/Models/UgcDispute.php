@@ -168,10 +168,18 @@ class UgcDispute extends Model
             && $this->opened_by_user_id === $user->id;
     }
 
-    /** Cette décision a clos le deal (une autre décision le laisse continuer). */
+    /**
+     * Cette décision a clos le deal : tranchée en faveur du côté que son type clôt. Un litige tranché dans
+     * l'autre sens a laissé le deal continuer, même si un autre litige l'a clos ensuite.
+     */
     public function hasClosed(Booking|Candidature $deal): bool
     {
+        $closingOutcome = $this->type->closesInFavorOfFace()
+            ? DisputeResolutionOutcome::FavorFace
+            : DisputeResolutionOutcome::FavorProducer;
+
         return $this->status === UgcDisputeStatus::Resolved
+            && $this->outcome === $closingOutcome
             && $deal->shipment?->isClosedByDispute() === true;
     }
 

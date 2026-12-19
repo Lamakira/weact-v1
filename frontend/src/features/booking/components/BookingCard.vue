@@ -204,6 +204,7 @@ const formattedDateRange = computed(() => {
       :status="priceReview"
       :audience="`${faceFirstName} ne voit votre demande qu’après.`"
       :note="booking.price_review_note ?? null"
+      :expires-at="booking.price_review_expires_at"
       :links="priceReviewLinks"
       hide-pill
     />

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { resetAdminReliabilityReportCount, useAdminReliabilityReportCount } from '@/features/admin/composables/useAdminReliabilityReportCount'
 import AdminReliabilityReportsPage from '../AdminReliabilityReportsPage.vue'
 
 /**
@@ -44,10 +45,22 @@ function report(overrides: Json = {}): Json {
     gaps_in_window: 0,
     supplement: null,
     supplement_applies: true,
-    commission_rule: { rate: 0.05, floor: 2500 },
+    commission_rule: { rate: 0.05, floor: 2500, supplement_min: 500 },
     ...overrides,
   }
 }
+
+const supplement = (overrides: Json = {}): Json => ({
+  id: 'c-1',
+  amount: 3500,
+  status: 'pending',
+  paid_at: null,
+  cancelled_at: null,
+  cancelled_by_admin: false,
+  cancel_note: null,
+  can_cancel: true,
+  ...overrides,
+})
 
 const decided = (overrides: Json = {}): Json =>
   report({
@@ -111,6 +124,7 @@ async function choose(value: 'proven' | 'not_proven'): Promise<void> {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-12T09:00:00Z') })
+  resetAdminReliabilityReportCount()
   http.get.mockReset()
   http.post.mockReset()
   Object.values(toast).forEach((fn) => fn.mockReset())
@@ -321,7 +335,7 @@ describe('sanctions annoncées avant d’enregistrer (#318, maquette A4)', () =>
     await type('[data-testid="reliability-actual-value"]', '120 000')
 
     expect(read(document.querySelector('[data-testid="reliability-actual"]')?.textContent)).toContain(
-      'Si elle est plus haute que la valeur déclarée, Maison Tissée doit un complément.',
+      'Si elle est plus haute que la valeur déclarée, Maison Tissée peut devoir un complément.',
     )
     expect(facts()).toContain('Commission sur la valeur réelle 6 000 F CFA')
     expect(facts()).toContain('Complément dû 3 500 F CFA')
@@ -357,7 +371,7 @@ describe('sanctions annoncées avant d’enregistrer (#318, maquette A4)', () =>
   })
 
   it('un écart classé montre la valeur réelle et le complément', async () => {
-    listReturns([decided({ actual_value: 120000, supplement: { id: 'c-1', amount: 3500, status: 'pending', paid_at: null } })])
+    listReturns([decided({ actual_value: 120000, supplement: supplement() })])
     await openPage({ signalement: 'signalement-1' })
 
     expect(facts()).toContain('Valeur réelle 120 000 F CFA')
@@ -365,10 +379,213 @@ describe('sanctions annoncées avant d’enregistrer (#318, maquette A4)', () =>
   })
 
   it('un complément annulé, commission rendue, n\'est plus à payer', async () => {
-    listReturns([decided({ actual_value: 120000, supplement: { id: 'c-1', amount: 3500, status: 'cancelled', paid_at: null } })])
+    listReturns([decided({ actual_value: 120000, supplement: supplement({ status: 'cancelled', cancelled_at: '2026-12-13T09:00:00+00:00', can_cancel: false }) })])
     await openPage({ signalement: 'signalement-1' })
 
     expect(facts()).toContain('Complément 3 500 F CFA, annulé')
     expect(facts()).not.toContain('à payer')
+  })
+})
+
+describe('compteur du menu (C2)', () => {
+  it('le total du serveur, puis un de moins dès le classement, même si la liste ne se recharge pas', async () => {
+    // La liste est bornée : le total des ouverts vient de meta.open.
+    http.get.mockResolvedValue({ data: { data: [report()], meta: { open: 4 } } })
+    await openPage({ signalement: 'signalement-1' })
+    expect(useAdminReliabilityReportCount().openCount.value).toBe(4)
+
+    await choose('not_proven')
+    http.post.mockResolvedValue({ data: { data: decided({ status: 'not_proven', status_label: 'Écart non prouvé' }), message: 'ok' } })
+    http.get.mockRejectedValue(new Error('réseau'))
+    await click('[data-testid="reliability-submit"]')
+
+    expect(useAdminReliabilityReportCount().openCount.value).toBe(3)
+  })
+})
+
+describe('sanction à jour à l’ouverture (C5)', () => {
+  it('ouvrir un signalement relit les écarts du Producteur et garde la saisie', async () => {
+    listReturns([report()])
+    await openPage()
+    // Un écart du même Producteur a été prouvé entre-temps, sur un autre écran.
+    let answer: (value: unknown) => void = () => {}
+    http.get.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    await router.push({ query: { signalement: 'signalement-1' } })
+    await flushPromises()
+    await choose('proven')
+    await type('[data-testid="reliability-actual-value"]', '45000')
+
+    answer({ data: { data: [report({ gaps_in_window: 1 })], meta: { open: 1 } } })
+    await flushPromises()
+
+    expect(document.querySelector<HTMLInputElement>('[data-testid="reliability-actual-value"]')!.value).toBe('45000')
+    expect(read(document.querySelector('[data-testid="reliability-sanction"]')?.textContent)).toContain(
+      'Deuxième écart prouvé de Maison Tissée en 12 mois',
+    )
+  })
+
+  it('une relecture partie avant le classement ne le défait pas', async () => {
+    listReturns([report()])
+    await openPage()
+    let answer: (value: unknown) => void = () => {}
+    http.get.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    await router.push({ query: { signalement: 'signalement-1' } })
+    await flushPromises()
+    await choose('not_proven')
+    http.post.mockResolvedValue({ data: { data: decided({ status: 'not_proven', status_label: 'Écart non prouvé' }), message: 'ok' } })
+    http.get.mockRejectedValue(new Error('réseau'))
+    await click('[data-testid="reliability-submit"]')
+
+    answer({ data: { data: [report()], meta: { open: 1 } } })
+    await flushPromises()
+
+    expect(read(wrapper.get('[data-testid="reliability-table"] tbody tr').text())).toContain('Écart non prouvé')
+  })
+})
+
+describe('annuler un complément (C3)', () => {
+  const CANCEL = '/admin/ugc/reliability-reports/signalement-1/supplement/cancel'
+  const cancelDialog = (): HTMLElement | null => document.querySelector('[data-testid="supplement-cancel-dialog"]')
+  const due = (overrides: Json = {}): Json => decided({ actual_value: 120000, supplement: supplement(), ...overrides })
+  const cancelled = supplement({
+    status: 'cancelled',
+    cancelled_at: '2026-12-12T08:30:00+00:00',
+    cancelled_by_admin: true,
+    cancel_note: 'Erreur de lecture de la facture.',
+    can_cancel: false,
+  })
+
+  async function writeNote(value: string): Promise<void> {
+    const note = document.querySelector<HTMLTextAreaElement>('[data-testid="supplement-cancel-note"]')!
+    note.value = value
+    note.dispatchEvent(new Event('input'))
+    await flushPromises()
+  }
+
+  async function openCancel(): Promise<void> {
+    listReturns([due()])
+    await openPage({ signalement: 'signalement-1' })
+    await click('[data-testid="reliability-cancel-supplement"]')
+  }
+
+  it('seulement quand le serveur le permet', async () => {
+    listReturns([due({ supplement: supplement({ status: 'paid', paid_at: '2026-12-12T08:00:00+00:00', can_cancel: false }) })])
+    await openPage({ signalement: 'signalement-1' })
+
+    expect(document.querySelector('[data-testid="reliability-cancel-supplement"]')).toBeNull()
+  })
+
+  it("retour du navigateur pendant l'annulation : la fenêtre ne revient pas sur un autre signalement", async () => {
+    await openCancel()
+    await router.replace({ query: {} })
+    await flushPromises()
+    await router.push({ query: { signalement: 'signalement-1' } })
+    await flushPromises()
+
+    expect(dialog()).not.toBeNull()
+    expect(cancelDialog()).toBeNull()
+  })
+
+  it('dit les conséquences et exige un motif, sous le champ', async () => {
+    await openCancel()
+
+    const text = read(cancelDialog()?.textContent)
+    expect(text).toContain('Annuler le complément ?')
+    expect(text).toContain("Maison Tissée n'a plus rien à payer pour ce complément de 3 500 F CFA. L'écart prouvé reste compté sur 12 mois.")
+    expect(text).toContain('Visible des administrateurs seulement.')
+
+    await writeNote('oui')
+    await click('[data-testid="supplement-cancel-submit"]')
+
+    const note = document.querySelector('[data-testid="supplement-cancel-note"]')!
+    expect(http.post).not.toHaveBeenCalled()
+    expect(note.getAttribute('aria-invalid')).toBe('true')
+    expect(read(document.getElementById(note.getAttribute('aria-describedby')!.split(' ')[0]!)?.textContent)).toBe(
+      'Écrivez un motif d\'au moins 5 caractères.',
+    )
+    expect(document.activeElement).toBe(note)
+  })
+
+  it('annule, montre qui, quand et pourquoi, et rend le focus à la fiche', async () => {
+    await openCancel()
+    http.post.mockResolvedValue({ data: { data: due({ supplement: cancelled }), message: 'ok' } })
+    await writeNote('  Erreur de lecture de la facture. ')
+    await click('[data-testid="supplement-cancel-submit"]')
+
+    expect(http.post).toHaveBeenCalledWith(CANCEL, { note: 'Erreur de lecture de la facture.' })
+    expect(toast.success).toHaveBeenCalledWith('Complément annulé')
+    expect(cancelDialog()).toBeNull()
+    expect(document.querySelector('[data-testid="reliability-cancel-supplement"]')).toBeNull()
+    expect(facts()).toContain('Complément 3 500 F CFA, annulé')
+    expect(facts()).toContain('Annulé le 12 décembre 2026 à 09:30, par un administrateur')
+    expect(facts()).toContain("Motif de l'annulation Erreur de lecture de la facture.")
+    expect(document.activeElement).toBe(dialog())
+  })
+
+  it('payé ou annulé entre-temps : la fiche montre le nouvel état et le refus', async () => {
+    await openCancel()
+    const message = 'Ce complément est déjà payé.'
+    http.post.mockRejectedValue(refusal(409, {
+      error: { code: 'CONFLICT', message, report: due({ supplement: supplement({ status: 'paid', paid_at: '2026-12-12T08:00:00+00:00', can_cancel: false }) }) },
+    }))
+    await writeNote('Erreur de lecture.')
+    await click('[data-testid="supplement-cancel-submit"]')
+
+    expect(cancelDialog()).toBeNull()
+    expect(facts()).toContain('Complément 3 500 F CFA, payé')
+    expect(read(document.querySelector('[data-testid="reliability-submit-error"]')?.textContent)).toBe(message)
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('motif refusé par le serveur : sous le champ, la saisie reste', async () => {
+    await openCancel()
+    http.post.mockRejectedValue(refusal(422, { errors: { note: ['Le motif est trop court.'] } }))
+    await writeNote('Erreur de lecture.')
+    await click('[data-testid="supplement-cancel-submit"]')
+
+    expect(read(document.querySelector('#supplement-cancel-error')?.textContent)).toBe('Le motif est trop court.')
+    expect(document.querySelector<HTMLTextAreaElement>('[data-testid="supplement-cancel-note"]')!.value).toBe('Erreur de lecture.')
+  })
+
+  it("échec réseau : l'erreur se lit dans la fenêtre, la saisie reste", async () => {
+    await openCancel()
+    http.post.mockRejectedValue(new Error('réseau'))
+    await writeNote('Erreur de lecture.')
+    await click('[data-testid="supplement-cancel-submit"]')
+
+    expect(read(document.querySelector('[data-testid="supplement-cancel-failure"]')?.textContent)).toBe(
+      "L'annulation n'a pas été enregistrée. Vérifiez votre connexion, puis réessayez.",
+    )
+    expect(document.querySelector('[data-testid="reliability-submit-error"]')).toBeNull()
+  })
+})
+
+describe('complément sous le minimum (C3)', () => {
+  const announce = async (actual: string, overrides: Json = {}): Promise<string> => {
+    listReturns([report(overrides)])
+    await openPage({ signalement: 'signalement-1' })
+    await choose('proven')
+    await type('[data-testid="reliability-actual-value"]', actual)
+    return read(document.querySelector('[data-testid="reliability-supplement-none"]')?.textContent)
+  }
+
+  it('sous 500 F CFA : rien de demandé, la raison est dite, et la sanction n’en parle pas', async () => {
+    // Réel 59 980 : 5 % = 2 999, écart de 499.
+    expect(await announce('59980')).toBe('La différence est de 499 F CFA, sous le minimum de 500 F CFA : rien n\'est demandé.')
+    expect(facts()).toContain('Complément dû 0 F CFA')
+    expect(read(document.querySelector('[data-testid="reliability-sanction"]')?.textContent)).not.toContain('complément')
+  })
+
+  it('au minimum exact : demandé', async () => {
+    expect(await announce('60000')).toBe('')
+    expect(facts()).toContain('Complément dû 500 F CFA')
+  })
+
+  it('valeur réelle pas plus haute : le dit', async () => {
+    expect(await announce('50000')).toBe('La valeur réelle n\'est pas plus haute que la valeur déclarée : rien n\'est demandé.')
+  })
+
+  it('commission déjà suffisante (plancher) : le dit', async () => {
+    expect(await announce('45000', { declared_value: 30000 })).toBe('La commission payée couvre déjà la valeur réelle : rien n\'est demandé.')
   })
 })

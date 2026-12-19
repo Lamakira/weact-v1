@@ -185,6 +185,8 @@ watch(
 const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
+/** Refus du serveur, lu dans la fenêtre : elle reste ouverte avec les photos et la réponse. */
+const receiptFailure = ref<string | null>(null)
 // Question de valeur (#317) : obligatoire si la mission est du nouveau régime.
 const receiptValueAnswer = ref<PriceValueAnswer | null>(null)
 const asksValue = computed(() => mission.value?.price_proof_required === true)
@@ -197,6 +199,7 @@ const receiptModalMessage = computed(() => receiptConfirmationText(candidatureDi
 function openReceiptModal(): void {
   receiptPhotos.value = []
   receiptValueAnswer.value = null
+  receiptFailure.value = null
   showReceiptModal.value = true
 }
 
@@ -464,12 +467,13 @@ async function handleConfirmReceipt(): Promise<void> {
   // Ancien deal : appel inchangé, sans réponse.
   const valueAnswer = asksValue.value ? receiptValueAnswer.value : null
   const closesReport = isNotReceivedReported(candidatureDispute.value)
-  closeReceiptModal()
+  receiptFailure.value = null
 
   const confirmed = valueAnswer
     ? await confirmReceipt(shipment.id, photos, valueAnswer)
     : await confirmReceipt(shipment.id, photos)
   if (confirmed) {
+    closeReceiptModal()
     // Assignation locale via le setter existant (D-3.4.d) — le statut candidature ne bouge pas.
     // Snapshot relu après l'await : la ref peut avoir été remplacée/vidée pendant la requête.
     const current = candidature.value
@@ -497,10 +501,16 @@ async function handleConfirmReceipt(): Promise<void> {
     // Multi-onglets : récupérer l'état réel (parité D-3.2.e).
     toast.info(receiptError.value || 'La réception de ce produit a déjà été confirmée.')
   } else {
-    toast.error(receiptError.value || 'Erreur lors de la confirmation de la réception')
-    // Autre refus du deal lui-même (clos par l'administrateur entre-temps) : la page est périmée.
+    const message = receiptError.value || 'La réception n\'a pas pu être confirmée. Réessayez.'
+    // Seul un refus du deal lui-même (clos par l'administrateur entre-temps) rend la page périmée.
+    if (receiptErrorCode.value !== 'INVALID_STATUS' && showReceiptModal.value) {
+      receiptFailure.value = message
+      return
+    }
+    toast.error(message)
     if (receiptErrorCode.value !== 'INVALID_STATUS') return
   }
+  closeReceiptModal()
   await refetchMission()
   await nextTick()
   hubRef.value?.focusDispute()
@@ -1300,6 +1310,8 @@ onMounted(() => {
       :cancel-text="asksValue ? 'Annuler' : 'Pas encore'"
       variant="warning"
       :confirm-disabled="!canConfirmReceipt"
+      :submitting="isSubmittingReceipt"
+      :error="receiptFailure"
       @confirm="handleConfirmReceipt"
       @cancel="closeReceiptModal"
     >

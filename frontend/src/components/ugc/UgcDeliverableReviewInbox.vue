@@ -45,6 +45,8 @@ const selected = computed(() => items.value.find((d) => d.id === selectedId.valu
 const validationBlock = computed(() => selected.value?.validation_block ?? null)
 /** Délais arrêtés par un signalement « produit abîmé » (#314) : aucune décision possible, la raison seule. */
 const isReviewPaused = computed(() => selected.value?.review_paused === true)
+/** Au moins une vidéo dont le délai de 48 h court encore. */
+const hasRunningReview = computed(() => items.value.some((item) => item.review_paused !== true))
 const PAY_RETURNED_PRODUCER_TEXT =
   'L\'argent de ce deal vous a déjà été rendu\u00A0: valider cette vidéo ne verse rien à la Face.'
 const isPayReturned = computed(() => selected.value?.face_pay_returned === true)
@@ -193,7 +195,7 @@ async function onRetouche(): Promise<void> {
             <h2 class="text-sm font-semibold text-gray-900">
               {{ items.length }} livrable{{ items.length > 1 ? 's' : '' }} en attente
             </h2>
-            <span class="text-[11px] text-gray-500">SLA : 48 h</span>
+            <span v-if="hasRunningReview" class="text-[11px] text-gray-500">SLA : 48 h</span>
           </div>
         </div>
         <div class="flex-1 divide-y divide-gray-100 overflow-auto" :class="compact ? 'max-h-72' : ''">

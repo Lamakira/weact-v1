@@ -60,11 +60,16 @@ class AdminReliabilityReportResource extends JsonResource
                 'amount' => $report->commissionSupplement->amount,
                 'status' => $report->commissionSupplement->status->value,
                 'paid_at' => $report->commissionSupplement->paid_at?->toIso8601String(),
+                'cancelled_at' => $report->commissionSupplement->cancelled_at?->toIso8601String(),
+                'cancelled_by_admin' => $report->commissionSupplement->cancelledByAdmin(),
+                'cancel_note' => $report->commissionSupplement->cancel_note,
+                'can_cancel' => $report->commissionSupplement->canBeCancelled(),
             ],
             'supplement_applies' => app(ReliabilityReportService::class)->supplementApplies($report),
             'commission_rule' => [
                 'rate' => (float) config('ugc.commission_rate'),
                 'floor' => (int) config('ugc.commission_floor'),
+                'supplement_min' => (int) config('ugc.commission_supplement_min'),
             ],
         ];
     }

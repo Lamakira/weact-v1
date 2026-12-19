@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Account;
 
 use App\Enums\CandidatureStatus;
+use App\Enums\PrestationLocation;
 use App\Models\Admin;
 use App\Models\Candidature;
 use App\Models\FacePhoto;
@@ -220,6 +221,41 @@ class AccountDeletionResumeTest extends TestCase
         $parcel->refresh();
         $this->assertSame(['Utilisateur supprimé', null, null], [$parcel->destinataire_nom, $parcel->destinataire_ville, $parcel->destinataire_pays]);
         $this->assertNotEmpty($parcel->numero_suivi);
+    }
+
+    /**
+     * Prestation à domicile : l'adresse est la ville et le quartier de la Face. Une adresse sur place est
+     * celle du Producteur : elle reste.
+     */
+    public function test_the_home_address_of_a_deleted_face_leaves_her_prestations(): void
+    {
+        $home = $this->makePrestationDeal('prestation_only');
+        $home->update(['prestation_location' => PrestationLocation::AtFaceHome, 'prestation_address' => 'Cotonou, Akpakpa']);
+        $onSite = $this->makePrestationDeal('prestation_only');
+
+        $this->artisan('accounts:finish-deletions')->assertSuccessful();
+        $this->assertSame('Cotonou, Akpakpa', $home->fresh()->prestation_address);
+
+        app(AccountErasure::class)->erase($this->face, function (): void {});
+
+        $this->assertNull($home->fresh()->prestation_address);
+        $this->assertSame('Rue 12.104, Haie Vive, Cotonou', $onSite->fresh()->prestation_address);
+        $this->actingAs($this->producerUser)->getJson('/api/v1/bookings/'.$home->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.prestation_address', null);
+    }
+
+    public function test_a_home_address_left_by_a_stopped_deletion_goes_the_next_night(): void
+    {
+        $home = $this->makePrestationDeal('prestation_only');
+        $home->update(['prestation_location' => PrestationLocation::AtFaceHome, 'prestation_address' => 'Cotonou, Akpakpa']);
+        $this->stopAfterTheCommit('face');
+        // L'arrêt est simulé après un effacement complet : l'adresse revient comme avant l'étape.
+        $home->update(['prestation_address' => 'Cotonou, Akpakpa']);
+
+        $this->artisan('accounts:finish-deletions')->assertSuccessful();
+
+        $this->assertNull($home->fresh()->prestation_address);
     }
 
     public function test_the_command_runs_every_night_without_overlapping(): void

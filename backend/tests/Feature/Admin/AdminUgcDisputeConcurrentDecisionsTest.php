@@ -52,21 +52,24 @@ class AdminUgcDisputeConcurrentDecisionsTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: string}>
+     * @return array<string, array{0: string, 1: int, 2: list<int>}>
      */
     public static function paidDeals(): array
     {
-        return ['booking payant' => ['paid_booking'], 'mission payante' => ['paid_mission']];
+        return ['booking payant' => ['paid_booking', 44000, [36000, 8000]], 'mission payante' => ['paid_mission', 36000, [36000]]];
     }
 
+    /**
+     * @param  list<int>  $credits
+     */
     #[DataProvider('paidDeals')]
-    public function test_only_the_first_of_two_simultaneous_decisions_is_recorded(string $form): void
+    public function test_only_the_first_of_two_simultaneous_decisions_is_recorded(string $form, int $refund, array $credits): void
     {
         $dispute = $this->makeDispute($this->makeReceivedDeal($form));
         $token = Admin::factory()->create(['role' => AdminRole::Admin, 'name' => 'Koffi Adjovi'])
             ->createToken('admin-token', ['2fa'])->plainTextToken;
 
-        DB::listen(function (QueryExecuted $query) use ($dispute, $token): void {
+        DB::listen(function (QueryExecuted $query) use ($dispute, $token, $refund): void {
             if ($this->second !== null || $query->connectionName !== 'mysql' || ! str_contains($query->sql, 'for update')) {
                 return;
             }
@@ -74,12 +77,12 @@ class AdminUgcDisputeConcurrentDecisionsTest extends TestCase
             $this->second = $this->startRequest("/api/v1/admin/ugc/disputes/{$dispute->uuid}/resolve", $token, [
                 'outcome' => 'favor_producer',
                 'notes' => 'Décision de l\'autre administrateur.',
-                'expected_refund' => 36000,
+                'expected_refund' => $refund,
             ]);
             $this->waitUntilBlockedOrDone($this->second);
         });
 
-        $first = $this->resolve($dispute, expectedRefund: 36000);
+        $first = $this->resolve($dispute, expectedRefund: $refund);
 
         $this->assertNotNull($this->second, 'La seconde décision n\'est jamais partie.');
         $this->responseOf($this->second)
@@ -87,9 +90,9 @@ class AdminUgcDisputeConcurrentDecisionsTest extends TestCase
             ->assertJsonPath('error.message', 'Ce litige vient d\'être tranché par Afi Mensah. Votre décision n\'a pas été enregistrée.');
         $first->assertOk();
 
-        $this->assertDecided($dispute, refunded: 36000);
-        $this->assertBalances(producer: 36000, face: 0);
-        $this->assertSame([36000], WalletTransaction::query()->pluck('amount')->map(intval(...))->all());
+        $this->assertDecided($dispute, refunded: $refund);
+        $this->assertBalances(producer: $refund, face: 0);
+        $this->assertSame($credits, WalletTransaction::query()->orderBy('id')->pluck('amount')->map(intval(...))->all());
         $this->assertEqualsCanonicalizing(
             [$this->producerUser->id, $this->faceUser->id],
             Notification::query()->where('type', 'ugc_dispute_resolved')->pluck('user_id')->all(),

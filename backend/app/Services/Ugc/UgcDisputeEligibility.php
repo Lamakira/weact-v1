@@ -12,10 +12,8 @@ use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
-use App\Models\Mission;
 use App\Models\UgcDispute;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Carbon;
 
 /**
  * Peut-on ouvrir un litige UGC sur ce deal, jusqu'à ou à partir de quand, et sinon pourquoi.
@@ -68,7 +66,7 @@ class UgcDisputeEligibility
      */
     public function contest(Booking|Candidature $deal): array
     {
-        $deadline = $deal->shipment?->recu_le?->copy()->addHours((int) config('ugc.reception_contest_hours', 72));
+        $deadline = $this->windowAfterReception($deal, (int) config('ugc.reception_contest_hours', 72), UgcDisputeType::ReceptionContested);
 
         $blocked = match (true) {
             $deal instanceof Booking && $deal->isPrestation() => self::NO_PRODUCT,
@@ -115,7 +113,7 @@ class UgcDisputeEligibility
      */
     public function damage(Booking|Candidature $deal): array
     {
-        $deadline = $deal->shipment?->recu_le?->copy()->addHours((int) config('ugc.damage_report_hours', 72));
+        $deadline = $this->windowAfterReception($deal, (int) config('ugc.damage_report_hours', 72), UgcDisputeType::ProductDamaged);
 
         $blocked = match (true) {
             $deal instanceof Booking && $deal->isPrestation() => self::NO_PRODUCT,
@@ -138,7 +136,7 @@ class UgcDisputeEligibility
      */
     public function falseVisit(Booking|Candidature $deal): array
     {
-        $deadline = $deal->shipment?->recu_le?->copy()->addHours((int) config('ugc.false_visit_report_hours', 72));
+        $deadline = $this->windowAfterReception($deal, (int) config('ugc.false_visit_report_hours', 72), UgcDisputeType::FalseVisitConfirmation);
 
         $blocked = match (true) {
             ! $this->isPrestation($deal) => self::NOT_A_PRESTATION,
@@ -154,26 +152,23 @@ class UgcDisputeEligibility
     }
 
     /**
-     * Prestation non assurée, signalée par la Face d'un booking prestation (#321) : à tout moment
-     * jusqu'au dernier jour de la période de validité, heure du Bénin (même règle que la confirmation
-     * de passage), tant qu'elle n'a pas confirmé son passage. `deadline_at` : la dernière seconde de
-     * la période.
+     * Prestation non assurée, signalée par la Face d'un booking prestation (#321) : à tout moment, tant
+     * qu'elle n'a pas confirmé son passage, jusqu'à 48 h après la fin de la période de validité (décision
+     * du PO du 2026-12-19). `deadline_at` : cet instant, exclu, le même que la clôture automatique
+     * (UgcSuspensionService::closeNoShowPrestation). La confirmation de passage, elle, s'arrête avec la période.
      *
      * @return array{allowed: bool, deadline_at: CarbonInterface|null, blocked_reason: string|null}
      */
     public function notProvided(Booking|Candidature $deal): array
     {
-        $lastDay = $deal instanceof Booking ? $deal->validity_ends_on?->toDateString() : null;
-        $deadline = $lastDay === null
-            ? null
-            : Carbon::parse($lastDay, (string) config('app.business_timezone'))->endOfDay()->utc();
+        $deadline = $deal instanceof Booking ? $deal->noShowClosesAt() : null;
 
         $blocked = match (true) {
             ! $this->isPrestation($deal) => self::NOT_A_PRESTATION,
             $this->disputeOfType($deal, UgcDisputeType::PrestationNotProvided) !== null => self::ALREADY_USED,
             $this->dealEnded($deal) || $deal->shipment === null => self::DEAL_ENDED,
             $deal->shipment->recu_le !== null => self::VISIT_CONFIRMED,
-            $lastDay !== null && Mission::businessToday() > $lastDay => self::WINDOW_EXPIRED,
+            $deadline !== null && now()->greaterThanOrEqualTo($deadline) => self::WINDOW_EXPIRED,
             $this->hasOpenDispute($deal) => self::OTHER_DISPUTE_OPEN,
             default => null,
         };
@@ -210,6 +205,38 @@ class UgcDisputeEligibility
     private function hasOpenDispute(Booking|Candidature $deal): bool
     {
         return $deal->ugcDisputes->contains(fn (UgcDispute $dispute): bool => $dispute->status === UgcDisputeStatus::Open);
+    }
+
+    /**
+     * Échéance d'un délai compté depuis la réception (ou le passage), repoussée du temps pendant lequel un
+     * AUTRE litige du deal était ouvert : on n'en ouvre qu'un à la fois, ce temps-là ne doit pas être perdu.
+     * Un litige encore ouvert compte jusqu'à maintenant ; ouvert après l'échéance, déjà repoussée par les
+     * précédents, il ne rouvre rien.
+     */
+    private function windowAfterReception(Booking|Candidature $deal, int $hours, UgcDisputeType $type): ?CarbonInterface
+    {
+        $start = $deal->shipment?->recu_le;
+        if ($start === null) {
+            return null;
+        }
+
+        $deadline = $start->copy()->addHours($hours);
+        $countedUntil = $start;
+        $others = $deal->ugcDisputes
+            ->filter(fn (UgcDispute $dispute): bool => $dispute->type !== $type)
+            ->sortBy(fn (UgcDispute $dispute): int => $dispute->opened_at->getTimestamp());
+
+        foreach ($others as $other) {
+            $from = $other->opened_at->greaterThan($countedUntil) ? $other->opened_at : $countedUntil;
+            $until = $other->withdrawn_at ?? $other->resolved_at ?? now();
+            if ($from->greaterThan($deadline) || $until->lessThanOrEqualTo($from)) {
+                continue;
+            }
+            $deadline = $deadline->addSeconds($until->getTimestamp() - $from->getTimestamp());
+            $countedUntil = $until;
+        }
+
+        return $deadline;
     }
 
     private function isPrestation(Booking|Candidature $deal): bool

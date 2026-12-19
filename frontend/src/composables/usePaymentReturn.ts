@@ -85,6 +85,8 @@ interface UsePaymentReturnReturn {
   kind: Ref<PaymentReturnKind | null>
   /** Why the payment failed, when FedaPay said so (display only, never changes the outcome). */
   failureReason: Ref<PaymentReturnFailureReason | null>
+  /** Complément annulé par un administrateur, et non par le remboursement de la commission (texte seul). */
+  cancelledByAdmin: Ref<boolean>
   isVerifying: ComputedRef<boolean>
   /** True when the current URL carries a `payment_return` this page handles. */
   hasPendingReturn: ComputedRef<boolean>
@@ -103,6 +105,11 @@ export const PAYMENT_RETURN_MESSAGES = {
   cancelled: "Ce complément de commission est annulé\u00A0: vous n'avez rien à payer.",
   cancelled_to_refund:
     'Ce complément de commission est annulé. Votre paiement a été reçu\u00A0: il vous sera rendu.',
+  cancelledByAdmin: {
+    cancelled: "Ce complément a été annulé par un administrateur. Vous n'avez rien à payer.",
+    cancelled_to_refund:
+      'Ce complément a été annulé par un administrateur. Votre paiement a été reçu\u00A0: il vous sera rendu.',
+  },
 } as const
 
 const SUCCESS_MESSAGES: Record<PaymentReturnKind, string> = {
@@ -165,6 +172,7 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
   const state = ref<PaymentReturnState>('idle')
   const kind = ref<PaymentReturnKind | null>(null)
   const failureReason = ref<PaymentReturnFailureReason | null>(null)
+  const cancelledByAdmin = ref(false)
 
   let timer: ReturnType<typeof setTimeout> | null = null
   let cancelled = false
@@ -241,7 +249,8 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
       case 'commission_supplement': {
         const { data, payment_status } = await ugcReliabilityApi.getSupplementStatus(ids.supplementId as string)
         if (data.status === 'paid') return 'settled'
-        // Commission du deal rendue : le complément n'est plus dû, l'état est final.
+        cancelledByAdmin.value = data.cancelled_by_admin
+        // Commission du deal rendue ou annulation par un administrateur : le complément n'est plus dû, l'état est final.
         if (payment_status === 'cancelled' || payment_status === 'cancelled_to_refund') return payment_status
         return payment_status === 'failed' ? 'failed' : 'pending'
       }
@@ -394,5 +403,5 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
     if (state.value === 'verifying') state.value = 'idle'
   })
 
-  return { state, kind, failureReason, isVerifying, hasPendingReturn, start, retry, dismiss }
+  return { state, kind, failureReason, cancelledByAdmin, isVerifying, hasPendingReturn, start, retry, dismiss }
 }

@@ -172,8 +172,8 @@ class EscrowService
 
     /**
      * Litige UGC tranché sur un booking payant : même mouvement que la suspension (part de la
-     * Face seulement, WeAct garde ses frais et la part de palier), avec le libellé et l'audit
-     * du litige. Même contrat : idempotent, dans la transaction de l'appelant.
+     * Face seulement ; la commission, rendue quand le Producteur a raison, passe par
+     * UgcRefundService::settleDisputeOnPaidBooking), avec le libellé et l'audit du litige. Même contrat : idempotent, dans la transaction de l'appelant.
      *
      * @return bool true si remboursé MAINTENANT, false si le séquestre n'est pas bloqué.
      */

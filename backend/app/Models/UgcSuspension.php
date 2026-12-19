@@ -65,6 +65,20 @@ class UgcSuspension extends Model
         return $this->suspended_at->copy()->addDays((int) config('ugc.suspension_days', 7));
     }
 
+    /**
+     * Fenêtre de « Terminer en retard » dépassée pour ce deal, que la suspension soit levée ou non. Le
+     * deuxième deal d'une Face déjà suspendue n'a pas de suspension à lui : la dernière de la Face compte.
+     *
+     * @param  int  $faceId  faces.id
+     */
+    public static function resumeWindowPassed(Shipment $shipment, int $faceId): bool
+    {
+        $suspension = self::query()->where('shipment_id', $shipment->id)->latest('suspended_at')->first()
+            ?? self::query()->where('face_id', $faceId)->latest('suspended_at')->first();
+
+        return $suspension !== null && now()->greaterThan($suspension->resumeDeadline());
+    }
+
     public function face(): BelongsTo
     {
         return $this->belongsTo(Face::class);

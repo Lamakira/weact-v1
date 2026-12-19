@@ -110,10 +110,13 @@ class UgcPrestationVisitTest extends TestCase
         $booking->update(['fedapay_transaction_id' => 950]);
         $this->dispatchWebhook('transaction.approved', 950, 'ref_950');
 
+        // La page de la Face garde cette réponse : sans l'envoi, pas de carte de suivi avant un rechargement.
         $this->actingAs($this->faceUser)
             ->postJson("/api/v1/bookings/{$booking->uuid}/accept")
             ->assertOk()
-            ->assertJsonPath('data.status', BookingStatus::Accepted->value);
+            ->assertJsonPath('data.status', BookingStatus::Accepted->value)
+            ->assertJsonPath('data.shipment.tunnel_status', 'awaiting_visit')
+            ->assertJsonPath('data.no_show_closes_at', $booking->noShowClosesAt()?->toIso8601String());
 
         return $booking->refresh();
     }
@@ -685,6 +688,8 @@ class UgcPrestationVisitTest extends TestCase
     public function test_a_prestation_awaiting_the_visit_is_in_the_face_list_to_process(): void
     {
         $booking = $this->acceptedPrestation();
+        // Premier jour de la période : avant, le passage ne se confirme pas encore.
+        Carbon::setTestNow('2026-12-24 10:00:00');
 
         $rows = collect($this->actingAs($this->faceUser)->getJson('/api/v1/bookings')->assertOk()->json('data'))
             ->pluck('requires_my_action', 'id');

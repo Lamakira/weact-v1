@@ -43,7 +43,7 @@ describe('AdminLayout : entrée Litiges UGC', () => {
     http.get.mockResolvedValue({ data: { data: { open: 3 } } })
     const wrapper = await openBackOffice('admin')
 
-    expect(http.get).toHaveBeenCalledExactlyOnceWith('/admin/ugc/disputes/count')
+    expect(http.get).toHaveBeenCalledWith('/admin/ugc/disputes/count')
     expect(entry(wrapper)).toMatchObject({ to: '/admin/ugc/disputes', badge: 3 })
     const labels = menu(wrapper).map((item) => item.label)
     expect(labels.indexOf('Litiges UGC')).toBe(labels.indexOf('Suspensions UGC') - 1)

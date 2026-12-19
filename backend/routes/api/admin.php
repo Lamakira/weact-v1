@@ -220,6 +220,10 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
         Route::get('/ugc/price-reviews', [AdminUgcPriceReviewController::class, 'index'])
             ->middleware('throttle:60,1,ugc-price-reviews')
             ->name('admin.ugc-price-reviews.index');
+        // Avant toute route à paramètre du même préfixe.
+        Route::get('/ugc/price-reviews/count', [AdminUgcPriceReviewController::class, 'count'])
+            ->middleware('throttle:60,1,ugc-price-reviews-count')
+            ->name('admin.ugc-price-reviews.count');
         Route::get('/ugc/price-reviews/bookings/{booking}', [AdminUgcPriceReviewController::class, 'showBooking'])
             ->middleware('throttle:60,1,ugc-price-reviews')
             ->name('admin.ugc-price-reviews.bookings.show');
@@ -243,9 +247,15 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
         Route::get('/ugc/reliability-reports', [AdminReliabilityReportController::class, 'index'])
             ->middleware('throttle:60,1,reliability-reports')
             ->name('admin.reliability-reports.index');
+        Route::get('/ugc/reliability-reports/count', [AdminReliabilityReportController::class, 'count'])
+            ->middleware('throttle:60,1,reliability-reports-count')
+            ->name('admin.reliability-reports.count');
         Route::post('/ugc/reliability-reports/{reliabilityReport}/decide', [AdminReliabilityReportController::class, 'decide'])
             ->middleware('throttle:30,1,reliability-reports-decide')
             ->name('admin.reliability-reports.decide');
+        Route::post('/ugc/reliability-reports/{reliabilityReport}/supplement/cancel', [AdminReliabilityReportController::class, 'cancelSupplement'])
+            ->middleware('throttle:30,1,reliability-reports-supplement-cancel')
+            ->name('admin.reliability-reports.supplement.cancel');
 
         // UGC soft-suspension appeals review + reactivation (épic 5, story 5.3)
         Route::get('/ugc/suspensions', [AdminUgcSuspensionController::class, 'index'])

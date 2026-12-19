@@ -259,6 +259,8 @@ export interface Mission {
   // Vérification par l'admin d'une demande sans preuve (#316) : null = aucune ; le motif n'est lu que par le Producteur.
   price_review_status?: PriceReviewStatus | null
   price_review_note?: string | null
+  /** Instant où une demande en attente ou refusée est close ; null sinon. */
+  price_review_expires_at?: string | null
   producer?: MissionProducer
   created_at: string
   updated_at: string

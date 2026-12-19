@@ -93,6 +93,7 @@ import {
   isNotProvidedReported,
   priceReviewIntentFrom,
   resubmitPriceReview,
+  splitResubmitError,
   type PriceReviewResubmitPayload,
   UgcVisitConfirmDialog,
   UgcVisitConfirmedCard,
@@ -124,7 +125,6 @@ import type {
   UgcPrestationDisputePayload,
 } from '@/components/ugc/ugcDispute'
 import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDeadline'
-import { formatApiError } from '@/services/errorFormatter'
 import {
   bookingAmountLabels,
   buildBookingView,
@@ -134,6 +134,8 @@ import {
   otherKnownName,
   isBookingClosed,
   formatShortDate,
+  visitPeriod,
+  visitPhase,
   type AnnouncedAction,
   type BookingRole,
 } from '@/features/booking/utils/bookingPresentation'
@@ -190,9 +192,11 @@ const priceReview = computed<'pending' | 'refused' | null>(() => {
 const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
 const isResubmittingPriceReview = ref(false)
 const priceReviewFailure = ref<string | null>(null)
+const priceReviewDescriptionError = ref<string | null>(null)
 
 function openPriceReviewDialog(mode: 'add-proof' | 'resubmit'): void {
   priceReviewFailure.value = null
+  priceReviewDescriptionError.value = null
   priceReviewDialogMode.value = mode
 }
 
@@ -200,6 +204,7 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
   if (!booking.value || isResubmittingPriceReview.value) return
   isResubmittingPriceReview.value = true
   priceReviewFailure.value = null
+  priceReviewDescriptionError.value = null
   try {
     const updated = await resubmitPriceReview<Booking>('booking', booking.value.id, payload)
     booking.value = updated
@@ -210,7 +215,9 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
         : 'Demande renvoyée. Vous pouvez régler la commission.',
     )
   } catch (error) {
-    priceReviewFailure.value = formatApiError(error, 'La demande n’a pas pu être renvoyée. Réessayez.')
+    const refusal = splitResubmitError(error, 'La demande n’a pas pu être renvoyée. Réessayez.')
+    priceReviewFailure.value = refusal.failure
+    priceReviewDescriptionError.value = refusal.description
   } finally {
     isResubmittingPriceReview.value = false
   }
@@ -266,6 +273,8 @@ const ugcTimelineCurrent = computed(() =>
 const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
+/** Refus du serveur, lu dans la fenêtre : elle reste ouverte avec les photos et la réponse. */
+const receiptFailure = ref<string | null>(null)
 // Question de valeur (#317) : obligatoire sur un deal du nouveau régime.
 const receiptValueAnswer = ref<PriceValueAnswer | null>(null)
 const asksValue = computed(() => booking.value?.price_proof_required === true)
@@ -283,6 +292,7 @@ const receiptModalMessage = computed(() => receiptConfirmationText(ugcDispute.va
 function openReceiptModal(): void {
   receiptPhotos.value = []
   receiptValueAnswer.value = null
+  receiptFailure.value = null
   showReceiptModal.value = true
 }
 
@@ -303,6 +313,14 @@ const isAwaitingVisit = computed(
     && booking.value?.status === BookingStatus.ACCEPTED
     && booking.value.shipment?.tunnel_status === 'awaiting_visit'
     && !isClosedWithoutVideos(booking.value),
+)
+
+/** Le passage se confirme seulement pendant la période de validité, aux jours du Bénin. */
+const canConfirmVisit = computed(
+  () => isAwaitingVisit.value
+    && !isVisitBlocked.value
+    && !!booking.value
+    && visitPhase(booking.value, nowTimestamp.value) === 'open',
 )
 
 // Chat (3.1 AC8) : l'UGC ouvre à Accepted ; le cash garde sa constante (D-3.2.d).
@@ -407,6 +425,7 @@ const {
   otherName: booking.value ? otherKnownName(booking.value, role.value) : null,
   isOtherDeleted: booking.value ? isOtherDeleted(booking.value, role.value) : false,
   expectedAmount: booking.value?.montant_face_recoit ?? null,
+  isPeriodOver: !!booking.value && ['over', 'closing'].includes(visitPhase(booking.value, nowTimestamp.value) ?? ''),
 }))
 const receptionContest = computed(() => booking.value?.ugc_dispute?.contest ?? null)
 const canContestReception = computed(() => receptionContest.value?.allowed === true)
@@ -677,7 +696,7 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
       loading: isUploadingDeliverable.value,
     }
   }
-  if (isAwaitingVisit.value && !isVisitBlocked.value) {
+  if (canConfirmVisit.value) {
     return { key: 'visit', label: 'Confirmer mon passage', icon: MapPinCheck, loading: isSubmittingShipment.value }
   }
   if (canShowChat.value && current.status !== BookingStatus.COMPLETED) {
@@ -1188,12 +1207,13 @@ async function handleConfirmReceipt(): Promise<void> {
   // Ancien deal : appel inchangé, sans réponse.
   const valueAnswer = asksValue.value ? receiptValueAnswer.value : null
   const closesReport = isReportOpen.value
-  closeReceiptModal()
+  receiptFailure.value = null
 
   const confirmed = valueAnswer
     ? await confirmReceipt(booking.value.shipment.id, photos, valueAnswer)
     : await confirmReceipt(booking.value.shipment.id, photos)
   if (confirmed) {
+    closeReceiptModal()
     // D-3.3.i/D-3.4.d : la 200 porte l'envoi et les droits de litige à jour — pas de refetch.
     applyConfirmation(confirmed)
     if (closesReport) {
@@ -1213,10 +1233,16 @@ async function handleConfirmReceipt(): Promise<void> {
     // Multi-onglets : récupérer l'état réel (parité D-3.2.e).
     toast.info(shipmentError.value || 'La réception de ce produit a déjà été confirmée.')
   } else {
-    toast.error(shipmentError.value || 'Erreur lors de la confirmation de la réception')
-    // Autre refus du deal lui-même (clos par l'administrateur entre-temps) : la page est périmée.
+    const message = shipmentError.value || 'La réception n\'a pas pu être confirmée. Réessayez.'
+    // Seul un refus du deal lui-même (clos par l'administrateur entre-temps) rend la page périmée.
+    if (shipmentErrorCode.value !== 'INVALID_STATUS' && showReceiptModal.value) {
+      receiptFailure.value = message
+      return
+    }
+    toast.error(message)
     if (shipmentErrorCode.value !== 'INVALID_STATUS') return
   }
+  closeReceiptModal()
   await refetchBooking()
   await nextTick()
   disputeCard.value?.focus()
@@ -1354,8 +1380,9 @@ async function handleReportPrestation(kind: UgcPrestationDisputeKind, payload: U
 
 async function handleWithdrawDispute(): Promise<void> {
   if (!ugcDispute.value) return
-  const pausesDeadlines = ugcDispute.value.type === 'product_damaged'
-  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id, role.value), pausesDeadlines)
+  // Délais du colis relancés, ou booking clos par le retrait : la fiche entière change d'état.
+  const reloads = ugcDispute.value.type === 'product_damaged' || ugcDispute.value.withdrawal_closes_booking === true
+  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id, role.value), reloads)
 }
 
 // Lien d'une notification vers le litige : la carte n'existe qu'une fois le booking chargé, donc
@@ -1595,6 +1622,7 @@ onUnmounted(() => {
             :status="priceReview"
             :audience="`${otherKnownName(booking, 'producer') ?? 'La Face'} ne voit votre demande qu’après.`"
             :note="booking.price_review_note ?? null"
+            :expires-at="booking.price_review_expires_at"
             :can-cancel="canCancelBooking"
             hide-pill
             @add-proof="openPriceReviewDialog('add-proof')"
@@ -1710,6 +1738,9 @@ onUnmounted(() => {
           :prestation="isPrestation"
           :not-provided="booking.ugc_dispute?.not_provided"
           :visit-blocked="isVisitBlocked"
+          :period="isPrestation ? visitPeriod(booking) : null"
+          :now="nowTimestamp"
+          :producer-name="otherParty(disputeReader).inline"
           @confirm-receipt="openReceiptModal"
           @confirm-visit="showVisitDialog = true"
           @report-not-received="showReportDialog = true"
@@ -2360,6 +2391,7 @@ onUnmounted(() => {
       :existing-proofs="booking.price_proofs?.length ?? 0"
       :is-submitting="isResubmittingPriceReview"
       :failure="priceReviewFailure"
+      :description-error="priceReviewDescriptionError"
       @close="priceReviewDialogMode = null"
       @submit="handlePriceReviewResubmit"
     />
@@ -2386,6 +2418,8 @@ onUnmounted(() => {
       :cancel-text="asksValue ? 'Annuler' : 'Pas encore'"
       variant="warning"
       :confirm-disabled="!canConfirmReceipt"
+      :submitting="isSubmittingShipment"
+      :error="receiptFailure"
       @confirm="handleConfirmReceipt"
       @cancel="closeReceiptModal"
     >

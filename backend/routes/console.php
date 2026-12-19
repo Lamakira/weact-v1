@@ -7,6 +7,7 @@ use App\Console\Commands\CheckFaceListingRanksFreshnessCommand;
 use App\Console\Commands\CompleteFinishedUgcMissionsCommand;
 use App\Console\Commands\EnforceUgcSuspensionsCommand;
 use App\Console\Commands\ExpireFaceSubscriptionsCommand;
+use App\Console\Commands\ExpireHeldUgcRequestsCommand;
 use App\Console\Commands\ExpireUnacceptedBookingsCommand;
 use App\Console\Commands\ExpireUnacceptedUgcDealsCommand;
 use App\Console\Commands\ExpireUnansweredCandidaturesCommand;
@@ -60,6 +61,8 @@ app(Schedule::class)->command(ExpireUnacceptedBookingsCommand::class)->hourly();
 app(Schedule::class)->command(RemindFaceBookingResponseCommand::class)->hourly()->withoutOverlapping();
 // Lot B10 : demandes UGC dont la commission n'est pas réglée 48 h après leur création.
 app(Schedule::class)->command(ExpireUnpaidUgcBookingsCommand::class)->hourly()->withoutOverlapping();
+// Demandes UGC retenues par la vérification de prix : période finie, date limite passée, refus resté 14 jours.
+app(Schedule::class)->command(ExpireHeldUgcRequestsCommand::class)->hourly()->withoutOverlapping();
 app(Schedule::class)->command(ExpireUnpaidBookingsCommand::class)->hourly();
 app(Schedule::class)->command(ExpireUnacceptedUgcDealsCommand::class)->hourly();
 // Lot B1 — expire les sélections de mission impayées après 24 h (relance entre 12 h et 20 h).

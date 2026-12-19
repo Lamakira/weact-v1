@@ -19,6 +19,7 @@ use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\User;
 use App\Services\FedapayService;
+use App\Services\Ugc\PriceReviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
@@ -160,6 +161,18 @@ class UgcPriceReviewTest extends TestCase
     }
 
     /** Le graphique mensuel de la Face ne compte que la demande partie avec une preuve (décembre 2026). */
+    /** L'export de la Face ne révèle pas une demande qu'elle n'a pas reçue ; celui du Producteur la garde. */
+    public function test_the_data_export_of_the_face_leaves_out_a_held_request(): void
+    {
+        $this->createBooking($this->productBooking())->assertCreated();
+        $this->createBooking($this->productBooking(['price_proof_links' => ['https://boutique.example.com/karite']]))->assertCreated();
+        [$held, $sent] = Booking::query()->orderBy('id')->get()->all();
+        $exported = fn (User $user): array => array_column($this->actingAs($user)->getJson('/api/v1/user/data-export')->assertOk()->json('data.bookings'), 'uuid');
+
+        $this->assertSame([$sent->uuid], $exported($this->faceUser));
+        $this->assertEqualsCanonicalizing([$held->uuid, $sent->uuid], $exported($this->producerUser));
+    }
+
     public function test_the_face_monthly_chart_leaves_out_a_booking_waiting_for_the_admin(): void
     {
         $this->createBooking($this->productBooking())->assertCreated();
@@ -235,7 +248,7 @@ class UgcPriceReviewTest extends TestCase
         // Validée 2 jours après la création : sans la vérification, la demande aurait expiré à 48 h.
         $this->travelTo('2026-12-20 10:00:00');
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $booking->fresh()->valeur_produit])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => PriceReviewService::versionOf($booking->fresh())])
             ->assertOk()
             ->assertJsonPath('data.price_review_status', 'approved');
 
@@ -280,7 +293,7 @@ class UgcPriceReviewTest extends TestCase
 
         $this->travelTo('2026-12-19 10:00:00');
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $booking->fresh()->valeur_produit])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => PriceReviewService::versionOf($booking->fresh())])
             ->assertOk();
 
         $this->travelTo('2026-12-21 10:00:00');
@@ -288,14 +301,15 @@ class UgcPriceReviewTest extends TestCase
         $this->assertSame(BookingStatus::Expired, $booking->fresh()->status);
     }
 
-    public function test_a_held_or_refused_request_never_expires_while_it_waits(): void
+    /** Le délai de 48 h de la commission ne court pas ; son expiration propre : UgcHeldRequestExpiryTest. */
+    public function test_a_held_or_refused_request_never_expires_for_its_unpaid_commission(): void
     {
         $this->createBooking($this->productBooking())->assertCreated();
         $this->createBooking($this->prestationBooking())->assertCreated();
         [$pending, $refused] = Booking::query()->orderBy('id')->get()->all();
 
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$refused->uuid.'/refuse', ['declared_value' => $refused->fresh()->valeur_produit, 'note' => 'La valeur ne correspond pas aux tarifs publiés.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$refused->uuid.'/refuse', ['version' => PriceReviewService::versionOf($refused->fresh()), 'note' => 'La valeur ne correspond pas aux tarifs publiés.'])
             ->assertOk();
 
         $this->travelTo('2027-01-30 10:00:00');
@@ -319,14 +333,14 @@ class UgcPriceReviewTest extends TestCase
         $this->assertSame([], $toProcess());
 
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$refused->uuid.'/refuse', ['declared_value' => $refused->fresh()->valeur_produit, 'note' => 'La valeur ne correspond pas aux tarifs publiés.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$refused->uuid.'/refuse', ['version' => PriceReviewService::versionOf($refused->fresh()), 'note' => 'La valeur ne correspond pas aux tarifs publiés.'])
             ->assertOk();
         $this->assertSame([$refused->uuid], $toProcess());
 
         // Validée 2 jours après la création : la commission reste à régler jusqu'à validation + 48 h.
         $this->travelTo('2026-12-20 10:00:00');
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$approved->uuid.'/approve', ['declared_value' => $approved->fresh()->valeur_produit])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$approved->uuid.'/approve', ['version' => PriceReviewService::versionOf($approved->fresh())])
             ->assertOk();
         $this->travelTo('2026-12-22 09:59:00');
         $this->assertEqualsCanonicalizing([$approved->uuid, $refused->uuid], $toProcess());
@@ -343,7 +357,7 @@ class UgcPriceReviewTest extends TestCase
         $booking = Booking::firstOrFail();
 
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit,
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => PriceReviewService::versionOf($booking->fresh()),
                 'note' => 'La valeur déclarée de 60 000 F CFA ne correspond pas aux tarifs publiés (25 000 F CFA).',
             ])
             ->assertOk()
@@ -357,7 +371,7 @@ class UgcPriceReviewTest extends TestCase
 
         $notification = Notification::query()->where('user_id', $this->producerUser->id)->where('type', 'ugc_price_review_refused')->sole();
         $this->assertSame(
-            "Un administrateur a refusé votre demande «\u{00A0}Soin visage éclat 60 min\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande.\nMotif\u{00A0}: La valeur déclarée de 60 000 F CFA ne correspond pas aux tarifs publiés (25 000 F CFA).",
+            "Un administrateur a refusé votre demande «\u{00A0}Soin visage éclat 60 min\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande sous 14\u{00A0}jours, et au plus tard le 20/01/2027, fin de sa période de validité. Passé ce délai, elle expire.\nMotif\u{00A0}: La valeur déclarée de 60 000 F CFA ne correspond pas aux tarifs publiés (25 000 F CFA).",
             $notification->data['message'],
         );
         Mail::assertQueued(UgcPriceReviewMail::class, fn (UgcPriceReviewMail $mail) => $mail->hasTo($this->producerUser->email)
@@ -378,7 +392,7 @@ class UgcPriceReviewTest extends TestCase
         $this->createBooking($this->prestationBooking())->assertCreated();
         $booking = Booking::firstOrFail();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Valeur trop élevée pour ce soin.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => 'Valeur trop élevée pour ce soin.'])
             ->assertOk();
 
         // Renvoi 5 jours après la création : le délai de paiement repart du renvoi.
@@ -410,7 +424,7 @@ class UgcPriceReviewTest extends TestCase
         $this->createBooking($this->productBooking())->assertCreated();
         $booking = Booking::firstOrFail();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Valeur sous-déclarée.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => 'Valeur sous-déclarée.'])
             ->assertOk();
 
         $this->actingAs($this->producerUser)
@@ -520,7 +534,7 @@ class UgcPriceReviewTest extends TestCase
         $this->createBooking($this->productBooking())->assertCreated();
         $booking = Booking::firstOrFail();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Valeur sous-déclarée.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => 'Valeur sous-déclarée.'])
             ->assertOk();
         // #318 : deux écarts prouvés en 12 mois bloquent tout nouvel UGC, renvoi compris.
         foreach (['2026-03-01 10:00:00', '2026-12-01 10:00:00'] as $decidedAt) {
@@ -555,7 +569,7 @@ class UgcPriceReviewTest extends TestCase
         $this->createBooking($this->productBooking())->assertCreated();
         $booking = Booking::firstOrFail();
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $booking->fresh()->valeur_produit])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => PriceReviewService::versionOf($booking->fresh())])
             ->assertOk();
 
         $this->expectException(MoneyColumnImmutableException::class);
@@ -600,8 +614,8 @@ class UgcPriceReviewTest extends TestCase
     {
         $this->createBooking($this->productBooking())->assertCreated();
         $booking = Booking::firstOrFail();
-        $shown = $this->actingAs($this->admin())->getJson('/api/v1/admin/ugc/price-reviews')->assertOk()->json('data.0.declared_value');
-        $this->assertSame(20000, $shown);
+        $shown = $this->actingAs($this->admin())->getJson('/api/v1/admin/ugc/price-reviews')->assertOk()->json('data.0.version');
+        $this->assertIsString($shown);
 
         $this->actingAs($this->producerUser)
             ->post('/api/v1/bookings/'.$booking->uuid.'/price-review/resubmit', ['valeur_produit' => 30000], ['Accept' => 'application/json'])
@@ -609,12 +623,12 @@ class UgcPriceReviewTest extends TestCase
             ->assertJsonPath('data.price_review_status', 'pending');
 
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $shown])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => $shown])
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'PRICE_REVIEW_STALE')
-            ->assertJsonPath('error.message', "La demande a changé\u{00A0}: rechargez-la avant de décider.");
+            ->assertJsonPath('error.message', "La demande a changé\u{00A0}: relisez-la avant de décider.");
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $shown, 'note' => 'Valeur trop élevée.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => $shown, 'note' => 'Valeur trop élevée.'])
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'PRICE_REVIEW_STALE');
 
@@ -625,11 +639,82 @@ class UgcPriceReviewTest extends TestCase
 
         // Sur la valeur relue, la décision passe.
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => 30000])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => $this->shownVersion()])
             ->assertOk();
     }
 
-    public function test_a_decision_without_the_value_shown_is_refused(): void
+    /** Constat 7 : la valeur est la même, seule la description a changé depuis l'affichage. */
+    public function test_a_decision_on_a_description_that_changed_since_it_was_shown_is_refused(): void
+    {
+        $this->createBooking($this->prestationBooking())->assertCreated();
+        $booking = Booking::firstOrFail();
+        $shown = $this->shownVersion();
+
+        $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings/'.$booking->uuid.'/price-review/resubmit', ['description' => 'Massage du dos, 20 minutes.'], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.valeur_produit', 60000);
+
+        foreach (['approve' => [], 'refuse' => ['note' => 'Valeur trop élevée.']] as $action => $extra) {
+            $this->actingAs($this->admin())
+                ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/'.$action, ['version' => $shown, ...$extra])
+                ->assertStatus(409)
+                ->assertJsonPath('error.code', 'PRICE_REVIEW_STALE');
+        }
+        $this->assertSame(PriceReviewStatus::Pending, $booking->fresh()->price_review_status);
+
+        $this->actingAs($this->admin())
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => $this->shownVersion()])
+            ->assertOk();
+    }
+
+    /** La version suit ce que l'admin lit (nom, lieu, adresse, période) et rien d'autre. */
+    public function test_the_version_follows_what_the_admin_reads_and_nothing_else(): void
+    {
+        $this->createBooking($this->prestationBooking())->assertCreated();
+        $booking = Booking::firstOrFail();
+        $shown = $this->shownVersion();
+
+        $this->travelTo('2026-12-18 12:00:00');
+        $booking->touch();
+        $this->assertSame($shown, $this->shownVersion());
+
+        foreach ([
+            'nom_produit' => 'Soin du corps',
+            'prestation_location' => 'at_face_home',
+            'prestation_address' => 'Akpakpa, Cotonou',
+            'validity_starts_on' => '2026-12-23',
+            'validity_ends_on' => '2027-01-21',
+        ] as $column => $value) {
+            $before = $this->shownVersion();
+            $booking->fresh()->update([$column => $value]);
+            $this->assertNotSame($before, $this->shownVersion(), $column);
+        }
+    }
+
+    // --- Renvoi avec une description vidée (constat 17) ---
+
+    public function test_a_resubmission_with_an_emptied_description_is_refused_as_at_the_creation(): void
+    {
+        $this->createBooking($this->prestationBooking())->assertCreated();
+        $booking = Booking::firstOrFail();
+
+        foreach (['', '   '] as $empty) {
+            $this->actingAs($this->producerUser)
+                ->post('/api/v1/bookings/'.$booking->uuid.'/price-review/resubmit', ['valeur_produit' => 25000, 'description' => $empty], ['Accept' => 'application/json'])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors(['description' => 'La description de la prestation est obligatoire.']);
+        }
+        $this->assertSame(60000, $booking->fresh()->valeur_produit);
+
+        // Clé absente : la description reste.
+        $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings/'.$booking->uuid.'/price-review/resubmit', ['valeur_produit' => 25000], ['Accept' => 'application/json'])
+            ->assertOk();
+        $this->assertSame('Nettoyage, gommage, masque à l\'argile et massage du visage.', $booking->fresh()->prestation_description);
+    }
+
+    public function test_a_decision_without_the_version_shown_is_refused(): void
     {
         $this->createBooking($this->productBooking())->assertCreated();
         $booking = Booking::firstOrFail();
@@ -637,7 +722,7 @@ class UgcPriceReviewTest extends TestCase
         $this->actingAs($this->admin())
             ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve')
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['declared_value']);
+            ->assertJsonValidationErrors(['version']);
         $this->assertSame(PriceReviewStatus::Pending, $booking->fresh()->price_review_status);
     }
 
@@ -669,9 +754,15 @@ class UgcPriceReviewTest extends TestCase
 
         $this->actingAs($this->admin())->getJson('/api/v1/admin/ugc/price-reviews')->assertOk()->assertJsonCount(0, 'data');
         $this->actingAs($this->admin())
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $booking->fresh()->valeur_produit])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => PriceReviewService::versionOf($booking->fresh())])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'PRICE_REVIEW_ALREADY_DECIDED');
+    }
+
+    /** Version de la seule demande à vérifier, telle que la liste de l'admin la donne. */
+    private function shownVersion(): string
+    {
+        return $this->actingAs($this->admin())->getJson('/api/v1/admin/ugc/price-reviews')->assertOk()->json('data.0.version');
     }
 
     private function admin(): Admin

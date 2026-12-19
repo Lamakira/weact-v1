@@ -34,8 +34,8 @@ function mountForm(kind: 'false_visit' | 'not_provided') {
       prestation: {
         kind,
         otherName: kind === 'false_visit' ? 'Aïcha' : 'Spa Lumière',
-        // Fin de la période : 5 janvier 2027 à 23:59:59 au Bénin.
-        deadlineAt: kind === 'false_visit' ? '2026-12-29T09:20:00+00:00' : '2027-01-05T22:59:59+00:00',
+        // Période finie le 5 janvier 2027 ; signalement possible encore 48 h.
+        deadlineAt: kind === 'false_visit' ? '2026-12-29T09:20:00+00:00' : '2027-01-07T23:00:00+00:00',
       },
       isSubmitting: false,
       serverErrors: { reason: null, message: null },
@@ -112,7 +112,8 @@ describe('UgcDisputeFormDialog, prestation non assurée (F6)', () => {
     }
     expect(text).toContain('Seul l\'administrateur lit ce message ; Spa Lumière verra le motif.')
     expect(text).toContain('Un administrateur vérifie avec vous et Spa Lumière, puis tranche.')
-    expect(text).toContain('Possible jusqu\'au 5 janvier 2027, fin de la période de validité.')
+    // Contrat A3 : jusqu'à 48 h après la fin de la période, à 00:00 au Bénin.
+    expect(text).toContain('Possible jusqu\'au 7 janvier 2027, 48 h après la fin de la période de validité.')
   })
 })
 
@@ -246,6 +247,15 @@ describe('Carte du litige d’une prestation', () => {
     expect(statement.text).toEqual(["Le deal continue. Aucun passage n'est enregistré."])
   })
 
+  it.each(['face', 'producer'] as const)('période finie, %s : le deal ne continue pas', (role) => {
+    const statement = disputeStatement(
+      dispute({ status: 'resolved', outcome: 'favor_producer' }),
+      { ...reader(role, 'X'), isPeriodOver: true },
+    )
+
+    expect(statement.text).toEqual(["Aucun passage n'est enregistré et la période de validité est terminée."])
+  })
+
   it('lets the author withdraw her report', async () => {
     const card = mount(UgcDisputeCard, {
       props: { dispute: dispute({ is_author: true, message: 'Trois créneaux proposés.' }), reader: reader('face', 'Spa Lumière') },
@@ -255,5 +265,27 @@ describe('Carte du litige d’une prestation', () => {
     await card.get('[data-testid="ugc-withdraw-btn"]').trigger('click')
     expect(normalize(document.body.textContent ?? '')).toContain('vous ne pourrez plus signaler cette prestation.')
     card.unmount()
+  })
+
+  it('période finie : retirer clôt le booking et suspend l’accès, le deal ne continue pas', async () => {
+    const card = mount(UgcDisputeCard, {
+      props: { dispute: dispute({ is_author: true, withdrawal_closes_booking: true }), reader: reader('face', 'Spa Lumière') },
+    })
+
+    await card.get('[data-testid="ugc-withdraw-btn"]').trigger('click')
+    const text = normalize(document.body.textContent ?? '')
+    expect(text).toContain("La période de validité est terminée : si vous retirez votre signalement, le booking sera clos et votre accès à l'UGC suspendu 7 jours.")
+    expect(text).not.toContain('le deal continue')
+    card.unmount()
+  })
+
+  it.each(['producer', 'face'] as const)('retrait relu par %s : « le deal continue » seulement s’il continue', (role) => {
+    const withdrawn = dispute({ status: 'withdrawn' })
+    const text = (r: DisputeReader) => disputeStatement(withdrawn, r).text.join('')
+
+    expect(text(reader(role, 'X'))).toBe('Le litige est fermé et le deal continue.')
+    expect(text(reader(role, 'X', 'ended'))).toBe('Le litige est fermé.')
+    // Période finie, booking pas encore clos : il va l'être.
+    expect(text({ ...reader(role, 'X'), isPeriodOver: true })).toBe('Le litige est fermé.')
   })
 })

@@ -28,6 +28,7 @@ export const NotificationType = {
   // Vérification par l'admin d'une demande sans preuve de prix (#316)
   UGC_PRICE_REVIEW_APPROVED: 'ugc_price_review_approved',
   UGC_PRICE_REVIEW_REFUSED: 'ugc_price_review_refused',
+  UGC_PRICE_REVIEW_EXPIRED: 'ugc_price_review_expired',
 } as const
 
 // Notification data structure (varies by type — fields are optional to support both domains)

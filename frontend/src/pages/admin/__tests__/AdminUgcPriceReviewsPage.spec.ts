@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { AxiosError, AxiosHeaders } from 'axios'
 import type { AdminUgcPriceReview } from '@/features/admin/services/adminUgcPriceReviewsApi'
 import { formatSubmittedAt } from '@/features/admin/services/adminUgcPriceReviewsApi'
+import { resetAdminPriceReviewCount, useAdminPriceReviewCount } from '@/features/admin/composables/useAdminPriceReviewCount'
 import AdminUgcPriceReviewsPage from '../AdminUgcPriceReviewsPage.vue'
 
 /** Page entière (maquettes A1, A2, A2-refuser, A7) : seule l'API est simulée. */
@@ -23,6 +24,7 @@ const NOW = new Date('2026-12-18T13:00:00Z')
 function review(overrides: Partial<AdminUgcPriceReview> = {}): AdminUgcPriceReview {
   return {
     id: 'b-1',
+    version: 'v-b-1',
     kind: 'booking',
     nature: 'prestation',
     title: 'Soin visage éclat 60 min',
@@ -35,6 +37,7 @@ function review(overrides: Partial<AdminUgcPriceReview> = {}): AdminUgcPriceRevi
     producer: { name: 'Spa Lumière' },
     face: { name: 'Aïcha Dossou' },
     places: null,
+    candidature_deadline: null,
     prestation: {
       location: 'on_site',
       location_label: 'Sur place',
@@ -56,6 +59,7 @@ function review(overrides: Partial<AdminUgcPriceReview> = {}): AdminUgcPriceRevi
 const BOOKING = review()
 const MISSION = review({
   id: 'm-1',
+  version: 'v-m-1',
   kind: 'mission',
   nature: 'product',
   title: 'Lancement pagne Koba',
@@ -64,6 +68,7 @@ const MISSION = review({
   producer: { name: 'Atelier Koba' },
   face: null,
   places: 3,
+  candidature_deadline: '2027-01-15',
   prestation: null,
   submitted_at: '2026-12-17T17:40:00Z',
 })
@@ -109,6 +114,7 @@ const dialog = () => document.body.querySelector('[data-testid="price-review-ref
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetAdminPriceReviewCount()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   document.body.innerHTML = ''
@@ -191,7 +197,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await page.get('[data-testid="price-review-approve"]').trigger('click')
     await flushPromises()
 
-    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/approve', { declared_value: 60000 })
+    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/approve', { version: 'v-b-1' })
     expect(toast.success).toHaveBeenCalledWith('Demande validée.')
     expect(router.currentRoute.value.query).toEqual({})
     expect(page.find('[data-testid="price-reviews-empty"]').exists()).toBe(true)
@@ -206,7 +212,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await page.get('[data-testid="price-review-approve"]').trigger('click')
     await flushPromises()
 
-    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/missions/m-1/approve', { declared_value: 35000 })
+    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/missions/m-1/approve', { version: 'v-m-1' })
     expect(toast.error).toHaveBeenCalledWith('Cette demande a déjà été traitée.')
     expect(page.find('[data-testid="price-review-gone"]').exists()).toBe(true)
   })
@@ -220,7 +226,7 @@ describe('AdminUgcPriceReviewsPage', () => {
           statusText: '',
           headers: {},
           config: { headers: new AxiosHeaders() },
-          data: { error: { code: 'PRICE_REVIEW_STALE', message: 'La demande a changé\u00A0: rechargez-la avant de décider.' } },
+          data: { error: { code: 'PRICE_REVIEW_STALE', message: 'La demande a changé\u00A0: relisez-la avant de décider.' } },
         },
       }),
     )
@@ -230,7 +236,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await page.get('[data-testid="price-review-approve"]').trigger('click')
     await flushPromises()
 
-    expect(toast.error).toHaveBeenCalledWith('La demande a changé\u00A0: rechargez-la avant de décider.')
+    expect(toast.error).toHaveBeenCalledWith('La demande a changé\u00A0: relisez-la avant de décider.')
     expect(toast.success).not.toHaveBeenCalled()
     expect(http.get).toHaveBeenCalledTimes(2)
     const lines = page.get('[data-testid="price-review-detail"]').findAll('dl > div').map((line) => words(line.element))
@@ -264,7 +270,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await flushPromises()
 
     expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/refuse', {
-      declared_value: 60000,
+      version: 'v-b-1',
       note: 'La valeur ne correspond pas aux tarifs publiés.',
     })
     expect(toast.success).toHaveBeenCalledWith('Demande refusée. Le Producteur a reçu le motif.')
@@ -311,6 +317,34 @@ describe('période de validité finie (N11)', () => {
   })
 })
 
+describe('date limite de candidature passée (C5)', () => {
+  const openAt = async (now: string) => {
+    vi.setSystemTime(new Date(now))
+    serverHolds([{ ...MISSION, candidature_deadline: '2026-12-18' }])
+    return openPage(`${LIST}?demande=m-1&type=mission`)
+  }
+
+  it('dernier jour, 23 h 30 au Bénin : la mission se valide encore', async () => {
+    const page = await openAt('2026-12-18T22:30:00Z')
+
+    expect(page.get('[data-testid="price-review-approve"]').attributes('disabled')).toBeUndefined()
+    expect(page.get('[data-testid="price-review-outcome"]').text()).toContain('Si vous validez')
+    page.unmount()
+  })
+
+  it('lendemain, 00 h 30 au Bénin : la mission se refuse seulement', async () => {
+    const page = await openAt('2026-12-18T23:30:00Z')
+    const approve = page.get('[data-testid="price-review-approve"]')
+    const outcome = page.get('[data-testid="price-review-outcome"]')
+
+    expect(norm(outcome.text())).toBe('La date limite de candidature est passée : refusez cette demande.')
+    expect(approve.attributes('disabled')).toBeDefined()
+    expect(approve.attributes('aria-describedby')).toBe(outcome.attributes('id'))
+    expect(page.get('[data-testid="price-review-refuse"]').attributes('disabled')).toBeUndefined()
+    page.unmount()
+  })
+})
+
 describe('téléphone (N10)', () => {
   it('une carte cliquable par demande, le tableau est réservé aux écrans larges', async () => {
     serverHolds([BOOKING, MISSION])
@@ -324,6 +358,30 @@ describe('téléphone (N10)', () => {
       `Lancement pagne Koba 35 000 F CFA Atelier Koba Mission · 3 places · Produit · ${formatSubmittedAt(MISSION.submitted_at!)}`,
     ])
     expect(cards[0]!.attributes('href')).toBe('/admin/ugc/price-reviews?demande=b-1&type=booking')
+    page.unmount()
+  })
+})
+
+describe('compteur du menu (C2)', () => {
+  it('la page donne le nombre exact, puis le baisse dès la décision, même si la liste ne se recharge pas', async () => {
+    serverHolds([BOOKING, MISSION])
+    const page = await openPage(`${LIST}?demande=b-1&type=booking`)
+    expect(useAdminPriceReviewCount().openCount.value).toBe(2)
+
+    http.post.mockResolvedValue({ data: { message: 'Demande validée.' } })
+    serverHolds('fails')
+    await page.get('[data-testid="price-review-approve"]').trigger('click')
+    await flushPromises()
+
+    expect(useAdminPriceReviewCount().openCount.value).toBe(1)
+    page.unmount()
+  })
+
+  it('un échec de chargement ne donne aucun nombre', async () => {
+    serverHolds('fails')
+    const page = await openPage()
+
+    expect(useAdminPriceReviewCount().openCount.value).toBeNull()
     page.unmount()
   })
 })

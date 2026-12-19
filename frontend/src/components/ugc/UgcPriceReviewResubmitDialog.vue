@@ -6,7 +6,7 @@ import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import { computeUgcCommission } from './ugc'
 import { formatMoney } from '@/utils/money'
 import PriceProofField from './PriceProofField.vue'
-import type { PriceReviewResubmitPayload } from './priceReview'
+import type { PriceReviewOwnerKind, PriceReviewResubmitPayload } from './priceReview'
 
 /**
  * Correction d'une demande UGC retenue par l'admin (#316) : valeur déclarée, description (prestation,
@@ -23,6 +23,10 @@ const props = withDefaults(
     value: number
     /** Description modifiable (prestation ou mission) ; null quand la demande n'en a pas. */
     description?: string | null
+    /** Nature de la demande : elle change le message d'une description vidée. */
+    kind?: PriceReviewOwnerKind
+    /** Description refusée par le serveur : affichée sous son champ. */
+    descriptionError?: string | null
     descriptionMax?: number
     /** La commission suit la valeur déclarée (compensation produit seul). */
     commissionFollowsValue?: boolean
@@ -31,7 +35,7 @@ const props = withDefaults(
     isSubmitting: boolean
     failure: string | null
   }>(),
-  { description: null, descriptionMax: 1000, commissionFollowsValue: true, existingProofs: 0 },
+  { description: null, kind: 'booking', descriptionError: null, descriptionMax: 1000, commissionFollowsValue: true, existingProofs: 0 },
 )
 
 const emit = defineEmits<{
@@ -45,9 +49,11 @@ const files = ref<File[]>([])
 const links = ref<string[]>([])
 const valueError = ref<string | null>(null)
 const proofError = ref<string | undefined>(undefined)
+const descriptionFieldError = ref<string | null>(null)
 
 const dialogRef = ref<HTMLDivElement | null>(null)
 const valueRef = ref<HTMLInputElement | null>(null)
+const descriptionRef = ref<HTMLTextAreaElement | null>(null)
 const { prepareModalFocus, restoreFocus, trapModalFocus } = useModalFocusTrap()
 
 // Immédiat : la fenêtre peut être montée déjà ouverte (action choisie depuis la liste).
@@ -61,6 +67,7 @@ watch(
       links.value = []
       valueError.value = null
       proofError.value = undefined
+      descriptionFieldError.value = null
       void prepareModalFocus(dialogRef)
     } else if (wasOpen) {
       restoreFocus()
@@ -71,6 +78,15 @@ watch(
 onBeforeUnmount(() => {
   if (props.isOpen) restoreFocus()
 })
+watch(
+  () => props.descriptionError,
+  async (message) => {
+    if (!message) return
+    descriptionFieldError.value = message
+    await nextTick()
+    descriptionRef.value?.focus()
+  },
+)
 useDismissOnDeactivate(() => props.isOpen, () => emit('close'))
 
 const isAddProof = computed(() => props.mode === 'add-proof')
@@ -81,6 +97,14 @@ const parsedValue = computed(() => {
 })
 const hasProof = computed(() => files.value.length + links.value.length > 0)
 const commission = computed(() => (parsedValue.value && parsedValue.value > 0 ? computeUgcCommission(parsedValue.value) : null))
+
+/** Message du serveur à la création de la même demande. */
+const descriptionRequired = computed(() =>
+  props.kind === 'mission' ? 'La description est obligatoire.' : 'La description de la prestation est obligatoire.',
+)
+const isDescriptionEmptied = computed(
+  () => props.description !== null && props.description.trim() !== '' && descriptionInput.value.trim() === '',
+)
 
 /** Ce qui se passe à l'envoi, selon la présence d'une preuve. */
 const outcome = computed(() =>
@@ -93,9 +117,10 @@ async function submit(): Promise<void> {
   if (props.isSubmitting) return
   valueError.value = parsedValue.value === null || parsedValue.value < 1 ? 'Indiquez la valeur en F CFA, en chiffres.' : null
   proofError.value = isAddProof.value && !hasProof.value ? 'Joignez au moins une preuve de prix.' : undefined
-  if (valueError.value !== null) {
+  descriptionFieldError.value = isDescriptionEmptied.value ? descriptionRequired.value : null
+  if (valueError.value !== null || descriptionFieldError.value !== null) {
     await nextTick()
-    valueRef.value?.focus()
+    ;(valueError.value !== null ? valueRef.value : descriptionRef.value)?.focus()
     return
   }
   if (proofError.value !== undefined) return
@@ -187,13 +212,21 @@ function onKeydown(event: KeyboardEvent): void {
             <label for="price-review-description" class="block text-sm font-bold leading-5 text-gray-900">Description</label>
             <textarea
               id="price-review-description"
+              ref="descriptionRef"
               v-model="descriptionInput"
               rows="4"
               :maxlength="descriptionMax"
-              class="mt-1.5 block w-full rounded-lg border border-gray-500 bg-white px-3 py-2 text-base text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 sm:text-sm"
+              class="mt-1.5 block w-full rounded-lg border bg-white px-3 py-2 text-base text-gray-900 focus-visible:outline-none focus-visible:ring-2 sm:text-sm"
+              :class="descriptionFieldError ? 'border-red-600 focus-visible:ring-red-600' : 'border-gray-500 focus-visible:ring-weact-600'"
+              :aria-invalid="descriptionFieldError ? 'true' : undefined"
+              :aria-describedby="descriptionFieldError ? 'price-review-description-error' : undefined"
               :readonly="isSubmitting"
               data-testid="price-review-description"
             />
+            <p v-if="descriptionFieldError" id="price-review-description-error" class="mt-1.5 flex items-start gap-1.5 text-[13px] leading-[18px] text-red-700">
+              <CircleAlert class="mt-0.5 h-3.5 w-3.5 flex-none" aria-hidden="true" />
+              {{ descriptionFieldError }}
+            </p>
           </div>
 
           <div>

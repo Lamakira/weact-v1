@@ -17,6 +17,7 @@ use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -124,6 +125,31 @@ class UgcPriceProofTest extends TestCase
         $disposition = (string) $this->get($url)->assertOk()->headers->get('Content-Disposition');
         $this->assertStringStartsWith('inline;', $disposition);
         $this->assertStringContainsString("filename*=utf-8''Carte%20des%20prix%20%C3%A9t%C3%A9%202026.pdf", $disposition);
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function namesWithoutAsciiLetters(): array
+    {
+        return [
+            'un seul émoji' => ['😀'],
+            'des pour cent' => ['%%'],
+            'des espaces' => ['   '],
+            'une barre' => ['/'],
+            'un retour à la ligne et un émoji' => ["😀\n"],
+        ];
+    }
+
+    #[DataProvider('namesWithoutAsciiLetters')]
+    public function test_a_file_whose_name_has_no_ascii_letter_opens_under_a_default_name(string $name): void
+    {
+        $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings', $this->bookingData(['price_proof_files' => [$this->pdf()]]), ['Accept' => 'application/json'])
+            ->assertCreated();
+        $proof = Booking::firstOrFail()->priceProofs()->sole();
+        $proof->update(['original_name' => $name]);
+
+        $disposition = (string) $this->get((string) $proof->openUrl())->assertOk()->headers->get('Content-Disposition');
+        $this->assertStringStartsWith('inline; filename=preuve', $disposition);
     }
 
     public function test_several_proofs_photo_pdf_and_link_are_kept_in_order(): void

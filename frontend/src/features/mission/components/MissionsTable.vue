@@ -271,6 +271,7 @@ function onCardClick(event: MouseEvent, mission: Mission): void {
           :status="priceReview(row) ?? 'pending'"
           audience="Les Faces ne voient votre mission qu’après."
           :note="row.price_review_note ?? null"
+          :expires-at="row.price_review_expires_at"
           :can-cancel="getMissionActionState(row, emailVerified).canDelete"
           :links="priceReviewLinks(row)"
           hide-pill

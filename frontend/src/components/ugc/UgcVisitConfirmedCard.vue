@@ -45,11 +45,12 @@ const showDeadlines = computed(() =>
   !props.closedLabel && ['received', 'unboxing_in_review', 'avis_pending', 'avis_in_review'].includes(props.shipment.tunnel_status),
 )
 
-const avisLine = computed(() =>
-  props.shipment.avis_deadline_at
+const avisLine = computed(() => {
+  if (props.shipment.tunnel_status === 'avis_in_review') return 'Envoyé, à valider'
+  return props.shipment.avis_deadline_at
     ? `Avant le ${formatBusinessDateTime(props.shipment.avis_deadline_at, 'long')}`
-    : `${UGC_PRESTATION_AVIS_DAYS}\u00A0jours après la validation de la vidéo sur place`,
-)
+    : `${UGC_PRESTATION_AVIS_DAYS}\u00A0jours après la validation de la vidéo sur place`
+})
 </script>
 
 <template>

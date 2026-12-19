@@ -10,12 +10,15 @@ use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Face;
+use App\Models\Mission;
 use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Services\Ugc\PriceReviewService;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 
 /**
  * Filtre « À traiter » de la liste des bookings : ceux où l'utilisateur connecté doit agir
@@ -134,9 +137,13 @@ trait ScopesBookingsToProcess
                 ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::Shipped->value)))
             ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo())
             // Passage à confirmer (prestation, #320) : refusé tant qu'un litige est ouvert (UgcShipmentService::confirmVisit).
+            // Du premier jour de la période à la clôture automatique (Booking::noShowClosesAt) : la période finie, il
+            // reste à signaler une prestation non assurée. Jours du Bénin, comme noShowPrestationShipments.
             ->orWhere(fn (Builder $b) => $b
                 ->where('status', BookingStatus::Accepted->value)
                 ->whereRaw(self::UGC_SQL)
+                ->where('validity_starts_on', '<=', Mission::businessToday())
+                ->where('validity_ends_on', '>', self::lastValidityDayClosed())
                 ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
                 ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->where('status', UgcDisputeStatus::Open->value)))
             // Absence / annulation tardive contestable : escrow bloqué, délai de contestation ouvert.
@@ -144,6 +151,14 @@ trait ScopesBookingsToProcess
                 ->pendingSettlement()
                 ->where('settlement_due_at', '>', $now)
                 ->whereNull('disputed_at'));
+    }
+
+    /** Dernier jour de validité dont la clôture automatique est déjà passée (Booking::noShowClosesAt). */
+    private static function lastValidityDayClosed(): string
+    {
+        return Carbon::parse(Mission::businessToday())
+            ->subDays(1 + intdiv(Booking::PRESTATION_NO_SHOW_GRACE_HOURS, 24))
+            ->toDateString();
     }
 
     /**
@@ -206,12 +221,18 @@ trait ScopesBookingsToProcess
         $ugcDays = (int) config('ugc.acceptance_window_days', 7);
         $cashResponse = "DATE_ADD(bookings.created_at, INTERVAL {$responseHours} HOUR)";
         $shootingDay = BusinessTimeSql::localInstant('bookings.date_debut', Booking::FACE_RESPONSE_SHOOTING_DAY_HOUR);
+        $correctionDays = PriceReviewService::correctionDays();
+        $correction = "DATE_ADD(bookings.price_reviewed_at, INTERVAL {$correctionDays} DAY)";
+        $periodEnd = BusinessTimeSql::localInstant('bookings.validity_ends_on', 24);
         $cash = str_replace('type_contenu', 'bookings.type_contenu', self::CASH_SQL);
 
         return 'CASE '
             ."WHEN bookings.status = 'pending' AND {$cash} "
             ."THEN LEAST({$cashResponse}, COALESCE({$shootingDay}, {$cashResponse})) "
-            ."WHEN bookings.status = 'pending' AND bookings.price_review_status IN ('pending', 'refused') THEN NULL "
+            ."WHEN bookings.status = 'pending' AND bookings.price_review_status = 'pending' THEN NULL "
+            // Refusée : même échéance que PriceReviewService::expiry (correction, ou fin de la période si elle vient avant).
+            ."WHEN bookings.status = 'pending' AND bookings.price_review_status = 'refused' "
+            ."THEN LEAST({$correction}, COALESCE({$periodEnd}, {$correction})) "
             ."WHEN bookings.status = 'pending' THEN DATE_ADD(COALESCE(bookings.price_reviewed_at, bookings.created_at), INTERVAL {$commissionHours} HOUR) "
             ."WHEN bookings.status = 'accepted' AND {$cash} THEN DATE_ADD(bookings.accepted_at, INTERVAL {$paymentHours} HOUR) "
             ."WHEN bookings.status = 'commission_paid' THEN DATE_ADD(bookings.commission_paid_at, INTERVAL {$ugcDays} DAY) "

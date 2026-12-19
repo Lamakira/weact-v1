@@ -15,6 +15,7 @@ use App\Models\Mission;
 use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\User;
+use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcCreationGate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -112,8 +113,8 @@ class AdminUgcPriceReviewTest extends TestCase
             $this->actingAs($user);
             $this->getJson('/api/v1/admin/ugc/price-reviews')->assertForbidden();
             $this->getJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid)->assertForbidden();
-            $this->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $booking->fresh()->valeur_produit])->assertForbidden();
-            $this->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Valeur trop élevée.'])->assertForbidden();
+            $this->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => PriceReviewService::versionOf($booking->fresh())])->assertForbidden();
+            $this->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => 'Valeur trop élevée.'])->assertForbidden();
         }
 
         $this->assertSame(PriceReviewStatus::Pending, $booking->fresh()->price_review_status);
@@ -140,7 +141,7 @@ class AdminUgcPriceReviewTest extends TestCase
             ->postJson('/api/v1/bookings/'.$cancelled->uuid.'/cancel', ['cancellation_reason' => 'other', 'custom_cancellation_reason' => 'Plus besoin.'])
             ->assertOk();
         $approved = $this->prestationBooking();
-        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$approved->uuid.'/approve', ['declared_value' => $approved->fresh()->valeur_produit])->assertOk();
+        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$approved->uuid.'/approve', ['version' => PriceReviewService::versionOf($approved->fresh())])->assertOk();
 
         $response = $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/price-reviews')->assertOk();
 
@@ -180,6 +181,24 @@ class AdminUgcPriceReviewTest extends TestCase
             ->assertJsonPath('data.acceptance_window_days', 7)
             ->assertJsonPath('data.payment_window_hours', 48)
             ->assertJsonPath('data.submitted_at', '2026-12-18T08:00:00+00:00');
+    }
+
+    public function test_the_candidature_deadline_is_given_for_a_mission_only(): void
+    {
+        $booking = $this->prestationBooking();
+        $mission = $this->productMission();
+
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.candidature_deadline', '2027-01-15');
+
+        $list = $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/price-reviews')->assertOk()->json('data');
+        $deadlines = array_column($list, 'candidature_deadline', 'id');
+        ksort($deadlines);
+        $expected = [$booking->uuid => null, $mission->uuid => '2027-01-15'];
+        ksort($expected);
+        $this->assertSame($expected, $deadlines);
     }
 
     public function test_the_detail_counts_the_producer_proven_gaps_of_the_last_12_months(): void
@@ -248,12 +267,12 @@ class AdminUgcPriceReviewTest extends TestCase
         $booking = $this->prestationBooking();
 
         $this->actingAs($this->admin)
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => ''])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => ''])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['note']);
 
         $this->actingAs($this->admin)
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => str_repeat('a', 1001)])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => str_repeat('a', 1001)])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['note']);
 
@@ -265,16 +284,16 @@ class AdminUgcPriceReviewTest extends TestCase
         $booking = $this->prestationBooking();
         $mission = $this->productMission();
 
-        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['declared_value' => $booking->fresh()->valeur_produit])->assertOk();
-        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['declared_value' => $mission->fresh()->valeur_produit, 'note' => 'Valeur à justifier.'])->assertOk();
+        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => PriceReviewService::versionOf($booking->fresh())])->assertOk();
+        $this->actingAs($this->admin)->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['version' => PriceReviewService::versionOf($mission->fresh()), 'note' => 'Valeur à justifier.'])->assertOk();
 
         $this->actingAs($this->admin)
-            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Finalement non.'])
+            ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => 'Finalement non.'])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'PRICE_REVIEW_ALREADY_DECIDED')
             ->assertJsonPath('errors.status.0', 'Cette demande a déjà été traitée. Rechargez la liste.');
         $this->actingAs($this->admin)
-            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['declared_value' => $mission->fresh()->valeur_produit])
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/approve', ['version' => PriceReviewService::versionOf($mission->fresh())])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'PRICE_REVIEW_ALREADY_DECIDED');
 

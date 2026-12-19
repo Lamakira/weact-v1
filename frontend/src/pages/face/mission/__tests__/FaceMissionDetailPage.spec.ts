@@ -1281,9 +1281,9 @@ describe('FaceMissionDetailPage', () => {
       await wrapper.find('[data-testid="receipt-modal-confirm"]').trigger('click')
       await flushPromises()
 
-      expect(mockToast.error).toHaveBeenCalledWith(
-        'La commission de ce deal est en cours de remboursement — action impossible.',
-      )
+      // Deal changé : notification et page relue. Autre refus : l'erreur reste dans la fenêtre, ouverte.
+      expect(mockToast.error).toHaveBeenCalledTimes(refetches)
+      expect(wrapper.find('[data-testid="receipt-modal-confirm"]').exists()).toBe(refetches === 0)
       // Un refus du deal lui-même (clos entre-temps) relit la mission ; une panne la laisse telle quelle.
       expect(mockFetchMission).toHaveBeenCalledTimes(refetches)
       expect(mockSetCandidature).not.toHaveBeenCalled()

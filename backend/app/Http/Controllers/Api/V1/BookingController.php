@@ -253,7 +253,7 @@ class BookingController extends Controller
         );
 
         return response()->json([
-            'data' => new BookingResource($this->withDetail($booking)),
+            'data' => new BookingResource($this->withFullDetail($booking, $request->user())),
             'message' => 'Booking accepté',
         ]);
     }

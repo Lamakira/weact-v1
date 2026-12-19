@@ -1,4 +1,4 @@
-import { businessTodayIso } from '@/lib/dates'
+import { businessTodayIso, formatBusinessLastMoment, formatBusinessShortDateTime } from '@/lib/dates'
 
 /**
  * Période de validité d'un booking prestation (#319). Miroir de CreateBookingRequest :
@@ -65,3 +65,49 @@ export function formatPrestationPeriod(start: string, end: string): string {
   if (from === null || to === null) return ''
   return `Du ${DAY_MONTH.format(new Date(from))} au ${DAY_MONTH.format(new Date(to))}`
 }
+
+/** « 22 décembre » : date calendaire, sans fuseau. */
+export function formatPrestationDay(iso: string): string {
+  const day = utcDay(iso)
+  return day === null ? '' : DAY_MONTH.format(new Date(day))
+}
+
+/** Période d'une prestation acceptée et clôture faute de passage (`no_show_closes_at`). */
+export interface PrestationVisitPeriod {
+  startsOn: string | null | undefined
+  endsOn: string | null | undefined
+  closesAt: string | null | undefined
+}
+
+/**
+ * Où en est le passage : pas encore ouvert, à confirmer, période finie (la Face peut encore signaler),
+ * ou clôture atteinte (elle ne le peut plus).
+ */
+export type PrestationVisitPhase = 'before' | 'open' | 'over' | 'closing'
+
+/** Jours du Bénin, bornes comprises. Une date inconnue ne ferme rien : le serveur tranche. */
+export function prestationVisitPhase(period: PrestationVisitPeriod, now: Date): PrestationVisitPhase {
+  if (isPrestationPeriodOver(period.endsOn, now)) {
+    return period.closesAt && now.getTime() >= new Date(period.closesAt).getTime() ? 'closing' : 'over'
+  }
+  return period.startsOn && businessTodayIso(now) < period.startsOn ? 'before' : 'open'
+}
+
+/** Avant le premier jour, les mêmes mots sur la page et la carte de suivi. */
+export function visitOpensText(startsOn: string): string {
+  return `Vous pourrez confirmer votre passage à partir du ${formatPrestationDay(startsOn)}.`
+}
+
+export const PRESTATION_PERIOD_OVER_TITLE = 'La période de validité est terminée'
+
+/** Période finie, vue par la Face : signaler tant que c'est possible, sinon la clôture et la suspension. */
+export function visitOverFaceText(producer: string, closesAt: string | null | undefined, canReport: boolean): string {
+  const until = closesAt ? ` jusqu'au ${formatBusinessLastMoment(closesAt)}` : ''
+  if (canReport) {
+    return `Si ${producer} n'a pas assuré la prestation, vous pouvez le signaler${until}. Sinon, le booking sera clos et votre accès à l'UGC suspendu 7\u00A0jours.`
+  }
+  return `Le booking sera clos${closesAt ? ` le ${formatBusinessShortDateTime(closesAt)}` : ''} et votre accès à l'UGC suspendu 7\u00A0jours.`
+}
+
+/** Clôture atteinte, pas encore enregistrée : plus rien à signaler. */
+export const VISIT_CLOSING_FACE_TEXT = "Le booking va être clos et votre accès à l'UGC suspendu 7\u00A0jours."

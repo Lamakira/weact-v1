@@ -28,9 +28,10 @@ use Illuminate\Support\Collection;
  *
  * Cinq litiges closent un deal : la réception contestée et la fausse confirmation de passage (#321)
  * quand le Producteur a raison, le produit non reçu ou abîmé (#314) et la prestation non assurée
- * (#321) quand la Face a raison. Même règlement, sauf la commission d'un booking produit seul :
- * rendue dans le premier cas, gardée dans le second (faute du Producteur). Voir
- * UgcDisputeType::closesInFavorOfFace.
+ * (#321) quand la Face a raison. Même règlement, sauf la commission d'un booking, dans les deux
+ * formules : rendue dans le premier cas (décision du PO du 2026-12-19 pour un booking payant), gardée
+ * dans le second (faute du Producteur). Voir UgcDisputeType::closesInFavorOfFace. Une mission garde la
+ * sienne dans tous les cas.
  *
  * @phpstan-type Plan array{case: self::*, refund: int}
  */
@@ -74,7 +75,7 @@ class UgcDisputeSettlement
         if ($this->eligibility->dealEnded($deal)) {
             return ['case' => self::DEAL_ENDED, 'refund' => 0];
         }
-        if ($this->amounts->returned($deal) > 0) {
+        if ($this->amounts->returned($deal) > 0 && ! $this->commissionStillDue($deal, $type)) {
             return ['case' => self::ALREADY_RETURNED, 'refund' => 0];
         }
 
@@ -173,6 +174,7 @@ class UgcDisputeSettlement
         $credited = match (true) {
             ! $due => 0,
             ! $this->amounts->isPaidFormula($deal) => $this->refunds->settleDisputeOnProductOnlyBooking($deal, $dispute->id),
+            ! $dispute->type->closesInFavorOfFace() => $this->refunds->settleDisputeOnPaidBooking($deal, $dispute->id),
             $this->escrow->refundUgcDisputeToProducer($deal, $this->wallet, $dispute->id) => (int) $deal->montant_face_recoit,
             default => 0,
         };
@@ -206,9 +208,28 @@ class UgcDisputeSettlement
         return $due ? $this->amounts->returned($deal) : 0;
     }
 
+    /** La commission d'un booking a-t-elle été payée ? Sans elle, il n'y a rien à rendre. */
+    public function commissionCollected(Booking $deal): bool
+    {
+        return $deal->commission_paid_at !== null && (int) $deal->commission_ugc > 0;
+    }
+
     /**
-     * Payant : part de la Face bloquée, au montant du booking. Produit seul : commission encaissée,
-     * ou 0 quand la Face a raison (produit non reçu ou abîmé : WeAct la garde). Null : introuvable.
+     * Booking payant gagné par le Producteur : la commission lui revient, même si la suspension de la
+     * Face a déjà rendu le séquestre. Faux une fois la commission rendue.
+     */
+    private function commissionStillDue(Booking|Candidature $deal, UgcDisputeType $type): bool
+    {
+        return $deal instanceof Booking
+            && ! $type->closesInFavorOfFace()
+            && $this->amounts->isPaidFormula($deal)
+            && $deal->commission_refunded_at === null;
+    }
+
+    /**
+     * Payant : part de la Face bloquée, au montant du booking, plus la commission quand le Producteur a
+     * raison (elle seule si la part de la Face est déjà rendue). Produit seul : commission encaissée, ou
+     * 0 quand la Face a raison (produit non reçu ou abîmé : WeAct la garde). Null : introuvable.
      */
     private function bookingRefund(Booking $deal, UgcDisputeType $type): ?int
     {
@@ -217,20 +238,25 @@ class UgcDisputeSettlement
                 return 0;
             }
 
-            $collected = $deal->commission_paid_at !== null
-                && (int) $deal->commission_ugc > 0
-                && (int) $deal->montant_face_recoit === 0;
+            $collected = $this->commissionCollected($deal) && (int) $deal->montant_face_recoit === 0;
 
             return $collected ? $this->positive((int) $deal->montant_total_producteur) : null;
         }
 
         $escrow = $this->amounts->escrow($deal);
+        if ($escrow === null || $escrow['amount'] !== (int) $deal->montant_face_recoit) {
+            return null;
+        }
+        $commissionDue = $this->commissionStillDue($deal, $type);
+        if ($commissionDue && ! $this->commissionCollected($deal)) {
+            return null;
+        }
 
-        return $escrow !== null
-            && $escrow['status'] === EscrowStatus::Locked
-            && $escrow['amount'] === (int) $deal->montant_face_recoit
-                ? $this->positive($escrow['amount'])
-                : null;
+        return match (true) {
+            $escrow['status'] === EscrowStatus::Locked => $this->positive($escrow['amount'] + ($commissionDue ? (int) $deal->commission_ugc : 0)),
+            $escrow['status'] === EscrowStatus::Refunded && $commissionDue => (int) $deal->commission_ugc,
+            default => null,
+        };
     }
 
     /**

@@ -268,6 +268,7 @@ class UgcReliabilitySanctionTest extends TestCase
             ->assertJsonPath('data.0.supplement_applies', true)
             ->assertJsonPath('data.0.commission_rule.rate', 0.05)
             ->assertJsonPath('data.0.commission_rule.floor', 2500)
+            ->assertJsonPath('data.0.commission_rule.supplement_min', 500)
             ->assertJsonPath('data.0.deal.commission', 2500);
     }
 
@@ -411,6 +412,7 @@ class UgcReliabilitySanctionTest extends TestCase
         $fresh = $supplement->fresh();
         $this->assertSame('cancelled', $fresh->status->value);
         $this->assertNull($fresh->paid_at);
+        $this->assertSame([now()->toIso8601String(), null, null], [$fresh->cancelled_at?->toIso8601String(), $fresh->cancelled_by, $fresh->cancel_note]);
         $this->assertSame(0, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
 
         // Ne bloque plus et ne se voit plus.
@@ -420,7 +422,9 @@ class UgcReliabilitySanctionTest extends TestCase
             ->assertJsonPath('data.supplements', []);
         $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/reliability-reports')
             ->assertOk()
-            ->assertJsonPath('data.0.supplement.status', 'cancelled');
+            ->assertJsonPath('data.0.supplement.status', 'cancelled')
+            ->assertJsonPath('data.0.supplement.cancelled_by_admin', false)
+            ->assertJsonPath('data.0.supplement.can_cancel', false);
 
         // Ne se paie plus.
         $this->mock(FedapayService::class, function ($mock): void {
@@ -618,6 +622,157 @@ class UgcReliabilitySanctionTest extends TestCase
         $this->assertNotSame([], $locks);
         $this->assertCount(1, $inserts);
         $this->assertLessThan($inserts[0], $locks[0]);
+    }
+
+    // --- Complément minimal et annulation par l'admin (PO, 2026-12-19) ---
+
+    /**
+     * Déclaré 30 000, 2 500 payés. 5 % de 59 980 = 2 999, soit 499 ; 5 % de 60 000 = 3 000, soit 500.
+     *
+     * @return array<string, array{0: int, 1: int|null}>
+     */
+    public static function smallSupplements(): array
+    {
+        return ['499 F : pas réclamé' => [59980, null], '500 F : réclamé' => [60000, 500]];
+    }
+
+    #[DataProvider('smallSupplements')]
+    public function test_a_supplement_under_the_minimum_is_not_claimed_but_the_gap_counts(int $actualValue, ?int $amount): void
+    {
+        $this->decide($this->openReport(), 'proven', $actualValue)
+            ->assertOk()
+            ->assertJsonPath('data.status', 'proven')
+            ->assertJsonPath('data.gaps_in_window', 1)
+            ->assertJsonPath('data.supplement.amount', $amount);
+
+        $this->assertDatabaseCount('commission_supplements', $amount === null ? 0 : 1);
+        $this->notice('ugc_reliability_warning');
+    }
+
+    public function test_the_admin_cancels_a_due_supplement_and_the_gap_still_counts(): void
+    {
+        $supplement = $this->supplementDue();
+        $report = $supplement->reliabilityReport;
+        Mail::fake();
+
+        $this->cancelSupplement($report)
+            ->assertOk()
+            ->assertJsonPath('message', 'Complément annulé.')
+            ->assertJsonPath('data.id', $report->uuid)
+            ->assertJsonPath('data.status', 'proven')
+            ->assertJsonPath('data.gaps_in_window', 1)
+            ->assertJsonPath('data.supplement', [
+                'id' => $supplement->uuid,
+                'amount' => 3500,
+                'status' => 'cancelled',
+                'paid_at' => null,
+                'cancelled_at' => '2026-12-18T10:00:00+00:00',
+                'cancelled_by_admin' => true,
+                'cancel_note' => 'Facture reçue après coup.',
+                'can_cancel' => false,
+            ]);
+
+        $this->assertSame($this->admin->id, $supplement->fresh()->cancelled_by);
+        $text = "Le complément de commission de 3\u{202F}500\u{00A0}F\u{00A0}CFA pour votre «\u{00A0}Coffret karité\u{00A0}» a été annulé par un administrateur. Vous n'avez rien à payer. L'écart de valeur constaté reste compté.";
+        $this->assertSame($text, $this->notice('ugc_commission_supplement_cancelled')->data['message']);
+        Mail::assertQueued(UgcReliabilityMail::class, fn (UgcReliabilityMail $mail): bool => $mail->hasTo($this->producerUser->email) && $mail->text === $text);
+        Mail::assertQueuedCount(1);
+
+        // Débloqué, l'écart compte toujours ; la note reste au back-office.
+        $seen = $this->actingAs($this->producerUser)->getJson('/api/v1/producer/ugc/reliability')
+            ->assertOk()
+            ->assertJsonPath('data.can_create', true)
+            ->assertJsonPath('data.gaps_in_window', 1)
+            ->assertJsonPath('data.supplements', []);
+        $status = $this->getJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/status")
+            ->assertOk()
+            ->assertJsonPath('payment_status', 'cancelled')
+            ->assertJsonPath('data.cancelled_by_admin', true)
+            ->assertJsonMissingPath('data.cancel_note');
+        $this->assertStringNotContainsString('Facture', $seen->getContent().$status->getContent());
+        $this->postJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/pay")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.status.0', 'Ce complément a été annulé par un administrateur. Vous n\'avez rien à payer.');
+    }
+
+    /** L'admin qui a annulé peut être supprimé : le Producteur ne doit pas lire que sa commission a été rendue. */
+    public function test_a_supplement_cancelled_by_a_deleted_admin_still_reads_as_cancelled_by_an_admin(): void
+    {
+        $supplement = $this->supplementDue();
+        $this->cancelSupplement($supplement->reliabilityReport)->assertOk();
+
+        DB::table('admins')->where('id', $this->admin->id)->delete();
+
+        $this->assertNull($supplement->fresh()->cancelled_by);
+        $this->assertTrue($supplement->fresh()->cancelledByAdmin());
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function supplementsNotDue(): array
+    {
+        return [
+            'aucun complément' => ['none', 'Ce signalement n\'a pas de complément de commission à annuler.'],
+            'déjà payé' => ['paid', 'Ce complément est déjà payé. Il n\'a pas été annulé.'],
+            'déjà annulé' => ['cancelled', 'Ce complément est déjà annulé. Votre note n\'a pas été enregistrée.'],
+        ];
+    }
+
+    #[DataProvider('supplementsNotDue')]
+    public function test_only_a_due_supplement_can_be_cancelled(string $state, string $message): void
+    {
+        $report = $state === 'none' ? $this->openReport() : $this->supplementDue()->reliabilityReport;
+        if ($state !== 'none') {
+            $report->commissionSupplement->update(['status' => $state]);
+        }
+
+        $this->cancelSupplement($report)
+            ->assertConflict()
+            ->assertJsonPath('error.code', 'CONFLICT')
+            ->assertJsonPath('error.message', $message)
+            ->assertJsonPath('error.report.id', $report->uuid)
+            ->assertJsonPath('error.report.supplement.status', $state === 'none' ? null : $state);
+
+        $this->assertDatabaseMissing('commission_supplements', ['cancel_note' => 'Facture reçue après coup.']);
+        $this->assertDatabaseMissing('notifications', ['type' => 'ugc_commission_supplement_cancelled']);
+    }
+
+    public function test_the_cancellation_needs_a_note_and_an_admin(): void
+    {
+        $supplement = $this->supplementDue();
+        $url = "/api/v1/admin/ugc/reliability-reports/{$supplement->reliabilityReport->uuid}/supplement/cancel";
+
+        foreach ([[], ['note' => 'Non.'], ['note' => str_repeat('a', 1001)]] as $body) {
+            $this->actingAs($this->admin)->postJson($url, $body)->assertUnprocessable()->assertJsonValidationErrors(['note']);
+        }
+        $this->actingAs($this->producerUser)->postJson($url, ['note' => 'Je ne veux pas payer.'])->assertForbidden();
+
+        $this->assertSame('pending', $supplement->fresh()->status->value);
+    }
+
+    /** Paiement en vol au moment de l'annulation : noté à rembourser, par le chemin existant. */
+    public function test_a_payment_received_after_the_admin_cancelled_is_to_be_refunded(): void
+    {
+        $supplement = $this->supplementDue(transactionId: 8830);
+        $this->cancelSupplement($supplement->reliabilityReport)->assertOk();
+
+        $this->dispatchWebhook('transaction.approved', 8830, 'ref_late');
+
+        $this->actingAs($this->producerUser)
+            ->getJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/status")
+            ->assertOk()
+            ->assertJsonPath('payment_status', 'cancelled_to_refund');
+        $this->assertSame('cancelled', $supplement->fresh()->status->value);
+        $this->assertSame(3500, (int) FinancialEvent::query()->where('status', 'manual_refund_due')->sole()->amount);
+    }
+
+    private function cancelSupplement(ReliabilityReport $report): TestResponse
+    {
+        return $this->actingAs($this->admin)->postJson(
+            "/api/v1/admin/ugc/reliability-reports/{$report->uuid}/supplement/cancel",
+            ['note' => 'Facture reçue après coup.'],
+        );
     }
 
     private function refundCommission(CommissionSupplement $supplement, string $refund): void
