@@ -53,7 +53,7 @@ class BookingResource extends JsonResource
             'duree_heures' => $this->duree_heures,
             'type_contenu' => $this->type_contenu,
             'type_compensation' => $this->type_compensation?->value,
-            'type_compensation_label' => $this->type_compensation?->label(),
+            'type_compensation_label' => $this->type_compensation?->label($this->resource->isPrestation()),
             // Nature (#319) : `product` pour tout booking d'avant la prestation. Les champs de la
             // prestation sont nuls pour un produit ; son nom et sa valeur sont nom_produit et valeur_produit.
             'ugc_nature' => $this->type_contenu === 'UGC' ? $this->ugc_nature->value : null,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminDealStatusBadge from '@/features/admin/components/AdminDealStatusBadge.vue'
 import { onMounted, onUnmounted, onDeactivated, computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search, Briefcase, AlertCircle, Loader2, X } from 'lucide-vue-next'
@@ -237,12 +238,7 @@ function formatDate(dateString: string | null): string {
               {{ m.producer?.display_name ?? '—' }}
             </td>
             <td class="whitespace-nowrap px-6 py-4">
-              <span
-                class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                :class="getStatusClass(m.status)"
-              >
-                {{ m.status_label }}
-              </span>
+              <AdminDealStatusBadge :deal="m" :status-class="getStatusClass(m.status)" />
             </td>
             <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500">
               {{ m.type_mission_label ?? '—' }}

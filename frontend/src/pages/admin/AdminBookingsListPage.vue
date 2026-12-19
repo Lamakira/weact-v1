@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminDealStatusBadge from '@/features/admin/components/AdminDealStatusBadge.vue'
 import { onMounted, onUnmounted, onDeactivated, computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search, CalendarCheck, AlertCircle, Loader2, X } from 'lucide-vue-next'
@@ -213,12 +214,7 @@ function formatDate(dateString: string | null): string {
               <p class="text-xs text-gray-500 max-w-[180px] truncate">{{ b.producer?.email ?? '' }}</p>
             </td>
             <td class="whitespace-nowrap px-6 py-4">
-              <span
-                class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                :class="getBookingStatusClass(b.status)"
-              >
-                {{ b.status_label }}
-              </span>
+              <AdminDealStatusBadge :deal="b" :status-class="getBookingStatusClass(b.status)" />
               <div v-if="b.closed_by_dispute" class="mt-1">
                 <StatusPill kind="closed">{{ CLOSED_BY_DISPUTE_LABEL }}</StatusPill>
               </div>
