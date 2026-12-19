@@ -16,10 +16,7 @@ const props = defineProps<{
 }>()
 
 // Une demande refusée puis annulée garde `refused` : son statut d'annulation compte davantage.
-const WAITING_STATUSES = ['pending', 'draft', 'pending_payment']
-const review = computed(() =>
-  isHeldForPriceReview(props.deal) && WAITING_STATUSES.includes(props.deal.status) ? props.deal.price_review_status : null,
-)
+const review = computed(() => (isHeldForPriceReview(props.deal) ? props.deal.price_review_status : null))
 const reviewClass = computed(() => (review.value === 'refused' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'))
 const baseClass = computed(() => [
   'inline-flex shrink-0 items-center rounded-full font-medium',

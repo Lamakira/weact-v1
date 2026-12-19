@@ -93,6 +93,7 @@ import {
   isNotProvidedReported,
   priceReviewIntentFrom,
   resubmitPriceReview,
+  splitResubmitError,
   type PriceReviewResubmitPayload,
   UgcVisitConfirmDialog,
   UgcVisitConfirmedCard,
@@ -124,7 +125,6 @@ import type {
   UgcPrestationDisputePayload,
 } from '@/components/ugc/ugcDispute'
 import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDeadline'
-import { formatApiError } from '@/services/errorFormatter'
 import {
   bookingAmountLabels,
   buildBookingView,
@@ -192,9 +192,11 @@ const priceReview = computed<'pending' | 'refused' | null>(() => {
 const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
 const isResubmittingPriceReview = ref(false)
 const priceReviewFailure = ref<string | null>(null)
+const priceReviewDescriptionError = ref<string | null>(null)
 
 function openPriceReviewDialog(mode: 'add-proof' | 'resubmit'): void {
   priceReviewFailure.value = null
+  priceReviewDescriptionError.value = null
   priceReviewDialogMode.value = mode
 }
 
@@ -202,6 +204,7 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
   if (!booking.value || isResubmittingPriceReview.value) return
   isResubmittingPriceReview.value = true
   priceReviewFailure.value = null
+  priceReviewDescriptionError.value = null
   try {
     const updated = await resubmitPriceReview<Booking>('booking', booking.value.id, payload)
     booking.value = updated
@@ -212,7 +215,9 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
         : 'Demande renvoyée. Vous pouvez régler la commission.',
     )
   } catch (error) {
-    priceReviewFailure.value = formatApiError(error, 'La demande n’a pas pu être renvoyée. Réessayez.')
+    const refusal = splitResubmitError(error, 'La demande n’a pas pu être renvoyée. Réessayez.')
+    priceReviewFailure.value = refusal.failure
+    priceReviewDescriptionError.value = refusal.description
   } finally {
     isResubmittingPriceReview.value = false
   }
@@ -1617,6 +1622,7 @@ onUnmounted(() => {
             :status="priceReview"
             :audience="`${otherKnownName(booking, 'producer') ?? 'La Face'} ne voit votre demande qu’après.`"
             :note="booking.price_review_note ?? null"
+            :expires-at="booking.price_review_expires_at"
             :can-cancel="canCancelBooking"
             hide-pill
             @add-proof="openPriceReviewDialog('add-proof')"
@@ -2385,6 +2391,7 @@ onUnmounted(() => {
       :existing-proofs="booking.price_proofs?.length ?? 0"
       :is-submitting="isResubmittingPriceReview"
       :failure="priceReviewFailure"
+      :description-error="priceReviewDescriptionError"
       @close="priceReviewDialogMode = null"
       @submit="handlePriceReviewResubmit"
     />

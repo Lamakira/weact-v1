@@ -1,4 +1,5 @@
 import apiClient, { getCsrfCookie } from '@/services/apiClient'
+import { formatApiError, getApiErrorDetails } from '@/services/errorFormatter'
 
 /**
  * Vérification par l'admin d'une demande UGC envoyée sans preuve de prix (#316). Colonne
@@ -16,12 +17,47 @@ export const PRICE_REVIEW_LABEL: Record<'pending' | 'refused', string> = {
   refused: 'Refusée',
 }
 
+interface PriceReviewOwner {
+  /** Statut du booking ou de la mission ; sans lui, seule la vérification compte. */
+  status?: string
+  price_review_status?: PriceReviewStatus | null
+}
+
+/** Statuts d'un booking ou d'une mission pas encore envoyés : close, la demande garde son état de vérification. */
+const WAITING_STATUSES = ['pending', 'draft', 'pending_payment']
+
+function isUndecidedOrRefused(status: PriceReviewStatus | null | undefined): status is 'pending' | 'refused' {
+  return status === 'pending' || status === 'refused'
+}
+
 /** Demande retenue : en attente de l'admin ou refusée. Ni paiement, ni Face, ni publication. */
-export function isHeldForPriceReview<T extends { price_review_status?: PriceReviewStatus | null }>(
+export function isHeldForPriceReview<T extends PriceReviewOwner>(
   owner: T | null | undefined,
 ): owner is T & { price_review_status: 'pending' | 'refused' } {
-  const status = owner?.price_review_status
-  return status === 'pending' || status === 'refused'
+  return isUndecidedOrRefused(owner?.price_review_status)
+    && (owner?.status === undefined || WAITING_STATUSES.includes(owner.status))
+}
+
+/** Demande close par le temps (booking expiré, mission clôturée) avant d'avoir passé la vérification. */
+export function isExpiredPriceReview<T extends PriceReviewOwner>(
+  owner: T | null | undefined,
+): owner is T & { price_review_status: 'pending' | 'refused' } {
+  return isUndecidedOrRefused(owner?.price_review_status) && (owner?.status === 'expired' || owner?.status === 'closed')
+}
+
+/** Pourquoi la demande s'est close, vrai quelle que soit la date dépassée. */
+export function expiredPriceReviewReason(status: 'pending' | 'refused', noun: 'demande' | 'mission'): string {
+  return status === 'pending'
+    ? `La vérification de votre ${noun} n'était pas terminée à temps.`
+    : `Votre ${noun} refusée n'a pas été corrigée et renvoyée à temps.`
+}
+
+/** Refus du renvoi : la description à son champ, le reste en bas de la fenêtre. */
+export function splitResubmitError(error: unknown, fallback: string): { description: string | null; failure: string | null } {
+  const { description, ...others } = getApiErrorDetails(error)
+  const message = description?.[0]
+  if (!message) return { description: null, failure: formatApiError(error, fallback) }
+  return { description: message, failure: Object.values(others)[0]?.[0] ?? null }
 }
 
 export type PriceReviewOwnerKind = 'booking' | 'mission'

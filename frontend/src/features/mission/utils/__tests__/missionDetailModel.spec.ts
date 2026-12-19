@@ -520,6 +520,24 @@ describe('carte Paiement', () => {
     expect(card.status).toEqual({ label: 'Après vérification', tone: 'mute' })
   })
 
+  it.each([
+    ['pending', 'La vérification de votre mission n\'était pas terminée à temps.'],
+    ['refused', 'Votre mission refusée n\'a pas été corrigée et renvoyée à temps.'],
+  ] as const)('UGC clôturée pendant la vérification (%s) : la raison, ni « Après vérification » ni commission à régler', (review, reason) => {
+    const mission = makeMission({ type_mission: 'ugc', type_compensation: 'product', commission_ugc: 2500, status: 'closed', price_review_status: review } as unknown as Partial<Mission>)
+    const summary = makeSummary('closed')
+
+    expect(buildPaymentCard(mission, summary).status).toEqual({ label: 'Aucun montant réglé', tone: 'mute' })
+    const next = buildNextBlock(ctx(mission, summary))
+    expect(next.headline).toBe('Mission clôturée avant sa publication')
+    expect(next.text).toBe(`${reason} Aucun montant n'a été engagé. Vous pouvez publier une nouvelle mission.`)
+  })
+
+  it('UGC refusée : l’échéance pour renvoyer est annoncée', () => {
+    const mission = makeMission({ type_mission: 'ugc', status: 'pending_payment', price_review_status: 'refused', price_review_expires_at: '2099-01-02T10:00:00+00:00' } as unknown as Partial<Mission>)
+    expect(buildNextBlock(ctx(mission, makeSummary('commission'))).deadlineAt).toBe('2099-01-02T10:00:00+00:00')
+  })
+
   // Forme mesurée sur l'API : une mission UGC payante est publiée sans commission ni MissionPayment
   // (`summary.payment` entièrement nul) ; chaque place se règle à l'acceptation d'une Face.
   describe('UGC payant', () => {

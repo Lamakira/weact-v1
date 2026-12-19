@@ -737,6 +737,26 @@ describe('buildBookingView — demande UGC retenue par l’admin (#316)', () => 
     expect(current.next.headline).toBe('Corrigez votre demande')
   })
 
+  it('refusée : l’échéance pour renvoyer alimente le décompte', () => {
+    const booking = makeBooking({ type_contenu: 'UGC', price_review_status: 'refused', price_review_expires_at: '2026-11-03T10:00:00+00:00' })
+    expect(buildBookingView(booking, 'producer').next.deadlineAt).toBe('2026-11-03T10:00:00+00:00')
+  })
+
+  it.each([
+    ['pending', 'La vérification de votre demande n\'était pas terminée à temps.'],
+    ['refused', 'Votre demande refusée n\'a pas été corrigée et renvoyée à temps.'],
+  ])('expirée pendant la vérification (%s) : statut « Expirée » et sa raison, au Producteur seulement', (price_review_status, reason) => {
+    const expired = makeBooking({ status: 'expired', type_contenu: 'UGC', price_review_status })
+    const current = buildBookingView(expired, 'producer')
+
+    expect(current.title).toBe('Demande expirée')
+    expect(current.pill).toEqual({ tone: 'mute', label: 'Expirée' })
+    expect(current.next.text).toBe(`${reason} Aucun montant n'a été engagé. Vous pouvez envoyer une nouvelle demande.`)
+    expect(bookingListStatusLabel(expired, 'producer')).toBe('Expiré')
+    expect(bookingListAction(expired, 'producer')).toBeNull()
+    expect(buildBookingView(expired, 'face').next.text).toBe("La demande n'a pas abouti dans les délais. Aucun montant n'a été engagé.")
+  })
+
   it('la Face ne voit jamais cet état', () => {
     const current = buildBookingView(makeBooking({ type_contenu: 'UGC', price_review_status: 'pending' }), 'face')
     expect(current.pill.label).not.toBe('À vérifier par l’admin')

@@ -37,7 +37,7 @@ import {
   type PrestationVisitPeriod,
   type PrestationVisitPhase,
 } from '@/components/ugc/prestationPeriod'
-import { PRICE_REVIEW_LABEL } from '@/components/ugc/priceReview'
+import { expiredPriceReviewReason, isExpiredPriceReview, PRICE_REVIEW_LABEL } from '@/components/ugc/priceReview'
 import { ofName } from '@/components/ugc/ugcDisputeText'
 
 /**
@@ -747,6 +747,14 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
         : none('Vous avez refusé cette demande', 'Rien d\'autre à faire.', 'Demande close')
 
     case BookingStatus.EXPIRED: {
+      // Demande retenue par l'admin (#316) puis close : la Face ne l'a jamais vue.
+      if (producer && isExpiredPriceReview(booking)) {
+        return none(
+          'La demande a expiré',
+          `${expiredPriceReviewReason(booking.price_review_status, 'demande')} Aucun montant n'a été engagé. Vous pouvez envoyer une nouvelle demande.`,
+          'Demande close',
+        )
+      }
       let reason: string
       if (ugc) reason = "La demande n'a pas abouti dans les délais."
       else if (booking.accepted_at !== null) reason = producer ? "Le paiement n'a pas été effectué à temps." : "Le Producteur n'a pas payé à temps."
@@ -840,7 +848,7 @@ export function buildBookingView(booking: Booking, role: BookingRole, now: numbe
             headline: 'Corrigez votre demande',
             text: 'Avec une preuve de prix, la demande renvoyée part sans attendre. Sans preuve, un administrateur la vérifie de nouveau.',
             who: YOU_ACT,
-            deadlineAt: null,
+            deadlineAt: booking.price_review_expires_at ?? null,
           },
       steps: stepsFor(booking),
     }

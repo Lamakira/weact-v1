@@ -259,6 +259,8 @@ export interface Booking {
   // Vérification par l'admin d'une demande sans preuve (#316) : null = aucune ; le motif n'est lu que par le Producteur.
   price_review_status?: PriceReviewStatus | null
   price_review_note?: string | null
+  /** Instant où une demande en attente ou refusée est close ; null sinon. */
+  price_review_expires_at?: string | null
   // Autorisation d'utilisation de l'image : fournie au détail seulement, null/absente sans contrat.
   image_contract?: ImageContract | null
   // Changement de date (détail et réponses des actions seulement) ; absent des listes
