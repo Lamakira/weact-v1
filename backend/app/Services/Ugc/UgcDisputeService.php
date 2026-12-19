@@ -118,6 +118,8 @@ class UgcDisputeService
      * `already_closed` (tranchée ou retirée entre-temps : le litige renvoyé porte son état) ;
      * `unavailable` (pas l'auteur, ou type sans retrait manuel).
      *
+     * Booking d'une Face au compte supprimé : le retrait le clôt, comme une décision qui laisse continuer.
+     *
      * @return array{outcome: string, dispute: UgcDispute}
      */
     public function withdraw(UgcDispute $dispute, User $author): array
@@ -133,13 +135,17 @@ class UgcDisputeService
                 return ['outcome' => 'already_closed', 'dispute' => $locked];
             }
 
+            // Une place de mission continue sans Face : seul un booking est lu et verrouillé ici.
+            $deal = $locked->owner_type === Booking::class ? $this->lockDeal($locked, $shipment) : null;
+
             $this->markWithdrawn($locked);
             if ($locked->type->pausesDeadlines()) {
                 $shipment?->resumeDeadlines();
             }
+            $this->closeBookingWithoutFace($deal);
 
             return ['outcome' => 'withdrawn', 'dispute' => $locked];
-        });
+        }, 3);
 
         if ($result['outcome'] === 'withdrawn') {
             $this->announce(new UgcDisputeWithdrawn($result['dispute']));
@@ -235,10 +241,8 @@ class UgcDisputeService
                 ...$effects,
             ]);
 
-            // Compte de la Face supprimé pendant le litige (#312) : la suppression a laissé le booking à
-            // l'admin. Un deal qui continue est clos maintenant, sous les mêmes verrous, comme à la suppression.
-            if (! $option['closes_deal'] && $deal instanceof Booking && User::isDeletedAccount((int) $deal->face_id)) {
-                $this->refunds->closeBookingOfGoneFace($deal, UgcRefundReason::FaceAccountDeletedDuringDeal);
+            if (! $option['closes_deal']) {
+                $this->closeBookingWithoutFace($deal);
             }
 
             return ['outcome' => 'resolved', 'dispute' => $locked];
@@ -277,6 +281,18 @@ class UgcDisputeService
         }
 
         return $result;
+    }
+
+    /**
+     * Compte de la Face supprimé pendant le litige (#312) : la suppression a laissé le booking au litige.
+     * Un deal que la décision ou le retrait laisse continuer est clos maintenant, sous les mêmes verrous,
+     * comme à la suppression. Sans effet sur une place de mission ou une Face toujours là.
+     */
+    private function closeBookingWithoutFace(Booking|Candidature|null $deal): void
+    {
+        if ($deal instanceof Booking && User::isDeletedAccount((int) $deal->face_id)) {
+            $this->refunds->closeBookingOfGoneFace($deal, UgcRefundReason::FaceAccountDeletedDuringDeal);
+        }
     }
 
     /**
