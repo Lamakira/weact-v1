@@ -38,6 +38,7 @@ const supplement = {
   actual_value: 120000,
   commission_paid: 2500,
   commission_due: 6000,
+  cancelled_by_admin: false,
 }
 
 const standing = (overrides: Record<string, unknown> = {}) => ({
@@ -220,10 +221,12 @@ describe('UgcReliabilityPanel', () => {
 
   /** Complément annulé (commission du deal rendue) : état final, dit une fois, sans rien proposer à payer. */
   it.each<[string, string, string | undefined, string]>([
+    ['encaissé, par un administrateur', 'cancelled_to_refund', 'approved', 'Ce complément a été annulé par un administrateur. Votre paiement a été reçu\u00A0: il vous sera rendu.'],
+    ['rien d’encaissé, par un administrateur', 'cancelled', undefined, "Ce complément a été annulé par un administrateur. Vous n'avez rien à payer."],
     ['encaissé', 'cancelled_to_refund', 'approved', 'Ce complément de commission est annulé. Votre paiement a été reçu\u00A0: il vous sera rendu.'],
     ['rien d’encaissé', 'cancelled', undefined, "Ce complément de commission est annulé\u00A0: vous n'avez rien à payer."],
     ['refusé par FedaPay', 'cancelled', 'declined', "Ce complément de commission est annulé\u00A0: vous n'avez rien à payer."],
-  ])('retour de FedaPay sur un complément annulé, %s : la vérification s’arrête et le dit', async (_name, paymentStatus, hint, message) => {
+  ])('retour de FedaPay sur un complément annulé, %s : la vérification s’arrête et le dit', async (name, paymentStatus, hint, message) => {
     vi.useFakeTimers()
     try {
       routeState.query = {
@@ -234,7 +237,7 @@ describe('UgcReliabilityPanel', () => {
       getStandingMock
         .mockResolvedValueOnce(standing({ can_create: false, supplements: [supplement] }))
         .mockResolvedValue(standing())
-      statusMock.mockResolvedValue({ data: { ...supplement, status: 'cancelled' }, payment_status: paymentStatus })
+      statusMock.mockResolvedValue({ data: { ...supplement, status: 'cancelled', cancelled_by_admin: name.includes('administrateur') }, payment_status: paymentStatus })
       const wrapper = mount(UgcReliabilityPanel)
       await flushPromises()
       await vi.advanceTimersByTimeAsync(130000)
