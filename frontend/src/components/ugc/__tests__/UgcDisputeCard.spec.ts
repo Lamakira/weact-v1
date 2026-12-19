@@ -110,6 +110,29 @@ describe('UgcDisputeCard', () => {
     expect(shown).not.toContain('Unboxing')
   })
 
+  /** Compte de la Face supprimé : retirer clôt le booking, la fenêtre le dit avec le montant de l'API. */
+  it.each<[string, Partial<UgcDispute>, string]>([
+    ['contestation', {}, 'La Face a supprimé son compte\u00A0: retirer votre contestation clôt le booking.'],
+    ['signalement', { type: 'false_visit_confirmation' }, 'La Face a supprimé son compte\u00A0: retirer votre signalement clôt le booking.'],
+  ])('retrait, Face au compte supprimé, %s : la fenêtre annonce la clôture et le montant', async (_name, dispute, closure) => {
+    text({ ...dispute, status: 'open', outcome: null, resolved_at: null, withdrawal_refund: 44000 }, { otherName: null, dealState: 'active', dealNoun: 'booking' })
+    await wrapper.get('[data-testid="ugc-withdraw-btn"]').trigger('click')
+
+    const shown = document.querySelector('#ugc-withdraw-text')?.textContent ?? ''
+    expect(shown).toContain(`${closure} 44\u202F000\u00A0F\u00A0CFA seront crédités sur votre portefeuille.`)
+    expect(shown).toContain('Ce retrait est définitif')
+    expect(shown).not.toContain('vidéo Avis')
+  })
+
+  it('retrait, Face toujours là : la fenêtre promet la validation, sans montant', async () => {
+    text({ status: 'open', outcome: null, resolved_at: null, withdrawal_refund: null }, { dealState: 'active' })
+    await wrapper.get('[data-testid="ugc-withdraw-btn"]').trigger('click')
+
+    const shown = document.querySelector('#ugc-withdraw-text')?.textContent ?? ''
+    expect(shown).toContain('vous pourrez valider la vidéo Avis de Mariam.')
+    expect(shown).not.toContain('crédités')
+  })
+
   it('type inconnu : libellés du serveur, sans texte de contestation', () => {
     const shown = text(
       { type: 'type_a_venir', type_label: 'Litige à venir', status: 'open', status_label: 'Litige ouvert', is_author: false },

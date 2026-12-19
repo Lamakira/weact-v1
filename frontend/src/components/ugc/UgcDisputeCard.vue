@@ -215,6 +215,7 @@ const secondaryButton =
       :face-name="other.inline"
       :is-submitting="isWithdrawing"
       :failure="withdrawFailure"
+      :closure-refund="dispute.withdrawal_refund"
       @close="isConfirming = false"
       @confirm="emit('withdraw')"
     />

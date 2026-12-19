@@ -99,6 +99,11 @@ export interface UgcDispute {
    * crédité au Producteur. Null sinon ; clé absente pour la Face.
    */
   face_gone_refund?: number | null
+  /**
+   * La Face a supprimé son compte : retirer ce litige clôt le booking et rend ce montant au Producteur.
+   * Null quand le retrait ne clôt rien ; clé absente pour la Face.
+   */
+  withdrawal_refund?: number | null
 }
 
 export interface UgcDisputeContext {

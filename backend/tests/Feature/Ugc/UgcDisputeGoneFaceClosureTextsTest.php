@@ -183,6 +183,60 @@ class UgcDisputeGoneFaceClosureTextsTest extends TestCase
         $this->assertSame($amount, $this->refundEvents($booking));
     }
 
+    /** Ce que le retrait rendra, lu avant de confirmer, par le Producteur seul. */
+    #[DataProvider('withdrawals')]
+    public function test_the_producer_reads_what_a_withdrawal_would_return(UgcDisputeType $type, bool $paid): void
+    {
+        $booking = $this->bookingFor($type, $paid);
+        $this->makeDispute($booking, $type);
+        $path = 'data.ugc_dispute.disputes.0.withdrawal_refund';
+
+        // Face toujours là : le retrait ne clôt rien.
+        $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$booking->uuid}")->assertOk()->assertJsonPath($path, null);
+        $this->actingAs($this->faceUser)->getJson("/api/v1/bookings/{$booking->uuid}")->assertOk()->assertJsonMissingPath($path);
+
+        $this->deleteFaceAccount();
+
+        $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$booking->uuid}")->assertOk()
+            ->assertJsonPath($path, $paid ? 44000 : 3000);
+        $this->assertBalances(0, 0);
+        $this->assertSame(BookingStatus::Accepted, $booking->fresh()->status);
+    }
+
+    /** Séquestre déjà rendu à la suspension : seule la commission est annoncée. */
+    public function test_the_withdrawal_amount_leaves_out_an_escrow_already_returned(): void
+    {
+        $booking = $this->bookingFor(UgcDisputeType::ReceptionContested, paid: true);
+        $dispute = $this->makeDispute($booking);
+        $this->suspendFace($booking);
+        $this->deleteFaceAccount();
+
+        $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$booking->uuid}")->assertOk()
+            ->assertJsonPath('data.ugc_dispute.disputes.0.withdrawal_refund', 8000);
+
+        $this->actingAs($this->producerUser)->postJson("/api/v1/producer/disputes/{$dispute->uuid}/withdraw")->assertOk()
+            ->assertJsonPath('data.disputes.0.withdrawal_refund', null)
+            ->assertJsonPath('data.disputes.0.face_gone_refund', 8000);
+        $this->assertBalances(44000, 0);
+        $this->assertSame(44000, $this->refundEvents($booking));
+    }
+
+    /** Litige ouvert par la Face, ou booking déjà terminé : le Producteur n'a rien à retirer, ou rien ne serait rendu. */
+    public function test_no_withdrawal_amount_when_the_withdrawal_returns_nothing(): void
+    {
+        $reported = $this->bookingFor(UgcDisputeType::ProductDamaged, paid: false);
+        $this->makeDispute($reported, UgcDisputeType::ProductDamaged);
+        $ended = $this->bookingFor(UgcDisputeType::ReceptionContested, paid: false);
+        $ended->update(['status' => BookingStatus::Completed]);
+        $this->makeDispute($ended);
+        $this->deleteFaceAccount();
+
+        foreach ([$reported, $ended] as $booking) {
+            $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$booking->uuid}")->assertOk()
+                ->assertJsonPath('data.ugc_dispute.disputes.0.withdrawal_refund', null);
+        }
+    }
+
     /** Face toujours là : ni clôture ni montant. */
     public function test_a_withdrawal_with_a_living_face_announces_no_closure(): void
     {
