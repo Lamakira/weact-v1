@@ -87,7 +87,7 @@ const counterpart = computed(() => props.counterpartName || 'le Producteur')
       <ul class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
         <li class="flex items-start gap-2.5">
           <Calendar class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
-          <span class="min-w-0">Vous fixez le créneau avec {{ counterpart }} dans la conversation, ouverte dès qu’il a payé.</span>
+          <span class="min-w-0">Vous fixez le créneau avec {{ counterpart }} dans la conversation, ouverte dès que vous acceptez.</span>
         </li>
         <li class="flex items-start gap-2.5">
           <Camera class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />

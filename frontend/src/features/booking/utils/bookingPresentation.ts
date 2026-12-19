@@ -27,6 +27,7 @@ import {
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
 import { formatPrestationPeriod, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import { PRICE_REVIEW_LABEL } from '@/components/ugc/priceReview'
+import { ofName } from '@/components/ugc/ugcDisputeText'
 
 /**
  * Présentation de la page booking selon le statut ET le rôle de celui qui regarde
@@ -391,9 +392,9 @@ function titleFor(booking: Booking, role: BookingRole, now: number): string {
   switch (booking.status) {
     case BookingStatus.PENDING:
       if (producer) return ugc ? `Demande à ${other} : commission à régler` : `Demande envoyée à ${other}`
-      return `Nouvelle demande de ${other}`
+      return `Nouvelle demande ${ofName(other)}`
     case BookingStatus.COMMISSION_PAID:
-      return producer ? `Commission réglée : en attente de ${other}` : `Nouvelle demande de ${other}`
+      return producer ? `Commission réglée : en attente ${ofName(other)}` : `Nouvelle demande ${ofName(other)}`
     case BookingStatus.ACCEPTED:
       if (ugc) {
         if (booking.shipment) return ugcDeliveryTitle(booking, role)
@@ -424,13 +425,13 @@ function titleFor(booking: Booking, role: BookingRole, now: number): string {
       if (booking.accepted_at !== null) {
         return producer ? 'Demande expirée : paiement non effectué' : 'Demande expirée : paiement non reçu'
       }
-      return producer ? `Demande expirée sans réponse de ${other}` : 'Demande expirée sans réponse'
+      return producer ? `Demande expirée sans réponse ${ofName(other)}` : 'Demande expirée sans réponse'
     case BookingStatus.CANCELLED_BY_PRODUCER:
       return producer ? 'Booking annulé' : `Booking annulé par ${other}`
     case BookingStatus.CANCELLED_BY_FACE:
       return producer ? `${cap(other)} a annulé le booking` : 'Vous avez annulé le booking'
     case BookingStatus.NO_SHOW:
-      return producer ? `Absence de ${other} signalée` : 'Votre absence a été signalée'
+      return producer ? `Absence ${ofName(other)} signalée` : 'Votre absence a été signalée'
     default:
       return 'Booking'
   }
@@ -499,7 +500,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
         }
         return {
           headline: 'Le Producteur doit d\'abord régler la commission',
-          text: 'Vous pourrez accepter dès que la commission est réglée. Vous serez notifié dès que la demande est prête.',
+          text: 'Vous pourrez accepter dès que la commission est réglée. Vous recevrez une notification dès que la demande est prête.',
           who: PRODUCER_ACTS,
           deadlineAt,
         }
@@ -508,7 +509,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
       const label = deadlineAt ? formatBookingDeadline(deadlineAt) : null
       if (producer) {
         return {
-          headline: label ? `${cap(other)} a jusqu'au ${label} pour répondre` : `En attente de la réponse de ${other}`,
+          headline: label ? `${cap(other)} a jusqu'au ${label} pour répondre` : `En attente de la réponse ${ofName(other)}`,
           text: "Si la Face accepte, vous aurez 24 h pour payer, au plus tard à 08 h le jour du tournage. La messagerie s'ouvre après le paiement.",
           who: FACE_ACTS,
           deadlineAt,
@@ -526,7 +527,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
       if (producer) {
         return none(
           'Commission réglée : la Face doit répondre',
-          'Vous serez notifié dès sa décision. Si la Face refuse, la commission vous est remboursée.',
+          'Vous recevrez une notification dès sa décision. Si la Face refuse, la commission vous est remboursée.',
           FACE_ACTS,
         )
       }
@@ -543,7 +544,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
         if (isAwaitingVisit(booking)) {
           const period = validityPeriodSuffix(booking)
           return producer
-            ? none(`Fixez le passage de ${other}`, `Convenez du créneau dans la conversation, pendant la période de validité${period}.`, YOU_ACT)
+            ? none(`Fixez le passage ${ofName(other)}`, `Convenez du créneau dans la conversation, pendant la période de validité${period}.`, YOU_ACT)
             : none('Fixez votre passage', `Convenez du créneau avec ${other} dans la conversation, pendant la période de validité${period}.`, YOU_ACT)
         }
         if (producer) {
@@ -566,7 +567,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
               deadlineAt: null,
               announces: 'receipt',
             }
-          : none('Le Producteur prépare l\'envoi', 'Vous serez notifié dès l\'expédition du produit.', PRODUCER_ACTS)
+          : none('Le Producteur prépare l\'envoi', 'Vous recevrez une notification dès l\'expédition du produit.', PRODUCER_ACTS)
       }
       const deadlineAt = booking.payment_deadline ?? null
       if (isPaymentLate(booking, now)) {
@@ -708,7 +709,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
 
     case BookingStatus.NO_SHOW:
       return none(
-        producer ? `Vous avez signalé l'absence de ${other}` : 'Votre absence a été signalée',
+        producer ? `Vous avez signalé l'absence ${ofName(other)}` : 'Votre absence a été signalée',
         'Le règlement suit la procédure indiquée ci-dessous.',
         'Règlement en cours',
       )

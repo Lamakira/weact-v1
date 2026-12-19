@@ -59,19 +59,30 @@ describe('buildBookingView — titres selon le statut et le rôle', () => {
     [{ status: 'completed' }, 'face', 'Booking terminé avec Tropical Bénin'],
     [{ status: 'refused' }, 'producer', 'Adjoua a refusé la demande'],
     [{ status: 'refused' }, 'face', 'Demande refusée'],
-    [{ status: 'expired' }, 'producer', 'Demande expirée sans réponse de Adjoua'],
+    [{ status: 'expired' }, 'producer', "Demande expirée sans réponse d'Adjoua"],
     [{ status: 'expired', accepted_at: '2026-10-19T10:00:00Z' }, 'producer', 'Demande expirée : paiement non effectué'],
     [{ status: 'expired', accepted_at: '2026-10-19T10:00:00Z' }, 'face', 'Demande expirée : paiement non reçu'],
     [{ status: 'cancelled_by_producer' }, 'producer', 'Booking annulé'],
     [{ status: 'cancelled_by_producer' }, 'face', 'Booking annulé par Tropical Bénin'],
     [{ status: 'cancelled_by_face' }, 'producer', 'Adjoua a annulé le booking'],
     [{ status: 'cancelled_by_face' }, 'face', 'Vous avez annulé le booking'],
-    [{ status: 'no_show' }, 'producer', 'Absence de Adjoua signalée'],
+    [{ status: 'no_show' }, 'producer', "Absence d'Adjoua signalée"],
     [{ status: 'no_show' }, 'face', 'Votre absence a été signalée'],
-    [{ status: 'commission_paid', type_contenu: 'UGC' }, 'producer', 'Commission réglée : en attente de Adjoua'],
+    [{ status: 'commission_paid', type_contenu: 'UGC' }, 'producer', "Commission réglée : en attente d'Adjoua"],
     [{ status: 'commission_paid', type_contenu: 'UGC' }, 'face', 'Nouvelle demande de Tropical Bénin'],
   ] as const)('%j vu par %s → « %s »', (overrides, role, expected) => {
     expect(title(overrides as Record<string, unknown>, role)).toBe(expected)
+  })
+
+  it('élision devant une voyelle dans les titres et « Et ensuite ? »', () => {
+    const next = (overrides: Record<string, unknown>) =>
+      buildBookingView(makeBooking(overrides), 'producer', new Date('2026-10-20T10:00:00Z').getTime()).next.headline
+    const prestation = { type_contenu: 'UGC', ugc_nature: 'prestation', status: 'accepted', validity_ends_on: '2026-11-20', shipment: { tunnel_status: 'awaiting_visit' } }
+
+    expect(title({ status: 'pending', producer: { userable: { display_name: 'Institut Belle' } } }, 'face')).toBe("Nouvelle demande d'Institut Belle")
+    expect(next({ status: 'pending' })).toBe("En attente de la réponse d'Adjoua")
+    expect(next({ status: 'no_show' })).toBe("Vous avez signalé l'absence d'Adjoua")
+    expect(next(prestation)).toBe("Fixez le passage d'Adjoua")
   })
 
   it('« payez avant » retombe sur une formule sans heure quand aucune échéance n’est fournie', () => {

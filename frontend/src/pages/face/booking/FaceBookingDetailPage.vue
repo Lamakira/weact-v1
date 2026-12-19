@@ -719,9 +719,12 @@ const messagingLockedText = computed<string | null>(() => {
   if (status !== BookingStatus.PENDING && status !== BookingStatus.ACCEPTED && status !== BookingStatus.COMMISSION_PAID) {
     return null
   }
-  return isUgc.value
-    ? "La messagerie s'ouvre quand la Face accepte la demande."
-    : "La messagerie s'ouvre après le paiement. Avant, les échanges passent par le brief et la demande."
+  if (isUgc.value) {
+    return isFace.value
+      ? "La messagerie s'ouvre quand vous acceptez la demande."
+      : "La messagerie s'ouvre quand la Face accepte la demande."
+  }
+  return "La messagerie s'ouvre après le paiement. Avant, les échanges passent par le brief et la demande."
 })
 
 const actionBarSub = computed<string>(() => nextCountdown.value ?? view.value?.next.who ?? '')

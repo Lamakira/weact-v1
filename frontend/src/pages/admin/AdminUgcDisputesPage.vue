@@ -86,7 +86,7 @@ const isEmpty = computed(() => disputes.value.length === 0 && requestedId.value 
 const subtitle = computed(() =>
   currentTab.value === 'history'
     ? 'Décisions et retraits, les plus récents en premier.'
-    : 'Réceptions contestées et produits non reçus. Les plus anciens en premier.',
+    : 'Litiges ouverts par les Producteurs et les Faces. Les plus anciens en premier.',
 )
 
 // Téléphone : liste et détail se remplacent, le focus suit l'écran affiché.

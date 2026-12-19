@@ -4,6 +4,7 @@ import { CircleAlert, Loader2, TriangleAlert, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import PriceProofList from '@/components/ugc/PriceProofList.vue'
 import ProductPhotoGallery from '@/components/ugc/ProductPhotoGallery.vue'
+import { ofName } from '@/components/ugc/ugcDisputeText'
 import { formatBusinessDateTime } from '@/lib/dates'
 import { formatMoney, formatNumber } from '@/utils/money'
 import type { AdminReliabilityReport, ReliabilityReportDecision } from '../services/adminReliabilityReportsApi'
@@ -73,9 +74,9 @@ const supplement = computed<number>(() => {
 const sanction = computed(() => {
   const gaps = props.report.gaps_in_window + 1
   const unpaid = supplement.value > 0 ? ' Il ne peut plus proposer d\'UGC tant que le complément n\'est pas payé.' : ''
-  if (gaps === 1) return `Premier écart prouvé de ${producerName.value}\u00A0: il reçoit un avertissement.${unpaid}`
+  if (gaps === 1) return `Premier écart prouvé ${ofName(producerName.value)}\u00A0: il reçoit un avertissement.${unpaid}`
   const rank = gaps === 2 ? 'Deuxième' : `${gaps}e`
-  return `${rank} écart prouvé de ${producerName.value} en 12\u00A0mois\u00A0: il ne peut plus proposer d'UGC.${unpaid}`
+  return `${rank} écart prouvé ${ofName(producerName.value)} en 12\u00A0mois\u00A0: il ne peut plus proposer d'UGC.${unpaid}`
 })
 const SUPPLEMENT_STATUS_LABELS = { pending: 'à payer', paid: 'payé', cancelled: 'annulé' } as const
 const supplementLabel = computed(() => {
@@ -185,7 +186,7 @@ function onKeydown(event: KeyboardEvent): void {
               </dd>
             </div>
             <div class="flex justify-between gap-4">
-              <dt class="flex-none text-ink-2">Réponse de {{ faceName }}</dt>
+              <dt class="flex-none text-ink-2">Réponse {{ ofName(faceName) }}</dt>
               <dd class="min-w-0 text-right font-medium text-ink">« {{ report.answer_label }} »</dd>
             </div>
             <div v-if="report.deal?.commission != null" class="flex justify-between gap-4">

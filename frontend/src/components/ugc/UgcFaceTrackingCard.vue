@@ -268,7 +268,7 @@ const reviewTitle = computed(() => {
           <div>
             <p class="text-sm font-semibold text-gray-900">{{ reviewTitle }}</p>
             <p class="mt-0.5 text-xs text-gray-600">
-              En attente de validation du Producteur (sous 48&nbsp;h). Vous serez notifiée dès qu'il aura statué.
+              En attente de validation du Producteur (sous 48&nbsp;h). Vous recevrez une notification dès sa décision.
             </p>
           </div>
         </div>
@@ -276,11 +276,7 @@ const reviewTitle = computed(() => {
         <!-- Produit abîmé ou différent (#314) : sous 72 h après la réception -->
         <div v-if="showDamage && !isClosed" class="mt-4 border-t border-gray-100 pt-4" data-testid="ugc-damage-zone">
           <p class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
-            Produit abîmé ou différent de l'annonce&nbsp;? Signalez-le
-            <template v-if="damage?.deadline_at">
-              avant le <strong class="font-semibold text-gray-900">{{ formatBusinessDateTime(damage.deadline_at, 'long') }}</strong>
-            </template>
-            &nbsp;: vos délais s'arrêteront.
+            Produit abîmé ou différent de l'annonce&nbsp;? Signalez-le<template v-if="damage?.deadline_at"> avant le <strong class="font-semibold text-gray-900">{{ formatBusinessDateTime(damage.deadline_at, 'long') }}</strong></template>&nbsp;: vos délais s'arrêteront.
           </p>
           <button
             type="button"

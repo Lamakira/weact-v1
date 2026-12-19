@@ -10,7 +10,7 @@ import {
   type UgcDisputedDeal,
   type UgcDisputeParty,
 } from './ugcDispute'
-import { UGC_UNBOXING_DAYS, isClosedByDispute, type Shipment } from './ugc'
+import { isClosedByDispute, type Shipment } from './ugc'
 
 /**
  * Toute la copie du litige UGC côté Face et Producteur. Les composants ne font que l'afficher.
@@ -273,13 +273,10 @@ export function recordedUploadDeadline(deal: UgcDisputedDeal): string | null {
     : null
 }
 
-/** Fenêtre « Produit reçu » : confirmer ferme aussi le signalement ouvert. */
+/** Fenêtre « Produit reçu » : confirmer ferme aussi le signalement ouvert. Le délai de 7 jours est dit par UgcReceptionNextSteps, dans la même fenêtre. */
 export function receiptConfirmationText(dispute: UgcDispute | null): string {
   const closing = isNotReceivedReported(dispute) ? `${NBSP}: le litige se fermera` : ''
-  return (
-    `Joignez 1 à 2 photos du produit reçu, puis confirmez${closing}. `
-    + `Vous aurez ensuite ${UGC_UNBOXING_DAYS} jours pour envoyer la vidéo Unboxing. Cette action est définitive.`
-  )
+  return `Joignez 1 à 2 photos du produit reçu, puis confirmez${closing}. Cette action est définitive.`
 }
 
 /** Réception à donner au lecteur du litige ; null tant que le produit n'est pas reçu. */

@@ -187,7 +187,7 @@ describe('classer un signalement', () => {
     expect(text).toContain('Maison Tissée · signalé par Inès Agbo')
     expect(text).toContain('https://tissee.example/tarifs')
     expect(text).toContain('Photos de réception')
-    expect(facts()).toEqual(['Valeur déclarée 50 000 F CFA', 'Réponse de Inès Agbo « Non »', 'Commission payée 2 500 F CFA'])
+    expect(facts()).toEqual(['Valeur déclarée 50 000 F CFA', "Réponse d'Inès Agbo « Non »", 'Commission payée 2 500 F CFA'])
     expect(text).toContain('Rien ne change pour Maison Tissée')
   })
 

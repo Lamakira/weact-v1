@@ -7,6 +7,7 @@ import { useToast } from '@/composables/useToast'
 import { formatApiError } from '@/services/errorFormatter'
 import { formatMoney } from '@/utils/money'
 import PriceProofList from '@/components/ugc/PriceProofList.vue'
+import { ofName } from '@/components/ugc/ugcDisputeText'
 import { formatPrestationPeriod, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import AdminUgcPriceReviewRefuseDialog from '@/features/admin/components/AdminUgcPriceReviewRefuseDialog.vue'
 import {
@@ -298,7 +299,7 @@ async function refuse(note: string): Promise<void> {
               <dd class="text-right text-ink">{{ selected.price_proofs.length > 0 ? selected.price_proofs.length : 'Aucune' }}</dd>
             </div>
             <div class="flex justify-between gap-4 py-2.5">
-              <dt class="text-ink-2">Écarts prouvés de {{ selected.producer.name }}</dt>
+              <dt class="text-ink-2">Écarts prouvés {{ ofName(selected.producer.name) }}</dt>
               <dd class="text-right text-ink" data-testid="price-review-gaps">{{ provenGapsText(selected.proven_gaps) }}</dd>
             </div>
           </dl>
@@ -386,7 +387,7 @@ async function refuse(note: string): Promise<void> {
                   <RouterLink
                     :to="openLink(review)"
                     class="inline-flex min-h-9 items-center rounded-lg border border-gray-300 px-3 font-semibold text-ink transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
-                    :aria-label="`Ouvrir la demande de ${review.producer.name} : ${review.title}`"
+                    :aria-label="`Ouvrir la demande ${ofName(review.producer.name)} : ${review.title}`"
                     data-testid="price-reviews-open"
                   >
                     Ouvrir

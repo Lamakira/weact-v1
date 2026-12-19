@@ -224,12 +224,25 @@ describe('UgcFaceTrackingCard', () => {
     expect(overlay.text()).toContain('42%')
   })
 
+  it('« produit abîmé » : une seule espace, insécable, avant les deux-points', () => {
+    const wrapper = mount(UgcFaceTrackingCard, {
+      props: {
+        shipment: receivedShipment(),
+        current: 4,
+        damage: { allowed: true, blocked_reason: null, deadline_at: '2026-06-15T12:00:00+00:00' },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="ugc-damage-zone"] p').element.textContent).toMatch(/\S\u00A0: vos délais s'arrêteront\./)
+  })
+
   it('shows the awaiting-validation block once the deliverable is in review', () => {
     const wrapper = mountCard(inReviewShipment(), { current: 5 })
     const section = wrapper.find('[data-testid="ugc-deliverable-review-section"]')
     expect(section.exists()).toBe(true)
     expect(section.text()).toContain('Vidéo Unboxing déposée')
     expect(section.text()).toContain('En attente de validation du Producteur')
+    expect(section.text()).toContain('Vous recevrez une notification dès sa décision.')
     // Ni dropzone, ni ChronoRing : le chrono Unboxing est honoré (D-4.2.e).
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(false)
@@ -287,6 +300,7 @@ describe('UgcFaceTrackingCard', () => {
     expect(section.exists()).toBe(true)
     expect(section.text()).toContain('Vidéo Avis déposée')
     expect(section.text()).toContain('En attente de validation du Producteur')
+    expect(section.text()).toContain('Vous recevrez une notification dès sa décision.')
     // Ni dropzone, ni ChronoRing : le chrono Avis est honoré (calque D-4.2.e).
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(false)
     expect(wrapper.findComponent(ChronoRing).exists()).toBe(false)

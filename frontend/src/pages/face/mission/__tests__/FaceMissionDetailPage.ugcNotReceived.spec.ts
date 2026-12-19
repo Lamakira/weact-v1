@@ -332,7 +332,8 @@ describe('signalement ouvert', () => {
   it('confirmer la réception ferme le litige et demande la vidéo', async () => {
     await openPage(candidature(context([report()])))
     await press('Produit reçu')
-    expect(read(dialog().text())).toContain('Joignez 1 à 2 photos du produit reçu, puis confirmez : le litige se fermera.')
+    expect(read(dialog().text())).toContain('Joignez 1 à 2 photos du produit reçu, puis confirmez : le litige se fermera. Cette action est définitive.')
+    expect(read(dialog().text())).not.toContain('Vous aurez ensuite')
     expect(buttons("Oui, j'ai reçu le produit")[0]!.attributes('disabled')).toBeDefined()
     await press('Pas encore')
 

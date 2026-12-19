@@ -274,7 +274,7 @@ describe('fiche booking UGC prestation : avant d’accepter', () => {
 
     const notice = summary.get('[data-testid="prestation-accept-notice"]')
     expect(notice.text()).toContain('Si vous acceptez')
-    expect(notice.text()).toContain('Vous fixez le créneau avec Tropical Bénin dans la conversation, ouverte dès qu’il a payé.')
+    expect(notice.text()).toContain('Vous fixez le créneau avec Tropical Bénin dans la conversation, ouverte dès que vous acceptez.')
     expect(notice.text()).toContain('Sur place, vous confirmez votre passage avec 1 ou 2 photos.')
     expect(notice.text()).toContain('Vous avez ensuite 3\u00A0jours pour livrer la vidéo sur place.')
 
@@ -324,7 +324,7 @@ describe('fiche booking UGC prestation : acceptée, en attente de passage', () =
 
     expect(wrapper.find('[data-testid="ugc-shipment-panel"]').exists()).toBe(false)
     expect(wrapper.find('ugc-shipment-tracking-card-stub').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Fixez le passage de Adjoua')
+    expect(wrapper.text()).toContain("Fixez le passage d'Adjoua")
     expect(wrapper.text()).not.toContain("Confirmer l'expédition")
     wrapper.unmount()
   })

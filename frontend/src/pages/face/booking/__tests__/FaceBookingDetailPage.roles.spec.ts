@@ -278,7 +278,7 @@ describe('page booking — titre et pastille selon le rôle', () => {
     ['face', 'expired', 'Demande expirée sans réponse', 'Expirée'],
     ['producer', 'refused', 'Adjoua a refusé la demande', 'Refusée'],
     ['face', 'cancelled_by_producer', 'Booking annulé par Tropical Bénin', 'Annulée'],
-    ['producer', 'no_show', 'Absence de Adjoua signalée', 'Absence signalée'],
+    ['producer', 'no_show', "Absence d'Adjoua signalée", 'Absence signalée'],
   ] as const)('%s, statut %s : « %s »', async (role, status, expectedTitle, expectedPill) => {
     const wrapper = await mountAs(role, makeBooking({ status, date_debut: new Date(Date.now() - 24 * HOUR).toISOString() }))
 
@@ -457,6 +457,17 @@ describe('page booking — messagerie fermée avant paiement', () => {
     wrapper.unmount()
   })
 
+  it('demande UGC : chacun lit ce qui ouvre la messagerie, à sa place', async () => {
+    const ugc = makeBooking({ status: 'commission_paid', type_contenu: 'UGC' })
+    const face = await mountAs('face', ugc)
+    expect(text(face, 'booking-chat-locked')).toBe("La messagerie s'ouvre quand vous acceptez la demande.")
+    face.unmount()
+
+    const producer = await mountAs('producer', ugc)
+    expect(text(producer, 'booking-chat-locked')).toBe("La messagerie s'ouvre quand la Face accepte la demande.")
+    producer.unmount()
+  })
+
   it('la note disparaît une fois la messagerie ouverte', async () => {
     const wrapper = await mountAs('face', makeBooking({ status: 'paid' }))
 
@@ -611,7 +622,7 @@ describe('Barre du téléphone : le titre et le bouton parlent de la même actio
   const STATES: Array<[state: string, booking: (role: Role) => State, face: Bar, producer: Bar]> = [
     ['classique, demande envoyée', (role) => makeBooking({ status: 'pending', can_accept: role === 'face' }),
       ['Répondez à cette demande', 'Accepter'],
-      ['En attente de la réponse de Adjoua', 'Annuler la demande']],
+      ["En attente de la réponse d'Adjoua", 'Annuler la demande']],
     ['classique, à payer', (role) => makeBooking({ status: 'accepted', accepted_at: inDays(0), can_pay: role === 'producer' }),
       ['Le Producteur doit payer', 'Annuler le booking'],
       ['Payez pour confirmer', 'Payer 110 000 F CFA']],

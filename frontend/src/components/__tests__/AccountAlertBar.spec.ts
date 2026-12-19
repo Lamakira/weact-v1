@@ -8,6 +8,7 @@ const ctx = vi.hoisted(() => ({
   fetchStatus: vi.fn(),
   hasPendingPayment: { value: false } as { value: boolean },
   paymentFailed: { value: false } as { value: boolean },
+  suspension: { value: null } as { value: { reason: string } | null },
   dismissFailure: vi.fn(),
   emailVerified: { value: true } as { value: boolean },
   routerPush: vi.fn(),
@@ -18,7 +19,7 @@ const ctx = vi.hoisted(() => ({
 }))
 
 vi.mock('@/composables/useUgcSuspension', () => ({
-  useUgcSuspension: () => ({ isSuspended: ctx.isSuspended, fetchStatus: ctx.fetchStatus }),
+  useUgcSuspension: () => ({ isSuspended: ctx.isSuspended, suspension: ctx.suspension, fetchStatus: ctx.fetchStatus }),
 }))
 vi.mock('@/features/face/composables/useSubscriptionReconciler', () => ({
   useSubscriptionReconciler: () => {
@@ -151,6 +152,17 @@ describe('AccountAlertBar', () => {
 
     expect(title(wrapper)).toContain('Compte suspendu')
     expect(wrapper.get('[data-testid="account-alert-count"]').text()).toBe('1/2')
+  })
+
+  it('suspension : le message dit le motif, délai dépassé ou passage non confirmé', async () => {
+    ctx.isSuspended = ref(true)
+    expect((await mountBar()).text()).toContain('Vous avez dépassé une deadline UGC.')
+
+    ctx.suspension = ref({ reason: 'visit_not_confirmed' })
+    const text = (await mountBar()).text()
+    ctx.suspension = ref(null)
+    expect(text).toContain("Vous n'avez pas confirmé votre passage à temps. Vos missions sont en pause et votre accès UGC est bloqué.")
+    expect(text).not.toContain('deadline')
   })
 
   it('conserve l\'action d\'origine de la suspension et du paiement', async () => {
