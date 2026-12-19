@@ -478,7 +478,7 @@ class UgcRefundService
         CommissionSupplement::query()
             ->pending()
             ->whereIn('reliability_report_id', $reportIds)
-            ->update(['status' => CommissionSupplementStatus::Cancelled]);
+            ->update(['status' => CommissionSupplementStatus::Cancelled, 'cancelled_at' => now()]);
     }
 
     public function expireBookingPastAcceptanceWindow(Booking $booking): bool

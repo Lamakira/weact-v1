@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Enums\CommissionSupplementStatus;
 use App\Enums\ErrorCodes;
 use App\Enums\ReliabilityReportStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\CancelCommissionSupplementRequest;
 use App\Http\Requests\Admin\DecideReliabilityReportRequest;
 use App\Http\Resources\AdminReliabilityReportResource;
 use App\Models\Admin;
@@ -93,6 +95,35 @@ class AdminReliabilityReportController extends Controller
         return response()->json([
             'data' => new AdminReliabilityReportResource($report),
             'message' => 'Signalement classé.',
+        ]);
+    }
+
+    /** L'admin annule le complément encore dû ; l'écart prouvé reste compté. */
+    public function cancelSupplement(CancelCommissionSupplementRequest $request, ReliabilityReport $reliabilityReport): JsonResponse
+    {
+        /** @var Admin $admin */
+        $admin = $request->user();
+
+        $result = $this->reports->cancelSupplement($reliabilityReport, $admin, $request->string('note')->toString());
+        $report = $this->withGapCounts(collect([$result['report']->load($this->detailRelations())]))->first();
+
+        if ($result['outcome'] === 'unavailable') {
+            return response()->json(
+                ErrorCodes::Conflict->envelope(
+                    match ($report->commissionSupplement?->status) {
+                        CommissionSupplementStatus::Paid => 'Ce complément est déjà payé. Il n\'a pas été annulé.',
+                        CommissionSupplementStatus::Cancelled => 'Ce complément est déjà annulé. Votre note n\'a pas été enregistrée.',
+                        default => 'Ce signalement n\'a pas de complément de commission à annuler.',
+                    },
+                    ['report' => (new AdminReliabilityReportResource($report))->resolve($request)],
+                ),
+                409
+            );
+        }
+
+        return response()->json([
+            'data' => new AdminReliabilityReportResource($report),
+            'message' => 'Complément annulé.',
         ]);
     }
 

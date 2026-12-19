@@ -19,7 +19,8 @@ use Illuminate\Support\Facades\Mail;
  * Avis au Producteur quand l'admin classe un écart prouvé (#318) : dans l'app (et push, par
  * NotificationObserver) et par e-mail. Premier écart des 12 mois : avertissement ; deuxième et
  * suivants : blocage des nouveaux UGC (l'avertissement ne repart pas). En plus, s'il y a un
- * complément de commission, l'avis du montant à payer. Après le commit ; un échec est journalisé et
+ * complément de commission, l'avis du montant à payer ; si l'admin l'annule, l'avis qu'il n'y a plus rien à
+ * payer. Après le commit ; un échec est journalisé et
  * ne remet jamais en cause le classement.
  */
 final class ReliabilitySanctionNotices
@@ -30,8 +31,37 @@ final class ReliabilitySanctionNotices
 
     public function send(ReliabilityReport $report): void
     {
+        $this->attempt($report, fn () => $this->sendNow($report));
+    }
+
+    /** Complément annulé par l'admin. Sa note n'est jamais reprise : elle est réservée au back-office. */
+    public function supplementCancelled(ReliabilityReport $report): void
+    {
+        $this->attempt($report, function () use ($report): void {
+            $producer = User::query()->find($report->producer_user_id);
+            $supplement = $report->commissionSupplement;
+            if (! $producer instanceof User || ! $supplement instanceof CommissionSupplement) {
+                return;
+            }
+
+            $text = 'Le complément de commission de '.Money::format($supplement->amount)." pour votre {$this->dealName($report)} a été annulé par un administrateur. "
+                .'Vous n\'avez rien à payer. L\'écart de valeur constaté reste compté.';
+            Notification::create([
+                'user_id' => $producer->id,
+                'type' => 'ugc_commission_supplement_cancelled',
+                'data' => ['message' => $text, 'url' => self::URL, 'commission_supplement_id' => $supplement->uuid],
+            ]);
+            $this->mail($producer, 'Complément de commission annulé', $text, 'Voir mon tableau de bord');
+        });
+    }
+
+    /**
+     * @param  \Closure(): void  $send
+     */
+    private function attempt(ReliabilityReport $report, \Closure $send): void
+    {
         try {
-            $this->sendNow($report);
+            $send();
         } catch (\Throwable $e) {
             Log::warning('Reliability sanction notice failed', [
                 'reliability_report_id' => $report->id,

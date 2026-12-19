@@ -118,6 +118,7 @@ class UgcReliabilityController extends Controller
             'amount' => $supplement->amount,
             'status' => $supplement->status->value,
             'paid_at' => $supplement->paid_at?->toIso8601String(),
+            'cancelled_by_admin' => $supplement->cancelledByAdmin(),
             'product_name' => ReliabilityReportService::productName($report),
             'declared_value' => $report->declared_value,
             'actual_value' => $report->actual_value,

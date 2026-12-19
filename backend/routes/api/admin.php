@@ -246,6 +246,9 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
         Route::post('/ugc/reliability-reports/{reliabilityReport}/decide', [AdminReliabilityReportController::class, 'decide'])
             ->middleware('throttle:30,1,reliability-reports-decide')
             ->name('admin.reliability-reports.decide');
+        Route::post('/ugc/reliability-reports/{reliabilityReport}/supplement/cancel', [AdminReliabilityReportController::class, 'cancelSupplement'])
+            ->middleware('throttle:30,1,reliability-reports-supplement-cancel')
+            ->name('admin.reliability-reports.supplement.cancel');
 
         // UGC soft-suspension appeals review + reactivation (épic 5, story 5.3)
         Route::get('/ugc/suspensions', [AdminUgcSuspensionController::class, 'index'])
