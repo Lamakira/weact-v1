@@ -142,10 +142,11 @@ final class PriceReviewService
                 ]);
             }
 
-            // Les dates d'une prestation ne se corrigent pas : une période finie ne repart pas.
-            if ($locked instanceof Booking) {
-                $locked->assertPrestationPeriodNotOver('cette demande ne peut plus être renvoyée.');
-            }
+            // Ces dates ne se corrigent pas ici : une période de prestation finie, ou la date limite d'une
+            // mission passée, ne repart pas.
+            $locked instanceof Booking
+                ? $locked->assertPrestationPeriodNotOver('cette demande ne peut plus être renvoyée.')
+                : $locked->assertCandidatureDeadlineNotPassed('cette demande ne peut plus être renvoyée.');
 
             $this->creationGate->assertCanCreate($this->producerOf($locked));
 
