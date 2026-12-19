@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { CircleAlert, Loader2, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
+import { formatMoney } from '@/utils/money'
 import { ofName } from './ugcDisputeText'
 
 /**
@@ -19,14 +20,23 @@ const props = withDefaults(
     isSubmitting: boolean
     /** Échec de l'envoi : rien n'est retiré. */
     failure: string | null
+    /** Face au compte supprimé : montant de l'API que le retrait rend en closant le booking. */
+    closureRefund?: number | null
   }>(),
-  { kind: 'contest' },
+  { kind: 'contest', closureRefund: null },
 )
 
 const emit = defineEmits<{ close: []; confirm: [] }>()
 
 /** Tout ce qui n'est pas une contestation de réception est un signalement. */
 const isReport = computed(() => props.kind !== 'contest')
+
+/** La Face n'est plus là : rien ne sera plus validé, retirer clôt le booking. */
+const closureText = computed(() =>
+  props.closureRefund
+    ? `La Face a supprimé son compte\u00A0: retirer ${isReport.value ? 'votre signalement' : 'votre contestation'} clôt le booking. ${formatMoney(props.closureRefund)} seront crédités sur votre portefeuille.`
+    : null,
+)
 
 const dialogRef = ref<HTMLDivElement | null>(null)
 const { prepareModalFocus, restoreFocus, trapModalFocus } = useModalFocusTrap()
@@ -88,7 +98,8 @@ function onKeydown(event: KeyboardEvent): void {
             </p>
           </template>
           <template v-else-if="kind === 'false_visit'">
-            <p class="text-pretty">Le litige se ferme, le passage reste confirmé et vous pourrez valider la vidéo Avis {{ ofName(faceName) }}.</p>
+            <p v-if="closureText" class="text-pretty">{{ closureText }}</p>
+            <p v-else class="text-pretty">Le litige se ferme, le passage reste confirmé et vous pourrez valider la vidéo Avis {{ ofName(faceName) }}.</p>
             <p class="font-bold text-balance text-gray-900">
               Ce retrait est définitif&nbsp;: vous ne pourrez plus signaler ce passage.
             </p>
@@ -100,7 +111,8 @@ function onKeydown(event: KeyboardEvent): void {
             </p>
           </template>
           <template v-else>
-            <p class="text-pretty">Le litige se ferme et vous pourrez valider la vidéo Avis {{ ofName(faceName) }}.</p>
+            <p v-if="closureText" class="text-pretty">{{ closureText }}</p>
+            <p v-else class="text-pretty">Le litige se ferme et vous pourrez valider la vidéo Avis {{ ofName(faceName) }}.</p>
             <p class="font-bold text-balance text-gray-900">
               Ce retrait est définitif&nbsp;: vous ne pourrez plus contester cette réception.
             </p>

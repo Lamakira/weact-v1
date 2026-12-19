@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import UgcReliabilityPanel from '../UgcReliabilityPanel.vue'
+import { captureAnalyticsEvent } from '@/lib/analytics'
 
 /** Sanctions de fiabilité sur le tableau de bord du Producteur (#318, maquette P6). */
 
@@ -201,5 +202,43 @@ describe('UgcReliabilityPanel', () => {
     expect(getStandingMock).toHaveBeenCalledTimes(2)
     expect(toastSuccess).toHaveBeenCalledWith('Complément de commission payé.')
     expect(wrapper.find('[data-testid="ugc-reliability-supplement"]').exists()).toBe(false)
+  })
+
+  /** Complément annulé (commission du deal rendue) : état final, dit une fois, sans rien proposer à payer. */
+  it.each<[string, string, string | undefined, string]>([
+    ['encaissé', 'cancelled_to_refund', 'approved', 'Ce complément de commission est annulé. Votre paiement a été reçu\u00A0: il vous sera rendu.'],
+    ['rien d’encaissé', 'cancelled', undefined, "Ce complément de commission est annulé\u00A0: vous n'avez rien à payer."],
+    ['refusé par FedaPay', 'cancelled', 'declined', "Ce complément de commission est annulé\u00A0: vous n'avez rien à payer."],
+  ])('retour de FedaPay sur un complément annulé, %s : la vérification s’arrête et le dit', async (_name, paymentStatus, hint, message) => {
+    vi.useFakeTimers()
+    try {
+      routeState.query = {
+        payment_return: 'commission_supplement',
+        supplement: 'sup-1',
+        ...(hint === undefined ? {} : { fedapay_status: hint }),
+      }
+      getStandingMock
+        .mockResolvedValueOnce(standing({ can_create: false, supplements: [supplement] }))
+        .mockResolvedValue(standing())
+      statusMock.mockResolvedValue({ data: { ...supplement, status: 'cancelled' }, payment_status: paymentStatus })
+      const wrapper = mount(UgcReliabilityPanel)
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(130000)
+
+      expect(statusMock).toHaveBeenCalledTimes(1)
+      const banner = wrapper.get('[role="status"]')
+      expect(banner.text()).toContain(message)
+      expect(wrapper.find('[data-testid="payment-return-verifying"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="payment-return-retry"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="ugc-reliability-supplement"]').exists()).toBe(false)
+      expect(toastSuccess).not.toHaveBeenCalled()
+      expect(captureAnalyticsEvent).not.toHaveBeenCalled()
+      expect(replaceMock).toHaveBeenCalledWith({ query: {} })
+
+      await wrapper.get('[data-testid="payment-return-dismiss"]').trigger('click')
+      expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

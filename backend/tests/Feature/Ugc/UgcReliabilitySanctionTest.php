@@ -459,7 +459,7 @@ class UgcReliabilitySanctionTest extends TestCase
         $this->assertSame('pending', $other->fresh()->status->value);
     }
 
-    /** Argent encaissé sur un complément annulé : signalé, jamais d'exception, rien dans les revenus. */
+    /** Argent encaissé sur un complément annulé : noté à rembourser une fois, jamais d'exception, rien dans les revenus. */
     public function test_a_payment_received_on_a_cancelled_supplement_is_reported_and_counts_nowhere(): void
     {
         $supplement = $this->supplementDue(transactionId: 8822);
@@ -468,6 +468,12 @@ class UgcReliabilitySanctionTest extends TestCase
         Log::spy();
 
         $this->dispatchWebhook('transaction.approved', 8822, 'ref_late');
+        // Rejeu : webhook `transferred`, puis lecture de l'état au retour de FedaPay.
+        $this->dispatchWebhook('transaction.transferred', 8822, 'ref_late');
+        $this->actingAs($this->producerUser)
+            ->getJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/status")
+            ->assertOk()
+            ->assertJsonPath('payment_status', 'cancelled_to_refund');
 
         $this->assertSame('cancelled', $supplement->fresh()->status->value);
         $this->assertNull($supplement->fresh()->paid_at);
@@ -475,16 +481,57 @@ class UgcReliabilitySanctionTest extends TestCase
         $this->assertSame(0, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
         Log::shouldHaveReceived('critical')
             ->withArgs(fn (string $message, array $context): bool => str_contains($message, 'complément de commission annulé')
+                && ! str_contains($message, 'compte supprimé')
                 && $context['commission_supplement_id'] === $supplement->id
-                && $context['amount'] === 3500
-                && $context['fedapay_ref'] === 'ref_late')
+                && $context['montant'] === 3500
+                && $context['transaction_fedapay'] === '8822'
+                && $context['reference_fedapay'] === 'ref_late')
             ->once();
+        $due = FinancialEvent::query()->where('status', 'manual_refund_due')->sole();
+        $this->assertSame([3500, '8822'], [(int) $due->amount, $due->fedapay_ref]);
+        $this->assertSame('commission_supplement_cancelled', $due->metadata['reason']);
+        $this->assertSame($supplement->id, $due->metadata['commission_supplement_id']);
         $this->assertSame($before, $this->platformRevenue());
+    }
+
+    /** Remboursé dans FedaPay : la ligne est soldée par le chemin existant, sans alerte. */
+    public function test_a_refund_from_fedapay_settles_the_payment_of_a_cancelled_supplement(): void
+    {
+        $supplement = $this->supplementDue(transactionId: 8826);
+        $this->refundCommission($supplement, 'full_settlement');
+        $this->dispatchWebhook('transaction.approved', 8826, 'ref_late');
+        $before = $this->platformRevenue();
+        $balance = (int) $this->producerUser->fresh()->balance;
+        Log::spy();
+
+        $this->dispatchWebhook('transaction.refunded', 8826, 'ref_late');
+        $this->dispatchWebhook('transaction.refunded', 8826, 'ref_late');
+
+        $this->assertSame(3500, (int) FinancialEvent::query()->where('status', 'manual_refund_done')->sole()->amount);
+        Log::shouldNotHaveReceived('critical');
+        $this->assertSame($before, $this->platformRevenue());
+        $this->assertSame($balance, (int) $this->producerUser->fresh()->balance);
+        $this->assertSame('cancelled', $supplement->fresh()->status->value);
+    }
+
+    /** Annulé sans paiement ouvert : état final tout de suite, FedaPay n'est pas lu. */
+    public function test_the_status_of_a_cancelled_supplement_without_payment_is_final(): void
+    {
+        $supplement = $this->supplementDue();
+        $this->refundCommission($supplement, 'full_settlement');
+        $this->mock(FedapayService::class, fn ($mock) => $mock->shouldNotReceive('retrieveTransaction'));
+
+        $this->actingAs($this->producerUser)
+            ->getJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/status")
+            ->assertOk()
+            ->assertJsonPath('payment_status', 'cancelled')
+            ->assertJsonPath('data.status', 'cancelled');
+        $this->assertSame(0, FinancialEvent::query()->where('status', 'manual_refund_due')->count());
     }
 
     /** Retour de FedaPay sur un complément annulé : la lecture de l'état ne règle rien et n'échoue pas. */
     #[DataProvider('polledPayments')]
-    public function test_the_status_poll_settles_nothing_on_a_cancelled_supplement(string $fedapayStatus, string $paymentStatus): void
+    public function test_the_status_poll_settles_nothing_on_a_cancelled_supplement(string $fedapayStatus, string $paymentStatus, int $toRefund): void
     {
         $supplement = $this->supplementDue(transactionId: 8825);
         $this->refundCommission($supplement, 'full_settlement');
@@ -501,16 +548,18 @@ class UgcReliabilitySanctionTest extends TestCase
 
         $this->assertSame('cancelled', $supplement->fresh()->status->value);
         $this->assertSame(0, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
+        $this->assertSame($toRefund, (int) FinancialEvent::query()->where('status', 'manual_refund_due')->sum('amount'));
     }
 
     /**
-     * @return array<string, array{0: string, 1: string}>
+     * @return array<string, array{0: string, 1: string, 2: int}>
      */
     public static function polledPayments(): array
     {
         return [
-            'encaissé' => ['approved', 'paid'],
-            'encore ouvert' => ['pending', 'pending'],
+            'encaissé' => ['approved', 'cancelled_to_refund', 3500],
+            'encore ouvert' => ['pending', 'cancelled', 0],
+            'refusé' => ['declined', 'cancelled', 0],
         ];
     }
 

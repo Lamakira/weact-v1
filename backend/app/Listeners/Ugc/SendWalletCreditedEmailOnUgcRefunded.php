@@ -25,6 +25,11 @@ final class SendWalletCreditedEmailOnUgcRefunded
 {
     public function handle(UgcCommissionRefunded $event): void
     {
+        // Litige : son avis explique la décision et dit déjà ce montant.
+        if ($event->announcedByDispute) {
+            return;
+        }
+
         try {
             $owner = $event->owner;
 

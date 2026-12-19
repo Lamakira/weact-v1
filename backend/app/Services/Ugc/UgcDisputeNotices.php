@@ -45,7 +45,8 @@ class UgcDisputeNotices
     ) {}
 
     /**
-     * Ouverture et retrait : l'autre partie. Décision : les deux.
+     * Ouverture et retrait : l'autre partie. Décision : les deux. Retrait qui a clos le booking d'une Face
+     * au compte supprimé : le Producteur, à qui cet avis est le seul à dire le montant rendu.
      *
      * @return list<string>
      */
@@ -53,6 +54,10 @@ class UgcDisputeNotices
     {
         if ($event instanceof UgcDisputeResolved) {
             return [self::PRODUCER, self::FACE];
+        }
+        // Un retrait ne rend d'argent que dans ce cas (UgcDisputeService::withdraw).
+        if ($event instanceof UgcDisputeWithdrawn && (int) $event->dispute->refunded_amount > 0) {
+            return [self::PRODUCER];
         }
 
         return [$event->dispute->type->openedBy() === self::PRODUCER ? self::FACE : self::PRODUCER];
@@ -222,6 +227,14 @@ class UgcDisputeNotices
     private function withdrawn(UgcDispute $dispute, Booking|Candidature $deal): array
     {
         $product = $this->product($deal);
+        $goneFaceRefund = $dispute->goneFaceRefund($deal);
+        if ($goneFaceRefund !== null) {
+            $subject = $dispute->type === UgcDisputeType::ReceptionContested
+                ? 'Vous avez retiré votre contestation'
+                : 'Vous avez retiré votre signalement';
+
+            return [$subject, "{$subject} sur {$product}. ".self::closedWithoutFace($goneFaceRefund)];
+        }
         if ($dispute->type === UgcDisputeType::FalseVisitConfirmation) {
             $producer = $this->producerSubjectFor($deal);
 

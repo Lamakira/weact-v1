@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\UgcDisputeStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -13,6 +14,7 @@ use App\Models\User;
 use App\Services\FaceEntitlementService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Services\Ugc\UgcDisputeEligibility;
+use App\Services\Ugc\UgcRefundService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\MissingValue;
@@ -193,9 +195,37 @@ class UgcDisputeContextResource extends JsonResource
                 ? app(UgcDisputeAmounts::class)->closingBalance($this->resource, $dispute)
                 : null,
             'place' => $this->place($dispute),
-            // Booking clos parce que la Face a supprimé son compte : ce que le Producteur a reçu. Clé absente pour la Face.
-            ...($this->side === self::PRODUCER ? ['face_gone_refund' => $dispute->goneFaceRefund($this->resource)] : []),
+            // Booking clos parce que la Face a supprimé son compte : ce que le Producteur a reçu, ou ce que son
+            // retrait rendrait. Clés absentes pour la Face.
+            ...($this->side === self::PRODUCER ? [
+                'face_gone_refund' => $dispute->goneFaceRefund($this->resource),
+                'withdrawal_refund' => $this->withdrawalRefund($dispute),
+            ] : []),
         ];
+    }
+
+    /**
+     * Montant que le retrait rendrait au Producteur : la Face a supprimé son compte, retirer clôt le booking
+     * (UgcDisputeService::withdraw). Null quand le retrait ne clôt rien ou n'est pas possible.
+     */
+    private function withdrawalRefund(UgcDispute $dispute): ?int
+    {
+        $deal = $this->resource;
+        if (! $deal instanceof Booking
+            || $dispute->status !== UgcDisputeStatus::Open
+            || ! $dispute->canBeWithdrawnBy($this->viewer)) {
+            return null;
+        }
+        // Une liste a déjà chargé la Face (Booking::partiesEagerLoad) : aucune requête par ligne.
+        $faceGone = $deal->relationLoaded('face')
+            ? $deal->face?->hasAnonymizedEmail() === true
+            : User::isDeletedAccount((int) $deal->face_id);
+        if (! $faceGone) {
+            return null;
+        }
+        $deal->loadMissing('escrowTransaction');
+
+        return app(UgcRefundService::class)->goneFaceRefundAmount($deal) ?: null;
     }
 
     /**

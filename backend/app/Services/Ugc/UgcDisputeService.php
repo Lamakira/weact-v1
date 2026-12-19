@@ -299,7 +299,7 @@ class UgcDisputeService
     private function closeBookingWithoutFace(Booking|Candidature|null $deal): int
     {
         return $deal instanceof Booking && User::isDeletedAccount((int) $deal->face_id)
-            ? $this->refunds->closeBookingOfGoneFace($deal, UgcRefundReason::FaceAccountDeletedDuringDeal)
+            ? $this->refunds->closeBookingOfGoneFace($deal, UgcRefundReason::FaceAccountDeletedDuringDeal, announcedByDispute: true)
             : 0;
     }
 
