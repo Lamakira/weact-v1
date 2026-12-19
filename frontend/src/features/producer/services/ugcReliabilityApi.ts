@@ -15,6 +15,12 @@ export interface CommissionSupplement {
   commission_due: number | null
 }
 
+/**
+ * Paiement d'un complément lu au retour de FedaPay. Finaux quand le complément est annulé : `cancelled`
+ * (rien d'encaissé) et `cancelled_to_refund` (paiement encaissé, à rendre au Producteur).
+ */
+export type SupplementPaymentStatus = 'paid' | 'pending' | 'failed' | 'cancelled' | 'cancelled_to_refund'
+
 /** Sanctions de fiabilité du Producteur connecté (maquette P6). */
 export interface UgcReliabilityStanding {
   can_create: boolean
@@ -51,9 +57,9 @@ export const ugcReliabilityApi = {
     return response.data
   },
 
-  /** Secours du webhook au retour de FedaPay : `paid`, `pending` ou `failed`. */
-  async getSupplementStatus(id: string): Promise<{ data: CommissionSupplement; payment_status: 'paid' | 'pending' | 'failed' }> {
-    const response = await apiClient.get<{ data: CommissionSupplement; payment_status: 'paid' | 'pending' | 'failed' }>(
+  /** Secours du webhook au retour de FedaPay. */
+  async getSupplementStatus(id: string): Promise<{ data: CommissionSupplement; payment_status: SupplementPaymentStatus }> {
+    const response = await apiClient.get<{ data: CommissionSupplement; payment_status: SupplementPaymentStatus }>(
       `/producer/ugc/commission-supplements/${id}/status`,
     )
     return response.data

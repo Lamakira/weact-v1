@@ -98,7 +98,7 @@ class HandleFedapayWebhook implements ShouldQueue
             return;
         }
 
-        // Remboursement fait à la main dans FedaPay pour un Producteur au compte supprimé : attendu.
+        // Remboursement fait à la main dans FedaPay (Producteur au compte supprimé, complément annulé) : attendu.
         if ($this->eventName === 'transaction.refunded' && app(ManualRefundLedger::class)->markRefunded((string) $transactionId)) {
             $this->markProcessed($webhookEvent);
 

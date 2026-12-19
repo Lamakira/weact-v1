@@ -30,6 +30,10 @@ const payErrorId = ref<string | null>(null)
 const paymentReturn = usePaymentReturn({
   kinds: ['commission_supplement'],
   onConfirmed: load,
+  // Complément annulé entre-temps : il quitte la liste avec son bouton de paiement.
+  onFinished: (_kind, outcome) => {
+    if (outcome === 'cancelled' || outcome === 'cancelled_to_refund') void load()
+  },
   onRetry: (_kind, ids) => {
     if (ids.supplementId) void pay(ids.supplementId)
   },

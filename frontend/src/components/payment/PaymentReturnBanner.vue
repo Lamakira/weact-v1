@@ -63,13 +63,13 @@ const emit = defineEmits<{
   </div>
 
   <div
-    v-else-if="state === 'timeout'"
+    v-else-if="state === 'timeout' || state === 'cancelled' || state === 'cancelled_to_refund'"
     class="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
     role="status"
-    data-testid="payment-return-timeout"
+    :data-testid="`payment-return-${state}`"
   >
     <Info class="mt-0.5 h-4 w-4 flex-shrink-0" />
-    <span>{{ PAYMENT_RETURN_MESSAGES.timeout }}</span>
+    <span>{{ PAYMENT_RETURN_MESSAGES[state] }}</span>
     <button
       type="button"
       class="ml-auto text-xs font-semibold underline"

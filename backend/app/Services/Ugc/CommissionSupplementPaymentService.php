@@ -9,6 +9,7 @@ use App\Enums\FinancialEventType;
 use App\Models\CommissionSupplement;
 use App\Models\FinancialEvent;
 use App\Models\User;
+use App\Services\Account\ManualRefundLedger;
 use App\Services\FedapayService;
 use App\Support\FedapayPollCache;
 use Illuminate\Support\Facades\Cache;
@@ -27,7 +28,7 @@ use Illuminate\Validation\ValidationException;
  * webhook ne crédite rien deux fois. Payé : le complément compte dans les revenus admin
  * (PlatformRevenueService) avec un FinancialEvent, et le Producteur retrouve l'accès aux UGC si
  * rien d'autre ne le bloque. Annulé (commission du deal rendue) : il ne se paie plus, et un paiement
- * reçu quand même est signalé sans rien régler.
+ * reçu quand même est noté à rembourser à la main (ManualRefundLedger) sans rien régler.
  *
  * Ne pas enregistrer en singleton : `lastPaymentStatus` est propre à la requête.
  */
@@ -36,9 +37,18 @@ class CommissionSupplementPaymentService
     /** Clé d'idempotence du FinancialEvent d'un complément payé ; l'id du complément suit. */
     public const PAID_EVENT_KEY = 'commission_supplement_paid:';
 
+    /** Complément annulé, rien d'encaissé : état final. */
+    public const STATUS_CANCELLED = 'cancelled';
+
+    /** Complément annulé mais payé : état final, le paiement est à rendre au Producteur. */
+    public const STATUS_CANCELLED_TO_REFUND = 'cancelled_to_refund';
+
     private string $lastPaymentStatus = 'pending';
 
-    public function __construct(private readonly FedapayService $fedapayService) {}
+    public function __construct(
+        private readonly FedapayService $fedapayService,
+        private readonly ManualRefundLedger $manualRefunds,
+    ) {}
 
     /**
      * @return array{supplement: CommissionSupplement, checkout_url: string}
@@ -132,12 +142,14 @@ class CommissionSupplementPaymentService
             }
 
             if ($locked->status === CommissionSupplementStatus::Cancelled) {
-                Log::critical('Paiement reçu sur un complément de commission annulé — argent encaissé, rien de réglé, remboursement manuel requis', [
-                    'commission_supplement_id' => $locked->id,
-                    'producer_user_id' => $locked->producer_user_id,
-                    'amount' => $locked->amount,
-                    'fedapay_ref' => $fedapayRef,
-                ]);
+                // Une ligne et une alerte par transaction FedaPay : un webhook rejoué n'ajoute rien.
+                $this->manualRefunds->record(
+                    (string) $locked->fedapay_transaction_id,
+                    (int) $locked->amount,
+                    $fedapayRef,
+                    ['commission_supplement_id' => $locked->id, 'producer_user_id' => $locked->producer_user_id],
+                    reason: ManualRefundLedger::REASON_SUPPLEMENT_CANCELLED,
+                );
 
                 return $locked;
             }
@@ -185,7 +197,10 @@ class CommissionSupplementPaymentService
         ]);
     }
 
-    /** Secours du webhook : lit FedaPay et règle si le paiement est encaissé. */
+    /**
+     * Secours du webhook : lit FedaPay et règle si le paiement est encaissé. Un complément annulé répond
+     * toujours un état final : le Producteur n'attend plus rien, un paiement tardif est noté à rembourser.
+     */
     public function checkAndProcess(CommissionSupplement $supplement): CommissionSupplement
     {
         if ($supplement->status === CommissionSupplementStatus::Paid) {
@@ -194,8 +209,17 @@ class CommissionSupplementPaymentService
             return $supplement;
         }
 
+        $isCancelled = $supplement->status === CommissionSupplementStatus::Cancelled;
+
+        if ($isCancelled && $supplement->fedapay_transaction_id !== null
+            && $this->manualRefunds->isRecorded((string) $supplement->fedapay_transaction_id)) {
+            $this->lastPaymentStatus = self::STATUS_CANCELLED_TO_REFUND;
+
+            return $supplement;
+        }
+
         if ($supplement->fedapay_transaction_id === null) {
-            $this->lastPaymentStatus = 'pending';
+            $this->lastPaymentStatus = $isCancelled ? self::STATUS_CANCELLED : 'pending';
 
             return $supplement;
         }
@@ -206,9 +230,19 @@ class CommissionSupplementPaymentService
         );
 
         if (FedapayService::isPaid((string) $transaction->status)) {
-            $this->lastPaymentStatus = 'paid';
+            $settled = $this->markPaid($supplement, (string) ($transaction->reference ?? 'fedapay_poll'));
+            // Relu sous verrou : le complément a pu être annulé entre-temps.
+            $this->lastPaymentStatus = $settled->status === CommissionSupplementStatus::Cancelled
+                ? self::STATUS_CANCELLED_TO_REFUND
+                : 'paid';
 
-            return $this->markPaid($supplement, (string) ($transaction->reference ?? 'fedapay_poll'));
+            return $settled;
+        }
+
+        if ($isCancelled) {
+            $this->lastPaymentStatus = self::STATUS_CANCELLED;
+
+            return $supplement;
         }
 
         $this->lastPaymentStatus = in_array($transaction->status, FedapayService::TERMINAL_FAILED_STATUSES, true)
