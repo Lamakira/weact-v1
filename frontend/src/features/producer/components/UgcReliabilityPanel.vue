@@ -160,6 +160,7 @@ async function pay(id: string): Promise<void> {
         <Wallet class="mt-0.5 h-5 w-5 flex-none text-amber-800" aria-hidden="true" />
         <div class="min-w-0 space-y-1.5">
           <h3 :id="`supplement-title-${supplement.id}`" class="text-[15px] font-semibold text-ink">Complément de commission à payer</h3>
+          <p v-if="supplement.product_name" class="break-words text-dash font-medium text-ink" data-testid="ugc-reliability-supplement-deal">{{ supplement.product_name }}</p>
           <p class="text-dash text-ink-2 text-pretty">{{ supplementText(supplement) }}</p>
         </div>
       </div>

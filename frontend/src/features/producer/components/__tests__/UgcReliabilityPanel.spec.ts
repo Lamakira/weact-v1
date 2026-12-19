@@ -125,6 +125,20 @@ describe('UgcReliabilityPanel', () => {
     expect(redirectMock).toHaveBeenCalledWith('https://checkout.fedapay.test/x', { type: 'complement_commission' })
   })
 
+  it('deux compléments : chaque carte nomme son deal, rien quand le nom manque', async () => {
+    getStandingMock.mockResolvedValue(standing({
+      can_create: false,
+      supplements: [supplement, { ...supplement, id: 'sup-2', product_name: 'Soin visage éclat' }, { ...supplement, id: 'sup-3', product_name: null }],
+    }))
+    const wrapper = mount(UgcReliabilityPanel)
+    await flushPromises()
+
+    const names = wrapper.findAll('[data-testid="ugc-reliability-supplement"]')
+      .map((card) => card.find('[data-testid="ugc-reliability-supplement-deal"]'))
+      .map((name) => (name.exists() ? name.text() : null))
+    expect(names).toEqual(['Sérum Éclat', 'Soin visage éclat', null])
+  })
+
   it('commission rendue depuis : jamais « Déjà payée », seul le complément reste', async () => {
     getStandingMock.mockResolvedValue(
       standing({ can_create: false, supplements: [{ ...supplement, commission_paid: null, commission_due: null }] }),
