@@ -183,7 +183,8 @@ async function mountAs(role: 'producer' | 'face', booking: Record<string, unknow
         UgcBookingTimeline: true,
         UgcShipmentForm: true,
         UgcShipmentTrackingCard: true,
-        UgcFaceTrackingCard: true,
+        // Même balise qu'un bouchon automatique, avec le focus que la page lui demande.
+        UgcFaceTrackingCard: { template: '<ugc-face-tracking-card-stub/>', methods: { focus() {} } },
         ConfirmModal: true,
         BookingChat: true,
         CancellationDialog: true,
@@ -352,6 +353,26 @@ describe('fiche booking UGC prestation : confirmation de passage (#320)', () => 
     const dialog = document.body.querySelector('[data-testid="ugc-visit-dialog"]')
     expect(dialog?.textContent).toContain('Soin du visage complet · Tropical Bénin')
     expect(document.body.querySelector('[data-testid="ugc-value-question"]')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('après la confirmation, « Signaler une prestation non assurée » disparaît sans rechargement', async () => {
+    const dispute = { contest: null, not_provided: { allowed: false, deadline_at: null, blocked_reason: 'visit_confirmed' }, disputes: [] }
+    mockConfirmVisit.mockResolvedValue({ shipment: visited, dispute })
+    const wrapper = await mountAs('face', makeBooking({
+      ...prestation,
+      status: 'accepted',
+      shipment: awaitingVisit,
+      ugc_dispute: { contest: null, not_provided: { allowed: true, deadline_at: null, blocked_reason: null }, disputes: [] },
+    }))
+
+    await wrapper.get('[data-testid="booking-action-bar"]').findAll('button').find((b) => b.text().includes('Confirmer mon passage'))!.trigger('click')
+    wrapper.getComponent({ name: 'UgcVisitConfirmDialog' }).vm.$emit('submit', { photos: [new File(['x'], 'p.jpg')], valueAnswer: null })
+    await flushPromises()
+
+    expect(mockBooking.value?.shipment).toEqual(visited)
+    expect(mockBooking.value?.ugc_dispute).toEqual(dispute)
+    expect(mockFetchBooking).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod'
+import type { UgcDisputeContext } from './ugcDispute'
 
 export const UGC_COMMISSION_RATE = 0.05
 export const UGC_COMMISSION_FLOOR = 2500
@@ -112,6 +113,8 @@ export interface ConfirmShipmentPayload {
 export interface ShipmentResponse {
   data: Shipment
   message?: string
+  /** Réception et passage confirmés par la Face : ses droits de litige d'après la confirmation. */
+  ugc_dispute?: UgcDisputeContext
 }
 
 // ---------- Deliverable (livrable vidéo UGC, stories 4.1/4.2) ----------

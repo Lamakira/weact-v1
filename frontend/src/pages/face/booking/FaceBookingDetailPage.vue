@@ -112,7 +112,7 @@ import { contrepartieLines, netLine } from '@/features/imageContract/utils/contr
 import { useToast } from '@/composables/useToast'
 import { usePaymentReturn } from '@/composables/usePaymentReturn'
 import PaymentReturnBanner from '@/components/payment/PaymentReturnBanner.vue'
-import { useUgcShipment } from '@/composables/useUgcShipment'
+import { useUgcShipment, type UgcConfirmation } from '@/composables/useUgcShipment'
 import { useUgcDeliverable } from '@/composables/useUgcDeliverable'
 import { useDealDispute } from '@/composables/useDealDispute'
 import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
@@ -1159,6 +1159,13 @@ async function handleConfirmShipment(payload: ConfirmShipmentPayload): Promise<v
   toast.error(shipmentError.value || "Erreur lors de la confirmation de l'expédition")
 }
 
+/** La ref peut avoir été vidée pendant l'attente (navigation, refetch concurrent). */
+function applyConfirmation({ shipment, dispute }: UgcConfirmation): void {
+  if (!booking.value) return
+  booking.value.shipment = shipment
+  if (dispute) booking.value.ugc_dispute = dispute
+}
+
 async function handleConfirmReceipt(): Promise<void> {
   // Le bouton « Confirmer » de la modale est désactivé tant qu'aucune photo n'est
   // jointe (garde UI) ; défense en profondeur ici (le backend impose 1-2 photos).
@@ -1170,15 +1177,14 @@ async function handleConfirmReceipt(): Promise<void> {
   const closesReport = isReportOpen.value
   closeReceiptModal()
 
-  const shipment = valueAnswer
+  const confirmed = valueAnswer
     ? await confirmReceipt(booking.value.shipment.id, photos, valueAnswer)
     : await confirmReceipt(booking.value.shipment.id, photos)
-  if (shipment) {
-    // D-3.3.i/D-3.4.d : la 200 porte la ShipmentResource à jour — pas de refetch.
-    // La ref peut avoir été vidée pendant l'await (navigation, refetch concurrent).
-    if (booking.value) booking.value.shipment = shipment
+  if (confirmed) {
+    // D-3.3.i/D-3.4.d : la 200 porte l'envoi et les droits de litige à jour — pas de refetch.
+    applyConfirmation(confirmed)
     if (closesReport) {
-      // La 200 ne porte pas le litige, que cette confirmation vient de fermer.
+      // Cette confirmation ferme le litige : la fiche entière change d'état, elle est relue.
       toast.success('Réception confirmée. Le litige est fermé.')
       await refetchBooking()
     } else {
@@ -1207,14 +1213,14 @@ async function handleConfirmVisit(payload: { photos: File[]; valueAnswer: PriceV
   if (!booking.value?.shipment) return
   visitFailure.value = null
 
-  const shipment = payload.valueAnswer
+  const confirmed = payload.valueAnswer
     ? await confirmVisit(booking.value.shipment.id, payload.photos, payload.valueAnswer)
     : await confirmVisit(booking.value.shipment.id, payload.photos)
 
-  if (shipment) {
+  if (confirmed) {
     showVisitDialog.value = false
     // La 200 porte l'envoi à jour, avec l'échéance de la vidéo sur place.
-    if (booking.value) booking.value.shipment = shipment
+    applyConfirmation(confirmed)
     toast.success(`Passage confirmé. Vous avez ${UGC_PRESTATION_ON_SITE_DAYS}\u00A0jours pour envoyer la vidéo sur place.`)
     await nextTick()
     trackingCard.value?.focus()

@@ -107,17 +107,21 @@ describe('useUgcShipment', () => {
   })
 
   it('confirms a receipt through faceApi', async () => {
-    vi.mocked(faceApi.confirmShipmentReceipt).mockResolvedValue(
-      makeShipmentResponse({ tunnel_status: 'received' }),
-    )
+    const dispute = { contest: null, damage: { allowed: true, deadline_at: null, blocked_reason: null }, disputes: [] }
+    vi.mocked(faceApi.confirmShipmentReceipt).mockResolvedValue({
+      ...makeShipmentResponse({ tunnel_status: 'received' }),
+      ugc_dispute: dispute,
+    })
 
     const photos = [new File(['x'], 'reception.jpg', { type: 'image/jpeg' })]
     const { confirmReceipt, error, errorCode } = useUgcShipment()
-    const shipment = await confirmReceipt('shipment-uuid-1', photos)
+    const confirmed = await confirmReceipt('shipment-uuid-1', photos)
 
     // Spec réception : les 1-2 photos sont transmises à faceApi (puis en FormData).
     expect(faceApi.confirmShipmentReceipt).toHaveBeenCalledWith('shipment-uuid-1', photos)
-    expect(shipment).toMatchObject({ id: 'shipment-uuid-1', tunnel_status: 'received' })
+    expect(confirmed?.shipment).toMatchObject({ id: 'shipment-uuid-1', tunnel_status: 'received' })
+    // Les droits de litige à jour suivent l'envoi : la page n'a pas à se recharger.
+    expect(confirmed?.dispute).toEqual(dispute)
     expect(error.value).toBeNull()
     expect(errorCode.value).toBeNull()
   })

@@ -224,7 +224,7 @@ async function mountPage(
           template: '<div data-testid="tracking-card-stub"/>',
         },
         UgcFaceTrackingCard: {
-          props: ['shipment', 'current', 'isSubmitting', 'isUploading', 'uploadProgress', 'deliverables'],
+          props: ['shipment', 'current', 'isSubmitting', 'isUploading', 'uploadProgress', 'deliverables', 'damage'],
           emits: ['confirm-receipt', 'upload'],
           // `new File` vit dans methods (scope JS) — indisponible dans le scope template Vue.
           methods: {
@@ -236,6 +236,7 @@ async function mountPage(
           template: `<div>
             <button data-testid="face-tracking-card-stub" :data-current="current" :data-deliverables-count="deliverables.length" @click="$emit('confirm-receipt')"></button>
             <button data-testid="face-tracking-upload-stub" @click="emitUpload"></button>
+            <button v-if="damage?.allowed" data-testid="face-tracking-damage-stub"></button>
           </div>`,
         },
         ConfirmModal: {
@@ -1170,14 +1171,15 @@ describe('FaceBookingDetailPage — carte de suivi Face & réception (story 3.4)
   })
 
   it('confirms the receipt through the modal and applies the shipment locally without refetching (D-3.3.i)', async () => {
-    mockConfirmReceipt.mockResolvedValue(
-      makeShipment({
+    mockConfirmReceipt.mockResolvedValue({
+      shipment: makeShipment({
         tunnel_status: 'received',
         tunnel_status_label: 'Produit reçu',
         recu_le: '2026-06-12T12:00:00+00:00',
         unboxing_deadline_at: '2026-06-19T12:00:00+00:00',
       }),
-    )
+      dispute: { contest: null, report: { allowed: false, available_at: null, blocked_reason: 'already_received' }, damage: { allowed: true, deadline_at: '2026-06-15T12:00:00+00:00', blocked_reason: null }, disputes: [] },
+    })
     const wrapper = await mountPage(makeUgcBooking({ shipment: makeShipment() }))
 
     // Le CTA de la carte ouvre la modal — pas de POST direct (D-3.4.c).
@@ -1197,6 +1199,8 @@ describe('FaceBookingDetailPage — carte de suivi Face & réception (story 3.4)
     expect(mockFetchBooking).toHaveBeenCalledTimes(1) // mount uniquement — pas de refetch
     expect(mockToastSuccess).toHaveBeenCalledWith('Réception confirmée. Vous avez 7 jours pour envoyer la vidéo Unboxing.')
     expect((mockBooking.value?.shipment as Record<string, unknown>).tunnel_status).toBe('received')
+    // « Signaler un produit abîmé » est là sans rechargement.
+    expect(wrapper.find('[data-testid="face-tracking-damage-stub"]').exists()).toBe(true)
   })
 
   it('refetches the booking when receipt fails with ALREADY_RECEIVED', async () => {
