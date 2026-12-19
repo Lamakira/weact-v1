@@ -118,8 +118,8 @@ class UgcRefundService
      *
      * @return int Montant crédité MAINTENANT ; 0 sur garde déterministe (déjà réglé, non encaissé).
      *
-     * @throws \LogicException sur un booking payant : ce règlement rendrait aussi les frais de WeAct
-     *                         (passer par EscrowService::refundUgcDisputeToProducer).
+     * @throws \LogicException sur un booking payant : ce règlement rendrait de nouveau un séquestre déjà
+     *                         rendu par une suspension (passer par settleDisputeOnPaidBooking).
      */
     public function settleDisputeOnProductOnlyBooking(Booking $locked, int $disputeId): int
     {
@@ -135,6 +135,62 @@ class UgcRefundService
         );
 
         return $settled === null ? 0 : (int) $settled->montant_total_producteur;
+    }
+
+    /**
+     * Litige UGC tranché en faveur du Producteur sur un booking payant (décision du PO du 2026-12-19) :
+     * il récupère tout ce qu'il a payé. La part de la Face si elle est encore bloquée (une suspension a pu
+     * la rendre), puis la commission, en deux écritures. Même contrat que settleDisputeOnProductOnlyBooking :
+     * sous le verrou de l'appelant, sans UgcCommissionRefunded, NE catch PAS. Idempotent.
+     *
+     * @return int Montant crédité MAINTENANT ; 0 sur garde déterministe (déjà réglé, non encaissé).
+     *
+     * @throws \LogicException sur un booking produit seul
+     */
+    public function settleDisputeOnPaidBooking(Booking $locked, int $disputeId): int
+    {
+        if ($locked->montant_remuneration === null) {
+            throw new \LogicException("Booking {$locked->id} produit seul : règlement d'un booking payant interdit.");
+        }
+        if ($locked->type_contenu !== 'UGC'
+            || ! $this->guardSharedRefundPreconditions($locked, 'booking_id', UgcRefundReason::DisputeForProducer)) {
+            return 0;
+        }
+
+        $faceShare = $this->escrow->refundUgcDisputeToProducer($locked, $this->wallet, $disputeId)
+            ? (int) $locked->montant_face_recoit
+            : 0;
+        $locked->update($this->refundStampColumns($locked, UgcRefundReason::DisputeForProducer));
+        $this->cancelDueSupplement($locked);
+
+        return $faceShare + $this->creditCommission(
+            $locked,
+            WalletCreditMotif::UgcDisputeRefund,
+            ['kind' => 'ugc_dispute', 'ugc_dispute_id' => $disputeId],
+        );
+    }
+
+    /**
+     * Commission d'un booking rendue en crédit, avec son audit. L'appelant a posé les colonnes
+     * commission_refund_* sous verrou : c'est ce qui la rend unique.
+     *
+     * @param  array<string, mixed>  $auditMetadata
+     * @return int Montant crédité
+     */
+    private function creditCommission(Booking $locked, WalletCreditMotif $motif, array $auditMetadata): int
+    {
+        $commission = (int) $locked->commission_ugc;
+
+        $this->wallet->credit((int) $locked->producer_id, $commission, $locked, $motif->label());
+        $this->recordFinancialEvent(
+            FinancialEventType::Refund,
+            $locked,
+            $commission,
+            ['fedapay_ref' => (string) $locked->fedapay_transaction_id, 'status' => 'refunded',
+                'metadata' => [...$auditMetadata, 'settlement' => 'wallet']],
+        );
+
+        return $commission;
     }
 
     /**
@@ -225,7 +281,6 @@ class UgcRefundService
         $escrowCredited = $this->escrow->refundUgcFaceGoneToProducer($locked, $this->wallet, $reason)
             ? (int) $locked->montant_face_recoit
             : 0;
-        $commission = (int) $locked->commission_ugc;
 
         $locked->update([
             ...$this->refundStampColumns($locked, $reason),
@@ -236,21 +291,11 @@ class UgcRefundService
         // Le service d'argent écrit sur sa propre instance : ne pas laisser l'ancienne aux listeners.
         $locked->unsetRelation('escrowTransaction');
 
-        $this->wallet->credit(
-            (int) $locked->producer_id,
-            $commission,
+        $credited = $escrowCredited + $this->creditCommission(
             $locked,
-            WalletCreditMotif::UgcBookingClosedRefund->label(),
+            WalletCreditMotif::UgcBookingClosedRefund,
+            ['kind' => 'ugc_face_gone', 'reason' => $reason->value],
         );
-        $this->recordFinancialEvent(
-            FinancialEventType::Refund,
-            $locked,
-            $commission,
-            ['fedapay_ref' => (string) $locked->fedapay_transaction_id, 'status' => 'refunded',
-                'metadata' => ['kind' => 'ugc_face_gone', 'reason' => $reason->value, 'settlement' => 'wallet']],
-        );
-
-        $credited = $escrowCredited + $commission;
         DB::afterCommit(fn () => UgcCommissionRefunded::dispatch($locked->fresh() ?? $locked, $credited, $announcedByDispute));
 
         return $credited;

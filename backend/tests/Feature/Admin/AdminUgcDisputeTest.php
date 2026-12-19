@@ -290,7 +290,11 @@ class AdminUgcDisputeTest extends TestCase
 
         $this->assertSame('Le deal reste suspendu', $option['summary'][0]['text']);
         $this->assertSame(
-            ["Le deal reste suspendu\u{00A0}: la suspension en cours n'est pas levée.", 'Aucun mouvement d\'argent.'],
+            [
+                "Le deal reste suspendu\u{00A0}: la suspension en cours n'est pas levée.",
+                'Aucun mouvement d\'argent avec cette décision.',
+                "Si Aïcha Dossou ne reprend pas le deal avant la fin de sa fenêtre de reprise, le booking sera clos et la commission de 8\u{202F}000\u{00A0}F\u{00A0}CFA sera rendue à Nala Cosmétiques.",
+            ],
             array_column($option['confirm']['consequences'], 'text'),
         );
     }

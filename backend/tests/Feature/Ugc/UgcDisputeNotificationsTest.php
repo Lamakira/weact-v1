@@ -171,10 +171,9 @@ class UgcDisputeNotificationsTest extends TestCase
     public static function refundedBookings(): array
     {
         return [
-            'payant' => ['paid_booking', 36000, [
-                '36 000 F CFA ont été crédités sur votre portefeuille.',
-                'WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.',
-            ], []],
+            'payant' => ['paid_booking', 44000, [
+                '44 000 F CFA ont été crédités sur votre portefeuille.',
+            ], ['WeAct garde']],
             'produit seul' => ['product_booking', 3000, [
                 'Votre commission de 3 000 F CFA a été créditée sur votre portefeuille.',
             ], ['WeAct garde']],
@@ -217,18 +216,18 @@ class UgcDisputeNotificationsTest extends TestCase
         $this->assertNowhere('plastique rose');
     }
 
-    public function test_money_already_returned_by_a_suspension_is_not_announced_as_a_new_credit(): void
+    public function test_money_already_returned_by_a_suspension_is_told_apart_from_the_new_credit(): void
     {
         $deal = $this->makeReceivedDeal('paid_booking');
         $deal->escrowTransaction()->update(['status' => EscrowStatus::Refunded->value, 'refunded_at' => now()->subDay()]);
         $dispute = $this->makeDispute($deal);
 
-        $this->resolve($dispute, 'favor_producer', 0)->assertOk();
+        $this->resolve($dispute, 'favor_producer', 8000)->assertOk();
 
         $text = $this->plain($this->soleNotification($this->producerUser, 'ugc_dispute_resolved')->data['message']);
-        $this->assertStringContainsString('Les 36 000 F CFA vous avaient déjà été rendus.', $text);
-        $this->assertStringContainsString('WeAct garde 8 000 F CFA sur les 44 000 F CFA payés.', $text);
-        $this->assertStringNotContainsString('crédité', $text);
+        $this->assertStringContainsString('8 000 F CFA ont été crédités sur votre portefeuille. Les 36 000 F CFA vous avaient déjà été rendus.', $text);
+        $this->assertStringNotContainsString('36 000 F CFA ont été crédités', $text);
+        $this->assertStringNotContainsString('WeAct garde', $text);
         $this->assertDoesNotMatchRegularExpression('/(?<!\d )\b0 F CFA/', $text);
     }
 
