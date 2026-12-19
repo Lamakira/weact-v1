@@ -263,7 +263,7 @@ function toggleFiltersPanel(): void {
         <ApplySubscriptionBanner v-if="showApplyPaywall" />
 
         <!-- Loading State -->
-        <div v-if="isLoading && !missions.length" class="grid gap-4 min-[376px]:gap-6 sm:grid-cols-2 xl:grid-cols-3">
+        <div v-if="isLoading && !missions.length" class="grid grid-cols-1 gap-4 min-[376px]:gap-6 sm:grid-cols-2 xl:grid-cols-3">
           <div
             v-for="i in 6"
             :key="i"
@@ -378,7 +378,7 @@ function toggleFiltersPanel(): void {
             leave-active-class="transition duration-300 ease-in"
             leave-from-class="opacity-100"
             leave-to-class="opacity-0"
-            class="grid gap-4 min-[376px]:gap-6 sm:grid-cols-2 xl:grid-cols-3"
+            class="grid grid-cols-1 gap-4 min-[376px]:gap-6 sm:grid-cols-2 xl:grid-cols-3"
           >
             <AvailableMissionCard
               v-for="mission in missions"
