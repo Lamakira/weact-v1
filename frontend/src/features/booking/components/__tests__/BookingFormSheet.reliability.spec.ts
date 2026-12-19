@@ -10,7 +10,7 @@ import { setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
  * booking cash n'est jamais concerné.
  */
 
-const BLOCKED = "Vous ne pouvez plus proposer d'UGC : deux écarts de valeur ont été prouvés en 12 mois. Vous pourrez de nouveau en proposer le 4 mars 2027. Vos deals en cours continuent normalement."
+const BLOCKED = "Vous ne pouvez plus proposer d'UGC : 2 écarts de valeur ont été prouvés en 12 mois. Vous pourrez de nouveau en proposer le 4 mars 2027. Vos deals en cours continuent normalement."
 const UNPAID = "Vous ne pouvez plus proposer d'UGC tant que le complément de commission de 3 500 F CFA n'est pas payé. Vos deals en cours continuent normalement."
 
 // Le composable expose `error` et `errorCode` : le test les pose comme le ferait une 422.

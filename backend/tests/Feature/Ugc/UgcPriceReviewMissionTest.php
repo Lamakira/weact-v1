@@ -463,7 +463,7 @@ class UgcPriceReviewMissionTest extends TestCase
             ], ['Accept' => 'application/json'])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'UGC_CREATION_BLOCKED')
-            ->assertJsonPath('errors.ugc.0', "Vous ne pouvez plus proposer d'UGC\u{00A0}: deux écarts de valeur ont été prouvés en 12 mois. Vous pourrez de nouveau en proposer le 1 mars 2027. Vos deals en cours continuent normalement.");
+            ->assertJsonPath('errors.ugc.0', "Vous ne pouvez plus proposer d'UGC\u{00A0}: 2\u{00A0}écarts de valeur ont été prouvés en 12\u{00A0}mois. Vous pourrez de nouveau en proposer le 1 mars 2027. Vos deals en cours continuent normalement.");
 
         $fresh = $mission->fresh();
         $this->assertSame(PriceReviewStatus::Refused, $fresh->price_review_status);
