@@ -235,7 +235,8 @@ class UgcDisputeOptions
 
     /**
      * Produit abîmé ou différent, le Producteur a raison (#314) : le deal reprend et la Face repart du
-     * temps qui lui restait au signalement. Aucun argent ne bouge.
+     * temps qui lui restait au signalement. Aucun argent ne bouge. Deal déjà suspendu au signalement (le
+     * délai de 72 h repoussé par un autre litige le permet) : il le reste.
      *
      * @return Option
      */
@@ -245,6 +246,7 @@ class UgcDisputeOptions
         $face = $this->faceWords($deal);
         $ended = $this->eligibility->dealEnded($deal);
         $shipment = $deal->shipment;
+        $suspended = ! $ended && $shipment?->tunnel_status === UgcTunnelStatus::Suspended;
         $left = $shipment === null ? null : $this->deadlines->pausedRemainingSecondsFor($shipment);
         $kind = $shipment === null ? null : $this->deadlines->chronoWindowFor($shipment)['kind'] ?? null;
         $video = $kind === null ? 'sa vidéo' : "sa vidéo {$kind->label()}";
@@ -259,6 +261,10 @@ class UgcDisputeOptions
                     $this->line('check', 'Le deal est déjà terminé'),
                     $this->line('wallet', 'Aucun mouvement d\'argent'),
                 ],
+                $suspended => [
+                    $this->line('check', 'Le deal reste suspendu'),
+                    $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision'),
+                ],
                 default => [
                     $this->line('check', 'Le deal reprend'),
                     ...($left === null ? [] : [$this->line('clock', $this->duration($left).' pour '.$video)]),
@@ -267,19 +273,25 @@ class UgcDisputeOptions
             },
             'confirm' => [
                 'title' => "Donner raison {$producer['to']}".self::NBSP.'?',
-                'consequences' => $ended
-                    ? [
+                'consequences' => match (true) {
+                    $ended => [
                         $this->line('check', 'Le deal est déjà terminé'.self::NBSP.': il ne change pas.'),
                         $this->line('wallet', 'Aucun mouvement d\'argent.'),
-                    ]
-                    : [
+                    ],
+                    $suspended => [
+                        $this->line('check', 'Le deal reste suspendu'.self::NBSP.': la suspension en cours n\'est pas levée.'),
+                        $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision.'),
+                        ...$this->withoutResume($deal),
+                    ],
+                    default => [
                         $this->line('check', 'Le deal reprend.'),
                         $this->line('clock', $left === null
                             ? "{$face['subject']} repart du temps qui lui restait au signalement."
                             : "{$face['subject']} repart du temps qui lui restait au signalement".self::NBSP.': '.$this->duration($left)." pour {$video}."),
                         $this->line('wallet', 'Aucun mouvement d\'argent.'),
                     ],
-                'submit_label' => $ended ? 'Enregistrer la décision' : 'Reprendre le deal',
+                },
+                'submit_label' => $ended || $suspended ? 'Enregistrer la décision' : 'Reprendre le deal',
             ],
         ];
     }

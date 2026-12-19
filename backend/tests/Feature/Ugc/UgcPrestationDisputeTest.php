@@ -165,10 +165,11 @@ class UgcPrestationDisputeTest extends TestCase
         );
     }
 
+    /** Ouvert après l'échéance (29 décembre à 09:20 UTC), l'autre litige ne la prolonge pas. */
     public function test_an_expired_window_is_not_blamed_on_an_open_dispute(): void
     {
         $deal = $this->makeVisitedPrestation('paid_prestation');
-        $this->makeDispute($deal, UgcDisputeType::PrestationNotProvided);
+        $this->makeDispute($deal, UgcDisputeType::PrestationNotProvided, ['opened_at' => '2026-12-29 10:00:00']);
         $this->travelTo('2026-12-30 10:00:00');
 
         $this->assertRefused($this->falseVisit($deal), 'window_expired');
@@ -352,26 +353,26 @@ class UgcPrestationDisputeTest extends TestCase
         $this->notProvided($deal)->assertCreated();
     }
 
-    /** Dernier jour de la période, 23:59:59 au Bénin = 22:59:59 UTC. */
-    public function test_the_face_can_report_until_the_last_second_of_the_period(): void
+    /** 48 h après la période, finie le 5 janvier à minuit au Bénin : le 7 janvier, 23:59:59 au Bénin = 22:59:59 UTC. */
+    public function test_the_face_can_report_until_48_hours_after_the_period(): void
     {
         $deal = $this->makePrestationDeal('paid_prestation');
-        $this->travelTo('2027-01-05 22:59:59');
+        $this->travelTo('2027-01-07 22:59:59');
 
         $this->assertNotProvidedRight($deal, allowed: true, blockedReason: null);
         $this->notProvided($deal)->assertCreated();
     }
 
-    /** Le 6 janvier à 00:00 au Bénin = 5 janvier à 23:00 UTC : la période est finie. */
-    public function test_after_the_period_the_refusal_says_the_period_is_over(): void
+    /** Le 8 janvier à 00:00 au Bénin = 7 janvier à 23:00 UTC : l'instant de la clôture automatique. */
+    public function test_48_hours_after_the_period_the_refusal_says_until_when_it_was_possible(): void
     {
         $deal = $this->makePrestationDeal('paid_prestation');
-        $this->travelTo('2027-01-05 23:00:00');
+        $this->travelTo('2027-01-07 23:00:00');
 
         $this->assertRefused(
             $this->notProvided($deal),
             'window_expired',
-            'La période de validité s\'est terminée le 5 janvier 2027 : la prestation ne peut plus être signalée.',
+            'Le délai pour signaler cette prestation est passé : il s\'arrêtait 48 h après la fin de la période de validité, terminée le 5 janvier 2027.',
         );
         $this->assertNotProvidedRight($deal, allowed: false, blockedReason: 'window_expired');
     }
@@ -627,7 +628,7 @@ class UgcPrestationDisputeTest extends TestCase
         foreach (["/api/v1/bookings/{$deal->uuid}" => 'data', '/api/v1/bookings' => 'data.0'] as $url => $path) {
             $this->actingAs($this->faceUser)->getJson($url)->assertOk()->assertJsonPath("{$path}.ugc_dispute.not_provided", [
                 'allowed' => $allowed,
-                'deadline_at' => '2027-01-05T22:59:59+00:00',
+                'deadline_at' => '2027-01-07T23:00:00+00:00',
                 'blocked_reason' => $blockedReason,
             ]);
         }

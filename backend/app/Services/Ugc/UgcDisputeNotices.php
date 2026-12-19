@@ -209,8 +209,8 @@ class UgcDisputeNotices
         if ($dispute->type === UgcDisputeType::ProductDamaged) {
             return [
                 "{$face} signale un produit abîmé ou différent",
-                "{$face} signale un problème sur {$product}. Un administrateur compare ses photos et les vôtres, puis tranche. "
-                    .'Ses délais sont arrêtés pendant ce temps.',
+                "{$face} signale un problème sur {$product}. Un administrateur compare ses photos et les vôtres, puis tranche."
+                    .($deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended ? '' : ' Ses délais sont arrêtés pendant ce temps.'),
             ];
         }
 
@@ -256,9 +256,19 @@ class UgcDisputeNotices
 
         $face = $this->faceSubjectFor($deal);
         if (in_array($dispute->type, [UgcDisputeType::ProductDamaged, UgcDisputeType::PrestationNotProvided], true)) {
+            $periodOver = $dispute->type === UgcDisputeType::PrestationNotProvided && $deal instanceof Booking && $deal->prestationPeriodIsOver();
+            $next = match (true) {
+                // Plus de passage possible : le booking est clos 48 h après la période (UgcSuspensionService::closeNoShowPrestation).
+                $periodOver => "Le litige est fermé. La période de validité est terminée sans passage confirmé\u{00A0}: "
+                    .'le booking sera clos et vous serez remboursé de tout ce que vous avez payé.',
+                // Jamais dit au Producteur que la Face est suspendue.
+                $deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended => 'Le litige est fermé.',
+                default => 'Le litige est fermé et le deal continue.',
+            };
+
             return [
                 "{$face} a retiré son signalement",
-                "{$face} a retiré son signalement sur {$product}. Le litige est fermé et le deal continue.",
+                "{$face} a retiré son signalement sur {$product}. {$next}",
             ];
         }
         $contest = $this->eligibility->contest($deal);
@@ -309,9 +319,11 @@ class UgcDisputeNotices
         }
 
         if ($deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended) {
-            return [$subject, $dispute->type === UgcDisputeType::FalseVisitConfirmation
-                ? "{$verdict} Le passage reste confirmé. Le deal reste suspendu."
-                : "{$verdict} La réception est confirmée. Le deal reste suspendu."];
+            return [$subject, match ($dispute->type) {
+                UgcDisputeType::FalseVisitConfirmation => "{$verdict} Le passage reste confirmé. Le deal reste suspendu.",
+                UgcDisputeType::ProductDamaged => "{$verdict} Le deal reste suspendu.",
+                default => "{$verdict} La réception est confirmée. Le deal reste suspendu.",
+            }];
         }
 
         if ($dispute->type === UgcDisputeType::FalseVisitConfirmation) {

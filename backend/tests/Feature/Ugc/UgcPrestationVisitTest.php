@@ -685,6 +685,8 @@ class UgcPrestationVisitTest extends TestCase
     public function test_a_prestation_awaiting_the_visit_is_in_the_face_list_to_process(): void
     {
         $booking = $this->acceptedPrestation();
+        // Premier jour de la période : avant, le passage ne se confirme pas encore.
+        Carbon::setTestNow('2026-12-24 10:00:00');
 
         $rows = collect($this->actingAs($this->faceUser)->getJson('/api/v1/bookings')->assertOk()->json('data'))
             ->pluck('requires_my_action', 'id');
