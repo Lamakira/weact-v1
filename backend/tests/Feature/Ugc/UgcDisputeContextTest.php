@@ -222,7 +222,8 @@ class UgcDisputeContextTest extends TestCase
             DB::flushQueryLog();
             DB::enableQueryLog();
             $this->getJson($url)->assertOk()->assertJsonPath('data.0.ugc_dispute.disputes.0.status', 'open');
-            $queries = array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], '`ugc_disputes`'));
+            // Chargements seulement : le filtre « à traiter » de la Face lit aussi la table, en sous-requête de la liste.
+            $queries = array_filter(DB::getQueryLog(), fn (array $q): bool => str_starts_with($q['query'], 'select * from `ugc_disputes`'));
             $suspensions = count(array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], '`ugc_suspensions`')));
             DB::disableQueryLog();
 
