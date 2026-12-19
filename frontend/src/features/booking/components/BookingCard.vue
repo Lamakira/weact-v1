@@ -14,6 +14,7 @@ import {
   bookingListStatusLabel,
   bookingListSubtitle,
   bookingUgcFacts,
+  otherKnownName,
 } from '../utils/bookingPresentation'
 
 const props = defineProps<{
@@ -67,7 +68,7 @@ const priceReviewLinks = computed(() => {
   return { addProof: to('add-proof'), resubmit: to('resubmit'), cancel: to('cancel') }
 })
 
-const faceFirstName = computed(() => (props.booking.face?.userable as BookingFaceUserable | undefined)?.prenom || 'La Face')
+const faceFirstName = computed(() => otherKnownName(props.booking, 'producer') ?? 'La Face')
 
 const counterpartInitials = computed(() => counterpartName.value.charAt(0).toUpperCase())
 

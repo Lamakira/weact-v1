@@ -110,6 +110,32 @@ describe('UgcDisputeCard', () => {
     expect(shown).not.toContain('Unboxing')
   })
 
+  /** Compte de la Face supprimé, litige encore ouvert : plus aucune vidéo n'est attendue. */
+  it.each<[string, Partial<UgcDispute>]>([
+    ['contestation', {}],
+    ['fausse confirmation', { type: 'false_visit_confirmation' }],
+    ['produit non reçu', { type: 'product_not_received', is_author: false }],
+    ['produit abîmé', { type: 'product_damaged', is_author: false }],
+  ])('Face au compte supprimé, %s ouvert : elle ne livrera plus de vidéo', (_name, dispute) => {
+    const shown = text(
+      { ...dispute, status: 'open', outcome: null, resolved_at: null },
+      { otherName: null, isOtherDeleted: true, dealState: 'active', dealNoun: 'booking' },
+    )
+
+    expect(shown).toContain('La Face a supprimé son compte : elle ne livrera plus de vidéo.')
+    expect(shown).not.toContain('peut continuer')
+    expect(shown).not.toContain('vidéo Avis')
+    expect(shown).not.toContain('confirmera la réception')
+  })
+
+  it('Face toujours là, contestation ouverte : elle peut continuer à livrer', () => {
+    const shown = text({ status: 'open', outcome: null, resolved_at: null }, { dealState: 'active' })
+
+    expect(shown).toContain('Mariam peut continuer à livrer ses vidéos.')
+    expect(shown).toContain('Vous ne pouvez pas valider sa vidéo Avis avant la décision.')
+    expect(shown).not.toContain('supprimé son compte')
+  })
+
   /** Compte de la Face supprimé : retirer clôt le booking, la fenêtre le dit avec le montant de l'API. */
   it.each<[string, Partial<UgcDispute>, string]>([
     ['contestation', {}, 'La Face a supprimé son compte\u00A0: retirer votre contestation clôt le booking.'],

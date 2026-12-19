@@ -226,4 +226,6 @@ export interface FaceResponseNotice {
   /** Médiane des délais de réponse sur 90 jours ; null sans assez d'historique. */
   typical_response_minutes: number | null
   overdue: boolean
+  /** Compte de la Face supprimé : plus personne ne lit, aucune ligne. */
+  face_is_deleted?: true
 }

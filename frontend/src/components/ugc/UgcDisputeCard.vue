@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
-import { Briefcase, Check, Clock, FileText, Lock, PackageCheck, Wallet } from 'lucide-vue-next'
+import { Briefcase, Check, Clock, FileText, Lock, PackageCheck, UserX, Wallet } from 'lucide-vue-next'
 import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcDisputeWithdrawDialog from './UgcDisputeWithdrawDialog.vue'
@@ -49,6 +49,8 @@ const isDamaged = computed(() => isDamageReported(props.dispute))
 const isPauseShown = computed(() => isDamaged.value && props.dispute.is_author && !isProducer.value)
 const isActive = computed(() => props.reader.dealState === 'active')
 const other = computed(() => otherParty(props.reader))
+/** Litige ouvert, Face au compte supprimé : plus aucune vidéo ni réception n'est attendue d'elle. */
+const isFaceGone = computed(() => isOpen.value && isProducer.value && props.reader.isOtherDeleted === true)
 const statement = computed(() => disputeStatement(props.dispute, props.reader))
 
 const pill = computed(() => {
@@ -162,7 +164,12 @@ const secondaryButton =
       <p class="mt-1 whitespace-pre-line break-words text-sm leading-5 text-gray-700">{{ dispute.admin_note }}</p>
     </div>
 
-    <ul v-if="(isContested || isFalseVisit) && (isProducer || (isActive && reader.uploadDeadlineAt))" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
+    <p v-if="isFaceGone" class="flex items-start gap-2.5 text-sm leading-5 text-gray-700" data-testid="ugc-dispute-face-gone">
+      <UserX class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+      <span class="min-w-0">La Face a supprimé son compte&nbsp;: elle ne livrera plus de vidéo.</span>
+    </p>
+
+    <ul v-else-if="(isContested || isFalseVisit) && (isProducer || (isActive && reader.uploadDeadlineAt))" class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
       <template v-if="isProducer">
         <li v-if="isActive" class="flex items-start gap-2.5">
           <Check class="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
@@ -187,7 +194,7 @@ const secondaryButton =
         <FileText class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
         <span class="min-w-0">Gardez votre preuve d'envoi&nbsp;: l'administrateur peut vous la demander.</span>
       </li>
-      <li class="flex items-start gap-2.5">
+      <li v-if="!isFaceGone" class="flex items-start gap-2.5">
         <PackageCheck class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
         <span class="min-w-0">Si le colis arrive, {{ other.inline }} confirmera la réception et le litige se fermera.</span>
       </li>

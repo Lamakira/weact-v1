@@ -154,6 +154,8 @@ export interface BookingUser {
   email: string
   userable_type: string
   userable_id: number
+  /** Compte supprimé : son nom de remplacement n'entre dans aucune phrase. */
+  is_deleted?: boolean
   userable?: BookingFaceUserable | BookingProducerUserable
 }
 

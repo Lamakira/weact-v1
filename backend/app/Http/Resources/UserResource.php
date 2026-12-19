@@ -68,6 +68,8 @@ class UserResource extends JsonResource
                 'is_active' => $this->is_active,
             ] : []),
             'userable_type' => $this->getReadableUserableType(),
+            // Le nom affiché est alors « Utilisateur supprimé » : il n'entre dans aucune phrase.
+            'is_deleted' => $this->hasAnonymizedEmail(),
             ...($isPrivileged ? ['userable_id' => $this->userable_id] : []),
             'userable' => $this->whenLoaded('userable', function () {
                 return $this->transformUserable();

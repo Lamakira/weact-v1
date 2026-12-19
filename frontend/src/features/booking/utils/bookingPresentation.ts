@@ -133,8 +133,14 @@ function cap(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-/** Prénom de la Face ou nom du Producteur, pour l'autre partie ; null si l'API ne le donne pas. */
+/** Le compte de l'autre partie est supprimé. */
+export function isOtherDeleted(booking: Booking, role: BookingRole): boolean {
+  return (role === 'producer' ? booking.face : booking.producer)?.is_deleted === true
+}
+
+/** Prénom de la Face ou nom du Producteur, pour l'autre partie ; null si l'API ne le donne pas ou si son compte est supprimé. */
 export function otherKnownName(booking: Booking, role: BookingRole): string | null {
+  if (isOtherDeleted(booking, role)) return null
   const name = role === 'producer'
     ? (booking.face?.userable as BookingFaceUserable | undefined)?.prenom
     : (booking.producer?.userable as BookingProducerUserable | undefined)?.display_name

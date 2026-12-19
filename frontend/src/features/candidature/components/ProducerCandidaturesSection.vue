@@ -33,7 +33,8 @@ import {
   type UgcContestPayload,
 } from '@/components/ugc'
 import { CANDIDATURE_ACTIVE_FILTER, CandidatureStatusLabel } from '../types'
-import type { CandidatureStatusType, ProducerCandidature } from '../types'
+import type { CandidatureStatusType, FaceSummary, ProducerCandidature } from '../types'
+import { candidateFirstName } from '../utils/candidateFirstName'
 
 /**
  * Props
@@ -414,14 +415,14 @@ const {
   withdraw,
 } = useUgcDispute()
 /** Candidature de la fenêtre ; gardée à la fermeture pour que son brouillon le soit aussi. */
-const contestTarget = ref<{ id: string; faceName: string } | null>(null)
+const contestTarget = ref<{ id: string; face: FaceSummary } | null>(null)
 const isContestOpen = ref(false)
 /** Candidature du dernier envoi : son échec ne s'affiche pas sur une autre. */
 const contestedId = ref<string | null>(null)
 const withdrawnId = ref<string | null>(null)
 
 async function openContest(candidature: ProducerCandidature): Promise<void> {
-  contestTarget.value = { id: candidature.id, faceName: candidature.face.display_name }
+  contestTarget.value = { id: candidature.id, face: candidature.face }
   // La fenêtre se monte fermée : c'est son ouverture qui place le focus.
   await nextTick()
   isContestOpen.value = true
@@ -783,8 +784,8 @@ watch(
       v-if="contestTarget"
       :key="contestTarget.id"
       :is-open="isContestOpen"
-      :subtitle="[ugcProductName, contestTarget.faceName].filter(Boolean).join(' · ')"
-      :face-name="otherParty({ role: 'producer', otherName: contestTarget.faceName.split(' ')[0] || null }).inline"
+      :subtitle="[ugcProductName, contestTarget.face.display_name].filter(Boolean).join(' · ')"
+      :face-name="otherParty({ role: 'producer', otherName: candidateFirstName(contestTarget.face) }).inline"
       :is-submitting="isContesting"
       :server-errors="contestErrors"
       :failure="contestedId === contestTarget.id ? contestFailure : null"

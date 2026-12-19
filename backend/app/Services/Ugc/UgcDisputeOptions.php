@@ -18,6 +18,7 @@ use App\Models\Mission;
 use App\Models\UgcDispute;
 use App\Services\FaceEntitlementService;
 use App\Support\Money;
+use App\Support\UgcDealFace;
 use Carbon\CarbonInterface;
 
 /**
@@ -47,7 +48,7 @@ use Carbon\CarbonInterface;
  *     refund_amount: int,
  *     blocked_reason: string|null,
  *     summary: list<Consequence>,
- *     confirm: array{title: string, consequences: list<Consequence>, submit_label: string, warning?: array{title: string, text: string}}
+ *     confirm: array{title: string, consequences: list<Consequence>, submit_label: string, note_audience?: string, warning?: array{title: string, text: string}}
  * }
  */
 class UgcDisputeOptions
@@ -98,8 +99,21 @@ class UgcDisputeOptions
             ? $this->refunds->goneFaceRefundAmount($deal)
             : 0;
 
-        return $refund === 0 ? $options : array_map(
-            fn (array $option): array => $option['closes_deal'] ? $option : $this->closureWithoutFace($deal, $option, $refund),
+        if ($refund !== 0) {
+            $options = array_map(
+                fn (array $option): array => $option['closes_deal'] ? $option : $this->closureWithoutFace($deal, $option, $refund),
+                $options,
+            );
+        }
+        if (! UgcDealFace::isDeleted($deal)) {
+            return $options;
+        }
+
+        // Le motif ne part plus qu'au Producteur (UgcDisputeNotices::for).
+        $audience = "Envoyé {$this->producerWords($deal)['to']}.";
+
+        return array_map(
+            fn (array $option): array => [...$option, 'confirm' => [...$option['confirm'], 'note_audience' => $audience]],
             $options,
         );
     }
@@ -681,7 +695,7 @@ class UgcDisputeOptions
      */
     private function faceWords(Booking|Candidature $deal): array
     {
-        $name = trim((string) data_get($deal, $deal instanceof Booking ? 'face.userable.display_name' : 'face.display_name'));
+        $name = UgcDealFace::name($deal);
 
         return $name !== ''
             ? $this->named($name)

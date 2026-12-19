@@ -27,6 +27,8 @@ export interface DisputeReader {
   role: UgcDisputeParty
   /** L'autre partie : prénom de la Face, ou nom du Producteur ; null si l'API ne le donne pas. */
   otherName: string | null
+  /** Le compte de l'autre partie est supprimé. */
+  isOtherDeleted?: boolean
   dealState: DisputeDealState
   /** Nom du deal dans les phrases : « Le booking est clos. » */
   dealNoun: 'booking' | 'deal'

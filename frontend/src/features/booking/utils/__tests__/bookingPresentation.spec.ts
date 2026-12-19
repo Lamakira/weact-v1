@@ -9,6 +9,7 @@ import {
   formatDeadlineLong,
   formatRemaining,
   nextCountdownLabel,
+  otherKnownName,
   type BookingRole,
 } from '../bookingPresentation'
 
@@ -31,6 +32,18 @@ function makeBooking(overrides: Record<string, unknown> = {}): Booking {
 function title(overrides: Record<string, unknown>, role: BookingRole): string {
   return buildBookingView(makeBooking(overrides), role, new Date('2026-10-20T10:00:00Z').getTime()).title
 }
+
+describe('compte supprimé de l’autre partie', () => {
+  const gone = { is_deleted: true, userable: { prenom: 'Utilisateur', nom: 'supprimé' } }
+
+  it('son nom de remplacement n’entre dans aucune phrase', () => {
+    expect(otherKnownName(makeBooking({ face: gone }), 'producer')).toBeNull()
+    expect(title({ status: 'cancelled_by_face', face: gone }, 'producer')).toBe('Cette Face a annulé le booking')
+    expect(title({ status: 'completed', producer: { is_deleted: true, userable: { display_name: 'Compte supprimé' } } }, 'face')).toBe(
+      'Booking terminé avec ce Producteur',
+    )
+  })
+})
 
 describe('buildBookingView — titres selon le statut et le rôle', () => {
   it.each([

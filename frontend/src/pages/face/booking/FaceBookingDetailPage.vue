@@ -129,6 +129,7 @@ import {
   bookingAmountLabels,
   buildBookingView,
   nextCountdownLabel,
+  isOtherDeleted,
   otherKnownName,
   isBookingClosed,
   formatShortDate,
@@ -403,6 +404,7 @@ const {
   isActive: booking.value?.status === BookingStatus.ACCEPTED,
   dealNoun: 'booking',
   otherName: booking.value ? otherKnownName(booking.value, role.value) : null,
+  isOtherDeleted: booking.value ? isOtherDeleted(booking.value, role.value) : false,
   expectedAmount: booking.value?.montant_face_recoit ?? null,
 }))
 const receptionContest = computed(() => booking.value?.ugc_dispute?.contest ?? null)
