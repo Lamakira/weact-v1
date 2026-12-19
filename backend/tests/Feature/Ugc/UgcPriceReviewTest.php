@@ -626,7 +626,7 @@ class UgcPriceReviewTest extends TestCase
             ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/approve', ['version' => $shown])
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'PRICE_REVIEW_STALE')
-            ->assertJsonPath('error.message', "La demande a changé\u{00A0}: rechargez-la avant de décider.");
+            ->assertJsonPath('error.message', "La demande a changé\u{00A0}: relisez-la avant de décider.");
         $this->actingAs($this->admin())
             ->postJson('/api/v1/admin/ugc/price-reviews/bookings/'.$booking->uuid.'/refuse', ['version' => $shown, 'note' => 'Valeur trop élevée.'])
             ->assertStatus(409)

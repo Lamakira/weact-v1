@@ -6,6 +6,9 @@ return [
     // Commission producteur UGC « produit seul » : 5 % de la valeur produit, plancher 2 500 FCFA (OI-1 : unique au publish).
     'commission_rate' => 0.05,
     'commission_floor' => 2500,
+    // Complément de commission (#318) : en dessous de ce montant, il n'est pas réclamé ; l'écart compte quand
+    // même pour les sanctions (décision PO 2026-12-19).
+    'commission_supplement_min' => 500,
     // Nombre de vidéos figé pour « produit seul » (1 Unboxing + 1 Avis).
     'product_only_video_count' => 2,
     // Fenêtre d'acceptation Face d'un booking UGC payé, en jours (ancrée sur

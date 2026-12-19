@@ -335,7 +335,7 @@ describe('sanctions annoncées avant d’enregistrer (#318, maquette A4)', () =>
     await type('[data-testid="reliability-actual-value"]', '120 000')
 
     expect(read(document.querySelector('[data-testid="reliability-actual"]')?.textContent)).toContain(
-      'Si elle est plus haute que la valeur déclarée, Maison Tissée doit un complément.',
+      'Si elle est plus haute que la valeur déclarée, Maison Tissée peut devoir un complément.',
     )
     expect(facts()).toContain('Commission sur la valeur réelle 6 000 F CFA')
     expect(facts()).toContain('Complément dû 3 500 F CFA')

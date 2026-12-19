@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcDisputeType;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -200,8 +201,26 @@ class UgcDisputeContextResource extends JsonResource
             ...($this->side === self::PRODUCER ? [
                 'face_gone_refund' => $dispute->goneFaceRefund($this->resource),
                 'withdrawal_refund' => $this->withdrawalRefund($dispute),
-            ] : []),
+            ] : $this->withdrawalEffect($dispute)),
         ];
+    }
+
+    /**
+     * Sur une prestation non assurée encore ouverte, pour la Face : la période finie, elle ne peut plus confirmer
+     * son passage, et retirer son signalement laisse le booking se clore à `no_show_closes_at`.
+     *
+     * @return array{withdrawal_closes_booking?: bool}
+     */
+    private function withdrawalEffect(UgcDispute $dispute): array
+    {
+        $deal = $this->resource;
+        if ($dispute->type !== UgcDisputeType::PrestationNotProvided || $dispute->status !== UgcDisputeStatus::Open) {
+            return [];
+        }
+
+        return ['withdrawal_closes_booking' => $deal instanceof Booking
+            && $deal->prestationPeriodIsOver()
+            && ! app(UgcDisputeEligibility::class)->dealEnded($deal)];
     }
 
     /**

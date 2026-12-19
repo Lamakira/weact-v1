@@ -153,7 +153,8 @@ class UgcDisputeController extends Controller
     {
         return match ($blockedReason) {
             UgcDisputeEligibility::WINDOW_EXPIRED => sprintf(
-                "La période de validité s'est terminée le %s\u{00A0}: la prestation ne peut plus être signalée.",
+                "Le délai pour signaler cette prestation est passé\u{00A0}: il s'arrêtait %d\u{00A0}h après la fin de la période de validité, terminée le %s.",
+                Booking::PRESTATION_NO_SHOW_GRACE_HOURS,
                 $booking->validity_ends_on?->locale('fr')->translatedFormat('j F Y'),
             ),
             UgcDisputeEligibility::NOT_A_PRESTATION => "Ce deal porte sur un produit\u{00A0}: il n'y a pas de prestation à signaler.",

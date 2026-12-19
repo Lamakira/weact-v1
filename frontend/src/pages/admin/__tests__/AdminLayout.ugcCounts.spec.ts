@@ -54,7 +54,7 @@ beforeEach(() => {
 
 describe.each([
   { label: 'Demandes à vérifier', url: '/admin/ugc/price-reviews/count', useCount: useAdminPriceReviewCount, open: 5 },
-  { label: 'Signalements de fiabilité', url: '/admin/ugc/reliability-reports/count', useCount: useAdminReliabilityReportCount, open: 7 },
+  { label: 'Signalements', url: '/admin/ugc/reliability-reports/count', useCount: useAdminReliabilityReportCount, open: 7 },
 ])('compteur « $label »', ({ label, url, useCount, open }) => {
   it("se charge à l'ouverture du back-office et s'affiche dans le menu", async () => {
     const wrapper = await openBackOffice('admin')

@@ -61,14 +61,14 @@ class AdminFinanceRevenueTest extends TestCase
 
     // --- Bookings (#279) ---
 
-    public function test_a_paid_booking_closed_by_dispute_counts_what_weact_keeps(): void
+    public function test_a_paid_booking_closed_by_dispute_for_the_producer_counts_nothing(): void
     {
         $deal = $this->makeReceivedDeal('paid_booking');
         $this->assertRevenue(bookings: 0);
 
         $this->decide($deal);
 
-        $this->assertRevenue(bookings: 8000);
+        $this->assertRevenue(bookings: 0);
     }
 
     public function test_a_product_only_booking_closed_by_dispute_counts_the_commission_only_if_it_is_kept(): void

@@ -27,7 +27,7 @@ use Illuminate\Validation\ValidationException;
  * vaut payé (le webhook le ramène à `approved`), et il est idempotent sous verrou : un second
  * webhook ne crédite rien deux fois. Payé : le complément compte dans les revenus admin
  * (PlatformRevenueService) avec un FinancialEvent, et le Producteur retrouve l'accès aux UGC si
- * rien d'autre ne le bloque. Annulé (commission du deal rendue) : il ne se paie plus, et un paiement
+ * rien d'autre ne le bloque. Annulé (commission du deal rendue, ou décision de l'admin) : il ne se paie plus, et un paiement
  * reçu quand même est noté à rembourser à la main (ManualRefundLedger) sans rien régler.
  *
  * Ne pas enregistrer en singleton : `lastPaymentStatus` est propre à la requête.
@@ -110,7 +110,9 @@ class CommissionSupplementPaymentService
         $refusal = match ($supplement->status) {
             CommissionSupplementStatus::Pending => null,
             CommissionSupplementStatus::Paid => 'Ce complément est déjà payé.',
-            CommissionSupplementStatus::Cancelled => "Ce complément est annulé\u{00A0}: la commission de ce deal vous a été rendue. Vous n'avez rien à payer.",
+            CommissionSupplementStatus::Cancelled => $supplement->cancelledByAdmin()
+                ? 'Ce complément a été annulé par un administrateur. Vous n\'avez rien à payer.'
+                : "Ce complément est annulé\u{00A0}: la commission de ce deal vous a été rendue. Vous n'avez rien à payer.",
         };
 
         if ($refusal !== null) {

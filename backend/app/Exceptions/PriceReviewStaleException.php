@@ -14,7 +14,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  */
 final class PriceReviewStaleException extends HttpException
 {
-    public const MESSAGE = "La demande a changé\u{00A0}: rechargez-la avant de décider.";
+    public const MESSAGE = "La demande a changé\u{00A0}: relisez-la avant de décider.";
 
     public function __construct()
     {
