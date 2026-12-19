@@ -39,6 +39,7 @@ use App\Services\Account\ManualRefundLedger;
 use App\Services\Agenda\FaceAgendaService;
 use App\Services\ImageContract\ImageContractService;
 use App\Services\Ugc\PriceProofService;
+use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcCommissionService;
 use App\Services\Ugc\UgcCreationGate;
 use App\Services\Ugc\UgcRefundService;
@@ -183,6 +184,7 @@ class BookingService
         }
 
         BookingCreated::dispatch($booking);
+        app(PriceReviewService::class)->announceIfHeld($booking);
 
         return $booking;
     }

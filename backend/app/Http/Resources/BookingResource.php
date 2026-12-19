@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Enums\BookingStatus;
 use App\Models\Admin;
 use App\Models\Face;
+use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcFacePay;
 use App\Support\ImageContractPayload;
 use Illuminate\Http\Request;
@@ -115,6 +116,7 @@ class BookingResource extends JsonResource
             // demande retenue ; le motif d'un refus est pour le Producteur seul.
             'price_review_status' => $this->price_review_status?->value,
             'price_review_note' => $user && $user->id === $this->producer_id ? $this->price_review_note : null,
+            'price_review_expires_at' => (PriceReviewService::expiry($this->resource)['at'] ?? null)?->toIso8601String(),
             // Autorisation d'image : null si la fonctionnalité est désactivée, si le booking n'en
             // porte pas, ou sur les listes (relation non chargée : pas de N+1).
             'image_contract' => $this->imageContractPayload($user),

@@ -18,6 +18,7 @@ use App\Models\Producer;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Services\FedapayService;
+use App\Services\Ugc\PriceReviewService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -137,7 +138,7 @@ class UgcPrestationPeriodOverTest extends TestCase
         $this->assertSame(PriceReviewStatus::Pending, $booking->fresh()->price_review_status);
 
         $this->actingAs($this->admin())
-            ->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/refuse", ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'La période de validité est passée.'])
+            ->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/refuse", ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => 'La période de validité est passée.'])
             ->assertOk();
         $this->assertSame(PriceReviewStatus::Refused, $booking->fresh()->price_review_status);
     }
@@ -147,7 +148,7 @@ class UgcPrestationPeriodOverTest extends TestCase
         $booking = $this->createPrestation(withProof: false);
         $this->travelTo('2026-12-23 10:00:00');
         $this->actingAs($this->admin())
-            ->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/refuse", ['declared_value' => $booking->fresh()->valeur_produit, 'note' => 'Valeur trop élevée pour ce soin.'])
+            ->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/refuse", ['version' => PriceReviewService::versionOf($booking->fresh()), 'note' => 'Valeur trop élevée pour ce soin.'])
             ->assertOk();
 
         $this->travelTo(self::DAY_AFTER);
@@ -243,7 +244,7 @@ class UgcPrestationPeriodOverTest extends TestCase
 
     private function approve(Booking $booking): TestResponse
     {
-        return $this->actingAs($this->admin())->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/approve", ['declared_value' => $booking->fresh()->valeur_produit]);
+        return $this->actingAs($this->admin())->postJson("/api/v1/admin/ugc/price-reviews/bookings/{$booking->uuid}/approve", ['version' => PriceReviewService::versionOf($booking->fresh())]);
     }
 
     private function admin(): Admin

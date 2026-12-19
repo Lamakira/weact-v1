@@ -62,6 +62,12 @@ class AdminReliabilityReportController extends Controller
         ]);
     }
 
+    /** Compteur du menu : appelé à chaque chargement du back-office, sans charger les signalements. */
+    public function count(): JsonResponse
+    {
+        return response()->json(['data' => ['open' => ReliabilityReport::query()->open()->count()]]);
+    }
+
     public function decide(DecideReliabilityReportRequest $request, ReliabilityReport $reliabilityReport): JsonResponse
     {
         /** @var Admin $admin */

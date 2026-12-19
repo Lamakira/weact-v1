@@ -6,7 +6,7 @@ namespace App\Http\Requests\Admin;
 
 /**
  * Refus d'une demande UGC sans preuve de prix (#316) : le motif est obligatoire, il part au Producteur.
- * Comme la validation, il porte la valeur déclarée lue par l'admin.
+ * Comme la validation, il porte la version lue par l'admin.
  */
 class RefuseUgcPriceReviewRequest extends DecideUgcPriceReviewRequest
 {

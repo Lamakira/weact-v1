@@ -7,8 +7,8 @@ namespace App\Http\Requests\Admin;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Validation d'une demande UGC sans preuve de prix (#316) : l'admin renvoie la valeur déclarée qu'il a
- * lue. Une demande renvoyée entre-temps avec une autre valeur est refusée (PRICE_REVIEW_STALE).
+ * Validation d'une demande UGC sans preuve de prix (#316) : l'admin renvoie la `version` de ce qu'il a
+ * lu (PriceReviewService::versionOf). Une demande changée entre-temps est refusée (PRICE_REVIEW_STALE).
  */
 class DecideUgcPriceReviewRequest extends FormRequest
 {
@@ -23,7 +23,7 @@ class DecideUgcPriceReviewRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'declared_value' => ['required', 'integer', 'min:0'],
+            'version' => ['required', 'string', 'max:255'],
         ];
     }
 
@@ -32,12 +32,12 @@ class DecideUgcPriceReviewRequest extends FormRequest
      */
     public function messages(): array
     {
-        $missing = "La valeur déclarée affichée manque\u{00A0}: rechargez la demande.";
+        $missing = "La version affichée manque\u{00A0}: rechargez la demande.";
 
         return [
-            'declared_value.required' => $missing,
-            'declared_value.integer' => $missing,
-            'declared_value.min' => $missing,
+            'version.required' => $missing,
+            'version.string' => $missing,
+            'version.max' => $missing,
         ];
     }
 }
