@@ -7,7 +7,7 @@ import { useToast } from '@/composables/useToast'
 import { formatApiError } from '@/services/errorFormatter'
 import { formatMoney } from '@/utils/money'
 import PriceProofList from '@/components/ugc/PriceProofList.vue'
-import { formatPrestationPeriod } from '@/components/ugc/prestationPeriod'
+import { formatPrestationPeriod, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import AdminUgcPriceReviewRefuseDialog from '@/features/admin/components/AdminUgcPriceReviewRefuseDialog.vue'
 import {
   adminUgcPriceReviewsApi,
@@ -69,6 +69,12 @@ function natureLabel(review: AdminUgcPriceReview): string {
   return review.nature === 'prestation' ? 'Prestation' : 'Produit'
 }
 
+/** « Booking · Prestation · Il y a 2 h », « Mission · 3 places · Produit · Hier à 18:40 ». */
+function cardMeta(review: AdminUgcPriceReview): string {
+  const kind = review.kind === 'mission' ? requestLabel(review) : 'Booking'
+  return [kind, natureLabel(review), review.submitted_at ? formatSubmittedAt(review.submitted_at) : null].filter(Boolean).join(' · ')
+}
+
 /** « Spa Lumière · booking prestation pour Aïcha Dossou · envoyé il y a 2 h ». */
 function contextLine(review: AdminUgcPriceReview): string {
   const sent = review.submitted_at ? formatSubmittedAt(review.submitted_at) : null
@@ -82,6 +88,9 @@ function contextLine(review: AdminUgcPriceReview): string {
   const kind = review.nature === 'prestation' ? 'booking prestation' : 'booking produit'
   return [review.producer.name, `${kind} pour ${review.face?.name ?? 'la Face'}`, when ? `envoyé ${when}` : null].filter(Boolean).join(' · ')
 }
+
+/** Prestation dont la période est finie : le serveur refuse la validation. */
+const isPeriodOver = computed(() => isPrestationPeriodOver(selected.value?.prestation?.validity_ends_on))
 
 /** Ce qui se passe à la validation (texte de la maquette A2 pour un booking). */
 function approvalOutcome(review: AdminUgcPriceReview): string {
@@ -145,7 +154,7 @@ async function backToList(message: string): Promise<void> {
 
 async function approve(): Promise<void> {
   const review = selected.value
-  if (review === null || isApproving.value) return
+  if (review === null || isApproving.value || isPeriodOver.value) return
   isApproving.value = true
   try {
     await backToList(await adminUgcPriceReviewsApi.approve(review))
@@ -295,7 +304,10 @@ async function refuse(note: string): Promise<void> {
           </dl>
           <PriceProofList v-if="selected.price_proofs.length > 0" class="mt-4" :proofs="selected.price_proofs" />
 
-          <p class="mt-5 text-dash text-ink" data-testid="price-review-outcome">{{ approvalOutcome(selected) }}</p>
+          <p id="price-review-outcome" class="mt-5 text-dash text-ink" data-testid="price-review-outcome">
+            <template v-if="isPeriodOver">La période de validité est terminée&nbsp;: refusez cette demande.</template>
+            <template v-else>{{ approvalOutcome(selected) }}</template>
+          </p>
 
           <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-2.5">
             <button
@@ -309,8 +321,10 @@ async function refuse(note: string): Promise<void> {
             </button>
             <button
               type="button"
-              class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-dash font-semibold text-white transition-colors hover:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress pointer-coarse:min-h-11"
-              :disabled="isApproving"
+              class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-dash font-semibold text-white transition-colors hover:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
+              :class="isPeriodOver ? 'disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500' : 'disabled:cursor-progress'"
+              :disabled="isApproving || isPeriodOver"
+              :aria-describedby="isPeriodOver ? 'price-review-outcome' : undefined"
               data-testid="price-review-approve"
               @click="approve"
             >
@@ -328,41 +342,61 @@ async function refuse(note: string): Promise<void> {
         <p class="mt-1 text-dash text-ink-2">Les demandes envoyées sans preuve de prix apparaîtront ici.</p>
       </div>
 
-      <!-- Liste (A1) -->
-      <div v-else class="overflow-x-auto rounded-xl border border-line bg-white" data-testid="price-reviews-list">
-        <table class="w-full min-w-[640px] text-left text-dash">
-          <caption class="sr-only">Demandes à vérifier, les plus récentes en premier</caption>
-          <thead class="border-b border-line text-xs text-ink-2">
-            <tr>
-              <th scope="col" class="px-4 py-2.5 font-medium">Producteur</th>
-              <th scope="col" class="px-4 py-2.5 font-medium">Demande</th>
-              <th scope="col" class="px-4 py-2.5 font-medium">Nature</th>
-              <th scope="col" class="px-4 py-2.5 text-right font-medium">Valeur déclarée</th>
-              <th scope="col" class="px-4 py-2.5 font-medium">Envoyée</th>
-              <th scope="col" class="px-4 py-2.5"><span class="sr-only">Action</span></th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-line">
-            <tr v-for="review in reviews" :key="`${review.kind}-${review.id}`" data-testid="price-reviews-row">
-              <td class="px-4 py-3 font-semibold text-ink">{{ review.producer.name }}</td>
-              <td class="px-4 py-3 text-ink">{{ requestLabel(review) }}</td>
-              <td class="px-4 py-3 text-ink-2">{{ natureLabel(review) }}</td>
-              <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">{{ formatMoney(review.declared_value) }}</td>
-              <td class="whitespace-nowrap px-4 py-3 text-ink-2">{{ review.submitted_at ? formatSubmittedAt(review.submitted_at) : '' }}</td>
-              <td class="px-4 py-3 text-right">
-                <RouterLink
-                  :to="openLink(review)"
-                  class="inline-flex min-h-9 items-center rounded-lg border border-gray-300 px-3 font-semibold text-ink transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
-                  :aria-label="`Ouvrir la demande de ${review.producer.name} : ${review.title}`"
-                  data-testid="price-reviews-open"
-                >
-                  Ouvrir
-                </RouterLink>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <template v-else>
+        <!-- Téléphone : une carte par demande, comme les signalements de fiabilité -->
+        <ul class="overflow-hidden rounded-xl border border-line bg-white lg:hidden" aria-label="Demandes à vérifier" data-testid="price-reviews-cards">
+          <li v-for="review in reviews" :key="`${review.kind}-${review.id}`" class="border-b border-gray-100 last:border-b-0">
+            <RouterLink
+              :to="openLink(review)"
+              class="block px-4 py-3 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-weact-600"
+              data-testid="price-reviews-card"
+            >
+              <span class="flex items-baseline justify-between gap-3">
+                <span class="min-w-0 break-words font-semibold text-ink">{{ review.title }}</span>
+                <span class="flex-none tabular-nums text-dash text-ink">{{ formatMoney(review.declared_value) }}</span>
+              </span>
+              <span class="mt-0.5 block break-words text-dash text-ink-2">{{ [review.producer.name, review.face?.name].filter(Boolean).join(' · ') }}</span>
+              <span class="mt-0.5 block text-xs text-ink-2">{{ cardMeta(review) }}</span>
+            </RouterLink>
+          </li>
+        </ul>
+
+        <!-- Liste (A1) -->
+        <div class="overflow-x-auto rounded-xl border border-line bg-white max-lg:hidden" data-testid="price-reviews-list">
+          <table class="w-full min-w-[640px] text-left text-dash">
+            <caption class="sr-only">Demandes à vérifier, les plus récentes en premier</caption>
+            <thead class="border-b border-line text-xs text-ink-2">
+              <tr>
+                <th scope="col" class="px-4 py-2.5 font-medium">Producteur</th>
+                <th scope="col" class="px-4 py-2.5 font-medium">Demande</th>
+                <th scope="col" class="px-4 py-2.5 font-medium">Nature</th>
+                <th scope="col" class="px-4 py-2.5 text-right font-medium">Valeur déclarée</th>
+                <th scope="col" class="px-4 py-2.5 font-medium">Envoyée</th>
+                <th scope="col" class="px-4 py-2.5"><span class="sr-only">Action</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              <tr v-for="review in reviews" :key="`${review.kind}-${review.id}`" data-testid="price-reviews-row">
+                <td class="px-4 py-3 font-semibold text-ink">{{ review.producer.name }}</td>
+                <td class="px-4 py-3 text-ink">{{ requestLabel(review) }}</td>
+                <td class="px-4 py-3 text-ink-2">{{ natureLabel(review) }}</td>
+                <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">{{ formatMoney(review.declared_value) }}</td>
+                <td class="whitespace-nowrap px-4 py-3 text-ink-2">{{ review.submitted_at ? formatSubmittedAt(review.submitted_at) : '' }}</td>
+                <td class="px-4 py-3 text-right">
+                  <RouterLink
+                    :to="openLink(review)"
+                    class="inline-flex min-h-9 items-center rounded-lg border border-gray-300 px-3 font-semibold text-ink transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
+                    :aria-label="`Ouvrir la demande de ${review.producer.name} : ${review.title}`"
+                    data-testid="price-reviews-open"
+                  >
+                    Ouvrir
+                  </RouterLink>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
     </div>
 
     <AdminUgcPriceReviewRefuseDialog

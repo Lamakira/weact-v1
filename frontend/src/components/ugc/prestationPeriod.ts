@@ -1,3 +1,5 @@
+import { businessTodayIso } from '@/lib/dates'
+
 /**
  * Période de validité d'un booking prestation (#319). Miroir de CreateBookingRequest :
  * de 7 à 60 jours, bornes comprises (du 22/12 au 28/12 = 7 jours). Le serveur reste autoritatif.
@@ -47,6 +49,11 @@ export function prestationPeriodError(start: string | null | undefined, end: str
     return `Choisissez une période de ${PRESTATION_MAX_DAYS}\u00A0jours au plus\u00A0: le ${formatIsoDayFr(latest)} au plus tard.`
   }
   return null
+}
+
+/** Période finie : le jour du Bénin est après le dernier jour, encore valable. Miroir de Booking::prestationPeriodIsOver. */
+export function isPrestationPeriodOver(endsOn: string | null | undefined, now: Date = new Date()): boolean {
+  return !!endsOn && businessTodayIso(now) > endsOn
 }
 
 const DAY_MONTH = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
