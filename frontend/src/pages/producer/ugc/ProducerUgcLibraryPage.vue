@@ -7,9 +7,12 @@
  * (l'asset ne disparaît plus une fois validé — AC3), pas une file d'action.
  * Seule exception : une vidéo retirée par un litige qui a clos le deal (#313) reste
  * visible « plus disponible », sans lecture ni téléchargement, sous l'avis du retrait.
+ * Le retrait peut survenir page ouverte : un lien est vérifié avant de télécharger, et un lien ou un
+ * lecteur en échec relit la liste sans la cacher (lien expiré, retrait, ou panne).
  */
-import { computed, onMounted, ref } from 'vue'
-import { FolderDown, Download, Play, Video } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { CircleAlert, FolderDown, Download, Loader2, Play, Video } from 'lucide-vue-next'
+import { useToast } from '@/composables/useToast'
 import { producerApi } from '@/features/producer/services/producerApi'
 import type { DeliverableAssetItem, WithdrawnDeliverableItem } from '@/components/ugc'
 
@@ -18,6 +21,13 @@ const withdrawn = ref<WithdrawnDeliverableItem[]>([])
 const isLoading = ref(false)
 const error = ref<string | null>(null)
 const previewId = ref<string | null>(null)
+const checkingId = ref<string | null>(null)
+/** Lecture ou téléchargement impossible pour une autre raison qu'un retrait, sous la vidéo concernée. */
+const failure = ref<{ id: string; text: string } | null>(null)
+/** Vidéo dont le lecteur a déjà reçu un lien neuf : un second échec est une panne. */
+const recoveredId = ref<string | null>(null)
+const rootRef = ref<HTMLElement | null>(null)
+const toast = useToast()
 
 const dateFormatter = new Intl.DateTimeFormat('fr-FR', {
   day: '2-digit',
@@ -57,27 +67,104 @@ const withdrawalNotices = computed(() => {
 const isEmpty = computed(() => items.value.length === 0 && withdrawn.value.length === 0)
 
 function togglePreview(id: string): void {
+  failure.value = null
+  recoveredId.value = null
   previewId.value = previewId.value === id ? null : id
 }
 
+/** Interroge le lien signé sans le suivre : 410 retirée, 403 lien expiré, null sans connexion. */
+async function linkStatus(url: string): Promise<number | null> {
+  try {
+    return (await fetch(url, { method: 'HEAD' })).status
+  } catch {
+    return null
+  }
+}
+
+const isReachable = (status: number | null): boolean => status !== null && status < 400
+
+async function focusElement(selector: string): Promise<void> {
+  await nextTick()
+  rootRef.value?.querySelector<HTMLElement>(selector)?.focus()
+}
+
 /**
- * Déclenche le téléchargement : le download_url est déjà signé et la route
- * renvoie Content-Disposition: attachment (D-4.7.c). Un simple ancre suffit.
+ * Relit la liste sans la cacher et rend la vidéo avec ses liens neufs ; null si elle n'y est plus,
+ * l'avis de retrait est alors montré. Rejette si la liste ne se charge pas.
  */
-function downloadAsset(item: DeliverableAssetItem): void {
+async function reloadVideo(id: string): Promise<DeliverableAssetItem | null> {
+  const response = await producerApi.listValidatedDeliverables()
+  // Une autre vidéo en cours de lecture garde son lien : le changer la ferait repartir du début.
+  const playing = items.value.find((item) => item.id === previewId.value && item.id !== id)
+  items.value = response.data.map((item) => (item.id === playing?.id ? playing : item))
+  withdrawn.value = response.withdrawn ?? []
+
+  const fresh = items.value.find((item) => item.id === id)
+  if (fresh) return fresh
+
+  if (previewId.value === id) previewId.value = null
+  const notice = withdrawn.value.find((video) => video.id === id)?.notice
+  const index = notice ? withdrawalNotices.value.findIndex(({ text }) => text === notice) : -1
+  if (index === -1) toast.error("Cette vidéo n'est plus disponible.")
+  await focusElement(index === -1 ? 'h1' : `[data-notice="${index}"]`)
+  return null
+}
+
+/** Le download_url est signé et la route renvoie Content-Disposition: attachment (D-4.7.c) : une ancre suffit. */
+function startDownload(url: string): void {
   const a = document.createElement('a')
-  a.href = item.download_url
+  a.href = url
   a.rel = 'noopener'
   document.body.appendChild(a)
   a.click()
   a.remove()
 }
 
+async function downloadAsset(item: DeliverableAssetItem): Promise<void> {
+  if (checkingId.value !== null) return
+  checkingId.value = item.id
+  failure.value = null
+  try {
+    if (isReachable(await linkStatus(item.download_url))) {
+      startDownload(item.download_url)
+      return
+    }
+    const fresh = await reloadVideo(item.id)
+    if (fresh === null) return
+    if (isReachable(await linkStatus(fresh.download_url))) startDownload(fresh.download_url)
+    else failure.value = { id: item.id, text: 'Cette vidéo ne peut pas être téléchargée pour le moment. Réessayez plus tard.' }
+  } catch {
+    failure.value = { id: item.id, text: "Le téléchargement n'a pas commencé. Vérifiez votre connexion, puis réessayez." }
+  } finally {
+    checkingId.value = null
+  }
+}
+
+async function failPlayback(id: string, text: string): Promise<void> {
+  previewId.value = null
+  failure.value = { id, text }
+  await focusElement('[data-testid="ugc-library-failure"]')
+}
+
+async function onVideoError(id: string): Promise<void> {
+  const broken = 'Cette vidéo ne peut pas être lue pour le moment. Réessayez plus tard.'
+  if (recoveredId.value === id) return failPlayback(id, broken)
+
+  recoveredId.value = id
+  try {
+    const fresh = await reloadVideo(id)
+    // Lien neuf : le lecteur reprend avec lui, sauf s'il ne répond pas non plus.
+    if (fresh !== null && !isReachable(await linkStatus(fresh.video_url))) await failPlayback(id, broken)
+  } catch {
+    await failPlayback(id, "La lecture s'est arrêtée. Vérifiez votre connexion, puis réessayez.")
+  }
+}
+
 onMounted(fetchAssets)
 </script>
 
 <template>
-  <div class="h-full">
+  <div ref="rootRef" class="h-full">
     <!-- En-tête -->
     <div class="mb-5">
       <div class="flex items-center gap-2.5">
@@ -85,7 +172,7 @@ onMounted(fetchAssets)
           <FolderDown class="h-5 w-5 text-[#198496]" />
         </div>
         <div>
-          <h1 class="text-base font-semibold text-gray-900">Mes vidéos UGC</h1>
+          <h1 tabindex="-1" class="text-base font-semibold text-gray-900 focus:outline-none">Mes vidéos UGC</h1>
           <p class="text-xs text-gray-500">Retrouvez et téléchargez vos vidéos validées.</p>
         </div>
       </div>
@@ -134,9 +221,11 @@ onMounted(fetchAssets)
     <div v-else class="flex flex-col gap-4">
       <!-- Avis de retrait : un par deal clos par litige (maquette P5) -->
       <div
-        v-for="notice in withdrawalNotices"
+        v-for="(notice, index) in withdrawalNotices"
         :key="notice.text"
-        class="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-100 px-3.5 py-3 text-sm text-amber-800"
+        tabindex="-1"
+        :data-notice="index"
+        class="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-100 px-3.5 py-3 text-sm text-amber-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
         data-testid="ugc-library-withdrawn-notice"
       >
         <Video class="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
@@ -167,6 +256,7 @@ onMounted(fetchAssets)
               autoplay
               class="h-full w-full bg-black object-contain"
               data-testid="ugc-library-video"
+              @error="onVideoError(item.id)"
             >
               Votre navigateur ne supporte pas la lecture vidéo.
             </video>
@@ -207,13 +297,26 @@ onMounted(fetchAssets)
               <div class="truncate text-xs text-gray-500">{{ item.product_name ?? '—' }}</div>
             </div>
 
+            <p
+              v-if="failure?.id === item.id"
+              role="alert"
+              tabindex="-1"
+              class="flex items-start gap-1.5 text-xs text-red-700 focus:outline-none"
+              data-testid="ugc-library-failure"
+            >
+              <CircleAlert class="mt-px h-3.5 w-3.5 flex-none" aria-hidden="true" />
+              {{ failure.text }}
+            </p>
+
             <button
               type="button"
               class="mt-auto inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#198496] px-3 py-2 text-xs font-semibold text-white hover:bg-[#147486]"
+              :aria-busy="checkingId === item.id"
               data-testid="ugc-library-download"
               @click="downloadAsset(item)"
             >
-              <Download class="h-4 w-4" />
+              <Loader2 v-if="checkingId === item.id" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <Download v-else class="h-4 w-4" aria-hidden="true" />
               Télécharger
             </button>
           </div>

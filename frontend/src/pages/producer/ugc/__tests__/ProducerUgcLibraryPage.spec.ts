@@ -87,7 +87,11 @@ describe('ProducerUgcLibraryPage', () => {
     const downloadButtons = wrapper.findAll('[data-testid="ugc-library-download"]')
     expect(downloadButtons).toHaveLength(2)
 
+    // Le lien est vérifié avant de télécharger (jamais de navigation vers une réponse d'erreur).
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }))
     await downloadButtons[0]!.trigger('click')
+    await flushPromises()
+    vi.unstubAllGlobals()
     expect(clickSpy).toHaveBeenCalledOnce()
     expect(clickedHref).toBe('http://localhost/download?signature=xyz')
 
