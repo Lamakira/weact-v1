@@ -366,6 +366,27 @@ class UgcHeldRequestExpiryTest extends TestCase
 
     // ---------------------------------------------------------------- Aides
 
+    /** Tri « à traiter d'abord » : une demande refusée se classe par sa vraie échéance (PriceReviewService::expiry). */
+    public function test_refused_requests_are_sorted_by_their_expiry_in_the_list(): void
+    {
+        $product = $this->product();
+        $prestation = $this->prestation(['validity_ends_on' => '2026-12-28']);
+        $payable = $this->product();
+        $this->refuse($prestation);
+        $this->decide($payable, 'approve')->assertOk();
+        // Refusé en dernier : sans échéance, il passerait devant la prestation.
+        $this->travel(1)->minutes();
+        $this->refuse($product);
+
+        $this->assertSame('2026-12-28T23:00:00+00:00', PriceReviewService::expiry($prestation->fresh())['at']->toIso8601String());
+        $this->assertSame('2027-01-01T10:01:00+00:00', PriceReviewService::expiry($product->fresh())['at']->toIso8601String());
+
+        $this->assertSame(
+            [$payable->uuid, $prestation->uuid, $product->uuid],
+            $this->actingAs($this->producerUser)->getJson('/api/v1/bookings')->assertOk()->json('data.*.id'),
+        );
+    }
+
     private function expire(): void
     {
         $this->artisan(self::COMMAND)->assertSuccessful();

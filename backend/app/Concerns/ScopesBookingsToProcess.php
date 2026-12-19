@@ -14,6 +14,7 @@ use App\Models\Mission;
 use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Services\Ugc\PriceReviewService;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -220,12 +221,18 @@ trait ScopesBookingsToProcess
         $ugcDays = (int) config('ugc.acceptance_window_days', 7);
         $cashResponse = "DATE_ADD(bookings.created_at, INTERVAL {$responseHours} HOUR)";
         $shootingDay = BusinessTimeSql::localInstant('bookings.date_debut', Booking::FACE_RESPONSE_SHOOTING_DAY_HOUR);
+        $correctionDays = PriceReviewService::correctionDays();
+        $correction = "DATE_ADD(bookings.price_reviewed_at, INTERVAL {$correctionDays} DAY)";
+        $periodEnd = BusinessTimeSql::localInstant('bookings.validity_ends_on', 24);
         $cash = str_replace('type_contenu', 'bookings.type_contenu', self::CASH_SQL);
 
         return 'CASE '
             ."WHEN bookings.status = 'pending' AND {$cash} "
             ."THEN LEAST({$cashResponse}, COALESCE({$shootingDay}, {$cashResponse})) "
-            ."WHEN bookings.status = 'pending' AND bookings.price_review_status IN ('pending', 'refused') THEN NULL "
+            ."WHEN bookings.status = 'pending' AND bookings.price_review_status = 'pending' THEN NULL "
+            // Refusée : même échéance que PriceReviewService::expiry (correction, ou fin de la période si elle vient avant).
+            ."WHEN bookings.status = 'pending' AND bookings.price_review_status = 'refused' "
+            ."THEN LEAST({$correction}, COALESCE({$periodEnd}, {$correction})) "
             ."WHEN bookings.status = 'pending' THEN DATE_ADD(COALESCE(bookings.price_reviewed_at, bookings.created_at), INTERVAL {$commissionHours} HOUR) "
             ."WHEN bookings.status = 'accepted' AND {$cash} THEN DATE_ADD(bookings.accepted_at, INTERVAL {$paymentHours} HOUR) "
             ."WHEN bookings.status = 'commission_paid' THEN DATE_ADD(bookings.commission_paid_at, INTERVAL {$ugcDays} DAY) "
