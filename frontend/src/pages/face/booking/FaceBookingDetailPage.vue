@@ -1870,6 +1870,7 @@ onUnmounted(() => {
                 :on-platform="true"
                 :paid="ugcCommissionPaid"
                 :closed="isBookingClosed(booking)"
+                :after-review="priceReview !== null"
               />
             </div>
 

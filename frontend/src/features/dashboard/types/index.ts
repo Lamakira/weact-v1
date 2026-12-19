@@ -148,6 +148,8 @@ export type ProducerTodoType =
   | 'ugc_mission_commission'
   | 'booking_payment'
   | 'ugc_booking_commission'
+  | 'ugc_mission_correction'
+  | 'ugc_booking_correction'
   | 'attendance_validation'
   | 'ugc_deliverable_review'
   | 'ugc_shipment'
