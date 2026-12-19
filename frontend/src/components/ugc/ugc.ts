@@ -232,6 +232,8 @@ export interface DeliverableReviewItem {
   review_paused?: boolean
   face_name: string | null
   product_name: string | null
+  /** Booking prestation (#319) ou produit expédié. */
+  nature?: 'product' | 'prestation'
   video_url: string
   thumbnail_url: string | null
   /** Argent du deal déjà rendu au Producteur : valider cette vidéo ne verse rien à la Face. */

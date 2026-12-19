@@ -878,23 +878,25 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n > 1 ? 's' : ''}`
 }
 
-/** Montant d'une ligne de la liste + sa légende ; « Produit seul » quand aucun argent ne circule. */
+/** Montant d'une ligne de la liste + sa légende ; « Produit seul » ou « Prestation seule » quand aucun argent ne circule. */
 export function bookingListAmount(booking: Booking, role: BookingRole): { text: string; caption: string } {
   const producer = role === 'producer'
   const amount = producer ? booking.montant_total_producteur : booking.montant_face_recoit
+  const alone = isPrestationDeal(booking) ? 'Prestation seule' : 'Produit seul'
   if (!producer && isUgc(booking) && booking.face_pay_returned === true) {
-    return { text: 'Produit seul', caption: 'argent rendu au Producteur' }
+    return { text: alone, caption: 'argent rendu au Producteur' }
   }
-  if (isUgc(booking) && amount <= 0) return { text: 'Produit seul', caption: 'sans argent' }
+  if (isUgc(booking) && amount <= 0) return { text: alone, caption: 'sans argent' }
   if (producer) return { text: formatMoney(amount), caption: 'vous payez' }
-  return { text: formatMoney(amount), caption: isUgc(booking) ? 'produit + argent' : 'vous recevez' }
+  if (!isUgc(booking)) return { text: formatMoney(amount), caption: 'vous recevez' }
+  return { text: formatMoney(amount), caption: isPrestationDeal(booking) ? 'prestation + argent' : 'produit + argent' }
 }
 
-/** Faits d'un booking UGC (« Produit : coffret Bissap », « 2 vidéos ») ; vide pour un booking cash. */
+/** Faits d'un booking UGC (« Produit : coffret Bissap » ou « Prestation : soin visage », « 2 vidéos ») ; vide pour un booking cash. */
 export function bookingUgcFacts(booking: Booking): { product: string | null; videos: string | null } {
   if (!isUgc(booking)) return { product: null, videos: null }
   return {
-    product: booking.nom_produit ? `Produit : ${booking.nom_produit}` : null,
+    product: booking.nom_produit ? `${isPrestationDeal(booking) ? 'Prestation' : 'Produit'} : ${booking.nom_produit}` : null,
     videos: booking.nombre_videos ? plural(booking.nombre_videos, 'vidéo') : null,
   }
 }

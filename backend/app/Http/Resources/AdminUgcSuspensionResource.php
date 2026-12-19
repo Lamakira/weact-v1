@@ -53,6 +53,7 @@ class AdminUgcSuspensionResource extends JsonResource
             return [
                 'owner_kind' => 'booking',
                 'product_name' => (string) $owner->nom_produit,
+                'nature' => $owner->isPrestation() ? 'prestation' : 'product',
                 'closed_by_dispute' => $closedByDispute,
             ];
         }
@@ -62,6 +63,7 @@ class AdminUgcSuspensionResource extends JsonResource
             return [
                 'owner_kind' => 'candidature',
                 'product_name' => $owner->mission !== null ? (string) $owner->mission->nom_produit : '',
+                'nature' => 'product',
                 'closed_by_dispute' => $closedByDispute,
             ];
         }

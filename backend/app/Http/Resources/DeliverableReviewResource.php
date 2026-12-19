@@ -73,6 +73,7 @@ class DeliverableReviewResource extends JsonResource
             'face_pay_returned' => ($owner instanceof Booking || $owner instanceof Candidature) && UgcFacePay::wasReturned($owner),
             'face_name' => $faceName !== '' ? $faceName : null,
             'product_name' => $productName,
+            'nature' => Booking::ownsPrestation($this->resource) ? 'prestation' : 'product',
             'video_url' => URL::temporarySignedRoute(
                 'producer.deliverables.video',
                 now()->addMinutes($ttl),

@@ -268,8 +268,11 @@ async function onRetouche(): Promise<void> {
           <!-- Panneau latéral -->
           <div class="overflow-auto border-gray-100 p-5" :class="compact ? 'border-t' : 'border-l'">
             <div class="mb-2 text-[10px] font-bold uppercase tracking-widest text-gray-400">Brief original</div>
-            <p class="text-xs leading-relaxed text-gray-700">
-              Déballage 30-60 s · format vertical · mise en avant de la texture et de l’ambiance du produit.
+            <p class="text-xs leading-relaxed text-gray-700" data-testid="ugc-review-brief">
+              <template v-if="selected.nature === 'prestation'">
+                Vidéo sur place 30-60 s · format vertical · mise en avant du lieu et de la prestation.
+              </template>
+              <template v-else>Déballage 30-60 s · format vertical · mise en avant de la texture et de l’ambiance du produit.</template>
             </p>
 
             <div class="mb-2 mt-5 text-[10px] font-bold uppercase tracking-widest text-gray-400">
