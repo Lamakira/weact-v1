@@ -268,6 +268,8 @@ const ugcTimelineCurrent = computed(() =>
 const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
+/** Refus du serveur, lu dans la fenêtre : elle reste ouverte avec les photos et la réponse. */
+const receiptFailure = ref<string | null>(null)
 // Question de valeur (#317) : obligatoire sur un deal du nouveau régime.
 const receiptValueAnswer = ref<PriceValueAnswer | null>(null)
 const asksValue = computed(() => booking.value?.price_proof_required === true)
@@ -285,6 +287,7 @@ const receiptModalMessage = computed(() => receiptConfirmationText(ugcDispute.va
 function openReceiptModal(): void {
   receiptPhotos.value = []
   receiptValueAnswer.value = null
+  receiptFailure.value = null
   showReceiptModal.value = true
 }
 
@@ -1199,12 +1202,13 @@ async function handleConfirmReceipt(): Promise<void> {
   // Ancien deal : appel inchangé, sans réponse.
   const valueAnswer = asksValue.value ? receiptValueAnswer.value : null
   const closesReport = isReportOpen.value
-  closeReceiptModal()
+  receiptFailure.value = null
 
   const confirmed = valueAnswer
     ? await confirmReceipt(booking.value.shipment.id, photos, valueAnswer)
     : await confirmReceipt(booking.value.shipment.id, photos)
   if (confirmed) {
+    closeReceiptModal()
     // D-3.3.i/D-3.4.d : la 200 porte l'envoi et les droits de litige à jour — pas de refetch.
     applyConfirmation(confirmed)
     if (closesReport) {
@@ -1224,10 +1228,16 @@ async function handleConfirmReceipt(): Promise<void> {
     // Multi-onglets : récupérer l'état réel (parité D-3.2.e).
     toast.info(shipmentError.value || 'La réception de ce produit a déjà été confirmée.')
   } else {
-    toast.error(shipmentError.value || 'Erreur lors de la confirmation de la réception')
-    // Autre refus du deal lui-même (clos par l'administrateur entre-temps) : la page est périmée.
+    const message = shipmentError.value || 'La réception n\'a pas pu être confirmée. Réessayez.'
+    // Seul un refus du deal lui-même (clos par l'administrateur entre-temps) rend la page périmée.
+    if (shipmentErrorCode.value !== 'INVALID_STATUS' && showReceiptModal.value) {
+      receiptFailure.value = message
+      return
+    }
+    toast.error(message)
     if (shipmentErrorCode.value !== 'INVALID_STATUS') return
   }
+  closeReceiptModal()
   await refetchBooking()
   await nextTick()
   disputeCard.value?.focus()
@@ -2401,6 +2411,8 @@ onUnmounted(() => {
       :cancel-text="asksValue ? 'Annuler' : 'Pas encore'"
       variant="warning"
       :confirm-disabled="!canConfirmReceipt"
+      :submitting="isSubmittingShipment"
+      :error="receiptFailure"
       @confirm="handleConfirmReceipt"
       @cancel="closeReceiptModal"
     >

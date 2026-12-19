@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { AxiosError } from 'axios'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import FaceBookingDetailPage from '../FaceBookingDetailPage.vue'
 
@@ -206,5 +207,39 @@ describe('Face : question de valeur à la réception', () => {
     await press(OLD_CONFIRM)
 
     expect((api.post.mock.calls[0]![1] as FormData).has('value_answer')).toBe(false)
+  })
+
+  it('refus du serveur : la fenêtre reste ouverte, photos et réponse gardées, l’erreur dedans', async () => {
+    await mountPage(booking())
+    await openReceptionWithPhoto()
+    await answer('no')
+    api.post.mockRejectedValueOnce(new AxiosError('422', undefined, undefined, undefined, {
+      status: 422, statusText: '', headers: {}, config: {} as never,
+      data: { message: 'Photo illisible.', errors: { 'reception_photos.0': ['Photo illisible.'] } },
+    }))
+    await press(NEW_CONFIRM)
+
+    expect(read(document.querySelector('[role="dialog"] [role="alert"]')?.textContent)).toBe('Photo illisible.')
+    expect(wrapper.findComponent({ name: 'ProductPhotosUpload' }).props('modelValue')).toHaveLength(1)
+    expect(document.querySelector<HTMLInputElement>('[data-testid="ugc-value-answer-no"] input')!.checked).toBe(true)
+
+    // Le second essai part sans rien ressaisir, puis ferme la fenêtre.
+    api.post.mockResolvedValue({ data: { data: { ...shipped, tunnel_status: 'received', recu_le: '2026-12-12T07:30:00+00:00' }, message: 'ok' } })
+    await press(NEW_CONFIRM)
+    expect((api.post.mock.calls[1]![1] as FormData).get('value_answer')).toBe('no')
+    expect(wrapper.findComponent({ name: 'ConfirmModal' }).props('isOpen')).toBe(false)
+  })
+
+  it('une nouvelle ouverture repart sans l’erreur', async () => {
+    await mountPage(booking())
+    await openReceptionWithPhoto()
+    await answer('no')
+    api.post.mockRejectedValueOnce(new Error('Network Error'))
+    await press(NEW_CONFIRM)
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).not.toBeNull()
+    await press('Annuler')
+    await openReceptionWithPhoto()
+
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull()
   })
 })
