@@ -420,6 +420,23 @@ class UgcPriceReviewMissionTest extends TestCase
             ], ['Accept' => 'application/json']);
     }
 
+    public function test_the_resent_mission_is_answered_as_on_its_page(): void
+    {
+        $this->createMission($this->missionData())->assertCreated();
+        $mission = Mission::firstOrFail();
+        $page = $this->actingAs($this->producerUser)->getJson('/api/v1/producer/missions/'.$mission->uuid)->assertOk()->json('data');
+
+        $answer = $this->actingAs($this->producerUser)
+            ->post('/api/v1/producer/missions/'.$mission->uuid.'/price-review/resubmit', ['valeur_produit' => 90000], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.price_review_status', 'pending')
+            ->json('data');
+
+        $this->assertSame([], array_values(array_diff(array_keys($page), array_keys($answer))));
+        $this->assertSame($page['producer'], $answer['producer']);
+        $this->assertSame($page['summary']['step'], $answer['summary']['step']);
+    }
+
     public function test_a_blocked_producer_cannot_resend_a_refused_mission(): void
     {
         $this->createMission($this->missionData())->assertCreated();

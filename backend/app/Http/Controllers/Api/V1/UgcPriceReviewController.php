@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Api\V1\Concerns\LoadsBookingDetail;
+use App\Http\Controllers\Api\V1\Concerns\LoadsProducerMissionDetail;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ugc\ResubmitPriceReviewRequest;
 use App\Http\Resources\BookingResource;
 use App\Http\Resources\MissionResource;
 use App\Models\Booking;
 use App\Models\Mission;
+use App\Services\FreedPlaceService;
+use App\Services\MissionSummaryService;
 use App\Services\Ugc\PriceReviewService;
 use Illuminate\Http\JsonResponse;
 
@@ -18,8 +22,13 @@ use Illuminate\Http\JsonResponse;
  */
 class UgcPriceReviewController extends Controller
 {
+    use LoadsBookingDetail;
+    use LoadsProducerMissionDetail;
+
     public function __construct(
         private readonly PriceReviewService $priceReviews,
+        private readonly FreedPlaceService $freedPlaces,
+        private readonly MissionSummaryService $summaries,
     ) {}
 
     public function resubmitBooking(ResubmitPriceReviewRequest $request, Booking $booking): JsonResponse
@@ -28,7 +37,7 @@ class UgcPriceReviewController extends Controller
         $booking = $this->priceReviews->resubmit($booking, $this->changes($request), $request->priceProofs());
 
         return response()->json([
-            'data' => new BookingResource($booking->load(['face', 'producer', 'productPhotos', 'priceProofs'])),
+            'data' => new BookingResource($this->withFullDetail($booking, $request->user())),
             'message' => $this->message($booking),
         ]);
     }
@@ -38,8 +47,10 @@ class UgcPriceReviewController extends Controller
         /** @var Mission $mission */
         $mission = $this->priceReviews->resubmit($mission, $this->changes($request), $request->priceProofs());
 
+        $this->loadDetailAttributes($mission, $this->freedPlaces, $this->summaries);
+
         return response()->json([
-            'data' => new MissionResource($mission->load(['productPhotos', 'priceProofs'])),
+            'data' => new MissionResource($mission),
             'message' => $this->message($mission),
         ]);
     }
