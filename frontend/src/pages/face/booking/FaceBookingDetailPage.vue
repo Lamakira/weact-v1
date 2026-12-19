@@ -1302,7 +1302,8 @@ async function applyDisputeResult(result: UgcDisputeResult, reloadShipment = fal
   if (booking.value && result.context) booking.value.ugc_dispute = result.context
   if (result.kind === 'saved') {
     toast.success(result.message)
-    if (reloadShipment) await refetchBooking()
+    // Face au compte supprimé : le retrait a clos le booking.
+    if (reloadShipment || ugcDispute.value?.face_gone_refund) await refetchBooking()
   } else {
     toast.error(result.message)
     await refetchBooking()

@@ -17,6 +17,7 @@ use App\Models\Candidature;
 use App\Models\UgcDispute;
 use App\Models\User;
 use App\Services\Ugc\UgcDisputeEligibility;
+use App\Services\Ugc\UgcDisputeNotices;
 use App\Services\Ugc\UgcDisputeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -85,11 +86,13 @@ class UgcDisputeController extends Controller
         $context = UgcDisputeContextResource::forViewer($deal, $user);
         // Le passage d'une prestation se signale (#321), la réception d'un produit se conteste.
         $isContest = $result['dispute']->type === UgcDisputeType::ReceptionContested;
+        $goneFaceRefund = $result['dispute']->goneFaceRefund($deal);
 
         return match ($result['outcome']) {
             'withdrawn' => response()->json([
                 'data' => $context,
-                'message' => $isContest ? 'Votre contestation est retirée.' : 'Votre signalement est retiré.',
+                'message' => ($isContest ? 'Votre contestation est retirée.' : 'Votre signalement est retiré.')
+                    .($goneFaceRefund === null ? '' : ' '.UgcDisputeNotices::closedWithoutFace($goneFaceRefund)),
             ]),
             'already_closed' => response()->json(
                 ErrorCodes::Conflict->envelope(

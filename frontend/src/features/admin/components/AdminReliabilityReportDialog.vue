@@ -77,10 +77,11 @@ const sanction = computed(() => {
   const rank = gaps === 2 ? 'Deuxième' : `${gaps}e`
   return `${rank} écart prouvé de ${producerName.value} en 12\u00A0mois\u00A0: il ne peut plus proposer d'UGC.${unpaid}`
 })
+const SUPPLEMENT_STATUS_LABELS = { pending: 'à payer', paid: 'payé', cancelled: 'annulé' } as const
 const supplementLabel = computed(() => {
   const due = props.report.supplement
   if (due === null) return null
-  return `${formatMoney(due.amount)}, ${due.status === 'paid' ? 'payé' : 'à payer'}`
+  return `${formatMoney(due.amount)}, ${SUPPLEMENT_STATUS_LABELS[due.status]}`
 })
 
 const submitLabel = computed(() => {

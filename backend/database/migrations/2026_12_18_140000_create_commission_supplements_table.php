@@ -27,7 +27,7 @@ return new class extends Migration
             // Le Producteur qui doit le complément, toujours users.id.
             $table->foreignId('producer_user_id')->constrained('users')->cascadeOnDelete();
             $table->unsignedInteger('amount');
-            $table->string('status', 20)->default('pending'); // pending | paid
+            $table->string('status', 20)->default('pending'); // pending | paid | cancelled
             $table->string('fedapay_transaction_id')->nullable()->index();
             $table->timestamp('paid_at')->nullable();
             $table->timestamps();

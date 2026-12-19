@@ -130,7 +130,8 @@ class UgcDeletedAccountMessagesTest extends TestCase
         $deal = $this->makeShippedDeal($form);
         $dispute = $this->makeDispute($deal, UgcDisputeType::ProductNotReceived);
         $this->deleteAccountOf($this->faceUser);
-        $this->resolve($dispute, expectedRefund: 0)->assertOk();
+        // Booking : la décision le clôt et rend la commission, annoncée à l'admin (point 32).
+        $this->resolve($dispute, expectedRefund: $deal instanceof Booking ? 3000 : 0)->assertOk();
         $this->assertSame(UgcTunnelStatus::Received, $deal->shipment()->first()->tunnel_status);
 
         if ($deal instanceof Booking) {

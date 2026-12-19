@@ -125,6 +125,20 @@ export function formatPausedDuration(seconds: number, style: 'short' | 'long' = 
 
 /** Titre et phrase principale de la carte du litige. */
 export function disputeStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const statement = statementByType(dispute, reader)
+  if (!dispute.face_gone_refund) return statement
+  // La Face a supprimé son compte : le deal n'a pas continué, le booking est clos et remboursé.
+  return {
+    title: statement.title,
+    text: [
+      `Le booking est clos${NBSP}: la Face a supprimé son compte. `,
+      { strong: formatMoney(dispute.face_gone_refund) },
+      ' ont été crédités sur votre portefeuille.',
+    ],
+  }
+}
+
+function statementByType(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
   if (dispute.type === 'product_not_received') return notReceivedStatement(dispute, reader)
   if (dispute.type === 'product_damaged') return damagedStatement(dispute, reader)
   if (dispute.type === 'false_visit_confirmation') return falseVisitStatement(dispute, reader)

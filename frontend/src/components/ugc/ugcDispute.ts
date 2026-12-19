@@ -94,6 +94,11 @@ export interface UgcDispute {
   admin_note: string | null
   amounts: UgcDisputeBalance | null
   place: UgcDisputePlace | null
+  /**
+   * Booking clos par la décision ou le retrait parce que la Face a supprimé son compte : montant
+   * crédité au Producteur. Null sinon ; clé absente pour la Face.
+   */
+  face_gone_refund?: number | null
 }
 
 export interface UgcDisputeContext {

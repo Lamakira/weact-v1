@@ -193,7 +193,9 @@ class UgcDisputeAccountDeletionTest extends TestCase
             ->assertJsonPath('data.outcome', $outcome);
         // Booking de la Face partie, décision qui laisse le deal continuer : il est clos par la décision,
         // la commission de 3 000 F CFA rendue au Producteur (#312, correctif de revue point 6).
-        $closedByDecision = $path === 'self_face' && $deal instanceof Booking && ! $option['closes_deal'];
+        $closedByDecision = $path === 'self_face' && $deal instanceof Booking
+            && $outcome === ($type->closesInFavorOfFace() ? 'favor_producer' : 'favor_face');
+        $this->assertSame($closedByDecision, $option['face_gone'] ?? false);
 
         $this->assertSame(UgcDisputeStatus::Resolved, $dispute->fresh()->status);
         $this->assertSame(0, Notification::query()->where('user_id', $deleted->id)->count());

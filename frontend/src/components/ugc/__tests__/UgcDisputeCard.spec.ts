@@ -83,6 +83,33 @@ describe('UgcDisputeCard', () => {
     expect(text({}, { dealState: 'ended' })).toContain('Le deal était déjà terminé : rien ne change.')
   })
 
+  /** Compte de la Face supprimé pendant le litige : la décision ou le retrait a clos le booking. */
+  it.each<[string, Partial<UgcDispute>, string]>([
+    ['contestation, raison à la Face', { outcome: 'favor_face' }, 'Un administrateur a donné raison à la Face'],
+    ['produit non reçu', { type: 'product_not_received', outcome: 'favor_producer' }, 'Un administrateur vous a donné raison'],
+    ['produit abîmé', { type: 'product_damaged', outcome: 'favor_producer' }, 'Un administrateur vous a donné raison'],
+    ['fausse confirmation', { type: 'false_visit_confirmation', outcome: 'favor_face' }, 'Un administrateur a donné raison à la Face'],
+    ['prestation non assurée', { type: 'prestation_not_provided', outcome: 'favor_producer' }, 'Un administrateur vous a donné raison'],
+    ['contestation retirée', { status: 'withdrawn', outcome: null }, 'Vous avez retiré votre contestation'],
+    ['signalement retiré', { type: 'false_visit_confirmation', status: 'withdrawn', outcome: null }, 'Vous avez retiré votre signalement'],
+  ])('Face au compte supprimé, %s : le booking est clos, avec le montant', (_name, dispute, title) => {
+    const shown = text(
+      { ...dispute, face_gone_refund: 3000 },
+      {
+        otherName: null,
+        dealState: 'ended',
+        dealNoun: 'booking',
+        reception: { at: '2026-12-16T09:00:00+00:00', unboxingDeadlineAt: '2026-12-23T09:00:00+00:00' },
+      },
+    )
+
+    expect(shown).toContain(title)
+    expect(shown).toContain('Le booking est clos : la Face a supprimé son compte. 3 000 F CFA ont été crédités sur votre portefeuille.')
+    expect(shown).toContain('Voir mon portefeuille')
+    expect(shown).not.toContain('rien ne change')
+    expect(shown).not.toContain('Unboxing')
+  })
+
   it('type inconnu : libellés du serveur, sans texte de contestation', () => {
     const shown = text(
       { type: 'type_a_venir', type_label: 'Litige à venir', status: 'open', status_label: 'Litige ouvert', is_author: false },

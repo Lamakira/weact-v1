@@ -359,6 +359,67 @@ class UgcPriceReviewMissionTest extends TestCase
         $this->assertSame(MissionStatus::PendingPayment, $fresh->status);
     }
 
+    /**
+     * @param  array<string, mixed>  $form
+     */
+    #[DataProvider('heldMissionForms')]
+    public function test_the_producer_resends_a_refused_mission_on_the_last_day_of_its_deadline(array $form): void
+    {
+        $mission = $this->refusedMission($form);
+
+        $this->travelTo('2027-01-15 22:59:59');
+        $this->resendWithProof($mission)->assertOk();
+
+        $this->assertNull($mission->fresh()->price_review_status);
+        $this->assertSame(90000, $mission->fresh()->valeur_produit);
+    }
+
+    /**
+     * @param  array<string, mixed>  $form
+     */
+    #[DataProvider('heldMissionForms')]
+    public function test_the_producer_cannot_resend_a_refused_mission_the_day_after_its_deadline(array $form): void
+    {
+        $mission = $this->refusedMission($form);
+        $before = $mission->status;
+
+        $this->travelTo('2027-01-15 23:00:00');
+        $this->resendWithProof($mission)
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'MISSION_DEADLINE_PASSED')
+            ->assertJsonPath('errors.status.0', "La date limite de candidature de cette mission est passée\u{00A0}: cette demande ne peut plus être renvoyée.");
+
+        $fresh = $mission->fresh();
+        $this->assertSame(PriceReviewStatus::Refused, $fresh->price_review_status);
+        $this->assertSame($before, $fresh->status);
+        $this->assertSame(35000, $fresh->valeur_produit);
+        $this->assertSame(0, $fresh->priceProofs()->count());
+        $this->assertSame([], $this->missionsSeenByTheFace());
+    }
+
+    /**
+     * @param  array<string, mixed>  $form
+     */
+    private function refusedMission(array $form): Mission
+    {
+        $this->createMission($this->missionData($form))->assertCreated();
+        $mission = Mission::firstOrFail();
+        $this->actingAs($this->admin())
+            ->postJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid.'/refuse', ['declared_value' => 35000, 'note' => 'Le coffret est vendu 90 000 F CFA en boutique.'])
+            ->assertOk();
+
+        return $mission->fresh();
+    }
+
+    private function resendWithProof(Mission $mission): TestResponse
+    {
+        return $this->actingAs($this->producerUser)
+            ->post('/api/v1/producer/missions/'.$mission->uuid.'/price-review/resubmit', [
+                'valeur_produit' => 90000,
+                'price_proof_links' => ['https://boutique.example.com/karite'],
+            ], ['Accept' => 'application/json']);
+    }
+
     public function test_a_blocked_producer_cannot_resend_a_refused_mission(): void
     {
         $this->createMission($this->missionData())->assertCreated();

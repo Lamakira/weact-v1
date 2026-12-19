@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Ugc;
 
+use App\Enums\CommissionSupplementStatus;
 use App\Mail\UgcReliabilityMail;
 use App\Models\CommissionSupplement;
 use App\Models\Notification;
@@ -71,7 +72,8 @@ final class ReliabilitySanctionNotices
         }
 
         $supplement = $report->commissionSupplement;
-        if ($supplement instanceof CommissionSupplement) {
+        // Annulé entre la décision et cet avis (commission rendue) : rien à payer.
+        if ($supplement instanceof CommissionSupplement && $supplement->status === CommissionSupplementStatus::Pending) {
             $text = $this->supplementSentence($report, $supplement);
             Notification::create([
                 'user_id' => $producer->id,

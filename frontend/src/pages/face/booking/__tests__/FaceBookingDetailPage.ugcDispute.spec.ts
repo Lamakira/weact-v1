@@ -411,6 +411,24 @@ describe('Producteur : retirer sa contestation', () => {
     expect(wrapper.find('[data-testid="booking-title"]').text()).toBe('Aïcha a confirmé la réception')
   })
 
+  it('Face au compte supprimé : le retrait clôt le booking, la page se recharge et dit le montant', async () => {
+    await mountPage(booking(context([dispute()])))
+    await press('Retirer ma contestation')
+    const closed = context([
+      dispute({ status: 'withdrawn', status_label: 'Litige retiré', withdrawn_at: '2026-12-15T11:00:00+00:00', face_gone_refund: 3000 }),
+    ])
+    api.post.mockResolvedValue({ data: { data: closed, message: 'Votre contestation est retirée.' } })
+    api.get.mockResolvedValue({
+      data: { data: { ...booking(closed), status: 'cancelled_by_face', cancellation_reason: 'Vidéos non livrées' } },
+    })
+    await press('Retirer définitivement')
+
+    expect(api.get).toHaveBeenCalledTimes(2)
+    const text = read(card().text())
+    expect(text).toContain('Le booking est clos : la Face a supprimé son compte. 3 000 F CFA ont été crédités sur votre portefeuille.')
+    expect(card().find('a').attributes('href')).toBe('/producer/wallet')
+  })
+
   it('déjà tranchée entre-temps : la décision et la raison s’affichent', async () => {
     await mountPage(booking(context([dispute()])))
     await press('Retirer ma contestation')
