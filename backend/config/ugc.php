@@ -86,4 +86,7 @@ return [
     // Litige UGC (heures) : le Producteur d'un booking prestation peut signaler une fausse
     // confirmation de passage jusqu'à recu_le + N h, borne incluse (#321).
     'false_visit_report_hours' => 72,
+    // Vérification de prix (jours) : une demande refusée par l'admin et jamais renvoyée expire N jours
+    // après le refus (PriceReviewService::expiry).
+    'price_review_correction_days' => 14,
 ];

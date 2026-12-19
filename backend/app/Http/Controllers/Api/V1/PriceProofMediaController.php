@@ -30,14 +30,16 @@ class PriceProofMediaController extends Controller
         abort_unless($disk->exists($priceProof->path), 404);
 
         $name = str_replace(['/', '\\'], '', $priceProof->original_name ?: basename($priceProof->path));
+        // Nom de repli : ASCII imprimable, jamais vide (un nom fait d'un seul émoji n'en laisse rien).
+        $fallback = trim((string) preg_replace('/[^\x20-\x7E]|[%\/\\\\]/', '', Str::ascii($name))) ?: 'preuve';
 
         return response()->file($disk->path($priceProof->path), [
             'Content-Type' => $priceProof->mime_type ?? 'application/octet-stream',
             'X-Content-Type-Options' => 'nosniff',
             'Content-Disposition' => HeaderUtils::makeDisposition(
                 HeaderUtils::DISPOSITION_INLINE,
-                $name,
-                str_replace(['%', '/', '\\'], '', Str::ascii($name)),
+                $name !== '' ? $name : $fallback,
+                $fallback,
             ),
         ]);
     }

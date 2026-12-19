@@ -8,9 +8,12 @@ use App\Enums\BookingStatus;
 use App\Enums\CompensationType;
 use App\Enums\ErrorCodes;
 use App\Enums\MissionStatus;
+use App\Enums\PriceReviewExpiryReason;
 use App\Enums\PriceReviewStatus;
 use App\Events\UgcPriceReviewDecided;
+use App\Events\UgcPriceReviewExpired;
 use App\Events\UgcPriceReviewReleased;
+use App\Events\UgcPriceReviewRequested;
 use App\Exceptions\CodedValidationException;
 use App\Exceptions\PriceReviewStaleException;
 use App\Models\Admin;
@@ -20,6 +23,7 @@ use App\Models\PriceProof;
 use App\Models\Producer;
 use App\Models\User;
 use App\Support\PriceProofs;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -54,6 +58,112 @@ final class PriceReviewService
             : in_array($owner->status, [MissionStatus::Draft, MissionStatus::PendingPayment], true) && $owner->commission_paid_at === null;
     }
 
+    /** Description que l'admin lit sur la demande. */
+    public static function descriptionOf(Booking|Mission $owner): ?string
+    {
+        return match (true) {
+            $owner instanceof Mission => $owner->description,
+            $owner->isPrestation() => $owner->prestation_description,
+            default => $owner->message,
+        };
+    }
+
+    /**
+     * Version de ce que l'admin lit avant de décider : valeur, description, noms, lieu et période. Elle
+     * change avec l'un d'eux et avec rien d'autre.
+     */
+    public static function versionOf(Booking|Mission $owner): string
+    {
+        $isBooking = $owner instanceof Booking;
+
+        return hash('sha256', (string) json_encode([
+            (int) $owner->valeur_produit,
+            (string) self::descriptionOf($owner),
+            $isBooking ? null : (string) $owner->titre,
+            (string) $owner->nom_produit,
+            $isBooking ? $owner->prestation_location?->value : null,
+            $isBooking ? $owner->prestation_address : null,
+            $isBooking ? $owner->validity_starts_on?->toDateString() : null,
+            $isBooking ? $owner->validity_ends_on?->toDateString() : null,
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    /** Jours laissés au Producteur pour renvoyer une demande refusée. Jamais zéro, même sans configuration. */
+    public static function correctionDays(): int
+    {
+        return (int) (config('ugc.price_review_correction_days') ?: 14);
+    }
+
+    /**
+     * Échéance d'une demande retenue et encore ouverte, avec sa raison : la plus proche entre la fin de la
+     * période d'une prestation, la fin du dernier jour de candidature d'une mission (minuit au Bénin) et,
+     * après un refus, le délai de correction. Null si rien ne la fait expirer : un booking produit en
+     * attente de l'admin. Source unique de la tâche planifiée et de l'API.
+     *
+     * @return array{at: CarbonInterface, reason: PriceReviewExpiryReason}|null
+     */
+    public static function expiry(Booking|Mission $owner): ?array
+    {
+        if (! $owner->isHeldForPriceReview() || ! self::isOpen($owner)) {
+            return null;
+        }
+
+        $end = $owner instanceof Booking
+            ? ($owner->isPrestation() ? $owner->validityEndsAt() : null)
+            : $owner->candidatureDeadlineEndsAt();
+        $correction = $owner->price_review_status === PriceReviewStatus::Refused
+            ? $owner->price_reviewed_at?->copy()->utc()->addDays(self::correctionDays())
+            : null;
+
+        if ($end !== null && ($correction === null || $end->lessThanOrEqualTo($correction))) {
+            return [
+                'at' => $end,
+                'reason' => $owner instanceof Booking ? PriceReviewExpiryReason::PeriodOver : PriceReviewExpiryReason::DeadlinePassed,
+            ];
+        }
+
+        return $correction === null ? null : ['at' => $correction, 'reason' => PriceReviewExpiryReason::NotCorrected];
+    }
+
+    /**
+     * Expire une demande retenue dont l'échéance est atteinte : booking `expired`, mission `closed`.
+     * `price_review_status` garde sa valeur : il cache toujours la demande à la Face et interdit de rouvrir la
+     * mission. Relue sous verrou : une validation ou un renvoi arrivé entre-temps gagne. Aucun argent.
+     *
+     * @return bool true si la demande vient d'expirer
+     */
+    public function expire(Booking|Mission $owner): bool
+    {
+        $result = DB::transaction(function () use ($owner): ?array {
+            $locked = $owner::query()->lockForUpdate()->find($owner->id);
+            $expiry = $locked === null ? null : self::expiry($locked);
+
+            if ($locked === null || $expiry === null || now()->lt($expiry['at'])) {
+                return null;
+            }
+
+            $locked->update(['status' => $locked instanceof Booking ? BookingStatus::Expired : MissionStatus::Closed]);
+
+            return ['owner' => $locked->fresh() ?? $locked, 'reason' => $expiry['reason']];
+        });
+
+        if ($result === null) {
+            return false;
+        }
+
+        $this->dispatch(new UgcPriceReviewExpired($result['owner'], $result['reason']));
+
+        return true;
+    }
+
+    /** Une demande créée sans preuve de prix attend l'admin : il est prévenu. À appeler après le commit. */
+    public function announceIfHeld(Booking|Mission $owner): void
+    {
+        if ($owner->isHeldForPriceReview()) {
+            $this->dispatch(new UgcPriceReviewRequested($owner));
+        }
+    }
+
     /**
      * L'admin valide : le booking part vers la Face (le Producteur peut payer), la mission hybride est
      * publiée, la mission produit seul attend le paiement de sa commission.
@@ -61,10 +171,10 @@ final class PriceReviewService
      * @throws CodedValidationException
      * @throws PriceReviewStaleException
      */
-    public function approve(Booking|Mission $owner, Admin $admin, int $declaredValue): Booking|Mission
+    public function approve(Booking|Mission $owner, Admin $admin, string $version): Booking|Mission
     {
-        $approved = DB::transaction(function () use ($owner, $admin, $declaredValue): Booking|Mission {
-            $locked = $this->lockPending($owner, $declaredValue);
+        $approved = DB::transaction(function () use ($owner, $admin, $version): Booking|Mission {
+            $locked = $this->lockPending($owner, $version);
             // Prestation dont la période est finie : la Face ne pourrait plus passer, l'admin la refuse.
             // Mission dont la date limite est passée : plus aucune Face ne pourrait candidater.
             $locked instanceof Booking
@@ -94,10 +204,10 @@ final class PriceReviewService
      * @throws CodedValidationException
      * @throws PriceReviewStaleException
      */
-    public function refuse(Booking|Mission $owner, Admin $admin, string $note, int $declaredValue): Booking|Mission
+    public function refuse(Booking|Mission $owner, Admin $admin, string $note, string $version): Booking|Mission
     {
-        $refused = DB::transaction(function () use ($owner, $admin, $note, $declaredValue): Booking|Mission {
-            $locked = $this->lockPending($owner, $declaredValue);
+        $refused = DB::transaction(function () use ($owner, $admin, $note, $version): Booking|Mission {
+            $locked = $this->lockPending($owner, $version);
 
             $locked->update([
                 'price_review_status' => PriceReviewStatus::Refused,
@@ -179,6 +289,9 @@ final class PriceReviewService
             $this->dispatch(new UgcPriceReviewReleased($resubmitted));
         }
 
+        // Toujours sans preuve : la demande revient à l'admin.
+        $this->announceIfHeld($resubmitted);
+
         return $resubmitted;
     }
 
@@ -193,13 +306,13 @@ final class PriceReviewService
     }
 
     /**
-     * Relit la demande sous verrou. `$declaredValue` est la valeur que l'admin a lue : un renvoi sans
-     * preuve arrivé entre-temps a pu la changer en laissant la demande à vérifier.
+     * Relit la demande sous verrou. `$version` est celle que l'admin a lue (versionOf()) : un renvoi sans
+     * preuve arrivé entre-temps a pu changer la valeur ou la description en laissant la demande à vérifier.
      *
      * @throws CodedValidationException
      * @throws PriceReviewStaleException
      */
-    private function lockPending(Booking|Mission $owner, int $declaredValue): Booking|Mission
+    private function lockPending(Booking|Mission $owner, string $version): Booking|Mission
     {
         /** @var Booking|Mission $locked */
         $locked = $owner::query()->lockForUpdate()->findOrFail($owner->id);
@@ -210,7 +323,7 @@ final class PriceReviewService
             ]);
         }
 
-        if ((int) $locked->valeur_produit !== $declaredValue) {
+        if (! hash_equals(self::versionOf($locked), $version)) {
             throw new PriceReviewStaleException;
         }
 
@@ -267,7 +380,7 @@ final class PriceReviewService
         return $attributes;
     }
 
-    private function dispatch(UgcPriceReviewDecided|UgcPriceReviewReleased $event): void
+    private function dispatch(UgcPriceReviewDecided|UgcPriceReviewReleased|UgcPriceReviewRequested|UgcPriceReviewExpired $event): void
     {
         try {
             event($event);

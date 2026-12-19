@@ -43,12 +43,17 @@ class ResubmitPriceReviewRequest extends FormRequest
      */
     public function rules(): array
     {
+        $owner = $this->owner();
+
         return [
             'valeur_produit' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_UNSIGNED_INTEGER],
-            // Description d'une prestation (1 000 caractères, sans coordonnées) ou d'une mission.
-            'description' => $this->owner() instanceof Mission
-                ? ['nullable', 'string', 'max:10000']
-                : ['nullable', 'string', 'max:1000', new NoContactDetails],
+            // Description d'une prestation (1 000 caractères, sans coordonnées) ou d'une mission : absente,
+            // elle ne change pas ; vidée, elle est refusée comme à la création. Un booking produit n'en a pas.
+            'description' => match (true) {
+                $owner instanceof Mission => ['sometimes', 'required', 'string', 'max:10000'],
+                $owner?->isPrestation() === true => ['sometimes', 'required', 'string', 'max:1000', new NoContactDetails],
+                default => ['nullable', 'string', 'max:1000', new NoContactDetails],
+            },
             ...$this->priceProofRules(),
         ];
     }
@@ -62,6 +67,9 @@ class ResubmitPriceReviewRequest extends FormRequest
             'valeur_produit.integer' => 'La valeur déclarée doit être un nombre entier.',
             'valeur_produit.min' => 'La valeur déclarée doit être supérieure ou égale à :min.',
             'valeur_produit.max' => 'La valeur déclarée est trop élevée.',
+            'description.required' => $this->owner() instanceof Mission
+                ? 'La description est obligatoire.'
+                : 'La description de la prestation est obligatoire.',
             'description.max' => 'La description ne doit pas dépasser :max caractères.',
             ...$this->priceProofMessages(),
         ];

@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Models\Booking;
 use App\Models\Mission;
+use App\Services\Ugc\PriceReviewService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -28,13 +29,13 @@ class AdminUgcPriceReviewResource extends JsonResource
 
         return [
             'id' => $owner->uuid,
+            // À renvoyer avec la décision : elle porte sur ce que l'admin a lu.
+            'version' => PriceReviewService::versionOf($owner),
             'kind' => $isBooking ? 'booking' : 'mission',
             'nature' => $isBooking ? $owner->ugc_nature->value : 'product',
             'title' => $isBooking ? (string) $owner->nom_produit : (string) $owner->titre,
             'product_name' => (string) $owner->nom_produit,
-            'description' => $isBooking
-                ? ($owner->isPrestation() ? $owner->prestation_description : $owner->message)
-                : $owner->description,
+            'description' => PriceReviewService::descriptionOf($owner),
             'declared_value' => (int) $owner->valeur_produit,
             'type_compensation' => $owner->type_compensation?->value,
             'montant_remuneration' => $owner->montant_remuneration,
