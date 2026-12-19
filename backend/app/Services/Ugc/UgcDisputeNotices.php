@@ -374,14 +374,21 @@ class UgcDisputeNotices
 
     /**
      * Prestation non assurée, raison au Producteur (#321) : le deal continue, et la Face peut encore
-     * confirmer son passage si la période de validité court toujours.
+     * confirmer son passage si la période de validité court toujours. Période finie : la clôture à venir
+     * (UgcSuspensionService::closeNoShowPrestation), sans jamais dire au Producteur que la Face est suspendue.
      */
     private function visitStillPossible(Booking|Candidature $deal, bool $toFace): string
     {
         $lastDay = $deal instanceof Booking ? $deal->validity_ends_on : null;
-        // Même règle que la confirmation de passage : jusqu'au dernier jour, heure du Bénin.
-        if ($lastDay === null || Mission::businessToday() > $lastDay->toDateString()) {
+        if ($lastDay === null) {
             return 'Le deal continue.';
+        }
+        // Même règle que la confirmation de passage : jusqu'au dernier jour, heure du Bénin.
+        if (Mission::businessToday() > $lastDay->toDateString()) {
+            return "La période de validité est terminée sans passage confirmé\u{00A0}: le booking sera clos et "
+                .($toFace
+                    ? "votre accès à l'UGC suspendu 7\u{00A0}jours."
+                    : 'vous serez remboursé de tout ce que vous avez payé.');
         }
         $until = $lastDay->copy()->locale('fr')->translatedFormat('j F Y');
 

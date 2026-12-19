@@ -247,6 +247,15 @@ describe('Carte du litige d’une prestation', () => {
     expect(statement.text).toEqual(["Le deal continue. Aucun passage n'est enregistré."])
   })
 
+  it.each(['face', 'producer'] as const)('période finie, %s : le deal ne continue pas', (role) => {
+    const statement = disputeStatement(
+      dispute({ status: 'resolved', outcome: 'favor_producer' }),
+      { ...reader(role, 'X'), isPeriodOver: true },
+    )
+
+    expect(statement.text).toEqual(["Aucun passage n'est enregistré et la période de validité est terminée."])
+  })
+
   it('lets the author withdraw her report', async () => {
     const card = mount(UgcDisputeCard, {
       props: { dispute: dispute({ is_author: true, message: 'Trois créneaux proposés.' }), reader: reader('face', 'Spa Lumière') },

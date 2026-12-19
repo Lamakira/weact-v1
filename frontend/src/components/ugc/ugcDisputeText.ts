@@ -457,7 +457,15 @@ function notProvidedStatement(dispute: UgcDispute, reader: DisputeReader): Dispu
       if (dispute.outcome === 'favor_face') return notReceivedClosing(dispute, reader)
       const title = isProducer ? 'Un administrateur vous a donné raison' : `Un administrateur a donné raison ${other.to}`
       if (reader.dealState !== 'active') return { title, text: [NOTHING_CHANGES] }
-      return { title, text: ["Le deal continue. Aucun passage n'est enregistré."] }
+      return {
+        title,
+        // Après la période : la page dit la clôture à venir, le deal ne continue pas.
+        text: [
+          reader.isPeriodOver
+            ? "Aucun passage n'est enregistré et la période de validité est terminée."
+            : "Le deal continue. Aucun passage n'est enregistré.",
+        ],
+      }
     }
     default:
       return { title: dispute.type_label, text: [] }

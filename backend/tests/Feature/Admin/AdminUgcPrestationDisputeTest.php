@@ -317,6 +317,8 @@ class AdminUgcPrestationDisputeTest extends TestCase
         $this->travelTo('2027-01-05 23:00:00');
 
         $option = $this->readable($this->option('favor_producer'));
+        $this->assertSame(['closed', null, 'Le booking sera clos automatiquement'], $option['summary'][0]);
+        $this->assertSame(['check', null, 'Aucun passage n\'est enregistré.'], $option['confirm']['consequences'][0]);
         $this->assertSame(
             ['clock', null, 'La période de validité s\'est terminée le 5 janvier 2027 : Aïcha Dossou ne peut plus confirmer son passage.'],
             $option['confirm']['consequences'][1],
@@ -325,8 +327,19 @@ class AdminUgcPrestationDisputeTest extends TestCase
         $this->resolve($dispute, 0)->assertOk();
 
         $message = $this->resolvedMessage($this->faceUser->id);
-        $this->assertStringContainsString('« Soin visage éclat 60 min ». Le deal continue. Motif', $message);
+        $this->assertStringContainsString(
+            '« Soin visage éclat 60 min ». La période de validité est terminée sans passage confirmé : le booking sera clos et votre accès à l\'UGC suspendu 7 jours. Motif',
+            $message,
+        );
         $this->assertStringNotContainsString('confirmez votre passage', $message);
+
+        // Le Producteur lit ce qu'il récupère, jamais la suspension de la Face.
+        $producer = $this->resolvedMessage($this->producerUser->id);
+        $this->assertStringContainsString(
+            'La période de validité est terminée sans passage confirmé : le booking sera clos et vous serez remboursé de tout ce que vous avez payé. Motif',
+            $producer,
+        );
+        $this->assertStringNotContainsString('suspen', $producer);
     }
 
     /**

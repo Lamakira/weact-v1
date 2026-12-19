@@ -335,7 +335,7 @@ class UgcDisputeOptions
                     $this->line('wallet', 'Aucun mouvement d\'argent'),
                 ]
                 : [
-                    $this->line('check', 'Le deal continue'),
+                    $over ? $this->line('closed', 'Le booking sera clos automatiquement') : $this->line('check', 'Le deal continue'),
                     ...($summary === null ? [] : [$this->line('clock', $summary)]),
                     $this->line('wallet', 'Aucun mouvement d\'argent'),
                 ],
@@ -347,7 +347,7 @@ class UgcDisputeOptions
                         $this->line('wallet', 'Aucun mouvement d\'argent.'),
                     ]
                     : [
-                        $this->line('check', 'Le deal continue. Aucun passage n\'est enregistré.'),
+                        $this->line('check', ($over ? '' : 'Le deal continue. ').'Aucun passage n\'est enregistré.'),
                         ...($detail === null ? [] : [$this->line('clock', $detail)]),
                         $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision.'),
                         // Règle de #322, qui ne s'arrête que pendant le litige : la décision la laisse reprendre.
