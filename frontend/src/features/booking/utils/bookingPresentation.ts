@@ -480,8 +480,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
   const ugc = isUgc(booking)
   const none = (headline: string, text: string, who: string): BookingNext => ({ headline, text, who, deadlineAt: null })
 
-  const isAwaitingAnswer = booking.status === BookingStatus.PENDING || booking.status === BookingStatus.COMMISSION_PAID
-  if (!producer && isAwaitingAnswer && isPrestationOver(booking, now)) {
+  if (!producer && booking.status === BookingStatus.COMMISSION_PAID && isPrestationOver(booking, now)) {
     return none('La période de validité est terminée', 'Ce booking ne peut plus être accepté.', 'Vous pouvez refuser la demande')
   }
 

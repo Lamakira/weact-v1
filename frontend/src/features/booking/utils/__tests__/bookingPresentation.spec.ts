@@ -85,6 +85,18 @@ describe('buildBookingView — titres selon le statut et le rôle', () => {
     expect(next(prestation)).toBe("Fixez le passage d'Adjoua")
   })
 
+  it('période finie : annoncée sur la demande à accepter, pas tant que la commission reste à régler', () => {
+    const next = (status: string) =>
+      buildBookingView(
+        makeBooking({ status, type_contenu: 'UGC', ugc_nature: 'prestation', validity_ends_on: '2026-10-19' }),
+        'face',
+        new Date('2026-10-20T10:00:00Z').getTime(),
+      ).next.headline
+
+    expect(next('commission_paid')).toBe('La période de validité est terminée')
+    expect(next('pending')).toBe("Le Producteur doit d'abord régler la commission")
+  })
+
   it('« payez avant » retombe sur une formule sans heure quand aucune échéance n’est fournie', () => {
     expect(title({ status: 'accepted' }, 'producer')).toBe('Adjoua a accepté : payez pour confirmer')
   })
