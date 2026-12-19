@@ -7,6 +7,7 @@ import { useToast } from '@/composables/useToast'
 import { formatApiError } from '@/services/errorFormatter'
 import { formatMoney } from '@/utils/money'
 import PriceProofList from '@/components/ugc/PriceProofList.vue'
+import { businessTodayIso } from '@/lib/dates'
 import { ofName } from '@/components/ugc/ugcDisputeText'
 import { formatPrestationPeriod, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import AdminUgcPriceReviewRefuseDialog from '@/features/admin/components/AdminUgcPriceReviewRefuseDialog.vue'
@@ -95,6 +96,17 @@ function contextLine(review: AdminUgcPriceReview): string {
 
 /** Prestation dont la période est finie : le serveur refuse la validation. */
 const isPeriodOver = computed(() => isPrestationPeriodOver(selected.value?.prestation?.validity_ends_on))
+/** Mission dont le dernier jour de candidature est passé au Bénin. Miroir de Mission::candidatureDeadlinePassed. */
+const isDeadlinePassed = computed(() => {
+  const deadline = selected.value?.candidature_deadline
+  return !!deadline && businessTodayIso() > deadline
+})
+/** Pourquoi la demande ne peut plus être validée, null sinon. */
+const refuseOnlyReason = computed(() => {
+  if (isPeriodOver.value) return 'La période de validité est terminée\u00A0: refusez cette demande.'
+  if (isDeadlinePassed.value) return 'La date limite de candidature est passée\u00A0: refusez cette demande.'
+  return null
+})
 
 /** Ce qui se passe à la validation (texte de la maquette A2 pour un booking). */
 function approvalOutcome(review: AdminUgcPriceReview): string {
@@ -160,7 +172,7 @@ async function backToList(message: string): Promise<void> {
 
 async function approve(): Promise<void> {
   const review = selected.value
-  if (review === null || isApproving.value || isPeriodOver.value) return
+  if (review === null || isApproving.value || refuseOnlyReason.value !== null) return
   isApproving.value = true
   try {
     await backToList(await adminUgcPriceReviewsApi.approve(review))
@@ -311,8 +323,7 @@ async function refuse(note: string): Promise<void> {
           <PriceProofList v-if="selected.price_proofs.length > 0" class="mt-4" :proofs="selected.price_proofs" />
 
           <p id="price-review-outcome" class="mt-5 text-dash text-ink" data-testid="price-review-outcome">
-            <template v-if="isPeriodOver">La période de validité est terminée&nbsp;: refusez cette demande.</template>
-            <template v-else>{{ approvalOutcome(selected) }}</template>
+            {{ refuseOnlyReason ?? approvalOutcome(selected) }}
           </p>
 
           <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-2.5">
@@ -328,9 +339,9 @@ async function refuse(note: string): Promise<void> {
             <button
               type="button"
               class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-dash font-semibold text-white transition-colors hover:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
-              :class="isPeriodOver ? 'disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500' : 'disabled:cursor-progress'"
-              :disabled="isApproving || isPeriodOver"
-              :aria-describedby="isPeriodOver ? 'price-review-outcome' : undefined"
+              :class="refuseOnlyReason ? 'disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500' : 'disabled:cursor-progress'"
+              :disabled="isApproving || refuseOnlyReason !== null"
+              :aria-describedby="refuseOnlyReason ? 'price-review-outcome' : undefined"
               data-testid="price-review-approve"
               @click="approve"
             >

@@ -37,6 +37,7 @@ function review(overrides: Partial<AdminUgcPriceReview> = {}): AdminUgcPriceRevi
     producer: { name: 'Spa Lumière' },
     face: { name: 'Aïcha Dossou' },
     places: null,
+    candidature_deadline: null,
     prestation: {
       location: 'on_site',
       location_label: 'Sur place',
@@ -67,6 +68,7 @@ const MISSION = review({
   producer: { name: 'Atelier Koba' },
   face: null,
   places: 3,
+  candidature_deadline: '2027-01-15',
   prestation: null,
   submitted_at: '2026-12-17T17:40:00Z',
 })
@@ -308,6 +310,34 @@ describe('période de validité finie (N11)', () => {
     const outcome = page.get('[data-testid="price-review-outcome"]')
 
     expect(norm(outcome.text())).toBe('La période de validité est terminée : refusez cette demande.')
+    expect(approve.attributes('disabled')).toBeDefined()
+    expect(approve.attributes('aria-describedby')).toBe(outcome.attributes('id'))
+    expect(page.get('[data-testid="price-review-refuse"]').attributes('disabled')).toBeUndefined()
+    page.unmount()
+  })
+})
+
+describe('date limite de candidature passée (C5)', () => {
+  const openAt = async (now: string) => {
+    vi.setSystemTime(new Date(now))
+    serverHolds([{ ...MISSION, candidature_deadline: '2026-12-18' }])
+    return openPage(`${LIST}?demande=m-1&type=mission`)
+  }
+
+  it('dernier jour, 23 h 30 au Bénin : la mission se valide encore', async () => {
+    const page = await openAt('2026-12-18T22:30:00Z')
+
+    expect(page.get('[data-testid="price-review-approve"]').attributes('disabled')).toBeUndefined()
+    expect(page.get('[data-testid="price-review-outcome"]').text()).toContain('Si vous validez')
+    page.unmount()
+  })
+
+  it('lendemain, 00 h 30 au Bénin : la mission se refuse seulement', async () => {
+    const page = await openAt('2026-12-18T23:30:00Z')
+    const approve = page.get('[data-testid="price-review-approve"]')
+    const outcome = page.get('[data-testid="price-review-outcome"]')
+
+    expect(norm(outcome.text())).toBe('La date limite de candidature est passée : refusez cette demande.')
     expect(approve.attributes('disabled')).toBeDefined()
     expect(approve.attributes('aria-describedby')).toBe(outcome.attributes('id'))
     expect(page.get('[data-testid="price-review-refuse"]').attributes('disabled')).toBeUndefined()

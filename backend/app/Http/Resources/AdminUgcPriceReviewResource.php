@@ -47,6 +47,8 @@ class AdminUgcPriceReviewResource extends JsonResource
             ],
             'face' => $isBooking ? ['name' => (string) data_get($owner, 'face.userable.display_name', 'La Face')] : null,
             'places' => $isBooking ? null : (int) $owner->nombre_faces_voulu,
+            // Dernier jour pour candidater, encore permis : passé, la mission ne se valide plus.
+            'candidature_deadline' => $isBooking ? null : $owner->date_limite_candidature?->toDateString(),
             'prestation' => $isBooking && $owner->isPrestation() ? [
                 'location' => $owner->prestation_location?->value,
                 'location_label' => $owner->prestation_location?->label(),
