@@ -24,6 +24,8 @@ export interface AdminUgcPriceReview {
   face: { name: string } | null
   /** Mission seulement : nombre de places. */
   places: number | null
+  /** Mission seulement : dernier jour de candidature (AAAA-MM-JJ), encore permis. */
+  candidature_deadline: string | null
   /** Booking prestation seulement. */
   prestation: {
     location: string | null

@@ -183,6 +183,24 @@ class AdminUgcPriceReviewTest extends TestCase
             ->assertJsonPath('data.submitted_at', '2026-12-18T08:00:00+00:00');
     }
 
+    public function test_the_candidature_deadline_is_given_for_a_mission_only(): void
+    {
+        $booking = $this->prestationBooking();
+        $mission = $this->productMission();
+
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/admin/ugc/price-reviews/missions/'.$mission->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.candidature_deadline', '2027-01-15');
+
+        $list = $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/price-reviews')->assertOk()->json('data');
+        $deadlines = array_column($list, 'candidature_deadline', 'id');
+        ksort($deadlines);
+        $expected = [$booking->uuid => null, $mission->uuid => '2027-01-15'];
+        ksort($expected);
+        $this->assertSame($expected, $deadlines);
+    }
+
     public function test_the_detail_counts_the_producer_proven_gaps_of_the_last_12_months(): void
     {
         $booking = $this->prestationBooking();
