@@ -7,6 +7,7 @@ namespace Tests\Feature\Ugc;
 use App\Enums\AdminRole;
 use App\Enums\FinancialEventType;
 use App\Enums\ReliabilityReportStatus;
+use App\Enums\UgcRefundReason;
 use App\Jobs\HandleFedapayWebhook;
 use App\Mail\UgcReliabilityMail;
 use App\Models\Admin;
@@ -19,10 +20,13 @@ use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\User;
+use App\Models\WalletTransaction;
 use App\Services\FedapayService;
+use App\Services\Ugc\UgcRefundService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -380,6 +384,204 @@ class UgcReliabilitySanctionTest extends TestCase
 
         $this->get('/api/v1/webhooks/fedapay?id=8805&status=approved')
             ->assertRedirect(rtrim((string) config('app.frontend_url'), '/')."/producer/dashboard?payment_return=commission_supplement&supplement={$supplement->uuid}&fedapay_status=approved");
+    }
+
+    // --- Commission rendue pendant que le complément est dû (correctif de revue, point 30) ---
+
+    /**
+     * Les deux règlements qui rendent la commission d'un booking (UgcRefundService).
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function commissionRefunds(): array
+    {
+        return [
+            'compte de la Face supprimé' => ['account_deleted'],
+            'règlement complet' => ['full_settlement'],
+        ];
+    }
+
+    #[DataProvider('commissionRefunds')]
+    public function test_a_due_supplement_is_cancelled_when_the_commission_is_given_back(string $refund): void
+    {
+        $supplement = $this->supplementDue(transactionId: 8820);
+
+        $this->refundCommission($supplement, $refund);
+
+        $fresh = $supplement->fresh();
+        $this->assertSame('cancelled', $fresh->status->value);
+        $this->assertNull($fresh->paid_at);
+        $this->assertSame(0, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
+
+        // Ne bloque plus et ne se voit plus.
+        $this->actingAs($this->producerUser)->getJson('/api/v1/producer/ugc/reliability')
+            ->assertOk()
+            ->assertJsonPath('data.can_create', true)
+            ->assertJsonPath('data.supplements', []);
+        $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/reliability-reports')
+            ->assertOk()
+            ->assertJsonPath('data.0.supplement.status', 'cancelled');
+
+        // Ne se paie plus.
+        $this->mock(FedapayService::class, function ($mock): void {
+            $mock->shouldNotReceive('initiatePaymentForCommissionSupplement');
+            $mock->shouldNotReceive('retrieveTransaction');
+        });
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/pay")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.status.0', "Ce complément est annulé\u{00A0}: la commission de ce deal vous a été rendue. Vous n'avez rien à payer.");
+    }
+
+    #[DataProvider('commissionRefunds')]
+    public function test_a_paid_supplement_stays_paid_when_the_commission_is_given_back(string $refund): void
+    {
+        $supplement = $this->supplementDue(transactionId: 8821);
+        $this->dispatchWebhook('transaction.approved', 8821, 'ref_paid');
+        $before = $supplement->fresh()->getAttributes();
+
+        $this->refundCommission($supplement, $refund);
+
+        $this->assertSame('paid', $supplement->fresh()->status->value);
+        $this->assertSame($before, $supplement->fresh()->getAttributes());
+        $this->assertSame(1, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
+    }
+
+    /** Un autre deal du même Producteur : son complément reste dû. */
+    public function test_the_supplement_of_another_deal_stays_due(): void
+    {
+        $other = $this->supplementDue();
+        $supplement = $this->supplementDue();
+
+        $this->refundCommission($supplement, 'full_settlement');
+
+        $this->assertSame('cancelled', $supplement->fresh()->status->value);
+        $this->assertSame('pending', $other->fresh()->status->value);
+    }
+
+    /** Argent encaissé sur un complément annulé : signalé, jamais d'exception, rien dans les revenus. */
+    public function test_a_payment_received_on_a_cancelled_supplement_is_reported_and_counts_nowhere(): void
+    {
+        $supplement = $this->supplementDue(transactionId: 8822);
+        $this->refundCommission($supplement, 'full_settlement');
+        $before = $this->platformRevenue();
+        Log::spy();
+
+        $this->dispatchWebhook('transaction.approved', 8822, 'ref_late');
+
+        $this->assertSame('cancelled', $supplement->fresh()->status->value);
+        $this->assertNull($supplement->fresh()->paid_at);
+        $this->assertDatabaseHas('fedapay_webhook_events', ['event_name' => 'transaction.approved', 'status' => 'processed']);
+        $this->assertSame(0, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
+        Log::shouldHaveReceived('critical')
+            ->withArgs(fn (string $message, array $context): bool => str_contains($message, 'complément de commission annulé')
+                && $context['commission_supplement_id'] === $supplement->id
+                && $context['amount'] === 3500
+                && $context['fedapay_ref'] === 'ref_late')
+            ->once();
+        $this->assertSame($before, $this->platformRevenue());
+    }
+
+    /** Retour de FedaPay sur un complément annulé : la lecture de l'état ne règle rien et n'échoue pas. */
+    #[DataProvider('polledPayments')]
+    public function test_the_status_poll_settles_nothing_on_a_cancelled_supplement(string $fedapayStatus, string $paymentStatus): void
+    {
+        $supplement = $this->supplementDue(transactionId: 8825);
+        $this->refundCommission($supplement, 'full_settlement');
+        $transaction = \Mockery::mock(\FedaPay\Transaction::class);
+        $transaction->status = $fedapayStatus;
+        $transaction->reference = 'ref_poll_late';
+        $this->mock(FedapayService::class, fn ($mock) => $mock->shouldReceive('retrieveTransaction')->with(8825)->andReturn($transaction));
+
+        $this->actingAs($this->producerUser)
+            ->getJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/status")
+            ->assertOk()
+            ->assertJsonPath('payment_status', $paymentStatus)
+            ->assertJsonPath('data.status', 'cancelled');
+
+        $this->assertSame('cancelled', $supplement->fresh()->status->value);
+        $this->assertSame(0, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function polledPayments(): array
+    {
+        return [
+            'encaissé' => ['approved', 'paid'],
+            'encore ouvert' => ['pending', 'pending'],
+        ];
+    }
+
+    /** Commission rendue pendant l'ouverture du paiement : l'adresse de paiement n'est pas donnée. */
+    public function test_a_supplement_cancelled_while_its_payment_opens_gives_no_checkout(): void
+    {
+        $supplement = $this->supplementDue();
+        $this->mock(FedapayService::class, function ($mock) use ($supplement): void {
+            $mock->shouldReceive('initiatePaymentForCommissionSupplement')->once()->andReturnUsing(function () use ($supplement): array {
+                $this->refundCommission($supplement, 'full_settlement');
+
+                return ['fedapay_transaction_id' => 8823, 'checkout_url' => 'https://fedapay.test/complement'];
+            });
+        });
+
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/pay")
+            ->assertStatus(422)
+            ->assertJsonMissingPath('checkout_url');
+
+        $this->assertSame('cancelled', $supplement->fresh()->status->value);
+        $this->assertNull($supplement->fresh()->fedapay_transaction_id);
+    }
+
+    /** Paiement encore ouvert au moment de l'annulation : il peut aboutir, le compte attend comme pour un booking fermé. */
+    public function test_an_open_payment_on_a_cancelled_supplement_still_holds_the_account(): void
+    {
+        $supplement = $this->supplementDue(transactionId: 8824);
+        $this->refundCommission($supplement, 'account_deleted');
+        $transaction = \Mockery::mock(\FedaPay\Transaction::class);
+        $transaction->status = 'pending';
+        $transaction->created_at = now()->subHour()->toIso8601String();
+        $this->mock(FedapayService::class, fn ($mock) => $mock->shouldReceive('retrieveTransaction')->with(8824)->andReturn($transaction));
+        DB::table('users')->where('id', $this->producerUser->id)->update(['balance' => 0]);
+
+        $response = $this->actingAs($this->producerUser->fresh())->deleteJson('/api/v1/user/account', ['password' => 'password'])->assertStatus(409);
+        $this->assertStringContainsString('paiement est ouvert', (string) $response->json('error.message'));
+
+        $this->travel(25)->hours();
+        $this->actingAs($this->producerUser->fresh())->deleteJson('/api/v1/user/account', ['password' => 'password'])->assertOk();
+    }
+
+    /** Le classement lit le booking sous verrou avant de créer le complément : un remboursement simultané passe avant ou après, jamais pendant. */
+    public function test_the_decision_locks_the_booking_before_creating_the_supplement(): void
+    {
+        $report = $this->openReport();
+        $queries = [];
+        DB::listen(function ($query) use (&$queries): void {
+            $queries[] = $query->sql;
+        });
+
+        $this->decide($report, 'proven', 120000)->assertOk();
+
+        $locks = array_keys(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'from `bookings`') && str_contains($sql, 'for update')));
+        $inserts = array_keys(array_filter($queries, fn (string $sql): bool => str_starts_with($sql, 'insert into `commission_supplements`')));
+        $this->assertNotSame([], $locks);
+        $this->assertCount(1, $inserts);
+        $this->assertLessThan($inserts[0], $locks[0]);
+    }
+
+    private function refundCommission(CommissionSupplement $supplement, string $refund): void
+    {
+        $booking = Booking::query()->findOrFail($supplement->reliabilityReport->owner_id);
+        $refund === 'account_deleted'
+            ? $this->actingAs($this->faceUser)->deleteJson('/api/v1/user/account', ['password' => 'password'])->assertOk()
+            : app(UgcRefundService::class)->settleRefundForBooking($booking, UgcRefundReason::AcceptanceWindowExpired);
+
+        $this->assertNotNull($booking->fresh()->commission_refunded_at);
+        // Commission de 2 500 F CFA rendue une seule fois.
+        $this->assertSame([2500], WalletTransaction::query()->where('booking_id', $booking->id)->pluck('amount')->map(fn ($amount): int => (int) $amount)->all());
+        $this->assertSame(2500, (int) FinancialEvent::query()->where('booking_id', $booking->id)->where('type', FinancialEventType::Refund->value)->sole()->amount);
     }
 
     // --- Webhook FedaPay ---

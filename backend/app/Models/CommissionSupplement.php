@@ -13,7 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Complément de commission (#318, contrat C10) : commission sur la valeur réelle moins celle déjà
  * payée, enregistré quand l'admin classe une sous-déclaration en écart prouvé. Payé par FedaPay comme
- * une commission (CommissionSupplementPaymentService) ; impayé, il bloque tout nouvel UGC.
+ * une commission (CommissionSupplementPaymentService) ; impayé, il bloque tout nouvel UGC ; annulé si la
+ * commission du deal est rendue avant.
  *
  * @property int $id
  * @property string $uuid

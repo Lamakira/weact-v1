@@ -26,7 +26,8 @@ use Illuminate\Validation\ValidationException;
  * vaut payé (le webhook le ramène à `approved`), et il est idempotent sous verrou : un second
  * webhook ne crédite rien deux fois. Payé : le complément compte dans les revenus admin
  * (PlatformRevenueService) avec un FinancialEvent, et le Producteur retrouve l'accès aux UGC si
- * rien d'autre ne le bloque.
+ * rien d'autre ne le bloque. Annulé (commission du deal rendue) : il ne se paie plus, et un paiement
+ * reçu quand même est signalé sans rien régler.
  *
  * Ne pas enregistrer en singleton : `lastPaymentStatus` est propre à la requête.
  */
@@ -58,11 +59,7 @@ class CommissionSupplementPaymentService
             /** @var CommissionSupplement $supplement */
             $supplement = CommissionSupplement::query()->findOrFail($supplement->id);
 
-            if ($supplement->status !== CommissionSupplementStatus::Pending) {
-                throw ValidationException::withMessages([
-                    'status' => ['Ce complément est déjà payé.'],
-                ]);
-            }
+            $this->assertPayable($supplement);
 
             if ($supplement->fedapay_transaction_id !== null) {
                 $existing = $this->fedapayService->retrieveTransaction((int) $supplement->fedapay_transaction_id);
@@ -81,6 +78,8 @@ class CommissionSupplementPaymentService
             return DB::transaction(function () use ($supplement, $result): array {
                 /** @var CommissionSupplement $locked */
                 $locked = CommissionSupplement::query()->lockForUpdate()->findOrFail($supplement->id);
+                // Annulé pendant l'appel à FedaPay : l'adresse de paiement n'est jamais donnée.
+                $this->assertPayable($locked);
 
                 if ($locked->fedapay_transaction_id === null) {
                     $locked->update(['fedapay_transaction_id' => (string) $result['fedapay_transaction_id']]);
@@ -94,8 +93,24 @@ class CommissionSupplementPaymentService
     }
 
     /**
+     * @throws ValidationException
+     */
+    private function assertPayable(CommissionSupplement $supplement): void
+    {
+        $refusal = match ($supplement->status) {
+            CommissionSupplementStatus::Pending => null,
+            CommissionSupplementStatus::Paid => 'Ce complément est déjà payé.',
+            CommissionSupplementStatus::Cancelled => "Ce complément est annulé\u{00A0}: la commission de ce deal vous a été rendue. Vous n'avez rien à payer.",
+        };
+
+        if ($refusal !== null) {
+            throw ValidationException::withMessages(['status' => [$refusal]]);
+        }
+    }
+
+    /**
      * Règle un paiement approuvé (ou `transferred`). Idempotent sous verrou ; ne lève jamais
-     * d'exception sur un complément déjà payé.
+     * d'exception sur un complément déjà payé ou annulé.
      */
     public function markPaid(CommissionSupplement $supplement, string $fedapayRef): CommissionSupplement
     {
@@ -114,6 +129,17 @@ class CommissionSupplementPaymentService
 
             if ($locked->status === CommissionSupplementStatus::Paid) {
                 return $locked; // idempotent : `transferred` après `approved`, webhook rejoué, polling
+            }
+
+            if ($locked->status === CommissionSupplementStatus::Cancelled) {
+                Log::critical('Paiement reçu sur un complément de commission annulé — argent encaissé, rien de réglé, remboursement manuel requis', [
+                    'commission_supplement_id' => $locked->id,
+                    'producer_user_id' => $locked->producer_user_id,
+                    'amount' => $locked->amount,
+                    'fedapay_ref' => $fedapayRef,
+                ]);
+
+                return $locked;
             }
 
             $locked->update(['status' => CommissionSupplementStatus::Paid, 'paid_at' => now()]);
@@ -148,10 +174,10 @@ class CommissionSupplementPaymentService
         });
     }
 
-    /** Paiement refusé ou annulé : le complément reste dû, le Producteur peut recommencer. */
+    /** Paiement refusé ou annulé : le complément garde son statut ; encore dû, le Producteur peut recommencer. */
     public function markFailed(CommissionSupplement $supplement, string $fedapayRef, string $reason): void
     {
-        Log::info('Complément de commission : paiement non abouti, le complément reste dû', [
+        Log::info('Complément de commission : paiement non abouti, statut du complément inchangé', [
             'commission_supplement_id' => $supplement->id,
             'fedapay_ref' => $fedapayRef,
             'reason' => $reason,

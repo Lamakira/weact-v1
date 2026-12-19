@@ -32,8 +32,8 @@ export interface AdminReliabilityReport {
   actual_value: number | null
   /** Écarts prouvés du Producteur sur les 12 derniers mois (colonne de la liste). */
   gaps_in_window: number
-  /** Complément de commission dû après une sous-déclaration prouvée. */
-  supplement: { id: string; amount: number; status: 'pending' | 'paid'; paid_at: string | null } | null
+  /** Complément de commission dû après une sous-déclaration prouvée ; annulé si la commission du deal est rendue. */
+  supplement: { id: string; amount: number; status: 'pending' | 'paid' | 'cancelled'; paid_at: string | null } | null
   /** Le deal peut devoir un complément : booking UGC produit seul dont la commission est payée. */
   supplement_applies: boolean
   /** Grille de la commission UGC, lue au serveur, pour annoncer le complément avant d'enregistrer. */

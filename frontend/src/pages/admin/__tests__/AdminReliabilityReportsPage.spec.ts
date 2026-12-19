@@ -363,4 +363,12 @@ describe('sanctions annoncées avant d’enregistrer (#318, maquette A4)', () =>
     expect(facts()).toContain('Valeur réelle 120 000 F CFA')
     expect(facts()).toContain('Complément 3 500 F CFA, à payer')
   })
+
+  it('un complément annulé, commission rendue, n\'est plus à payer', async () => {
+    listReturns([decided({ actual_value: 120000, supplement: { id: 'c-1', amount: 3500, status: 'cancelled', paid_at: null } })])
+    await openPage({ signalement: 'signalement-1' })
+
+    expect(facts()).toContain('Complément 3 500 F CFA, annulé')
+    expect(facts()).not.toContain('à payer')
+  })
 })

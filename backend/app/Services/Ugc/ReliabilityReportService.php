@@ -99,7 +99,8 @@ class ReliabilityReportService
      * déjà classé reste tel quel (`already_decided`), sans complément ni avis.
      *
      * Écart prouvé (#318, contrat C10) : la valeur réelle est enregistrée. Sur une sous-déclaration,
-     * le complément de commission dû est créé dans la même transaction (supplementAmount()). Après
+     * le complément de commission dû est créé dans la même transaction (supplementAmount()), le booking lu
+     * sous verrou : un remboursement simultané de la commission passe avant ou après, jamais pendant. Après
      * le commit, le Producteur reçoit l'avertissement (premier écart des 12 mois), l'avis de blocage
      * (deuxième et suivants) et, s'il y en a un, l'avis du complément à payer. Rien ne touche à
      * l'argent du deal.
@@ -125,6 +126,9 @@ class ReliabilityReportService
             }
 
             $proven = $status === ReliabilityReportStatus::Proven;
+            if ($proven && $locked->owner_type === Booking::class) {
+                $locked->setRelation('owner', Booking::query()->lockForUpdate()->find($locked->owner_id));
+            }
             $locked->update([
                 'status' => $status,
                 'actual_value' => $proven ? $actualValue : null,

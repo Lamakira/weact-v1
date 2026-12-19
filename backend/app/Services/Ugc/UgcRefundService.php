@@ -6,6 +6,7 @@ namespace App\Services\Ugc;
 
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\BookingStatus;
+use App\Enums\CommissionSupplementStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
@@ -14,9 +15,11 @@ use App\Enums\WalletCreditMotif;
 use App\Events\UgcCommissionRefunded;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\CommissionSupplement;
 use App\Models\Face;
 use App\Models\Mission;
 use App\Models\Producer;
+use App\Models\ReliabilityReport;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Services\Account\ManualRefundLedger;
@@ -214,6 +217,7 @@ class UgcRefundService
             'status' => BookingStatus::CancelledByFace,
             'cancellation_reason' => Booking::FACE_GONE_CLOSURE_REASON,
         ]);
+        $this->cancelDueSupplement($locked);
         // Le service d'argent écrit sur sa propre instance : ne pas laisser l'ancienne aux listeners.
         $locked->unsetRelation('escrowTransaction');
 
@@ -262,6 +266,7 @@ class UgcRefundService
         }
 
         $locked->update($this->refundStampColumns($locked, $reason));
+        $this->cancelDueSupplement($locked);
 
         // RH.2 : dénoue l'escrow du net Face de l'hybride (no-op produit-seul : aucun escrow).
         // Ne déplace pas d'argent ni n'enregistre de FinancialEvent (le crédit complet + l'audit
@@ -394,6 +399,26 @@ class UgcRefundService
             'commission_refund_reason' => $reason,
             'commission_refunded_at' => now(),
         ];
+    }
+
+    /**
+     * Commission rendue : le complément encore dû sur ce booking (#318) n'a plus d'objet, il est annulé dans
+     * la même transaction. Un complément payé n'est pas touché. Une mission n'en porte jamais
+     * (ReliabilityReportService::supplementApplies). Sous le verrou du booking, que
+     * ReliabilityReportService::decide() prend aussi avant d'en créer un.
+     */
+    private function cancelDueSupplement(Booking $locked): void
+    {
+        // Deux requêtes : une sous-requête dans l'UPDATE verrouillerait le signalement, que decide() tient.
+        $reportIds = ReliabilityReport::query()
+            ->where('owner_type', $locked->getMorphClass())
+            ->where('owner_id', $locked->getKey())
+            ->pluck('id');
+
+        CommissionSupplement::query()
+            ->pending()
+            ->whereIn('reliability_report_id', $reportIds)
+            ->update(['status' => CommissionSupplementStatus::Cancelled]);
     }
 
     public function expireBookingPastAcceptanceWindow(Booking $booking): bool
