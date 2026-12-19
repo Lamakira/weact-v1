@@ -11,6 +11,8 @@ const props = defineProps<{
   closedByDispute?: boolean
   /** Booking UGC clos parce que la Face n'a pas livré ses vidéos : neutre, personne n'a annulé. */
   closedWithoutVideos?: boolean
+  /** Demande retenue par l'admin (#316) : refusée, elle est rouge alors que le booking reste en attente. */
+  priceReview?: 'pending' | 'refused' | null
 }>()
 
 const statusColorClasses: Record<BookingStatusType, string> = {
@@ -41,9 +43,11 @@ const displayLabel = computed(() => {
   return props.label ?? userFacingLabels[props.status] ?? BookingStatusLabel[props.status] ?? props.status
 })
 const NEUTRAL_CLASSES = 'bg-gray-100 text-gray-800'
-const colorClass = computed(() =>
-  props.closedByDispute || props.closedWithoutVideos ? NEUTRAL_CLASSES : statusColorClasses[props.status] || NEUTRAL_CLASSES,
-)
+const colorClass = computed(() => {
+  if (props.closedByDispute || props.closedWithoutVideos) return NEUTRAL_CLASSES
+  if (props.priceReview === 'refused') return statusColorClasses.refused
+  return statusColorClasses[props.status] || NEUTRAL_CLASSES
+})
 </script>
 
 <template>

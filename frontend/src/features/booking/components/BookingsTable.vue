@@ -14,7 +14,7 @@ import {
 } from '../utils/bookingPresentation'
 import { isClosedByDispute } from '@/components/ugc/ugc'
 import RStatusDot from '@/components/regie/RStatusDot.vue'
-import { bookingTones, type StatusTone } from '@/components/regie/statusTone'
+import { bookingRowTone, type StatusTone } from '@/components/regie/statusTone'
 import BookingCard from './BookingCard.vue'
 
 const props = withDefaults(
@@ -90,7 +90,7 @@ function amountOf(booking: Booking): number {
 /** Point d'état de la ligne : libellé du point de vue de la personne qui lit (lot F4). */
 function statusDot(booking: Booking): { tone: StatusTone; label: string } {
   return {
-    tone: isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking) ? 'neutral' : (bookingTones[booking.status] ?? 'neutral'),
+    tone: isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking) ? 'neutral' : bookingRowTone(booking),
     label: bookingListStatusLabel(booking, props.role),
   }
 }

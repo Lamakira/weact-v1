@@ -20,7 +20,7 @@ import {
   CandidatureStatusLabel,
   type CandidatureStatusType,
 } from '@/features/candidature/types'
-import { PRICE_REVIEW_LABEL } from '@/components/ugc/priceReview'
+import { PRICE_REVIEW_LABEL, type PriceReviewStatus } from '@/components/ugc/priceReview'
 
 export type StatusTone = 'pending' | 'progress' | 'success' | 'done' | 'danger' | 'neutral'
 
@@ -75,6 +75,12 @@ export const candidatureTones: Record<CandidatureStatusType, StatusTone> = {
   [CandidatureStatus.REJECTED]: 'danger',
   [CandidatureStatus.CANCELLED]: 'neutral',
   [CandidatureStatus.EXPIRED]: 'neutral',
+}
+
+/** Ton d'un booking : une demande refusée par l'admin (#316) reste `pending`, mais se lit « Refusée » en rouge. */
+export function bookingRowTone(booking: { status: BookingStatusType; price_review_status?: PriceReviewStatus | null }): StatusTone {
+  if (booking.status === BookingStatus.PENDING && booking.price_review_status === 'refused') return 'danger'
+  return bookingTones[booking.status] ?? 'neutral'
 }
 
 export function bookingStatusDot(status: BookingStatusType): StatusDot {

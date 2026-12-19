@@ -122,6 +122,7 @@ const formattedDateRange = computed(() => {
       <BookingStatusBadge
         :status="booking.status"
         :label="statusLabel"
+        :price-review="priceReview"
         :closed-by-dispute="isClosedByDispute(booking.shipment)"
         :closed-without-videos="isClosedWithoutVideos(booking)"
       />
