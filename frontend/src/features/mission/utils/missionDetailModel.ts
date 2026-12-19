@@ -1,4 +1,5 @@
 import { expiredPriceReviewReason, isExpiredPriceReview, isHeldForPriceReview } from '@/components/ugc/priceReview'
+import { formatBusinessLastMoment } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
 import type { Mission, MissionSummary, MissionSummaryStep } from '../types'
@@ -271,12 +272,14 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
     )
   }
   if (held === 'refused') {
-    return block(
+    const expiresAt = mission.price_review_expires_at ?? null
+    const next = block(
       'Corrigez votre mission',
       'Avec une preuve de prix, la mission renvoyée part sans attendre. Sans preuve, un administrateur la vérifie de nouveau.',
       WHO_YOU,
-      mission.price_review_expires_at ?? null,
+      expiresAt,
     )
+    return expiresAt && next.deadlineLabel ? { ...next, deadlineLabel: `jusqu'au ${formatBusinessLastMoment(expiresAt)}` } : next
   }
   if (isUgc && isExpiredPriceReview(mission)) {
     return block(

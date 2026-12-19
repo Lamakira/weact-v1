@@ -538,6 +538,11 @@ describe('carte Paiement', () => {
     expect(buildNextBlock(ctx(mission, makeSummary('commission'))).deadlineAt).toBe('2099-01-02T10:00:00+00:00')
   })
 
+  it('UGC refusée : une échéance à minuit se lit par son dernier jour', () => {
+    const mission = makeMission({ type_mission: 'ugc', status: 'pending_payment', price_review_status: 'refused', price_review_expires_at: '2099-01-02T23:00:00+00:00' } as unknown as Partial<Mission>)
+    expect(buildNextBlock(ctx(mission, makeSummary('commission'))).deadlineLabel).toBe("jusqu'au 2 janvier 2099")
+  })
+
   // Forme mesurée sur l'API : une mission UGC payante est publiée sans commission ni MissionPayment
   // (`summary.payment` entièrement nul) ; chaque place se règle à l'acceptation d'une Face.
   describe('UGC payant', () => {

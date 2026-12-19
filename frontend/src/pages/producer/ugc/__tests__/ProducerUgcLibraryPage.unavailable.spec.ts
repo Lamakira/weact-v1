@@ -124,6 +124,16 @@ describe('télécharger', () => {
     expect(failure().exists()).toBe(false)
   })
 
+  it('vérification du lien bloquée par le navigateur : la liste relue fait foi, la vidéo se télécharge', async () => {
+    links({ ancienne: 'réseau', neuve: 'réseau' })
+    await openPage()
+    mockListValidated.mockResolvedValue({ data: [asset('a1', 'neuve')], withdrawn: [] })
+    await download()
+
+    expect(downloaded).toEqual(['http://localhost/download/a1?signature=neuve'])
+    expect(failure().exists()).toBe(false)
+  })
+
   it('autre panne : un message sous la vidéo concernée, rien ne s’ouvre, et on peut réessayer', async () => {
     links({ ancienne: 404 })
     await openPage()

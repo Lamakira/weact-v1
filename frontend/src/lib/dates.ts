@@ -120,3 +120,16 @@ export function formatBusinessShortDateTime(iso: string): string {
 
   return `${get('day')} ${get('month')} à ${get('hour')}:${get('minute')}`
 }
+
+/**
+ * Dernier moment utile avant une échéance, pour « jusqu'au … » au Bénin : « 28 décembre 2026 » si elle
+ * tombe à minuit (fin de ce jour-là), sinon « 28 décembre 2026 à 10:30 ».
+ */
+export function formatBusinessLastMoment(iso: string): string {
+  const deadline = new Date(iso)
+  const lastInstant = new Date(deadline.getTime() - 1)
+
+  return formatBusinessDateTime(iso).endsWith(' à 00:00')
+    ? formatBusinessDay(lastInstant.toISOString())
+    : formatBusinessDateTime(iso, 'long')
+}

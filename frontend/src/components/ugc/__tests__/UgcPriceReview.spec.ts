@@ -64,10 +64,12 @@ describe('UgcPriceReviewNotice', () => {
   })
 
   it.each([
-    ['pending', 'Sans validation avant le 29 décembre 2026 à 00:00, la demande sera close.'],
-    ['refused', 'À renvoyer avant le 29 décembre 2026 à 00:00. Ensuite, la demande sera close et ne pourra plus être corrigée.'],
-  ] as const)('%s : dit jusqu’à quand, à l’heure du Bénin', (status, expected) => {
-    const wrapper = mount(UgcPriceReviewNotice, { props: { status, audience: '', expiresAt: '2026-12-28T23:00:00+00:00' } })
+    // Minuit au Bénin : l'échéance tombe après le dernier jour, c'est lui qui se lit.
+    ['pending', '2026-12-28T23:00:00+00:00', 'La demande reste ouverte jusqu’au 28 décembre 2026. Sans validation d’ici là, elle sera close.'],
+    ['refused', '2026-12-28T23:00:00+00:00', 'À renvoyer jusqu’au 28 décembre 2026. Ensuite, la demande sera close et ne pourra plus être corrigée.'],
+    ['refused', '2026-12-28T09:30:00+00:00', 'À renvoyer jusqu’au 28 décembre 2026 à 10:30. Ensuite, la demande sera close et ne pourra plus être corrigée.'],
+  ] as const)('%s, échéance %s : dit jusqu’à quand, au Bénin', (status, expiresAt, expected) => {
+    const wrapper = mount(UgcPriceReviewNotice, { props: { status, audience: '', expiresAt } })
     expect(norm(wrapper.get('[data-testid="price-review-expiry"]').text())).toBe(expected)
   })
 

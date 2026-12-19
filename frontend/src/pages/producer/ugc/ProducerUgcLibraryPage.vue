@@ -72,7 +72,7 @@ function togglePreview(id: string): void {
   previewId.value = previewId.value === id ? null : id
 }
 
-/** Interroge le lien signé sans le suivre : 410 retirée, 403 lien expiré, null sans connexion. */
+/** Interroge le lien signé sans le suivre : 410 retirée, 403 lien expiré, null si illisible (réseau, navigateur). */
 async function linkStatus(url: string): Promise<number | null> {
   try {
     return (await fetch(url, { method: 'HEAD' })).status
@@ -82,6 +82,8 @@ async function linkStatus(url: string): Promise<number | null> {
 }
 
 const isReachable = (status: number | null): boolean => status !== null && status < 400
+/** Lien neuf d'une liste relue à l'instant : seul un refus explicite du serveur le condamne. */
+const isRefused = (status: number | null): boolean => status !== null && status >= 400
 
 async function focusElement(selector: string): Promise<void> {
   await nextTick()
@@ -131,7 +133,7 @@ async function downloadAsset(item: DeliverableAssetItem): Promise<void> {
     }
     const fresh = await reloadVideo(item.id)
     if (fresh === null) return
-    if (isReachable(await linkStatus(fresh.download_url))) startDownload(fresh.download_url)
+    if (!isRefused(await linkStatus(fresh.download_url))) startDownload(fresh.download_url)
     else failure.value = { id: item.id, text: 'Cette vidéo ne peut pas être téléchargée pour le moment. Réessayez plus tard.' }
   } catch {
     failure.value = { id: item.id, text: "Le téléchargement n'a pas commencé. Vérifiez votre connexion, puis réessayez." }
@@ -154,7 +156,7 @@ async function onVideoError(id: string): Promise<void> {
   try {
     const fresh = await reloadVideo(id)
     // Lien neuf : le lecteur reprend avec lui, sauf s'il ne répond pas non plus.
-    if (fresh !== null && !isReachable(await linkStatus(fresh.video_url))) await failPlayback(id, broken)
+    if (fresh !== null && isRefused(await linkStatus(fresh.video_url))) await failPlayback(id, broken)
   } catch {
     await failPlayback(id, "La lecture s'est arrêtée. Vérifiez votre connexion, puis réessayez.")
   }

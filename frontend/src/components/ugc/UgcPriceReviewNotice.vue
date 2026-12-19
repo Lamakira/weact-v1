@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { TriangleAlert, Upload } from 'lucide-vue-next'
-import { formatBusinessDateTime } from '@/lib/dates'
+import { formatBusinessLastMoment } from '@/lib/dates'
 import { PRICE_REVIEW_LABEL } from './priceReview'
 
 /**
@@ -36,7 +36,7 @@ const emit = defineEmits<{
 }>()
 
 const isRefused = computed(() => props.status === 'refused')
-const expiry = computed(() => (props.expiresAt ? formatBusinessDateTime(props.expiresAt, 'long') : null))
+const expiry = computed(() => (props.expiresAt ? formatBusinessLastMoment(props.expiresAt) : null))
 
 const SECONDARY =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2'
@@ -82,7 +82,7 @@ const PRIMARY =
       </div>
       <p class="text-sm text-gray-700 text-pretty">Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande.</p>
       <p v-if="expiry" class="text-sm text-gray-700 text-pretty" data-testid="price-review-expiry">
-        À renvoyer avant le <strong class="font-semibold text-gray-900">{{ expiry }}</strong>. Ensuite, la demande sera close et ne pourra plus être corrigée.
+        À renvoyer jusqu’au <strong class="font-semibold text-gray-900">{{ expiry }}</strong>. Ensuite, la demande sera close et ne pourra plus être corrigée.
       </p>
       <div class="flex min-w-0 flex-wrap gap-2">
         <RouterLink v-if="links" :to="links.resubmit" :class="PRIMARY" data-testid="price-review-resubmit">Corriger et renvoyer</RouterLink>
@@ -95,7 +95,7 @@ const PRIMARY =
         Vous n’avez pas joint de preuve de prix. Un administrateur vérifie la valeur déclarée, en général sous 24&nbsp;h. {{ audience }}
       </p>
       <p v-if="expiry" class="text-sm text-gray-700 text-pretty" data-testid="price-review-expiry">
-        Sans validation avant le <strong class="font-semibold text-gray-900">{{ expiry }}</strong>, la demande sera close.
+        La demande reste ouverte jusqu’au <strong class="font-semibold text-gray-900">{{ expiry }}</strong>. Sans validation d’ici là, elle sera close.
       </p>
       <div class="flex min-w-0 flex-wrap gap-2">
         <RouterLink v-if="links" :to="links.addProof" :class="SECONDARY" data-testid="price-review-add-proof">
