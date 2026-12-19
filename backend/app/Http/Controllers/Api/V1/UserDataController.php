@@ -188,12 +188,13 @@ class UserDataController extends Controller
         }
 
         // Bookings
-        $bookingsRelation = $user->userable_type === Face::class
-            ? $user->bookingsAsFace()
+        $bookingsQuery = $user->userable_type === Face::class
+            // Une demande retenue par la vérification de prix (#316) reste inconnue de la Face.
+            ? Booking::query()->where('face_id', $user->id)->notHeldForPriceReview()
             : $user->bookingsAsProducer();
 
         /** @var EloquentCollection<int, Booking> $bookings */
-        $bookings = $bookingsRelation->get();
+        $bookings = $bookingsQuery->get();
         $data['bookings'] = $bookings->map(fn (Booking $b) => [
             'uuid' => $b->uuid,
             'status' => $b->status,

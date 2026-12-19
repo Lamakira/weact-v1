@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Listeners\Ugc;
 
 use App\Events\UgcPriceReviewDecided;
+use App\Events\UgcPriceReviewExpired;
 use App\Models\Booking;
 use App\Models\Notification;
 use App\Services\Ugc\PriceReviewNotices;
@@ -13,9 +14,10 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 /**
  * Prévient le Producteur, dans l'app, que l'admin a validé ou refusé (avec le motif) sa demande UGC
- * sans preuve de prix (#316). Non-fatal : la décision est déjà enregistrée.
+ * sans preuve de prix (#316), ou qu'elle a expiré. Non-fatal : l'état est déjà enregistré.
  */
 #[AsEventListener(event: UgcPriceReviewDecided::class)]
+#[AsEventListener(event: UgcPriceReviewExpired::class, method: 'handleExpired')]
 final class NotifyProducerOnUgcPriceReviewDecided
 {
     public function handle(UgcPriceReviewDecided $event): void
@@ -55,6 +57,34 @@ final class NotifyProducerOnUgcPriceReviewDecided
             }
         } catch (\Throwable $e) {
             Log::warning('UgcPriceReviewDecided notification failed', [
+                'owner' => $event->owner::class,
+                'owner_id' => $event->owner->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    public function handleExpired(UgcPriceReviewExpired $event): void
+    {
+        try {
+            $owner = $event->owner;
+            $notice = PriceReviewNotices::expired($owner, $event->reason);
+
+            if ($notice === null) {
+                return;
+            }
+
+            Notification::create([
+                'user_id' => $notice['recipient']->id,
+                'type' => 'ugc_price_review_expired',
+                'data' => [
+                    'message' => $notice['text'],
+                    $owner instanceof Booking ? 'booking_id' : 'mission_id' => $owner->id,
+                    'url' => $notice['url'],
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('UgcPriceReviewExpired notification failed', [
                 'owner' => $event->owner::class,
                 'owner_id' => $event->owner->id,
                 'error' => $e->getMessage(),

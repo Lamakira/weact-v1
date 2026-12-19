@@ -655,7 +655,8 @@ class Booking extends Model
     /**
      * Échéance de règlement de la commission d'une demande UGC (lot B10) : création + 48 h, ou fin de
      * la vérification de prix + 48 h quand la demande a été vérifiée (#316). Null hors UGC, et tant que
-     * la demande attend l'admin ou a été refusée : elle n'expire pas pendant la vérification.
+     * la demande attend l'admin ou a été refusée : la commission ne s'attend pas pendant la vérification
+     * (son expiration propre : PriceReviewService::expiry).
      * Même règle en SQL : ExpireUnpaidUgcBookingsCommand.
      */
     public function ugcCommissionPaymentDeadline(): ?CarbonInterface

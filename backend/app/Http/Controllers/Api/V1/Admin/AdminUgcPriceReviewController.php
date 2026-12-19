@@ -17,6 +17,7 @@ use App\Models\Booking;
 use App\Models\Mission;
 use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcCreationGate;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,7 +25,7 @@ use Illuminate\Http\Request;
 /**
  * Demandes UGC envoyées sans preuve de prix, à vérifier (#316). Accès superadmin et admin (groupe
  * admin.role). Une décision sur une demande déjà tranchée, annulée ou supprimée est refusée
- * (PRICE_REVIEW_ALREADY_DECIDED) ; une décision sur une valeur déclarée qui a changé depuis l'affichage
+ * (PRICE_REVIEW_ALREADY_DECIDED) ; une décision sur une demande qui a changé depuis l'affichage
  * aussi (PRICE_REVIEW_STALE, 409).
  */
 class AdminUgcPriceReviewController extends Controller
@@ -39,18 +40,11 @@ class AdminUgcPriceReviewController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $bookings = Booking::query()
-            ->where('price_review_status', PriceReviewStatus::Pending->value)
-            ->where('status', BookingStatus::Pending->value)
-            ->whereNull('commission_paid_at')
+        $bookings = $this->pendingBookings()
             ->with(['producer.userable', 'face.userable', 'priceProofs'])
             ->get();
 
-        $missions = Mission::query()
-            ->where('price_review_status', PriceReviewStatus::Pending->value)
-            ->where('type_mission', MissionType::Ugc->value)
-            ->whereIn('status', [MissionStatus::Draft->value, MissionStatus::PendingPayment->value])
-            ->whereNull('commission_paid_at')
+        $missions = $this->pendingMissions()
             ->with(['producer.user', 'priceProofs'])
             ->get();
 
@@ -64,6 +58,12 @@ class AdminUgcPriceReviewController extends Controller
             'data' => AdminUgcPriceReviewResource::collection(new Collection($requests))->resolve($request),
             'meta' => ['total' => count($requests)],
         ]);
+    }
+
+    /** Compteur du menu : appelé à chaque chargement du back-office, sans charger les demandes. */
+    public function count(): JsonResponse
+    {
+        return response()->json(['data' => ['open' => $this->pendingBookings()->count() + $this->pendingMissions()->count()]]);
     }
 
     public function showBooking(Request $request, Booking $booking): JsonResponse
@@ -96,11 +96,30 @@ class AdminUgcPriceReviewController extends Controller
         return $this->refuse($request, $mission);
     }
 
+    /** @return Builder<Booking> */
+    private function pendingBookings(): Builder
+    {
+        return Booking::query()
+            ->where('price_review_status', PriceReviewStatus::Pending->value)
+            ->where('status', BookingStatus::Pending->value)
+            ->whereNull('commission_paid_at');
+    }
+
+    /** @return Builder<Mission> */
+    private function pendingMissions(): Builder
+    {
+        return Mission::query()
+            ->where('price_review_status', PriceReviewStatus::Pending->value)
+            ->where('type_mission', MissionType::Ugc->value)
+            ->whereIn('status', [MissionStatus::Draft->value, MissionStatus::PendingPayment->value])
+            ->whereNull('commission_paid_at');
+    }
+
     private function approve(DecideUgcPriceReviewRequest $request, Booking|Mission $owner): JsonResponse
     {
         /** @var Admin $admin */
         $admin = $request->user();
-        $approved = $this->priceReviews->approve($owner, $admin, $request->integer('declared_value'));
+        $approved = $this->priceReviews->approve($owner, $admin, $request->string('version')->toString());
 
         return response()->json([
             'data' => ['id' => $approved->uuid, 'price_review_status' => $approved->price_review_status?->value],
@@ -112,7 +131,7 @@ class AdminUgcPriceReviewController extends Controller
     {
         /** @var Admin $admin */
         $admin = $request->user();
-        $refused = $this->priceReviews->refuse($owner, $admin, $request->string('note')->toString(), $request->integer('declared_value'));
+        $refused = $this->priceReviews->refuse($owner, $admin, $request->string('note')->toString(), $request->string('version')->toString());
 
         return response()->json([
             'data' => ['id' => $refused->uuid, 'price_review_status' => $refused->price_review_status?->value],

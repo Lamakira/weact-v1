@@ -6,6 +6,7 @@ namespace App\Services\Account;
 
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PrestationLocation;
 use App\Exceptions\AccountDeletionRefusedException;
 use App\Models\Admin;
 use App\Models\Booking;
@@ -151,6 +152,7 @@ final class AccountErasure
             $this->deleteNotifications($user);
             $this->cleanup->run($user);
             $this->eraseRecipientOfParcels($user);
+            $this->eraseHomeAddressOfPrestations($user);
             $this->replaceNameForOthers($user);
         }
 
@@ -174,6 +176,20 @@ final class AccountErasure
                 'destinataire_ville' => null,
                 'destinataire_pays' => null,
             ]);
+    }
+
+    /** Prestation à domicile : l'adresse est la ville et le quartier de la Face. Sur place, c'est celle du Producteur. */
+    private function eraseHomeAddressOfPrestations(User $user): void
+    {
+        if ($user->userable_type !== Face::class) {
+            return;
+        }
+
+        Booking::query()
+            ->where('face_id', $user->id)
+            ->where('prestation_location', PrestationLocation::AtFaceHome->value)
+            ->whereNotNull('prestation_address')
+            ->update(['prestation_address' => null]);
     }
 
     /** Un échec est repris la nuit suivante : il n'empêche ni la suppression ni les autres étapes. */
