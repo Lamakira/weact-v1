@@ -16,6 +16,7 @@ use App\Models\Deliverable;
 use App\Models\Face;
 use App\Models\Mission;
 use App\Models\UgcDispute;
+use App\Models\UgcSuspension;
 use App\Services\FaceEntitlementService;
 use App\Support\Money;
 use App\Support\UgcDealFace;
@@ -688,15 +689,20 @@ class UgcDisputeOptions
 
     /**
      * Ce qui suivra un deal laissé suspendu si la Face ne le reprend pas (UgcSuspensionService::
-     * closeAbandonedBooking et releaseAbandonedPlace). Vide quand un booking n'a plus rien à rendre.
+     * closeAbandonedBooking et releaseAbandonedPlace), ou si sa fenêtre est déjà finie : un litige ouvert
+     * retient la clôture, pas la fenêtre. Vide quand un booking n'a plus rien à rendre.
      *
      * @return list<Consequence>
      */
     private function withoutResume(Booking|Candidature $deal): array
     {
-        $unless = "Si {$this->faceWords($deal)['inline']} ne reprend pas le deal avant la fin de sa fenêtre de reprise, ";
+        $faceId = (int) ($deal instanceof Candidature ? $deal->face_id : $deal->face?->userable_id);
+        $over = $deal->shipment !== null && UgcSuspension::resumeWindowPassed($deal->shipment, $faceId);
+        $unless = $over
+            ? 'La fenêtre de reprise est finie'.self::NBSP.': '
+            : "Si {$this->faceWords($deal)['inline']} ne reprend pas le deal avant la fin de sa fenêtre de reprise, ";
         if ($deal instanceof Candidature) {
-            return [$this->line('clock', $unless.'sa place sera libérée, sans mouvement d\'argent.')];
+            return [$this->line('clock', $unless.($over ? 'la' : 'sa').' place sera libérée, sans mouvement d\'argent.')];
         }
 
         $refund = $this->refunds->goneFaceRefundAmount($deal);

@@ -371,7 +371,7 @@ class UgcPriceReviewTest extends TestCase
 
         $notification = Notification::query()->where('user_id', $this->producerUser->id)->where('type', 'ugc_price_review_refused')->sole();
         $this->assertSame(
-            "Un administrateur a refusé votre demande «\u{00A0}Soin visage éclat 60 min\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande sous 14\u{00A0}jours, et avant la fin de sa période de validité (20/01/2027). Passé ce délai, elle expire.\nMotif\u{00A0}: La valeur déclarée de 60 000 F CFA ne correspond pas aux tarifs publiés (25 000 F CFA).",
+            "Un administrateur a refusé votre demande «\u{00A0}Soin visage éclat 60 min\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande sous 14\u{00A0}jours, et au plus tard le 20/01/2027, fin de sa période de validité. Passé ce délai, elle expire.\nMotif\u{00A0}: La valeur déclarée de 60 000 F CFA ne correspond pas aux tarifs publiés (25 000 F CFA).",
             $notification->data['message'],
         );
         Mail::assertQueued(UgcPriceReviewMail::class, fn (UgcPriceReviewMail $mail) => $mail->hasTo($this->producerUser->email)

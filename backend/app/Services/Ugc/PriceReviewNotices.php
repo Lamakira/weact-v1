@@ -94,18 +94,18 @@ final class PriceReviewNotices
         ];
     }
 
-    /** Délai de renvoi d'une demande refusée, avec la date de fin de la demande elle-même si elle en a une. */
+    /** Délai de renvoi d'une demande refusée, avec le dernier jour de la demande elle-même si elle en a un. */
     private static function resendDelay(Booking|Mission $owner): string
     {
         $end = match (true) {
             $owner instanceof Mission => $owner->date_limite_candidature === null
                 ? null
-                : 'sa date limite de candidature ('.$owner->date_limite_candidature->format('d/m/Y').')',
-            $owner->isPrestation() && $owner->validity_ends_on !== null => 'la fin de sa période de validité ('.$owner->validity_ends_on->format('d/m/Y').')',
+                : $owner->date_limite_candidature->format('d/m/Y').', sa date limite de candidature',
+            $owner->isPrestation() && $owner->validity_ends_on !== null => $owner->validity_ends_on->format('d/m/Y').', fin de sa période de validité',
             default => null,
         };
 
-        return 'sous '.PriceReviewService::correctionDays()."\u{00A0}jours".($end === null ? '' : ", et avant {$end}");
+        return 'sous '.PriceReviewService::correctionDays()."\u{00A0}jours".($end === null ? '' : ", et au plus tard le {$end}");
     }
 
     private static function recipient(Booking|Mission $owner): ?User

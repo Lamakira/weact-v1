@@ -196,6 +196,31 @@ class AdminUgcDisputeProducerPaidBackInFullTest extends TestCase
         ];
     }
 
+    /** Litige tranché après la fenêtre de reprise : l'admin ne lit plus qu'une reprise est possible. */
+    #[DataProvider('resumeWindowsOver')]
+    public function test_the_admin_reads_that_the_resume_window_is_over(string $form, string $next): void
+    {
+        $deal = $this->overdueProduct($form);
+        $dispute = $this->makeDispute($deal, UgcDisputeType::ReceptionContested);
+        $this->suspendFace($deal);
+        $this->travel(8)->days();
+
+        $option = $this->readable($this->option('favor_face', $dispute));
+
+        $this->assertSame(['clock', null, $next], $option['confirm']['consequences'][2]);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function resumeWindowsOver(): array
+    {
+        return [
+            'booking payant' => ['paid_booking', 'La fenêtre de reprise est finie : le booking sera clos et la commission de 8 000 F CFA sera rendue à Nala Cosmétiques.'],
+            'mission payante' => ['paid_mission', 'La fenêtre de reprise est finie : la place sera libérée, sans mouvement d\'argent.'],
+        ];
+    }
+
     /** Clos avant ce correctif : la part de la Face rendue, la commission gardée. Rien ne bouge, rien ne se relit autrement. */
     public function test_a_deal_closed_before_the_rule_is_left_as_it_is(): void
     {
@@ -235,6 +260,7 @@ class AdminUgcDisputeProducerPaidBackInFullTest extends TestCase
         $this->assertBalances(producer: 36000, face: 0);
     }
 
+    /** Filet : aucun complément n'est créé aujourd'hui sur un booking payant, mais un complément dû ne survivrait pas. */
     public function test_a_due_supplement_is_cancelled_with_the_commission(): void
     {
         [$deal, $dispute] = $this->disputedDeal('product', UgcDisputeType::ReceptionContested, suspended: false);

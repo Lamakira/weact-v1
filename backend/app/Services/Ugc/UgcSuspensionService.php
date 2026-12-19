@@ -403,7 +403,7 @@ class UgcSuspensionService
             if ($locked === null || $locked->tunnel_status !== UgcTunnelStatus::Suspended || ! $place instanceof Candidature) {
                 return null;
             }
-            if ($place->ugcDisputes()->open()->lockForUpdate()->exists() || ! $this->resumeWindowPassed($locked, (int) $place->face_id)) {
+            if ($place->ugcDisputes()->open()->lockForUpdate()->exists() || ! UgcSuspension::resumeWindowPassed($locked, (int) $place->face_id)) {
                 return null;
             }
 
@@ -469,7 +469,7 @@ class UgcSuspensionService
                 $booking,
                 fn (?Shipment $s): bool => $s?->tunnel_status === UgcTunnelStatus::Suspended,
             );
-            if ($locked === null || $locked['shipment'] === null || ! $this->resumeWindowPassed($locked['shipment'], $locked['face_id'])) {
+            if ($locked === null || $locked['shipment'] === null || ! UgcSuspension::resumeWindowPassed($locked['shipment'], $locked['face_id'])) {
                 return false;
             }
 
@@ -573,20 +573,6 @@ class UgcSuspensionService
         }
 
         return true;
-    }
-
-    /**
-     * Fenêtre de « Terminer en retard » dépassée pour ce deal, que la suspension soit levée ou non. Le
-     * deuxième deal d'une Face déjà suspendue n'a pas de suspension à lui : la dernière de la Face compte.
-     *
-     * @param  int  $faceId  faces.id
-     */
-    private function resumeWindowPassed(Shipment $shipment, int $faceId): bool
-    {
-        $suspension = UgcSuspension::query()->where('shipment_id', $shipment->id)->latest('suspended_at')->first()
-            ?? UgcSuspension::query()->where('face_id', $faceId)->latest('suspended_at')->first();
-
-        return $suspension !== null && now()->greaterThan($suspension->resumeDeadline());
     }
 
     /** La dernière suspension de la Face s'est finie par la libération de sa place de mission. */

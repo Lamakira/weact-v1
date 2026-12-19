@@ -245,8 +245,8 @@ class UgcHeldRequestExpiryTest extends TestCase
 
         $messages = Notification::query()->where('type', 'ugc_price_review_refused')->orderBy('id')->get()->pluck('data.message')->all();
         $this->assertSame([
-            "Un administrateur a refusé votre demande «\u{00A0}Soin visage éclat 60 min\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande sous 14\u{00A0}jours, et avant la fin de sa période de validité (20/01/2027). Passé ce délai, elle expire.\nMotif\u{00A0}: Valeur à justifier.",
-            "Un administrateur a refusé votre demande «\u{00A0}Unboxing du coffret Karité\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande sous 14\u{00A0}jours, et avant sa date limite de candidature (15/01/2027). Passé ce délai, elle expire.\nMotif\u{00A0}: Valeur à justifier.",
+            "Un administrateur a refusé votre demande «\u{00A0}Soin visage éclat 60 min\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande sous 14\u{00A0}jours, et au plus tard le 20/01/2027, fin de sa période de validité. Passé ce délai, elle expire.\nMotif\u{00A0}: Valeur à justifier.",
+            "Un administrateur a refusé votre demande «\u{00A0}Unboxing du coffret Karité\u{00A0}». Corrigez la valeur ou ajoutez une preuve de prix, puis renvoyez la demande sous 14\u{00A0}jours, et au plus tard le 15/01/2027, sa date limite de candidature. Passé ce délai, elle expire.\nMotif\u{00A0}: Valeur à justifier.",
         ], $messages);
     }
 
