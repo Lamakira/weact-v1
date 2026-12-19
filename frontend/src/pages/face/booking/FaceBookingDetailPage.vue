@@ -130,6 +130,7 @@ import {
   buildBookingView,
   nextCountdownLabel,
   isOtherDeleted,
+  isPrestationOver,
   otherKnownName,
   isBookingClosed,
   formatShortDate,
@@ -631,6 +632,9 @@ watch(
 // Lot C6 : UNE action principale par état (en haut à droite, ou dans la barre collée en bas
 // sur téléphone). Les actions secondaires (refuser, signaler une absence, contester…)
 // restent disponibles dans la page, en retrait. Premier cas qui s'applique, dans l'ordre.
+/** Le serveur refuse une prestation dont la période est finie : la demande ne peut plus qu'être refusée. */
+const canAccept = computed(() => booking.value?.can_accept === true && !isPrestationOver(booking.value, nowTimestamp.value))
+
 const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
   const current = booking.value
   if (!current) return null
@@ -653,7 +657,7 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
       testid: 'ugc-pay-commission-cta',
     }
   }
-  if (current.can_accept) {
+  if (canAccept.value) {
     return { key: 'accept', label: 'Accepter', icon: CheckCircle, loading: isAccepting.value }
   }
   if (confirmLabel.value && !isBeforeShootingDate.value) {
@@ -1816,7 +1820,7 @@ onUnmounted(() => {
                 :value="booking.valeur_produit"
                 :compensation-type="booking.type_compensation ?? null"
                 :video-count="booking.nombre_videos ?? null"
-                :show-accept-notice="isFace && booking.can_accept === true"
+                :show-accept-notice="isFace && canAccept"
               >
                 <template #proofs>
                   <PriceProofList

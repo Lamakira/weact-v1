@@ -25,7 +25,7 @@ import {
   type BookingProducerUserable,
 } from '../types'
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
-import { formatPrestationPeriod } from '@/components/ugc/prestationPeriod'
+import { formatPrestationPeriod, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import { PRICE_REVIEW_LABEL } from '@/components/ugc/priceReview'
 
 /**
@@ -178,6 +178,11 @@ function isPrestationDeal(booking: Booking): boolean {
 /** Booking prestation accepté, la Face n'est pas encore passée (#319) : rien n'est expédié. */
 function isAwaitingVisit(booking: Booking): boolean {
   return booking.shipment?.tunnel_status === 'awaiting_visit'
+}
+
+/** Prestation dont la période de validité est finie : le serveur refuse l'acceptation. */
+export function isPrestationOver(booking: Booking, now: number): boolean {
+  return isPrestationDeal(booking) && isPrestationPeriodOver(booking.validity_ends_on, new Date(now))
 }
 
 /** « (du 22 décembre au 20 janvier) », ou rien sans période lisible. */
@@ -473,6 +478,11 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
   const producer = role === 'producer'
   const ugc = isUgc(booking)
   const none = (headline: string, text: string, who: string): BookingNext => ({ headline, text, who, deadlineAt: null })
+
+  const isAwaitingAnswer = booking.status === BookingStatus.PENDING || booking.status === BookingStatus.COMMISSION_PAID
+  if (!producer && isAwaitingAnswer && isPrestationOver(booking, now)) {
+    return none('La période de validité est terminée', 'Ce booking ne peut plus être accepté.', 'Vous pouvez refuser la demande')
+  }
 
   switch (booking.status) {
     case BookingStatus.PENDING: {

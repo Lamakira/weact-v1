@@ -376,6 +376,25 @@ describe('fiche booking UGC prestation : confirmation de passage (#320)', () => 
     wrapper.unmount()
   })
 
+  it.each([
+    ['dernier jour, 23 h 30 au Bénin', '2027-01-20T22:30:00Z', true],
+    ['lendemain, 00 h 30 au Bénin', '2027-01-20T23:30:00Z', false],
+  ])('demande à accepter, %s', async (_name, now, acceptable) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
+    try {
+      const wrapper = await mountAs('face', makeBooking({ ...prestation, status: 'commission_paid', can_accept: true, can_refuse: true }))
+      const labels = wrapper.findAll('button').map((button) => button.text())
+
+      expect(labels.includes('Accepter')).toBe(acceptable)
+      expect(labels.some((label) => label.startsWith('Refuser'))).toBe(true)
+      expect(wrapper.text().includes('La période de validité est terminée')).toBe(!acceptable)
+      expect(wrapper.text().includes('Ce booking ne peut plus être accepté.')).toBe(!acceptable)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('signalement « prestation non assurée » ouvert : le passage n’est plus proposé en haut ni en bas, la carte le grise', async () => {
     const wrapper = await mountAs('face', makeBooking({
       ...prestation,
