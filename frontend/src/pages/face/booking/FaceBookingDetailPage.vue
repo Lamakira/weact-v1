@@ -134,6 +134,8 @@ import {
   otherKnownName,
   isBookingClosed,
   formatShortDate,
+  visitPeriod,
+  visitPhase,
   type AnnouncedAction,
   type BookingRole,
 } from '@/features/booking/utils/bookingPresentation'
@@ -305,6 +307,14 @@ const isAwaitingVisit = computed(
     && !isClosedWithoutVideos(booking.value),
 )
 
+/** Le passage se confirme seulement pendant la période de validité, aux jours du Bénin. */
+const canConfirmVisit = computed(
+  () => isAwaitingVisit.value
+    && !isVisitBlocked.value
+    && !!booking.value
+    && visitPhase(booking.value, nowTimestamp.value) === 'open',
+)
+
 // Chat (3.1 AC8) : l'UGC ouvre à Accepted ; le cash garde sa constante (D-3.2.d).
 const canShowChat = computed(() => {
   if (!booking.value) return false
@@ -407,6 +417,7 @@ const {
   otherName: booking.value ? otherKnownName(booking.value, role.value) : null,
   isOtherDeleted: booking.value ? isOtherDeleted(booking.value, role.value) : false,
   expectedAmount: booking.value?.montant_face_recoit ?? null,
+  isPeriodOver: !!booking.value && ['over', 'closing'].includes(visitPhase(booking.value, nowTimestamp.value) ?? ''),
 }))
 const receptionContest = computed(() => booking.value?.ugc_dispute?.contest ?? null)
 const canContestReception = computed(() => receptionContest.value?.allowed === true)
@@ -677,7 +688,7 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
       loading: isUploadingDeliverable.value,
     }
   }
-  if (isAwaitingVisit.value && !isVisitBlocked.value) {
+  if (canConfirmVisit.value) {
     return { key: 'visit', label: 'Confirmer mon passage', icon: MapPinCheck, loading: isSubmittingShipment.value }
   }
   if (canShowChat.value && current.status !== BookingStatus.COMPLETED) {
@@ -1354,8 +1365,9 @@ async function handleReportPrestation(kind: UgcPrestationDisputeKind, payload: U
 
 async function handleWithdrawDispute(): Promise<void> {
   if (!ugcDispute.value) return
-  const pausesDeadlines = ugcDispute.value.type === 'product_damaged'
-  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id, role.value), pausesDeadlines)
+  // Délais du colis relancés, ou booking clos par le retrait : la fiche entière change d'état.
+  const reloads = ugcDispute.value.type === 'product_damaged' || ugcDispute.value.withdrawal_closes_booking === true
+  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id, role.value), reloads)
 }
 
 // Lien d'une notification vers le litige : la carte n'existe qu'une fois le booking chargé, donc
@@ -1710,6 +1722,9 @@ onUnmounted(() => {
           :prestation="isPrestation"
           :not-provided="booking.ugc_dispute?.not_provided"
           :visit-blocked="isVisitBlocked"
+          :period="isPrestation ? visitPeriod(booking) : null"
+          :now="nowTimestamp"
+          :producer-name="otherParty(disputeReader).inline"
           @confirm-receipt="openReceiptModal"
           @confirm-visit="showVisitDialog = true"
           @report-not-received="showReportDialog = true"

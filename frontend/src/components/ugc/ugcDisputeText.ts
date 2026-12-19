@@ -42,6 +42,8 @@ export interface DisputeReader {
   isSuspended?: boolean
   /** Délais arrêtés par un signalement « produit abîmé » (#314) : la vidéo attendue et le temps qui l'attend. */
   pausedVideo?: PausedVideo | null
+  /** Prestation : période de validité finie, le booking va être clos faute de passage. */
+  isPeriodOver?: boolean
 }
 
 export interface PausedVideo {
@@ -446,9 +448,11 @@ function notProvidedStatement(dispute: UgcDispute, reader: DisputeReader): Dispu
           }
         : UNDER_REVIEW
     case 'withdrawn':
-      return isProducer
-        ? { title: `${other.subject} a retiré son signalement`, text: ['Le litige est fermé et le deal continue.'] }
-        : { title: 'Vous avez retiré votre signalement', text: ['Le litige est fermé et le deal continue.'] }
+      return {
+        title: isProducer ? `${other.subject} a retiré son signalement` : 'Vous avez retiré votre signalement',
+        // Retrait après la période : le booking est clos, ou va l'être.
+        text: [reader.dealState === 'active' && !reader.isPeriodOver ? 'Le litige est fermé et le deal continue.' : 'Le litige est fermé.'],
+      }
     case 'resolved': {
       if (dispute.outcome === 'favor_face') return notReceivedClosing(dispute, reader)
       const title = isProducer ? 'Un administrateur vous a donné raison' : `Un administrateur a donné raison ${other.to}`

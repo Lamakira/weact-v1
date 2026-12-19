@@ -43,8 +43,8 @@ export interface UgcDisputeDamage {
 
 /**
  * Droit d'ouvrir un litige de prestation (#321) : fausse confirmation de passage (Producteur, 72 h
- * après le passage) ou prestation non assurée (Face, jusqu'au dernier jour de la période). Null
- * pour l'autre partie et sur un produit.
+ * après le passage) ou prestation non assurée (Face, jusqu'à 48 h après la période). Null pour
+ * l'autre partie et sur un produit.
  */
 export interface UgcDisputePrestationRight {
   allowed: boolean
@@ -104,6 +104,11 @@ export interface UgcDispute {
    * Null quand le retrait ne clôt rien ; clé absente pour la Face.
    */
   withdrawal_refund?: number | null
+  /**
+   * Prestation non assurée, Face : la période est finie, retirer ce signalement clôt le booking et
+   * suspend son accès à l'UGC. Clé absente pour le Producteur.
+   */
+  withdrawal_closes_booking?: boolean
 }
 
 export interface UgcDisputeContext {

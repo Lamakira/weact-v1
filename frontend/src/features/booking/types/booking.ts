@@ -203,6 +203,8 @@ export interface Booking {
   /** Période de validité, dates calendaires `AAAA-MM-JJ`. */
   validity_starts_on?: string | null
   validity_ends_on?: string | null
+  /** Prestation acceptée sans passage : instant où le booking est clos ; null sinon. */
+  no_show_closes_at?: string | null
   nom_produit: string | null
   valeur_produit: number | null
   nombre_videos: number | null

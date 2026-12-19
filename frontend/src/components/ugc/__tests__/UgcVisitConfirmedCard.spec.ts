@@ -70,6 +70,14 @@ describe('UgcVisitConfirmedCard', () => {
     expect(wrapper.get('[data-testid="ugc-visit-avis-deadline"]').text()).toContain('Avant le 2 janvier')
   })
 
+  it('dit l’Avis envoyé, à valider, pendant sa validation', () => {
+    const wrapper = mountCard(
+      visitedShipment({ tunnel_status: 'avis_in_review', tunnel_status_label: 'Avis en validation', avis_deadline_at: '2027-01-02T14:00:00+00:00' }),
+    )
+
+    expect(wrapper.get('[data-testid="ugc-visit-avis-deadline"]').text()).toBe('Envoyé, à valider')
+  })
+
   it('shows no deadline once the deal is completed', () => {
     const wrapper = mountCard(visitedShipment({ tunnel_status: 'completed', tunnel_status_label: 'Terminé' }))
 

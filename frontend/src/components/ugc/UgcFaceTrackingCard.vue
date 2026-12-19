@@ -5,6 +5,14 @@ import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcFaceUploadPanel from './UgcFaceUploadPanel.vue'
 import UgcBookingTimeline from './UgcBookingTimeline.vue'
+import {
+  PRESTATION_PERIOD_OVER_TITLE,
+  VISIT_CLOSING_FACE_TEXT,
+  prestationVisitPhase,
+  visitOpensText,
+  visitOverFaceText,
+  type PrestationVisitPeriod,
+} from './prestationPeriod'
 import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_PRESTATION_ON_SITE_DAYS, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
 import {
   UGC_DISPUTE_ALREADY_OPEN,
@@ -46,6 +54,12 @@ const props = withDefaults(
     notProvided?: UgcDisputePrestationRight | null
     /** Son signalement « prestation non assurée » est ouvert : le passage ne se confirme plus. */
     visitBlocked?: boolean
+    /** Période de validité de la prestation et clôture faute de passage. */
+    period?: PrestationVisitPeriod | null
+    /** Horloge de la page (ms) : le bouton s'ouvre et se ferme sans rechargement. */
+    now?: number
+    /** Le Producteur dans une phrase (« Spa Lumière »). */
+    producerName?: string
   }>(),
   {
     isSubmitting: false,
@@ -61,6 +75,9 @@ const props = withDefaults(
     prestation: false,
     notProvided: null,
     visitBlocked: false,
+    period: null,
+    now: () => Date.now(),
+    producerName: 'le Producteur',
   },
 )
 
@@ -85,6 +102,24 @@ const reportAvailableAt = computed(() =>
 /** Prestation non assurée (#321) : jusqu'à la fin de la période, tant que le passage n'est pas confirmé. */
 const isNotProvidedBlocked = computed(() => props.notProvided?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
 const showNotProvided = computed(() => props.notProvided?.allowed === true || isNotProvidedBlocked.value)
+
+const visitPhase = computed(() => (props.period ? prestationVisitPhase(props.period, new Date(props.now)) : 'open'))
+const isVisitOver = computed(() => visitPhase.value === 'over' || visitPhase.value === 'closing')
+/** Pourquoi le passage ne se confirme pas maintenant ; null quand il se confirme. */
+const visitPhaseText = computed<string | null>(() => {
+  if (isVisitOver.value) {
+    if (props.visitBlocked) return "Votre signalement est ouvert\u00A0: attendez la décision de l'administrateur."
+    if (visitPhase.value === 'closing') return VISIT_CLOSING_FACE_TEXT
+    return visitOverFaceText(props.producerName, props.period?.closesAt, props.notProvided?.allowed === true)
+  }
+  return visitPhase.value === 'before' && props.period?.startsOn ? visitOpensText(props.period.startsOn) : null
+})
+const isVisitDisabled = computed(() => props.visitBlocked || visitPhase.value === 'before')
+const visitReasonIds = computed(() =>
+  [visitPhase.value === 'before' ? 'ugc-visit-phase' : null, props.visitBlocked ? 'ugc-visit-blocked' : null]
+    .filter(Boolean)
+    .join(' ') || undefined,
+)
 
 /** Un autre litige est ouvert : le bouton reste là, grisé, avec la raison dessous. */
 const isReportBlockedByOpenDispute = computed(() => props.report?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
@@ -197,16 +232,27 @@ const reviewTitle = computed(() => {
 
         <!-- Prestation (#320) : la Face confirme son passage, avec 1 ou 2 photos -->
         <div v-if="isAwaitingVisit && !isClosed" data-testid="ugc-visit-cta-zone">
-          <p v-if="!visitBlocked" class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
+          <p
+            v-if="visitPhaseText"
+            id="ugc-visit-phase"
+            class="text-pretty"
+            :class="isVisitOver ? 'text-sm leading-5 text-gray-700' : 'mb-3 text-[13px] leading-[18px] text-gray-600'"
+            data-testid="ugc-visit-phase"
+          >
+            <strong v-if="isVisitOver" class="font-semibold text-gray-900">{{ PRESTATION_PERIOD_OVER_TITLE }}.</strong>
+            {{ visitPhaseText }}
+          </p>
+          <p v-else-if="!visitBlocked" class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
             Confirmez une fois la prestation reçue, pendant la période de validité&nbsp;: vous aurez ensuite
             {{ UGC_PRESTATION_ON_SITE_DAYS }}&nbsp;jours pour envoyer la vidéo sur place.
           </p>
           <button
+            v-if="!isVisitOver"
             type="button"
             class="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
-            :class="visitBlocked ? 'disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500' : 'disabled:cursor-progress'"
-            :disabled="isSubmitting || visitBlocked"
-            :aria-describedby="visitBlocked ? 'ugc-visit-blocked' : undefined"
+            :class="isVisitDisabled ? 'disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500' : 'disabled:cursor-progress'"
+            :disabled="isSubmitting || isVisitDisabled"
+            :aria-describedby="visitReasonIds"
             data-testid="confirm-visit-btn"
             @click="emit('confirm-visit')"
           >
@@ -215,7 +261,7 @@ const reviewTitle = computed(() => {
             Confirmer mon passage
           </button>
           <p
-            v-if="visitBlocked"
+            v-if="visitBlocked && !isVisitOver"
             id="ugc-visit-blocked"
             class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
             data-testid="ugc-visit-blocked"
@@ -268,7 +314,8 @@ const reviewTitle = computed(() => {
           <div>
             <p class="text-sm font-semibold text-gray-900">{{ reviewTitle }}</p>
             <p class="mt-0.5 text-xs text-gray-600">
-              En attente de validation du Producteur (sous 48&nbsp;h). Vous recevrez une notification dès sa décision.
+              <template v-if="shipment.deadlines_paused">Les délais sont arrêtés jusqu'à la décision de l'administrateur.</template>
+              <template v-else>En attente de validation du Producteur (sous 48&nbsp;h). Vous recevrez une notification dès sa décision.</template>
             </p>
           </div>
         </div>

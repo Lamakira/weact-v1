@@ -28,6 +28,8 @@ export interface DealDisputeSource {
   isOtherDeleted?: boolean
   /** Rémunération que la Face attendait ; 0 ou null en produit seul. */
   expectedAmount: number | null
+  /** Prestation en attente de passage, période finie. */
+  isPeriodOver?: boolean
 }
 
 interface UseDealDisputeReturn {
@@ -82,6 +84,7 @@ export function useDealDispute(source: () => DealDisputeSource): UseDealDisputeR
       expectedAmount: current.value.expectedAmount,
       reception: disputeReception(shipment.value),
       isSuspended: current.value.deal.ugc_dispute?.is_suspended,
+      isPeriodOver: current.value.isPeriodOver,
       pausedVideo: isFace.value ? pausedVideo(shipment.value) : null,
     })),
   }

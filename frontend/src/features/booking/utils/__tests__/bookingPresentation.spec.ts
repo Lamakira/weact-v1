@@ -799,3 +799,101 @@ describe('booking UGC prestation (#320) : passage et vidéo sur place', () => {
     expect(bookingListAction(booking, 'face', at)).toBeNull()
   })
 })
+
+describe('booking UGC prestation : avant, pendant et après la période de validité', () => {
+  const right = (allowed: boolean) => ({ allowed, deadline_at: '2026-12-30T23:00:00+00:00', blocked_reason: allowed ? null : 'already_used' })
+  const booking = (extra: Record<string, unknown> = {}) =>
+    makeBooking({
+      status: 'accepted',
+      type_contenu: 'UGC',
+      ugc_nature: 'prestation',
+      validity_starts_on: '2026-12-22',
+      validity_ends_on: '2026-12-28',
+      no_show_closes_at: '2026-12-30T23:00:00+00:00',
+      shipment: { tunnel_status: 'awaiting_visit' },
+      ugc_dispute: { contest: null, not_provided: right(true), disputes: [] },
+      ...extra,
+    })
+  const before = new Date('2026-12-21T22:30:00Z').getTime()
+  const during = new Date('2026-12-21T23:30:00Z').getTime()
+  const after = new Date('2026-12-28T23:30:00Z').getTime()
+  const closing = new Date('2026-12-30T23:00:00Z').getTime()
+
+  it('pastille de la page : les mots de la liste, aux deux rôles', () => {
+    for (const role of ['face', 'producer'] as const) {
+      expect(buildBookingView(booking(), role, during).pill).toEqual({ tone: 'info', label: 'En attente de passage' })
+      expect(buildBookingView(booking(), role, during).pill.label).toBe(bookingListStatusLabel(booking(), role, during))
+    }
+    expect(buildBookingView(booking({ ugc_nature: 'product', shipment: { tunnel_status: 'shipped' } }), 'face', during).pill.label).toBe('Livraison en cours')
+  })
+
+  it('avant le premier jour : le jour où le passage se confirme, aucune action dans la liste', () => {
+    const next = buildBookingView(booking(), 'face', before).next
+    expect(next.headline).toBe('Fixez votre passage')
+    expect(next.text).toContain('Vous pourrez confirmer votre passage à partir du 22 décembre.')
+    expect(bookingListAction(booking(), 'face', before)).toBeNull()
+    expect(bookingListSubtitle(booking(), 'face', before)).toBe('Passage possible à partir du 22 décembre')
+  })
+
+  it('pendant la période : rien ne change', () => {
+    expect(buildBookingView(booking(), 'face', during).next.text).toBe(
+      'Convenez du créneau avec Tropical Bénin dans la conversation, pendant la période de validité (du 22 décembre au 28 décembre).',
+    )
+    expect(bookingListAction(booking(), 'face', during)).toEqual({ label: 'Confirmer mon passage', deadline: null })
+    expect(bookingListSubtitle(booking(), 'face', during)).toBe('En attente de passage')
+  })
+
+  it('après le dernier jour, Face : signaler jusqu’à la clôture, sinon booking clos et accès suspendu', () => {
+    const view = buildBookingView(booking(), 'face', after)
+    expect(view.title).toBe('Période de validité terminée\u00A0: passage non confirmé')
+    expect(view.next).toEqual({
+      headline: 'La période de validité est terminée',
+      text: "Si Tropical Bénin n'a pas assuré la prestation, vous pouvez le signaler jusqu'au 31 décembre à 00:00. Sinon, le booking sera clos et votre accès à l'UGC suspendu 7\u00A0jours.",
+      who: "À vous d'agir",
+      deadlineAt: '2026-12-30T23:00:00+00:00',
+    })
+    expect(bookingListAction(booking(), 'face', after)).toEqual({
+      label: 'Signaler un problème',
+      deadline: 'Signaler avant le jeu. 31 déc. à 00h00',
+    })
+    expect(bookingListSubtitle(booking(), 'face', after)).toBe('Période de validité terminée')
+  })
+
+  it('après le dernier jour, Face qui a déjà retiré son signalement : la clôture, sans action promise', () => {
+    const used = booking({ ugc_dispute: { contest: null, not_provided: right(false), disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'withdrawn' }] } })
+    const next = buildBookingView(used, 'face', after).next
+    expect(next.text).toBe("Le booking sera clos le 31 décembre à 00:00 et votre accès à l'UGC suspendu 7\u00A0jours.")
+    expect(next.who).not.toBe("À vous d'agir")
+    expect(bookingListAction(used, 'face', after)).toBeNull()
+  })
+
+  it('après le dernier jour, Producteur : la date de clôture et ce qu’il récupère', () => {
+    const view = buildBookingView(booking(), 'producer', after)
+    expect(view.title).toBe('Période de validité terminée\u00A0: passage non confirmé')
+    expect(view.next.headline).toBe('La période de validité est terminée')
+    expect(view.next.text).toBe(
+      "Sans signalement d'Adjoua, le booking sera clos le 31 décembre à 00:00. L’argent payé pour ce booking vous sera rendu sur votre portefeuille WeAct.",
+    )
+    expect(bookingListAction(booking(), 'producer', after)).toBeNull()
+  })
+
+  it('à partir de la clôture : plus rien à signaler, le booking va être clos', () => {
+    const next = buildBookingView(booking(), 'face', closing).next
+    expect(next.text).toBe("Le booking va être clos et votre accès à l'UGC suspendu 7\u00A0jours.")
+    expect(next.deadlineAt).toBeNull()
+    expect(bookingListAction(booking(), 'face', closing)).toBeNull()
+  })
+
+  it('jamais « Fixez » ni « Confirmer » une fois la période finie', () => {
+    for (const role of ['face', 'producer'] as const) {
+      const view = buildBookingView(booking(), role, after)
+      expect(`${view.title} ${view.next.headline} ${view.next.text}`).not.toMatch(/Fixez|Convenez/)
+    }
+  })
+
+  it('un booking accepté hors UGC ne change pas', () => {
+    const cash = makeBooking({ status: 'accepted', payment_deadline: '2026-12-30T10:00:00Z', can_pay: true })
+    expect(buildBookingView(cash, 'producer', after).pill.label).toBe('À payer')
+  })
+})
+

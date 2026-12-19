@@ -4,7 +4,7 @@ import { CalendarClock, Check, CircleAlert, Gavel, Info, Loader2, Lock, PackageC
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import type { UgcContestErrors } from '@/composables/useUgcDispute'
-import { formatBusinessDateTime, formatBusinessDay } from '@/lib/dates'
+import { formatBusinessDateTime } from '@/lib/dates'
 import { formatNumber } from '@/utils/money'
 import type { Shipment } from './ugc'
 import {
@@ -37,7 +37,7 @@ const props = defineProps<{
   notReceived?: { shipment: Shipment; producerName: string } | null
   /**
    * Litige d'une prestation : `otherName`, l'autre partie dans une phrase (« Aïcha », « Spa Lumière ») ;
-   * `deadlineAt`, fin de la période de validité (prestation non assurée).
+   * `deadlineAt`, fin du droit, 48 h après la période de validité (prestation non assurée).
    */
   prestation?: { kind: UgcPrestationDisputeKind; otherName: string; deadlineAt: string | null } | null
   isSubmitting: boolean
@@ -317,7 +317,7 @@ function onKeydown(event: KeyboardEvent): void {
               </li>
               <li v-if="prestation.deadlineAt" class="flex items-start gap-2.5">
                 <CalendarClock class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
-                <span class="min-w-0">Possible jusqu'au {{ formatBusinessDay(prestation.deadlineAt) }}, fin de la période de validité.</span>
+                <span class="min-w-0">Possible jusqu'au {{ formatBusinessDateTime(prestation.deadlineAt, 'long') }}, 48&nbsp;h après la fin de la période de validité.</span>
               </li>
             </ul>
             <ul v-else class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
