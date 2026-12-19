@@ -9,6 +9,7 @@ import {
 import {
   currentDispute,
   isDamageReported,
+  isNotProvidedReported,
   isNotReceivedReported,
   isReceptionContested,
   isReceptionRecordedByAdmin,
@@ -226,6 +227,9 @@ const hasOpenReport = (booking: Booking): boolean => isNotReceivedReported(curre
 /** Produit abîmé signalé (#314) : délais arrêtés jusqu'à la décision. */
 const hasOpenDamage = (booking: Booking): boolean => isDamageReported(currentDispute(booking.ugc_dispute))
 
+/** Prestation non assurée signalée (#321) : le passage ne se confirme plus jusqu'à la décision. */
+const hasOpenNotProvided = (booking: Booking): boolean => isNotProvidedReported(currentDispute(booking.ugc_dispute))
+
 /** Titre d'un deal UGC expédié, selon l'état du tunnel ; un état inconnu garde celui de l'expédition. */
 function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
   const other = otherShortName(booking, role)
@@ -233,6 +237,7 @@ function ugcDeliveryTitle(booking: Booking, role: BookingRole): string {
   if (hasOpenContest(booking)) return 'Réception contestée'
   if (hasOpenReport(booking)) return 'Produit non reçu signalé'
   if (hasOpenDamage(booking)) return 'Produit abîmé signalé'
+  if (hasOpenNotProvided(booking)) return 'Prestation non assurée signalée'
 
   switch (booking.shipment?.tunnel_status) {
     case 'awaiting_visit':
@@ -269,7 +274,7 @@ function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | nul
     ? videoLabel('unboxing', prestation)
     : tunnel === 'avis_in_review' ? 'Avis' : null
 
-  if (hasOpenReport(booking) || hasOpenDamage(booking)) {
+  if (hasOpenReport(booking) || hasOpenDamage(booking) || hasOpenNotProvided(booking)) {
     return { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
   }
 
@@ -949,7 +954,9 @@ export function bookingListAction(booking: Booking, role: BookingRole, now: numb
         }
         if (tunnel === 'shipped') return act('Confirmer la réception')
         // Prestation (#320) : la Face confirme son passage, pendant la période de validité.
-        if (tunnel === 'awaiting_visit') return act('Confirmer mon passage')
+        if (tunnel === 'awaiting_visit') return hasOpenNotProvided(booking) ? null : act('Confirmer mon passage')
+        // Délais arrêtés par « produit abîmé » (#314) : aucune vidéo n'est attendue.
+        if (booking.shipment?.deadlines_paused) return null
         return tunnel === 'received' || tunnel === 'avis_pending' ? act('Envoyer la vidéo') : null
       }
       return producer && booking.can_pay ? act('Payer', 'Payer avant le', booking.payment_deadline) : null

@@ -89,6 +89,8 @@ import {
   UgcPriceReviewResubmitDialog,
   PRICE_REVIEW_INTENT_QUERY,
   isHeldForPriceReview,
+  currentDispute,
+  isNotProvidedReported,
   priceReviewIntentFrom,
   resubmitPriceReview,
   type PriceReviewResubmitPayload,
@@ -290,6 +292,8 @@ function closeReceiptModal(): void {
 // Confirmation de passage d'une prestation (#320, maquette F2).
 const showVisitDialog = ref(false)
 const visitFailure = ref<string | null>(null)
+/** Son signalement « prestation non assurée » est ouvert : le passage ne se confirme plus (#321). */
+const isVisitBlocked = computed(() => isNotProvidedReported(currentDispute(booking.value?.ugc_dispute)))
 // Seulement sur un deal en cours : un booking annulé ou clos garde son envoi en attente de passage.
 const isAwaitingVisit = computed(
   () => isFace.value
@@ -667,7 +671,7 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
       loading: isUploadingDeliverable.value,
     }
   }
-  if (isAwaitingVisit.value) {
+  if (isAwaitingVisit.value && !isVisitBlocked.value) {
     return { key: 'visit', label: 'Confirmer mon passage', icon: MapPinCheck, loading: isSubmittingShipment.value }
   }
   if (canShowChat.value && current.status !== BookingStatus.COMPLETED) {
@@ -1696,6 +1700,7 @@ onUnmounted(() => {
           :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
           :prestation="isPrestation"
           :not-provided="booking.ugc_dispute?.not_provided"
+          :visit-blocked="isVisitBlocked"
           @confirm-receipt="openReceiptModal"
           @confirm-visit="showVisitDialog = true"
           @report-not-received="showReportDialog = true"

@@ -376,6 +376,24 @@ describe('fiche booking UGC prestation : confirmation de passage (#320)', () => 
     wrapper.unmount()
   })
 
+  it('signalement « prestation non assurée » ouvert : le passage n’est plus proposé en haut ni en bas, la carte le grise', async () => {
+    const wrapper = await mountAs('face', makeBooking({
+      ...prestation,
+      status: 'accepted',
+      shipment: awaitingVisit,
+      ugc_dispute: {
+        contest: null,
+        not_provided: { allowed: false, deadline_at: null, blocked_reason: 'already_used' },
+        disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'open', opened_by: 'face', is_author: true, opened_at: '2026-12-26T10:00:00+00:00' }],
+      },
+    }))
+
+    expect(wrapper.text()).not.toContain('Confirmer mon passage')
+    expect(wrapper.text()).not.toContain("À vous d'agir")
+    expect(wrapper.get('ugc-face-tracking-card-stub').attributes('visit-blocked')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('un booking annulé en attente de passage ne propose plus de confirmer', async () => {
     const wrapper = await mountAs('face', makeBooking({ ...prestation, status: 'cancelled_by_producer', shipment: awaitingVisit }))
 

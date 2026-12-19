@@ -736,4 +736,30 @@ describe('booking UGC prestation (#320) : passage et vidéo sur place', () => {
     expect(bookingListAction(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'face', at)?.label).toBe('Confirmer mon passage')
     expect(bookingListAction(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'producer', at)).toBeNull()
   })
+
+  it.each(['face', 'producer'] as const)('prestation non assurée signalée, vue par %s : décision en attente, plus rien à faire', (role) => {
+    const booking = prestation(
+      { tunnel_status: 'awaiting_visit', recu_le: null },
+      { ugc_dispute: { contest: null, disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'open' }] } },
+    )
+    const view = buildBookingView(booking, role, at)
+
+    expect(view.title).toBe('Prestation non assurée signalée')
+    expect(view.next).toEqual({ headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null })
+    expect(bookingListAction(booking, role, at)).toBeNull()
+  })
+
+  it('signalement retiré : le passage se confirme de nouveau', () => {
+    const booking = prestation(
+      { tunnel_status: 'awaiting_visit', recu_le: null },
+      { ugc_dispute: { contest: null, disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'withdrawn' }] } },
+    )
+    expect(buildBookingView(booking, 'face', at).next.headline).toBe('Fixez votre passage')
+    expect(bookingListAction(booking, 'face', at)?.label).toBe('Confirmer mon passage')
+  })
+
+  it('délais arrêtés par « produit abîmé » : aucune vidéo à envoyer depuis la liste', () => {
+    const booking = makeBooking({ status: 'accepted', type_contenu: 'UGC', shipment: { tunnel_status: 'received', deadlines_paused: true } })
+    expect(bookingListAction(booking, 'face', at)).toBeNull()
+  })
 })

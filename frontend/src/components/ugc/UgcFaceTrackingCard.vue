@@ -44,6 +44,8 @@ const props = withDefaults(
     prestation?: boolean
     /** Droit de signaler une prestation non assurée (#321), tel que l'API le donne. */
     notProvided?: UgcDisputePrestationRight | null
+    /** Son signalement « prestation non assurée » est ouvert : le passage ne se confirme plus. */
+    visitBlocked?: boolean
   }>(),
   {
     isSubmitting: false,
@@ -58,6 +60,7 @@ const props = withDefaults(
     closedLabel: null,
     prestation: false,
     notProvided: null,
+    visitBlocked: false,
   },
 )
 
@@ -194,14 +197,16 @@ const reviewTitle = computed(() => {
 
         <!-- Prestation (#320) : la Face confirme son passage, avec 1 ou 2 photos -->
         <div v-if="isAwaitingVisit && !isClosed" data-testid="ugc-visit-cta-zone">
-          <p class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
+          <p v-if="!visitBlocked" class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
             Confirmez une fois la prestation reçue, pendant la période de validité&nbsp;: vous aurez ensuite
             {{ UGC_PRESTATION_ON_SITE_DAYS }}&nbsp;jours pour envoyer la vidéo sur place.
           </p>
           <button
             type="button"
-            class="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress pointer-coarse:min-h-11"
-            :disabled="isSubmitting"
+            class="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
+            :class="visitBlocked ? 'disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500' : 'disabled:cursor-progress'"
+            :disabled="isSubmitting || visitBlocked"
+            :aria-describedby="visitBlocked ? 'ugc-visit-blocked' : undefined"
             data-testid="confirm-visit-btn"
             @click="emit('confirm-visit')"
           >
@@ -209,6 +214,14 @@ const reviewTitle = computed(() => {
             <MapPinCheck v-else class="h-4 w-4" aria-hidden="true" />
             Confirmer mon passage
           </button>
+          <p
+            v-if="visitBlocked"
+            id="ugc-visit-blocked"
+            class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
+            data-testid="ugc-visit-blocked"
+          >
+            Votre signalement est ouvert&nbsp;: retirez-le pour confirmer votre passage, ou attendez la décision.
+          </p>
           <button
             v-if="showNotProvided"
             type="button"

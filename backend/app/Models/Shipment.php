@@ -9,6 +9,7 @@ use App\Enums\DeliverableValidationStatus;
 use App\Enums\PriceValueAnswer;
 use App\Enums\UgcTunnelStatus;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -178,5 +179,19 @@ class Shipment extends Model
         return $this->morphMany(ProductPhoto::class, 'owner')
             ->where('kind', 'reception')
             ->orderBy('position');
+    }
+
+    /**
+     * Envois dont la Face doit déposer une vidéo maintenant (Unboxing après réception, Avis attendu). Pendant un
+     * signalement « produit abîmé » (#314), ses délais sont arrêtés : rien n'est attendu d'elle.
+     *
+     * Statique : s'emploie dans les `whereHas('shipment')` des bookings et des candidatures.
+     *
+     * @param  Builder<covariant Model>  $query
+     */
+    public static function whereFaceVideoExpected(Builder $query): void
+    {
+        $query->whereIn('tunnel_status', [UgcTunnelStatus::Received->value, UgcTunnelStatus::AvisPending->value])
+            ->whereNull('deadlines_paused_at');
     }
 }
