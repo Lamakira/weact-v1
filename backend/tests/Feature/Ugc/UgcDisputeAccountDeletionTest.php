@@ -10,7 +10,6 @@ use App\Enums\MissionStatus;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Mail\UgcDisputeMail;
-use App\Mail\WalletCreditedMail;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -200,13 +199,15 @@ class UgcDisputeAccountDeletionTest extends TestCase
         $this->assertSame(UgcDisputeStatus::Resolved, $dispute->fresh()->status);
         $this->assertSame(0, Notification::query()->where('user_id', $deleted->id)->count());
         $this->assertSame(
-            $closedByDecision ? ['ugc_commission_refunded', 'ugc_dispute_resolved'] : ['ugc_dispute_resolved'],
+            ['ugc_dispute_resolved'],
             Notification::query()->where('user_id', $remaining->id)->pluck('type')->all(),
         );
-        Mail::assertQueuedCount($closedByDecision ? 2 : 1);
+        Mail::assertQueuedCount(1);
         Mail::assertQueued(UgcDisputeMail::class, fn (UgcDisputeMail $mail) => $mail->hasTo($remaining->email));
         if ($closedByDecision) {
-            Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail) => $mail->amount === 3000 && $mail->hasTo($remaining->email));
+            // Un seul avis et un seul e-mail annoncent le montant rendu : ceux du litige.
+            $this->assertSame(3000, (int) $remaining->fresh()->balance);
+            $this->assertStringContainsString("3\u{202F}000\u{00A0}F\u{00A0}CFA ont été crédités", Notification::query()->where('user_id', $remaining->id)->sole()->data['message']);
         }
         // Les listeners avalent leurs erreurs : un échec ne se verrait que là.
         Log::shouldNotHaveReceived('warning');

@@ -211,9 +211,10 @@ class UgcRefundService
      * Sous le verrou du booking de l'appelant, dans sa transaction. Idempotent : un booking déjà clos ou
      * déjà remboursé ne rend rien. UgcCommissionRefunded part après le commit. NE catch PAS.
      *
+     * @param  bool  $announcedByDispute  clôture par un litige, dont l'avis dit le montant au Producteur
      * @return int Montant crédité au Producteur MAINTENANT ; 0 sur garde (déjà réglé, hors périmètre).
      */
-    public function closeBookingOfGoneFace(Booking $locked, UgcRefundReason $reason): int
+    public function closeBookingOfGoneFace(Booking $locked, UgcRefundReason $reason, bool $announcedByDispute = false): int
     {
         if ($locked->type_contenu !== 'UGC'
             || $locked->status !== BookingStatus::Accepted
@@ -250,7 +251,7 @@ class UgcRefundService
         );
 
         $credited = $escrowCredited + $commission;
-        DB::afterCommit(fn () => UgcCommissionRefunded::dispatch($locked->fresh() ?? $locked, $credited));
+        DB::afterCommit(fn () => UgcCommissionRefunded::dispatch($locked->fresh() ?? $locked, $credited, $announcedByDispute));
 
         return $credited;
     }

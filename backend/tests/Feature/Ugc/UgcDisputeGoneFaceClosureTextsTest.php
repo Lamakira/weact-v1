@@ -7,7 +7,9 @@ namespace Tests\Feature\Ugc;
 use App\Enums\BookingStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\UgcDisputeType;
+use App\Mail\AdminUgcGoneFaceClosedMail;
 use App\Mail\UgcDisputeMail;
+use App\Mail\WalletCreditedMail;
 use App\Models\Booking;
 use App\Models\FinancialEvent;
 use App\Models\Notification;
@@ -45,6 +47,7 @@ class UgcDisputeGoneFaceClosureTextsTest extends TestCase
         Mail::fake();
         $this->setUpDisputeParties();
         $this->setUpDisputeAdmin();
+        config(['alerts.critical.recipients' => ['admin@weact.test']]);
     }
 
     /**
@@ -105,6 +108,7 @@ class UgcDisputeGoneFaceClosureTextsTest extends TestCase
         $this->assertStringNotContainsString('continue', $message);
         Mail::assertQueued(UgcDisputeMail::class, fn (UgcDisputeMail $mail): bool => $mail->hasTo($this->producerUser->email)
             && str_contains(html_entity_decode($mail->render(), ENT_QUOTES), $closure));
+        $this->assertAnnouncedOnce('ugc_dispute_resolved');
 
         $this->actingAs($this->producerUser)->getJson("/api/v1/bookings/{$booking->uuid}")
             ->assertOk()
@@ -181,6 +185,11 @@ class UgcDisputeGoneFaceClosureTextsTest extends TestCase
         $this->assertBalances($amount, 0);
         $this->assertSame($amount, $this->credited($booking));
         $this->assertSame($amount, $this->refundEvents($booking));
+
+        $subject = $type === UgcDisputeType::ReceptionContested ? 'Vous avez retiré votre contestation' : 'Vous avez retiré votre signalement';
+        $message = $this->assertAnnouncedOnce('ugc_dispute_withdrawn');
+        $this->assertStringContainsString($subject, $message);
+        $this->assertStringContainsString("Le booking est clos\u{00A0}: la Face a supprimé son compte. ".($paid ? "44\u{202F}000" : "3\u{202F}000")."\u{00A0}F\u{00A0}CFA ont été crédités", $message);
     }
 
     /** Ce que le retrait rendra, lu avant de confirmer, par le Producteur seul. */
@@ -250,6 +259,21 @@ class UgcDisputeGoneFaceClosureTextsTest extends TestCase
 
         $this->assertSame(BookingStatus::Accepted, $booking->fresh()->status);
         $this->assertBalances(0, 0);
+        // Le Producteur sait ce qu'il a retiré : seule la Face est prévenue.
+        $this->assertSame(0, Notification::query()->where('user_id', $this->producerUser->id)->count());
+        Mail::assertNotQueued(UgcDisputeMail::class, fn (UgcDisputeMail $mail): bool => $mail->hasTo($this->producerUser->email));
+    }
+
+    /** Un seul avis et un seul e-mail annoncent le montant au Producteur (point 35) ; l'admin garde le sien. */
+    private function assertAnnouncedOnce(string $type): string
+    {
+        $notification = Notification::query()->where('user_id', $this->producerUser->id)->sole();
+        $this->assertSame($type, $notification->type);
+        Mail::assertNotQueued(WalletCreditedMail::class);
+        $this->assertCount(1, Mail::queued(UgcDisputeMail::class, fn (UgcDisputeMail $mail): bool => $mail->hasTo($this->producerUser->email)));
+        Mail::assertQueued(AdminUgcGoneFaceClosedMail::class);
+
+        return $notification->data['message'];
     }
 
     private function bookingFor(UgcDisputeType $type, bool $paid): Booking
