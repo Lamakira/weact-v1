@@ -8,6 +8,8 @@ import { businessTodayIso, formatBusinessShortDateTime } from '@/lib/dates'
  */
 export interface AdminUgcPriceReview {
   id: string
+  /** Empreinte de ce que l'admin a lu, renvoyée avec sa décision. */
+  version: string
   kind: 'booking' | 'mission'
   nature: 'product' | 'prestation'
   title: string
@@ -41,7 +43,7 @@ export interface AdminUgcPriceReview {
   proven_gaps: number
 }
 
-/** Code d'erreur du serveur (409) : la valeur déclarée a changé depuis l'affichage de la demande. */
+/** Code d'erreur du serveur (409) : la demande a changé depuis son affichage. */
 export const PRICE_REVIEW_STALE = 'PRICE_REVIEW_STALE'
 
 /** Limite du motif de refus, comme le serveur (RefuseUgcPriceReviewRequest::NOTE_MAX). */
@@ -57,16 +59,22 @@ export const adminUgcPriceReviewsApi = {
     return response.data.data
   },
 
-  /** La valeur déclarée affichée part avec la décision : changée entre-temps, le serveur refuse (PRICE_REVIEW_STALE). */
-  async approve(review: Pick<AdminUgcPriceReview, 'id' | 'kind' | 'declared_value'>): Promise<string> {
+  /** Compteur du menu, sans charger les demandes. */
+  async getOpenCount(): Promise<number> {
+    const response = await adminApiClient.get<{ data: { open: number } }>('/admin/ugc/price-reviews/count')
+    return response.data.data.open
+  },
+
+  /** La version affichée part avec la décision : demande changée entre-temps, le serveur refuse (PRICE_REVIEW_STALE). */
+  async approve(review: Pick<AdminUgcPriceReview, 'id' | 'kind' | 'version'>): Promise<string> {
     await getCsrfCookie()
-    const response = await adminApiClient.post<{ message: string }>(path(review, 'approve'), { declared_value: review.declared_value })
+    const response = await adminApiClient.post<{ message: string }>(path(review, 'approve'), { version: review.version })
     return response.data.message
   },
 
-  async refuse(review: Pick<AdminUgcPriceReview, 'id' | 'kind' | 'declared_value'>, note: string): Promise<string> {
+  async refuse(review: Pick<AdminUgcPriceReview, 'id' | 'kind' | 'version'>, note: string): Promise<string> {
     await getCsrfCookie()
-    const response = await adminApiClient.post<{ message: string }>(path(review, 'refuse'), { declared_value: review.declared_value, note })
+    const response = await adminApiClient.post<{ message: string }>(path(review, 'refuse'), { version: review.version, note })
     return response.data.message
   },
 }

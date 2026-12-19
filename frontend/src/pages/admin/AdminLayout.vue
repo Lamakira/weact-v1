@@ -8,6 +8,8 @@
 import { computed, onMounted } from 'vue'
 import { LayoutDashboard, FileText, ShieldCheck, Briefcase, CalendarCheck, UserCheck, Building, TrendingUp, Scale, MessageCircle, Ban, CreditCard, Gavel, Lock, PackageX, SearchCheck, Flag } from 'lucide-vue-next'
 import { useAdminAuth } from '@/features/admin/composables/useAdminAuth'
+import { useAdminPriceReviewCount } from '@/features/admin/composables/useAdminPriceReviewCount'
+import { useAdminReliabilityReportCount } from '@/features/admin/composables/useAdminReliabilityReportCount'
 import { useAdminUgcDisputeCount } from '@/features/admin/composables/useAdminUgcDisputeCount'
 import { useAdminAuthStore } from '@/stores/adminAuth'
 import { DashboardLayout, KeepAliveRouterView, type SidebarItem } from '@/components/layout'
@@ -16,10 +18,15 @@ import AdminAlertBar from '@/features/admin/components/AdminAlertBar.vue'
 const adminAuthStore = useAdminAuthStore()
 const { logout, isLoading } = useAdminAuth()
 const { openCount: openUgcDisputes, refresh: refreshUgcDisputeCount } = useAdminUgcDisputeCount()
+const { openCount: openPriceReviews, refresh: refreshPriceReviewCount } = useAdminPriceReviewCount()
+const { openCount: openReliabilityReports, refresh: refreshReliabilityReportCount } = useAdminReliabilityReportCount()
 
-// Même droit que la page : la route du compteur est refusée aux éditeurs.
+// Même droit que les pages : les routes des compteurs sont refusées aux éditeurs.
 onMounted(() => {
-  if (!adminAuthStore.isEditor) void refreshUgcDisputeCount()
+  if (adminAuthStore.isEditor) return
+  void refreshPriceReviewCount()
+  void refreshUgcDisputeCount()
+  void refreshReliabilityReportCount()
 })
 
 // Sidebar navigation items for admin dashboard
@@ -34,11 +41,11 @@ const allSidebarItems = computed((): SidebarItem[] => [
   { label: 'Faces à contacter', icon: MessageCircle, to: '/admin/engagements' },
   { label: 'Litiges missions', icon: Scale, to: '/admin/attendance-disputes' },
   { label: 'Litiges réservations', icon: Gavel, to: '/admin/booking-disputes' },
-  { label: 'Demandes à vérifier', icon: SearchCheck, to: '/admin/ugc/price-reviews' },
   // Compteur inconnu (chargement, échec) : aucun badge.
+  { label: 'Demandes à vérifier', icon: SearchCheck, to: '/admin/ugc/price-reviews', badge: openPriceReviews.value ?? undefined },
   { label: 'Litiges UGC', icon: PackageX, to: '/admin/ugc/disputes', badge: openUgcDisputes.value ?? undefined },
   { label: 'Suspensions UGC', icon: Ban, to: '/admin/ugc/suspensions' },
-  { label: 'Signalements de fiabilité', icon: Flag, to: '/admin/ugc/reliability-reports' },
+  { label: 'Signalements de fiabilité', icon: Flag, to: '/admin/ugc/reliability-reports', badge: openReliabilityReports.value ?? undefined },
   { label: 'Abonnements', icon: CreditCard, to: '/admin/subscriptions' },
   { label: 'Finances', icon: TrendingUp, to: '/admin/finance' },
   { label: 'Sécurité', icon: Lock, to: '/admin/security' },

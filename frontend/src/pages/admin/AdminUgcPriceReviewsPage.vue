@@ -10,6 +10,7 @@ import PriceProofList from '@/components/ugc/PriceProofList.vue'
 import { ofName } from '@/components/ugc/ugcDisputeText'
 import { formatPrestationPeriod, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import AdminUgcPriceReviewRefuseDialog from '@/features/admin/components/AdminUgcPriceReviewRefuseDialog.vue'
+import { useAdminPriceReviewCount } from '@/features/admin/composables/useAdminPriceReviewCount'
 import {
   adminUgcPriceReviewsApi,
   formatSubmittedAt,
@@ -24,6 +25,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const count = useAdminPriceReviewCount()
 
 const reviews = ref<AdminUgcPriceReview[]>([])
 const isLoading = ref(true)
@@ -40,6 +42,7 @@ async function load(): Promise<void> {
   hasFailed.value = false
   try {
     reviews.value = await adminUgcPriceReviewsApi.getReviews()
+    count.set(reviews.value.length)
   } catch {
     hasFailed.value = true
   } finally {
@@ -133,7 +136,7 @@ function isAlreadyDecided(error: unknown): boolean {
   return errorCode(error) === 'PRICE_REVIEW_ALREADY_DECIDED'
 }
 
-/** Valeur déclarée changée depuis l'affichage (renvoi du Producteur) : rien n'est décidé, on recharge. */
+/** Demande changée depuis l'affichage (renvoi du Producteur) : rien n'est décidé, on recharge. */
 function isStale(error: unknown): boolean {
   return errorCode(error) === PRICE_REVIEW_STALE
 }
@@ -145,8 +148,10 @@ function staleMessage(error: unknown): string {
   return data?.error?.message ?? STALE_MESSAGE
 }
 
+/** Décision enregistrée : la demande n'est plus à vérifier, même si la liste ne se recharge pas. */
 async function backToList(message: string): Promise<void> {
   toast.success(message)
+  count.set(Math.max(0, reviews.value.length - 1))
   await router.replace({ query: {} })
   await load()
   await nextTick()

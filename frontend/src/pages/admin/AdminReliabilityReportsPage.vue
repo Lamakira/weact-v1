@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { isAxiosError } from 'axios'
 import { CircleCheck, CloudOff, RefreshCw } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import AdminReliabilityReportDialog from '@/features/admin/components/AdminReliabilityReportDialog.vue'
+import AdminSupplementCancelDialog from '@/features/admin/components/AdminSupplementCancelDialog.vue'
+import { useAdminReliabilityReportCount } from '@/features/admin/composables/useAdminReliabilityReportCount'
 import {
   adminReliabilityReportsApi,
   type AdminReliabilityReport,
@@ -17,17 +19,22 @@ import { formatMoney } from '@/utils/money'
  * derniers classés. `?signalement=` ouvre le classement (survit au rechargement et au partage).
  */
 const NOT_SAVED = 'Le classement n\'a pas été enregistré. Vérifiez votre connexion, puis réessayez.'
+const NOT_CANCELLED = 'L\'annulation n\'a pas été enregistrée. Vérifiez votre connexion, puis réessayez.'
 const HOUR_MS = 60 * 60 * 1000
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const count = useAdminReliabilityReportCount()
 
 const reports = ref<AdminReliabilityReport[]>([])
 const isLoaded = ref(false)
 const hasFailed = ref(false)
 const isDeciding = ref(false)
 const submitError = ref<string | null>(null)
+const isCancelOpen = ref(false)
+const isCancelling = ref(false)
+const cancelNoteError = ref<string | null>(null)
 const titleRef = ref<HTMLHeadingElement | null>(null)
 
 const isLoading = computed(() => !isLoaded.value && !hasFailed.value)
@@ -39,13 +46,28 @@ const selected = computed(() => {
 
 onMounted(load)
 
+// Un écart classé ailleurs change la sanction annoncée : relu à chaque ouverture, la saisie reste.
+watch(
+  () => route.query.signalement,
+  (id) => {
+    isCancelOpen.value = false
+    if (typeof id === 'string' && isLoaded.value) void load()
+  },
+)
+
+let latestRequest = 0
+
 async function load(): Promise<void> {
+  const request = ++latestRequest
   hasFailed.value = false
   try {
-    reports.value = (await adminReliabilityReportsApi.getReports()).data
+    const { data, meta } = await adminReliabilityReportsApi.getReports()
+    if (request !== latestRequest) return
+    reports.value = data
+    count.set(meta.open)
     isLoaded.value = true
   } catch {
-    hasFailed.value = !isLoaded.value
+    if (request === latestRequest) hasFailed.value = !isLoaded.value
   }
 }
 
@@ -71,7 +93,13 @@ function gapsLabel(report: AdminReliabilityReport): string {
   return `${report.gaps_in_window}\u00A0écart${report.gaps_in_window > 1 ? 's' : ''} sur 12\u00A0mois`
 }
 
+/** État rendu par le serveur après une action : une relecture partie avant ne l'écrase pas. */
 function replace(updated: AdminReliabilityReport): void {
+  latestRequest += 1
+  const wasOpen = reports.value.some((report) => report.id === updated.id && report.status === 'open')
+  if (wasOpen && updated.status !== 'open' && count.openCount.value !== null) {
+    count.set(Math.max(0, count.openCount.value - 1))
+  }
   reports.value = reports.value.map((report) => (report.id === updated.id ? updated : report))
 }
 
@@ -109,6 +137,43 @@ async function decide(status: ReliabilityReportDecision, note: string, actualVal
       ?? NOT_SAVED
   } finally {
     isDeciding.value = false
+  }
+}
+
+function openCancel(): void {
+  submitError.value = null
+  cancelNoteError.value = null
+  isCancelOpen.value = true
+}
+
+function closeCancel(): void {
+  submitError.value = null
+  isCancelOpen.value = false
+}
+
+async function cancelSupplement(note: string): Promise<void> {
+  if (selected.value === null || isCancelling.value) return
+  isCancelling.value = true
+  submitError.value = null
+  cancelNoteError.value = null
+  try {
+    const updated = await adminReliabilityReportsApi.cancelSupplement(selected.value.id, note)
+    isCancelOpen.value = false
+    replace(updated)
+    toast.success('Complément annulé')
+  } catch (error) {
+    const payload = isAxiosError<{ errors?: Record<string, string[]>; error?: { message?: string; report?: AdminReliabilityReport } }>(error)
+      ? error.response?.data
+      : undefined
+    cancelNoteError.value = payload?.errors?.note?.[0] ?? null
+    // Payé ou annulé entre-temps : la fiche montre l'état actuel et le refus.
+    if (payload?.error?.report) {
+      isCancelOpen.value = false
+      replace(payload.error.report)
+    }
+    if (cancelNoteError.value === null) submitError.value = payload?.error?.message ?? NOT_CANCELLED
+  } finally {
+    isCancelling.value = false
   }
 }
 </script>
@@ -228,9 +293,20 @@ async function decide(status: ReliabilityReportDecision, note: string, actualVal
       :key="selected.id"
       :report="selected"
       :is-submitting="isDeciding"
-      :submit-error="submitError"
+      :submit-error="isCancelOpen ? null : submitError"
       @close="close"
       @decide="decide"
+      @cancel-supplement="openCancel"
+    />
+    <AdminSupplementCancelDialog
+      v-if="isCancelOpen && selected?.supplement"
+      :producer-name="selected.producer.display_name"
+      :amount="selected.supplement.amount"
+      :is-submitting="isCancelling"
+      :note-error="cancelNoteError"
+      :submit-error="submitError"
+      @close="closeCancel"
+      @confirm="cancelSupplement"
     />
   </div>
 </template>
