@@ -86,4 +86,13 @@ describe('UgcDeliverableReviewInbox, produit abîmé signalé', () => {
       expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(true)
     }
   })
+
+  it('« SLA : 48 h » seulement si un délai court', async () => {
+    const paused = await mountInbox(item())
+    expect(paused.text()).not.toContain('48 h')
+    paused.unmount()
+
+    const running = await mountInbox(item({ validation_block: null, review_paused: false, review_due_at: '2026-12-21T04:00:00+00:00' }))
+    expect(running.text()).toContain('SLA : 48 h')
+  })
 })

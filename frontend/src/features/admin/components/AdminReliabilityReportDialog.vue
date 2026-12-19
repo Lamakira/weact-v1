@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CircleAlert, Loader2, TriangleAlert, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import PriceProofList from '@/components/ugc/PriceProofList.vue'
@@ -16,6 +16,7 @@ import type { AdminReliabilityReport, ReliabilityReportDecision } from '../servi
  *
  * Écart prouvé (#318) : la valeur réelle est exigée ; la fenêtre annonce la commission sur la
  * valeur réelle et le complément dû (grille lue au serveur), puis la sanction qui suivra.
+ * Un complément encore à payer peut être annulé (fenêtre AdminSupplementCancelDialog, ouverte par la page).
  */
 const NOTE_MAX = 1000
 
@@ -29,6 +30,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   decide: [status: ReliabilityReportDecision, note: string, actualValue: number | null]
+  cancelSupplement: []
 }>()
 
 const ACTUAL_REQUIRED = 'Indiquez la valeur réelle constatée, en F CFA.'
@@ -64,11 +66,21 @@ const commissionOnActual = computed<number | null>(() => {
   const { rate, floor } = props.report.commission_rule
   return Math.max(floor, Math.round(actualValue.value * rate))
 })
-const supplement = computed<number>(() => {
-  const paid = props.report.deal?.commission ?? 0
-  const declared = props.report.declared_value ?? 0
-  if (commissionOnActual.value === null || (actualValue.value ?? 0) <= declared) return 0
-  return Math.max(0, commissionOnActual.value - paid)
+const isAboveDeclared = computed(() => (actualValue.value ?? 0) > (props.report.declared_value ?? 0))
+/** Commission non réglée, avant le minimum sous lequel le serveur ne demande rien. */
+const commissionGap = computed<number>(() => {
+  if (commissionOnActual.value === null || !isAboveDeclared.value) return 0
+  return Math.max(0, commissionOnActual.value - (props.report.deal?.commission ?? 0))
+})
+const supplement = computed<number>(() =>
+  commissionGap.value < props.report.commission_rule.supplement_min ? 0 : commissionGap.value,
+)
+/** Pourquoi rien n'est demandé, null quand un complément est dû. */
+const noSupplementReason = computed<string | null>(() => {
+  if (commissionOnActual.value === null || supplement.value > 0) return null
+  if (!isAboveDeclared.value) return 'La valeur réelle n\'est pas plus haute que la valeur déclarée\u00A0: rien n\'est demandé.'
+  if (commissionGap.value === 0) return 'La commission payée couvre déjà la valeur réelle\u00A0: rien n\'est demandé.'
+  return `La différence est de ${formatMoney(commissionGap.value)}, sous le minimum de ${formatMoney(props.report.commission_rule.supplement_min)}\u00A0: rien n'est demandé.`
 })
 /** Sanction annoncée : le compte d'écarts du Producteur une fois celui-ci enregistré. */
 const sanction = computed(() => {
@@ -84,6 +96,21 @@ const supplementLabel = computed(() => {
   if (due === null) return null
   return `${formatMoney(due.amount)}, ${SUPPLEMENT_STATUS_LABELS[due.status]}`
 })
+const cancelledText = computed(() => {
+  const due = props.report.supplement
+  if (!due?.cancelled_at) return null
+  const reason = due.cancelled_by_admin ? 'par un administrateur' : 'commission du deal rendue'
+  return `${formatBusinessDateTime(due.cancelled_at, 'long')}, ${reason}`
+})
+// Le bouton « Annuler le complément » disparaît avec l'annulation : le focus reste dans la fiche.
+watch(
+  () => props.report.supplement?.can_cancel ?? false,
+  async (canCancel) => {
+    if (canCancel) return
+    await nextTick()
+    dialogRef.value?.focus()
+  },
+)
 
 const submitLabel = computed(() => {
   if (choice.value === 'proven') return 'Enregistrer\u00A0: écart prouvé'
@@ -273,6 +300,7 @@ function onKeydown(event: KeyboardEvent): void {
                   <dd class="min-w-0 text-right tabular-nums text-ink"><strong>{{ formatMoney(supplement) }}</strong></dd>
                 </div>
               </dl>
+              <p v-if="noSupplementReason" class="text-dash text-ink-2" data-testid="reliability-supplement-none">{{ noSupplementReason }}</p>
 
               <p
                 class="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-100 px-3.5 py-3 text-dash text-amber-800"
@@ -327,6 +355,14 @@ function onKeydown(event: KeyboardEvent): void {
               <dt class="flex-none text-ink-2">Complément</dt>
               <dd class="min-w-0 text-right tabular-nums text-ink">{{ supplementLabel }}</dd>
             </div>
+            <div v-if="cancelledText" class="flex justify-between gap-4">
+              <dt class="flex-none text-ink-2">Annulé le</dt>
+              <dd class="min-w-0 text-right text-ink">{{ cancelledText }}</dd>
+            </div>
+            <div v-if="report.supplement?.cancel_note" class="pt-1">
+              <dt class="text-ink-2">Motif de l'annulation</dt>
+              <dd class="mt-1 whitespace-pre-line break-words text-ink">{{ report.supplement.cancel_note }}</dd>
+            </div>
             <div v-if="report.admin_note" class="pt-1">
               <dt class="text-ink-2">Note</dt>
               <dd class="mt-1 whitespace-pre-line break-words text-ink">{{ report.admin_note }}</dd>
@@ -348,6 +384,15 @@ function onKeydown(event: KeyboardEvent): void {
               @click="requestClose"
             >
               {{ isOpen ? 'Annuler' : 'Fermer' }}
+            </button>
+            <button
+              v-if="report.supplement?.can_cancel"
+              type="button"
+              class="min-h-10 rounded-lg border border-red-300 bg-white px-4 text-dash font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 max-sm:min-h-11 pointer-coarse:min-h-11"
+              data-testid="reliability-cancel-supplement"
+              @click="emit('cancelSupplement')"
+            >
+              Annuler le complément…
             </button>
             <button
               v-if="isOpen"

@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { AxiosError, AxiosHeaders } from 'axios'
 import type { AdminUgcPriceReview } from '@/features/admin/services/adminUgcPriceReviewsApi'
 import { formatSubmittedAt } from '@/features/admin/services/adminUgcPriceReviewsApi'
+import { resetAdminPriceReviewCount, useAdminPriceReviewCount } from '@/features/admin/composables/useAdminPriceReviewCount'
 import AdminUgcPriceReviewsPage from '../AdminUgcPriceReviewsPage.vue'
 
 /** Page entière (maquettes A1, A2, A2-refuser, A7) : seule l'API est simulée. */
@@ -23,6 +24,7 @@ const NOW = new Date('2026-12-18T13:00:00Z')
 function review(overrides: Partial<AdminUgcPriceReview> = {}): AdminUgcPriceReview {
   return {
     id: 'b-1',
+    version: 'v-b-1',
     kind: 'booking',
     nature: 'prestation',
     title: 'Soin visage éclat 60 min',
@@ -56,6 +58,7 @@ function review(overrides: Partial<AdminUgcPriceReview> = {}): AdminUgcPriceRevi
 const BOOKING = review()
 const MISSION = review({
   id: 'm-1',
+  version: 'v-m-1',
   kind: 'mission',
   nature: 'product',
   title: 'Lancement pagne Koba',
@@ -109,6 +112,7 @@ const dialog = () => document.body.querySelector('[data-testid="price-review-ref
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetAdminPriceReviewCount()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   document.body.innerHTML = ''
@@ -191,7 +195,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await page.get('[data-testid="price-review-approve"]').trigger('click')
     await flushPromises()
 
-    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/approve', { declared_value: 60000 })
+    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/approve', { version: 'v-b-1' })
     expect(toast.success).toHaveBeenCalledWith('Demande validée.')
     expect(router.currentRoute.value.query).toEqual({})
     expect(page.find('[data-testid="price-reviews-empty"]').exists()).toBe(true)
@@ -206,7 +210,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await page.get('[data-testid="price-review-approve"]').trigger('click')
     await flushPromises()
 
-    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/missions/m-1/approve', { declared_value: 35000 })
+    expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/missions/m-1/approve', { version: 'v-m-1' })
     expect(toast.error).toHaveBeenCalledWith('Cette demande a déjà été traitée.')
     expect(page.find('[data-testid="price-review-gone"]').exists()).toBe(true)
   })
@@ -264,7 +268,7 @@ describe('AdminUgcPriceReviewsPage', () => {
     await flushPromises()
 
     expect(http.post).toHaveBeenCalledWith('/admin/ugc/price-reviews/bookings/b-1/refuse', {
-      declared_value: 60000,
+      version: 'v-b-1',
       note: 'La valeur ne correspond pas aux tarifs publiés.',
     })
     expect(toast.success).toHaveBeenCalledWith('Demande refusée. Le Producteur a reçu le motif.')
@@ -324,6 +328,30 @@ describe('téléphone (N10)', () => {
       `Lancement pagne Koba 35 000 F CFA Atelier Koba Mission · 3 places · Produit · ${formatSubmittedAt(MISSION.submitted_at!)}`,
     ])
     expect(cards[0]!.attributes('href')).toBe('/admin/ugc/price-reviews?demande=b-1&type=booking')
+    page.unmount()
+  })
+})
+
+describe('compteur du menu (C2)', () => {
+  it('la page donne le nombre exact, puis le baisse dès la décision, même si la liste ne se recharge pas', async () => {
+    serverHolds([BOOKING, MISSION])
+    const page = await openPage(`${LIST}?demande=b-1&type=booking`)
+    expect(useAdminPriceReviewCount().openCount.value).toBe(2)
+
+    http.post.mockResolvedValue({ data: { message: 'Demande validée.' } })
+    serverHolds('fails')
+    await page.get('[data-testid="price-review-approve"]').trigger('click')
+    await flushPromises()
+
+    expect(useAdminPriceReviewCount().openCount.value).toBe(1)
+    page.unmount()
+  })
+
+  it('un échec de chargement ne donne aucun nombre', async () => {
+    serverHolds('fails')
+    const page = await openPage()
+
+    expect(useAdminPriceReviewCount().openCount.value).toBeNull()
     page.unmount()
   })
 })

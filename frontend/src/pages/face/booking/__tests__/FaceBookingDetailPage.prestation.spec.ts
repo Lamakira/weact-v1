@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -12,6 +12,7 @@ import FaceBookingDetailPage from '../FaceBookingDetailPage.vue'
 const mockBooking = ref<Record<string, unknown> | null>(null)
 const mockFetchBooking = vi.fn()
 const mockConfirmVisit = vi.fn()
+const mockWithdraw = vi.fn()
 const mockUserableType = ref('Face')
 const mockUserId = ref(1)
 
@@ -69,6 +70,11 @@ vi.mock('@/composables/useUgcShipment', () => ({
     clearError: vi.fn(),
   }),
 }))
+
+vi.mock('@/composables/useUgcDispute', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/composables/useUgcDispute')>()
+  return { ...actual, useUgcDispute: () => ({ ...actual.useUgcDispute(), withdraw: mockWithdraw }) }
+})
 
 vi.mock('@/composables/useUgcDeliverable', () => ({
   useUgcDeliverable: () => ({
@@ -244,8 +250,17 @@ const awaitingVisit = {
   reception_photos: [],
 }
 
+// Premier jour de la période de validité des fixtures : le passage peut se confirmer.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T10:00:00Z') })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 beforeEach(() => {
   mockBooking.value = null
+  mockWithdraw.mockReset()
   mockFetchBooking.mockReset()
   mockConfirmVisit.mockReset()
   echoMock.privateMock.mockClear()
@@ -435,6 +450,43 @@ describe('fiche booking UGC prestation : confirmation de passage (#320)', () => 
     const wrapper = await mountAs('producer', makeBooking({ ...prestation, status: 'accepted', shipment: awaitingVisit }))
 
     expect(wrapper.find('[data-testid="ugc-visit-confirmed-card"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['avant le premier jour', '2026-12-21T22:30:00Z'],
+    ['après le dernier jour', '2027-01-20T23:30:00Z'],
+  ])('%s : aucune action principale « Confirmer mon passage »', async (_name, now) => {
+    vi.setSystemTime(new Date(now))
+    const wrapper = await mountAs('face', makeBooking({ ...prestation, status: 'accepted', shipment: awaitingVisit }))
+
+    expect(wrapper.text()).not.toContain('Confirmer mon passage')
+    expect(wrapper.get('[data-testid="booking-pill"]').text()).toBe('En attente de passage')
+    wrapper.unmount()
+  })
+
+  it('retrait après la période : la fiche est relue, le booking est clos', async () => {
+    vi.setSystemTime(new Date('2027-01-25T10:00:00Z'))
+    mockWithdraw.mockResolvedValue({ kind: 'saved', message: 'Signalement retiré.', context: null })
+    const wrapper = await mountAs('face', makeBooking({
+      ...prestation,
+      status: 'accepted',
+      shipment: awaitingVisit,
+      ugc_dispute: {
+        contest: null,
+        not_provided: { allowed: false, deadline_at: null, blocked_reason: 'already_used' },
+        disputes: [{
+          id: 'd1', type: 'prestation_not_provided', status: 'open', opened_by: 'face', is_author: true,
+          opened_at: '2026-12-26T10:00:00+00:00', withdrawal_closes_booking: true,
+        }],
+      },
+    }))
+    mockFetchBooking.mockClear()
+
+    wrapper.getComponent({ name: 'UgcDisputeCard' }).vm.$emit('withdraw')
+    await flushPromises()
+
+    expect(mockFetchBooking).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 })

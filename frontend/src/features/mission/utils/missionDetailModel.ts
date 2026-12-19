@@ -1,4 +1,5 @@
-import { isHeldForPriceReview } from '@/components/ugc/priceReview'
+import { expiredPriceReviewReason, isExpiredPriceReview, isHeldForPriceReview } from '@/components/ugc/priceReview'
+import { formatBusinessLastMoment } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
 import type { Mission, MissionSummary, MissionSummaryStep } from '../types'
@@ -262,18 +263,29 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
   const shootDate = formatShortDate(mission.date_tournage)
 
   // Mission UGC sans preuve de prix retenue par l'admin (#316) : ni commission, ni publication avant sa validation.
-  if (isUgc && mission.price_review_status === 'pending') {
+  const held = isUgc && isHeldForPriceReview(mission) ? mission.price_review_status : null
+  if (held === 'pending') {
     return block(
       'Un administrateur vérifie votre mission',
       'Vous serez prévenu par e-mail dès qu\'il a tranché. Les Faces ne voient pas la mission avant.',
       'Vérification en cours',
     )
   }
-  if (isUgc && mission.price_review_status === 'refused') {
-    return block(
+  if (held === 'refused') {
+    const expiresAt = mission.price_review_expires_at ?? null
+    const next = block(
       'Corrigez votre mission',
       'Avec une preuve de prix, la mission renvoyée part sans attendre. Sans preuve, un administrateur la vérifie de nouveau.',
       WHO_YOU,
+      expiresAt,
+    )
+    return expiresAt && next.deadlineLabel ? { ...next, deadlineLabel: `jusqu'au ${formatBusinessLastMoment(expiresAt)}` } : next
+  }
+  if (isUgc && isExpiredPriceReview(mission)) {
+    return block(
+      'Mission clôturée avant sa publication',
+      `${expiredPriceReviewReason(mission.price_review_status, 'mission')} Aucun montant n'a été engagé. Vous pouvez publier une nouvelle mission.`,
+      'Rien à faire',
     )
   }
 
@@ -513,6 +525,7 @@ export function buildPaymentCard(mission: Mission, summary: MissionSummary): Pay
     if (commission > 0) rows.push({ label: 'Commission', value: formatMoney(commission) })
     // Demande retenue par l'admin ou refusée (#316) : la commission ne se règle qu'après la vérification.
     if (isHeldForPriceReview(mission)) return { rows, status: { label: 'Après vérification', tone: 'mute' } }
+    if (isExpiredPriceReview(mission)) return { rows, status: { label: 'Aucun montant réglé', tone: 'mute' } }
     if (mission.status === 'draft') return { rows, status: { label: 'Non publiée', tone: 'mute' } }
     if (mission.commission_refund === 'done') return { rows, status: { label: 'Commission remboursée', tone: 'mute' } }
     if (mission.commission_refund === 'requested') {

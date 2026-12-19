@@ -22,8 +22,10 @@ const props = withDefaults(
     failure: string | null
     /** Face au compte supprimé : montant de l'API que le retrait rend en closant le booking. */
     closureRefund?: number | null
+    /** Prestation non assurée, période finie : le retrait clôt le booking et suspend l'accès de la Face. */
+    closesBooking?: boolean
   }>(),
-  { kind: 'contest', closureRefund: null },
+  { kind: 'contest', closureRefund: null, closesBooking: false },
 )
 
 const emit = defineEmits<{ close: []; confirm: [] }>()
@@ -105,7 +107,11 @@ function onKeydown(event: KeyboardEvent): void {
             </p>
           </template>
           <template v-else-if="kind === 'not_provided'">
-            <p class="text-pretty">Le litige se ferme et le deal continue.</p>
+            <p v-if="closesBooking" class="text-pretty" data-testid="ugc-withdraw-closes-booking">
+              La période de validité est terminée&nbsp;: si vous retirez votre signalement, le booking sera clos et votre
+              accès à l'UGC suspendu 7&nbsp;jours.
+            </p>
+            <p v-else class="text-pretty">Le litige se ferme et le deal continue.</p>
             <p class="font-bold text-balance text-gray-900">
               Ce retrait est définitif&nbsp;: vous ne pourrez plus signaler cette prestation.
             </p>

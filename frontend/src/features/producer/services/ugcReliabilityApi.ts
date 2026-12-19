@@ -4,7 +4,7 @@ import apiClient, { getCsrfCookie } from '@/services/apiClient'
 export interface CommissionSupplement {
   id: string
   amount: number
-  /** `cancelled` : commission du deal rendue, plus rien à payer (jamais dans `supplements`). */
+  /** `cancelled` : plus rien à payer (jamais dans `supplements`). */
   status: 'pending' | 'paid' | 'cancelled'
   paid_at: string | null
   product_name: string | null
@@ -13,6 +13,8 @@ export interface CommissionSupplement {
   /** Null quand la commission du deal a été rendue depuis : elle n'est jamais présentée comme payée. */
   commission_paid: number | null
   commission_due: number | null
+  /** Vrai : annulé par un administrateur ; faux : parce que la commission du deal a été rendue. */
+  cancelled_by_admin: boolean
 }
 
 /**

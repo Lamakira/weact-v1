@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { AxiosError } from 'axios'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import UgcPriceReviewNotice from '../UgcPriceReviewNotice.vue'
 import UgcPriceReviewResubmitDialog from '../UgcPriceReviewResubmitDialog.vue'
-import { isHeldForPriceReview, priceReviewIntentFrom } from '../priceReview'
+import { isExpiredPriceReview, isHeldForPriceReview, priceReviewIntentFrom, splitResubmitError } from '../priceReview'
 
 /** Demande UGC sans preuve de prix, côté Producteur (#316, maquette P2). */
 const norm = (text: string) => text.replace(/[\u00A0\u202F]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -60,6 +61,21 @@ describe('UgcPriceReviewNotice', () => {
     expect(wrapper.find('[data-testid="price-review-pill"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="price-review-add-proof"]').attributes('href')).toBe('/producer/bookings/b-1?price_review=add-proof')
     expect(wrapper.get('[data-testid="price-review-cancel"]').attributes('href')).toBe('/producer/bookings/b-1?price_review=cancel')
+  })
+
+  it.each([
+    // Minuit au Bénin : l'échéance tombe après le dernier jour, c'est lui qui se lit.
+    ['pending', '2026-12-28T23:00:00+00:00', 'La demande reste ouverte jusqu’au 28 décembre 2026. Sans validation d’ici là, elle sera close.'],
+    ['refused', '2026-12-28T23:00:00+00:00', 'À renvoyer jusqu’au 28 décembre 2026. Ensuite, la demande sera close et ne pourra plus être corrigée.'],
+    ['refused', '2026-12-28T09:30:00+00:00', 'À renvoyer jusqu’au 28 décembre 2026 à 10:30. Ensuite, la demande sera close et ne pourra plus être corrigée.'],
+  ] as const)('%s, échéance %s : dit jusqu’à quand, au Bénin', (status, expiresAt, expected) => {
+    const wrapper = mount(UgcPriceReviewNotice, { props: { status, audience: '', expiresAt } })
+    expect(norm(wrapper.get('[data-testid="price-review-expiry"]').text())).toBe(expected)
+  })
+
+  it('sans date limite connue : rien n’est annoncé', () => {
+    const wrapper = mount(UgcPriceReviewNotice, { props: { status: 'pending', audience: '', expiresAt: null } })
+    expect(wrapper.find('[data-testid="price-review-expiry"]').exists()).toBe(false)
   })
 
   it('sans annulation possible : le bouton n’apparaît pas', () => {
@@ -142,6 +158,37 @@ describe('UgcPriceReviewResubmitDialog', () => {
     expect(body().textContent).toContain('Joignez au moins une preuve de prix.')
   })
 
+  it.each([
+    ['booking', 'La description de la prestation est obligatoire.'],
+    ['mission', 'La description est obligatoire.'],
+  ])('description vidée (%s) : refusée sous son champ, sans rien envoyer', async (kind, message) => {
+    const wrapper = mountDialog({ kind })
+    await wrapper.setProps({ isOpen: true })
+
+    const description = field<HTMLTextAreaElement>('price-review-description')!
+    description.value = '   '
+    description.dispatchEvent(new Event('input'))
+    field<HTMLButtonElement>('price-review-submit')!.click()
+    await flushPromises()
+
+    expect(wrapper.emitted('submit')).toBeUndefined()
+    expect(norm(body().querySelector('#price-review-description-error')!.textContent ?? '')).toBe(message)
+    expect(description.getAttribute('aria-invalid')).toBe('true')
+    expect(description.getAttribute('aria-describedby')).toBe('price-review-description-error')
+    expect(document.activeElement).toBe(description)
+  })
+
+  it('erreur « description » du serveur : au même endroit, le focus y va', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ isOpen: true })
+    await wrapper.setProps({ descriptionError: 'La description de la prestation est obligatoire.' })
+    await flushPromises()
+
+    expect(norm(body().querySelector('#price-review-description-error')!.textContent ?? '')).toBe('La description de la prestation est obligatoire.')
+    expect(field('price-review-failure')).toBeNull()
+    expect(document.activeElement).toBe(field('price-review-description'))
+  })
+
   it('montre l’échec de l’envoi', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ isOpen: true, failure: 'La demande n’a pas pu être renvoyée. Réessayez.' })
@@ -157,6 +204,32 @@ describe('priceReview', () => {
     expect(isHeldForPriceReview({ price_review_status: 'approved' })).toBe(false)
     expect(isHeldForPriceReview({ price_review_status: null })).toBe(false)
     expect(isHeldForPriceReview({})).toBe(false)
+  })
+
+  it('une demande close garde son état de vérification, mais n’est plus retenue', () => {
+    for (const price_review_status of ['pending', 'refused'] as const) {
+      for (const status of ['pending', 'draft', 'pending_payment']) {
+        expect(isHeldForPriceReview({ status, price_review_status })).toBe(true)
+        expect(isExpiredPriceReview({ status, price_review_status })).toBe(false)
+      }
+      for (const status of ['expired', 'closed']) {
+        expect(isHeldForPriceReview({ status, price_review_status })).toBe(false)
+        expect(isExpiredPriceReview({ status, price_review_status })).toBe(true)
+      }
+      expect(isExpiredPriceReview({ status: 'cancelled_by_producer', price_review_status })).toBe(false)
+    }
+    expect(isExpiredPriceReview({ status: 'closed', price_review_status: 'approved' })).toBe(false)
+    expect(isExpiredPriceReview({ status: 'expired', price_review_status: null })).toBe(false)
+  })
+
+  it('erreur de renvoi : la description à son champ, le reste en bas de la fenêtre', () => {
+    const error = (details: Record<string, string[]>) =>
+      new AxiosError('422', undefined, undefined, undefined, { status: 422, statusText: '', headers: {}, config: {} as never, data: { error: { details } } })
+
+    expect(splitResubmitError(error({ description: ['Obligatoire.'] }), 'Repli')).toEqual({ description: 'Obligatoire.', failure: null })
+    expect(splitResubmitError(error({ description: ['Obligatoire.'], valeur_produit: ['Trop basse.'] }), 'Repli')).toEqual({ description: 'Obligatoire.', failure: 'Trop basse.' })
+    expect(splitResubmitError(new Error('x'), 'Repli').description).toBeNull()
+    expect(splitResubmitError(new Error('x'), 'Repli').failure).not.toBeNull()
   })
 
   it('lit l’action demandée depuis la liste', () => {

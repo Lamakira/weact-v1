@@ -112,6 +112,7 @@ async function pay(id: string): Promise<void> {
     <PaymentReturnBanner
       :state="paymentReturn.state.value"
       :failure-reason="paymentReturn.failureReason.value"
+      :cancelled-by-admin="paymentReturn.cancelledByAdmin.value"
       @retry="paymentReturn.retry"
       @dismiss="paymentReturn.dismiss"
     />

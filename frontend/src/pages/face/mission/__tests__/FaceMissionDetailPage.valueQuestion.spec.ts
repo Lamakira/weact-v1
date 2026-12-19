@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
+import { AxiosError } from 'axios'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 
@@ -210,5 +211,28 @@ describe('question de valeur à la réception', () => {
 
     expect(wrapper.find('[data-testid="ugc-value-question"]').exists()).toBe(false)
     expect((http.post.mock.calls[0]![1] as FormData).has('value_answer')).toBe(false)
+  })
+
+  it('refus du serveur : la fenêtre reste ouverte, photos et réponse gardées, l’erreur dedans', async () => {
+    await openPage(candidature(context([], right(true))), mission({ price_proof_required: true }))
+    await press('Produit reçu')
+    wrapper
+      .findComponent({ name: 'ProductPhotosUpload' })
+      .vm.$emit('update:modelValue', [new File(['x'], 'colis.jpg', { type: 'image/jpeg' })])
+    await wrapper.get('[data-testid="ugc-value-answer-no"] input').setValue(true)
+    http.post.mockRejectedValueOnce(new AxiosError('422', undefined, undefined, undefined, {
+      status: 422, statusText: '', headers: {}, config: {} as never,
+      data: { message: 'Photo illisible.', errors: { 'reception_photos.0': ['Photo illisible.'] } },
+    }))
+    await press('Confirmer la réception')
+
+    expect(read(wrapper.get('[role="dialog"] [role="alert"]').text())).toBe('Photo illisible.')
+    expect(wrapper.findComponent({ name: 'ProductPhotosUpload' }).props('modelValue')).toHaveLength(1)
+    expect((wrapper.get('[data-testid="ugc-value-answer-no"] input').element as HTMLInputElement).checked).toBe(true)
+
+    http.post.mockResolvedValue({ data: { data: received(), message: 'ok' } })
+    await press('Confirmer la réception')
+    expect((http.post.mock.calls[1]![1] as FormData).get('value_answer')).toBe('no')
+    expect(wrapper.find('[data-testid="ugc-value-question"]').exists()).toBe(false)
   })
 })
