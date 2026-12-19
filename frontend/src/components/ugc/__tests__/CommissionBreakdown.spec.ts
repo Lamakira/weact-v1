@@ -14,6 +14,7 @@ const mountBreak = (props: {
   nombreFaces?: number
   paid?: boolean
   closed?: boolean
+  afterReview?: boolean
 }) => mount(CommissionBreakdown, { props })
 
 describe('CommissionBreakdown', () => {
@@ -24,6 +25,15 @@ describe('CommissionBreakdown', () => {
     expect(text).toContain('100 000') // product value
     expect(text).toContain('5 000') // commission (5% of 100000)
     expect(text).not.toContain('Rémunération de la Face')
+  })
+
+  it.each([
+    ['produit seul', { productValue: 60000 }],
+    ['payant', { productValue: 60000, payAmount: 15000, onPlatform: true }],
+  ])('demande à vérifier (%s) : « À payer après vérification », jamais « maintenant »', (_, props) => {
+    const text = normalize(mountBreak({ ...props, afterReview: true }).text())
+    expect(text).toContain('À payer après vérification')
+    expect(text).not.toContain('À payer maintenant')
   })
 
   it('applies the 2 500 floor when 5% of the product value is below it', () => {

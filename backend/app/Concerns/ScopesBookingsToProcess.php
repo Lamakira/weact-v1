@@ -6,10 +6,12 @@ namespace App\Concerns;
 
 use App\Enums\BookingStatus;
 use App\Enums\PriceReviewStatus;
+use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Face;
 use App\Models\Producer;
+use App\Models\Shipment;
 use App\Models\User;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
@@ -68,10 +70,7 @@ trait ScopesBookingsToProcess
     {
         $query->where('status', BookingStatus::Accepted->value)
             ->whereRaw(self::UGC_SQL)
-            ->whereHas('shipment', fn (Builder $s) => $s->whereIn('tunnel_status', [
-                UgcTunnelStatus::Received->value,
-                UgcTunnelStatus::AvisPending->value,
-            ]));
+            ->whereHas('shipment', fn (Builder $s) => Shipment::whereFaceVideoExpected($s));
     }
 
     /**
@@ -128,17 +127,18 @@ trait ScopesBookingsToProcess
                         ->where('status', BookingStatus::Paid->value)
                         ->where('date_debut', '<=', $now))
                     ->orWhere('status', BookingStatus::ConfirmedByProducer->value)))
-            // Tunnel UGC : passage à confirmer (prestation, #320), réception à confirmer (expédié),
-            // vidéo à envoyer (reçu / avis attendu).
+            // Tunnel UGC : réception à confirmer (expédié), vidéo à envoyer (reçu / avis attendu).
             ->orWhere(fn (Builder $b) => $b
                 ->where('status', BookingStatus::Accepted->value)
                 ->whereRaw(self::UGC_SQL)
-                ->whereHas('shipment', fn (Builder $s) => $s->whereIn('tunnel_status', [
-                    UgcTunnelStatus::AwaitingVisit->value,
-                    UgcTunnelStatus::Shipped->value,
-                    UgcTunnelStatus::Received->value,
-                    UgcTunnelStatus::AvisPending->value,
-                ])))
+                ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::Shipped->value)))
+            ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo())
+            // Passage à confirmer (prestation, #320) : refusé tant qu'un litige est ouvert (UgcShipmentService::confirmVisit).
+            ->orWhere(fn (Builder $b) => $b
+                ->where('status', BookingStatus::Accepted->value)
+                ->whereRaw(self::UGC_SQL)
+                ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
+                ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->where('status', UgcDisputeStatus::Open->value)))
             // Absence / annulation tardive contestable : escrow bloqué, délai de contestation ouvert.
             ->orWhere(fn (Builder $b) => $b
                 ->pendingSettlement()

@@ -11,6 +11,7 @@ use App\Models\Face;
 use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Support\UgcDealFace;
 
 /**
  * Résolution owner → destinataire des messages d'un deal UGC, dans l'app et par e-mail.
@@ -134,21 +135,10 @@ trait ResolvesUgcOwnerRecipients
         return '';
     }
 
+    /** '' si son compte est supprimé : les phrases disent alors « la Face ». */
     protected function faceNameFor(Booking|Candidature|null $owner): string
     {
-        if ($owner instanceof Booking) {
-            $owner->loadMissing('face.userable');
-
-            return (string) data_get($owner, 'face.userable.display_name', ''); // User→userable→Face
-        }
-
-        if ($owner instanceof Candidature) {
-            $owner->loadMissing('face');
-
-            return (string) data_get($owner, 'face.display_name', ''); // candidature.face = belongsTo(Face)
-        }
-
-        return '';
+        return $owner === null ? '' : UgcDealFace::name($owner);
     }
 
     /**

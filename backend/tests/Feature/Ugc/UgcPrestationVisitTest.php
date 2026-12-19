@@ -183,6 +183,23 @@ class UgcPrestationVisitTest extends TestCase
         $this->assertSame(BookingStatus::Accepted, $booking->refresh()->status);
     }
 
+    /** La page n'a pas à se recharger : la réponse dit déjà les droits de litige d'après la confirmation. */
+    public function test_the_confirmation_answers_with_the_dispute_rights_it_changes(): void
+    {
+        $booking = $this->acceptedPrestation();
+        Carbon::setTestNow('2026-12-26 09:20:00');
+
+        $answer = $this->confirmVisit($booking)
+            ->assertOk()
+            ->assertJsonPath('ugc_dispute.not_provided.allowed', false)
+            ->json('ugc_dispute');
+
+        $this->assertSame(
+            $this->actingAs($this->faceUser)->getJson("/api/v1/bookings/{$booking->uuid}")->assertOk()->json('data.ugc_dispute'),
+            $answer,
+        );
+    }
+
     public function test_the_period_opens_at_midnight_in_benin_on_its_first_day(): void
     {
         $booking = $this->acceptedPrestation();

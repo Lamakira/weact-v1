@@ -3,6 +3,7 @@ import { onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, AlertCircle, Loader2, Mail } from 'lucide-vue-next'
 import { CLOSED_BY_DISPUTE_LABEL, PriceProofList, StatusPill } from '@/components/ugc'
+import AdminDealStatusBadge from '@/features/admin/components/AdminDealStatusBadge.vue'
 import { useAdminBookings } from '@/features/admin/composables/useAdminBookings'
 import { getBookingStatusClass, formatBookingAmount } from '@/features/admin/utils/bookingDisplay'
 
@@ -67,15 +68,15 @@ function formatDateTime(dateString: string | null): string {
           <p class="mt-1 text-sm text-gray-500">
             #{{ booking.id }} — Créée le {{ formatDateTime(booking.created_at) }}
           </p>
+          <p
+            v-if="booking.price_review_status === 'refused' && booking.price_review_note"
+            class="mt-2 max-w-prose text-sm break-words text-red-700"
+            data-testid="admin-price-review-note"
+          >Motif du refus&nbsp;: {{ booking.price_review_note }}</p>
         </div>
         <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
           <StatusPill v-if="booking.closed_by_dispute" kind="closed">{{ CLOSED_BY_DISPUTE_LABEL }}</StatusPill>
-          <span
-            class="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium"
-            :class="getBookingStatusClass(booking.status)"
-          >
-            {{ booking.status_label }}
-          </span>
+          <AdminDealStatusBadge :deal="booking" :status-class="getBookingStatusClass(booking.status)" linked />
         </div>
       </div>
 
@@ -126,7 +127,7 @@ function formatDateTime(dateString: string | null): string {
                 <dd class="mt-1 text-sm text-gray-900">{{ booking.duree_heures ? `${booking.duree_heures} h` : '—' }}</dd>
               </div>
               <div v-if="booking.nom_produit">
-                <dt class="text-sm font-medium text-gray-500">Produit</dt>
+                <dt class="text-sm font-medium text-gray-500">{{ booking.ugc_nature === 'prestation' ? 'Prestation' : 'Produit' }}</dt>
                 <dd class="mt-1 text-sm text-gray-900">{{ booking.nom_produit }}</dd>
               </div>
               <div v-if="booking.nombre_videos">

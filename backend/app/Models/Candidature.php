@@ -429,10 +429,7 @@ class Candidature extends Model
             ->whereHas('mission', fn (Builder $m) => $m->where('type_mission', MissionType::Ugc->value)
                 ->whereNull('commission_refund_requested_at')
                 ->whereNull('commission_refunded_at'))
-            ->whereHas('shipment', fn (Builder $s) => $s->whereIn('tunnel_status', [
-                UgcTunnelStatus::Received->value,
-                UgcTunnelStatus::AvisPending->value,
-            ]));
+            ->whereHas('shipment', fn (Builder $s) => Shipment::whereFaceVideoExpected($s));
     }
 
     /**

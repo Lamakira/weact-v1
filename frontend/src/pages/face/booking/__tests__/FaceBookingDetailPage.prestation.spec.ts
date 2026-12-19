@@ -183,7 +183,8 @@ async function mountAs(role: 'producer' | 'face', booking: Record<string, unknow
         UgcBookingTimeline: true,
         UgcShipmentForm: true,
         UgcShipmentTrackingCard: true,
-        UgcFaceTrackingCard: true,
+        // Même balise qu'un bouchon automatique, avec le focus que la page lui demande.
+        UgcFaceTrackingCard: { template: '<ugc-face-tracking-card-stub/>', methods: { focus() {} } },
         ConfirmModal: true,
         BookingChat: true,
         CancellationDialog: true,
@@ -273,7 +274,7 @@ describe('fiche booking UGC prestation : avant d’accepter', () => {
 
     const notice = summary.get('[data-testid="prestation-accept-notice"]')
     expect(notice.text()).toContain('Si vous acceptez')
-    expect(notice.text()).toContain('Vous fixez le créneau avec Tropical Bénin dans la conversation, ouverte dès qu’il a payé.')
+    expect(notice.text()).toContain('Vous fixez le créneau avec Tropical Bénin dans la conversation, ouverte dès que vous acceptez.')
     expect(notice.text()).toContain('Sur place, vous confirmez votre passage avec 1 ou 2 photos.')
     expect(notice.text()).toContain('Vous avez ensuite 3\u00A0jours pour livrer la vidéo sur place.')
 
@@ -323,7 +324,7 @@ describe('fiche booking UGC prestation : acceptée, en attente de passage', () =
 
     expect(wrapper.find('[data-testid="ugc-shipment-panel"]').exists()).toBe(false)
     expect(wrapper.find('ugc-shipment-tracking-card-stub').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Fixez le passage de Adjoua')
+    expect(wrapper.text()).toContain("Fixez le passage d'Adjoua")
     expect(wrapper.text()).not.toContain("Confirmer l'expédition")
     wrapper.unmount()
   })
@@ -352,6 +353,63 @@ describe('fiche booking UGC prestation : confirmation de passage (#320)', () => 
     const dialog = document.body.querySelector('[data-testid="ugc-visit-dialog"]')
     expect(dialog?.textContent).toContain('Soin du visage complet · Tropical Bénin')
     expect(document.body.querySelector('[data-testid="ugc-value-question"]')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('après la confirmation, « Signaler une prestation non assurée » disparaît sans rechargement', async () => {
+    const dispute = { contest: null, not_provided: { allowed: false, deadline_at: null, blocked_reason: 'visit_confirmed' }, disputes: [] }
+    mockConfirmVisit.mockResolvedValue({ shipment: visited, dispute })
+    const wrapper = await mountAs('face', makeBooking({
+      ...prestation,
+      status: 'accepted',
+      shipment: awaitingVisit,
+      ugc_dispute: { contest: null, not_provided: { allowed: true, deadline_at: null, blocked_reason: null }, disputes: [] },
+    }))
+
+    await wrapper.get('[data-testid="booking-action-bar"]').findAll('button').find((b) => b.text().includes('Confirmer mon passage'))!.trigger('click')
+    wrapper.getComponent({ name: 'UgcVisitConfirmDialog' }).vm.$emit('submit', { photos: [new File(['x'], 'p.jpg')], valueAnswer: null })
+    await flushPromises()
+
+    expect(mockBooking.value?.shipment).toEqual(visited)
+    expect(mockBooking.value?.ugc_dispute).toEqual(dispute)
+    expect(mockFetchBooking).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['dernier jour, 23 h 30 au Bénin', '2027-01-20T22:30:00Z', true],
+    ['lendemain, 00 h 30 au Bénin', '2027-01-20T23:30:00Z', false],
+  ])('demande à accepter, %s', async (_name, now, acceptable) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
+    try {
+      const wrapper = await mountAs('face', makeBooking({ ...prestation, status: 'commission_paid', can_accept: true, can_refuse: true }))
+      const labels = wrapper.findAll('button').map((button) => button.text())
+
+      expect(labels.includes('Accepter')).toBe(acceptable)
+      expect(labels.some((label) => label.startsWith('Refuser'))).toBe(true)
+      expect(wrapper.text().includes('La période de validité est terminée')).toBe(!acceptable)
+      expect(wrapper.text().includes('Ce booking ne peut plus être accepté.')).toBe(!acceptable)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('signalement « prestation non assurée » ouvert : le passage n’est plus proposé en haut ni en bas, la carte le grise', async () => {
+    const wrapper = await mountAs('face', makeBooking({
+      ...prestation,
+      status: 'accepted',
+      shipment: awaitingVisit,
+      ugc_dispute: {
+        contest: null,
+        not_provided: { allowed: false, deadline_at: null, blocked_reason: 'already_used' },
+        disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'open', opened_by: 'face', is_author: true, opened_at: '2026-12-26T10:00:00+00:00' }],
+      },
+    }))
+
+    expect(wrapper.text()).not.toContain('Confirmer mon passage')
+    expect(wrapper.text()).not.toContain("À vous d'agir")
+    expect(wrapper.get('ugc-face-tracking-card-stub').attributes('visit-blocked')).toBe('true')
     wrapper.unmount()
   })
 

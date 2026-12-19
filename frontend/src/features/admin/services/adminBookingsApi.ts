@@ -1,5 +1,6 @@
 import adminApiClient from './adminApiClient'
 import type { PriceProof } from '@/components/ugc/ugc'
+import type { PriceReviewStatus } from '@/components/ugc/priceReview'
 
 /**
  * A party (Face or Producer) as summarised in the admin booking payload.
@@ -31,11 +32,15 @@ export interface AdminBookingData {
   status_label: string
   /** Deal UGC clos par un administrateur à l'issue d'un litige. */
   closed_by_dispute: boolean
+  /** Vérification du prix par l'admin (#316), et motif d'un refus. */
+  price_review_status?: PriceReviewStatus | null
+  price_review_note?: string | null
   face: AdminBookingParty | null
   producer: AdminBookingParty | null
   type_contenu: string | null
   type_compensation: string | null
   type_compensation_label: string | null
+  ugc_nature?: 'product' | 'prestation'
   nom_produit: string | null
   valeur_produit: number | null
   nombre_videos: number | null

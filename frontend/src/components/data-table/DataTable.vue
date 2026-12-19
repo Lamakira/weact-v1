@@ -256,8 +256,8 @@ function onRowClick(event: MouseEvent, row: T): void {
     </div>
 
     <!-- Cards (mobile / cards view) -->
-    <ul v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" :class="{ 'opacity-60': loading }">
-      <li v-for="row in rows" :key="row.id" class="flex [&>*]:w-full">
+    <ul v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" :class="{ 'opacity-60': loading }">
+      <li v-for="row in rows" :key="row.id" class="flex min-w-0 [&>*]:w-full">
         <slot name="card" :row="row.original" />
       </li>
     </ul>

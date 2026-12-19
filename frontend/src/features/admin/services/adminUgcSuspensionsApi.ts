@@ -17,6 +17,7 @@ export interface AdminUgcSuspensionFace {
 export interface AdminUgcSuspensionDeal {
   owner_kind: 'booking' | 'candidature'
   product_name: string
+  nature?: 'product' | 'prestation'
   closed_by_dispute: boolean
 }
 

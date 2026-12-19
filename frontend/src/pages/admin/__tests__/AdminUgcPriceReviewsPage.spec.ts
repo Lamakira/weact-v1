@@ -281,3 +281,49 @@ describe('formatSubmittedAt', () => {
     expect(formatSubmittedAt('2026-12-15T09:20:00Z', NOW)).toBe('15 décembre à 10:20')
   })
 })
+
+describe('période de validité finie (N11)', () => {
+  const ending = review({ prestation: { ...review().prestation!, validity_starts_on: '2026-12-10', validity_ends_on: '2026-12-18' } })
+  const openAt = async (now: string) => {
+    vi.setSystemTime(new Date(now))
+    serverHolds([ending])
+    return openPage(`${LIST}?demande=b-1&type=booking`)
+  }
+
+  it('dernier jour, 23 h 30 au Bénin : la demande se valide encore', async () => {
+    const page = await openAt('2026-12-18T22:30:00Z')
+
+    expect(page.get('[data-testid="price-review-approve"]').attributes('disabled')).toBeUndefined()
+    expect(page.get('[data-testid="price-review-outcome"]').text()).toContain('Si vous validez')
+    page.unmount()
+  })
+
+  it('lendemain, 00 h 30 au Bénin : la demande se refuse seulement', async () => {
+    const page = await openAt('2026-12-18T23:30:00Z')
+    const approve = page.get('[data-testid="price-review-approve"]')
+    const outcome = page.get('[data-testid="price-review-outcome"]')
+
+    expect(norm(outcome.text())).toBe('La période de validité est terminée : refusez cette demande.')
+    expect(approve.attributes('disabled')).toBeDefined()
+    expect(approve.attributes('aria-describedby')).toBe(outcome.attributes('id'))
+    expect(page.get('[data-testid="price-review-refuse"]').attributes('disabled')).toBeUndefined()
+    page.unmount()
+  })
+})
+
+describe('téléphone (N10)', () => {
+  it('une carte cliquable par demande, le tableau est réservé aux écrans larges', async () => {
+    serverHolds([BOOKING, MISSION])
+    const page = await openPage()
+    const cards = page.findAll('[data-testid="price-reviews-card"]')
+
+    expect(page.get('[data-testid="price-reviews-list"]').classes()).toContain('max-lg:hidden')
+    expect(page.get('[data-testid="price-reviews-cards"]').classes()).toContain('lg:hidden')
+    expect(cards.map((card) => words(card.element))).toEqual([
+      'Soin visage éclat 60 min 60 000 F CFA Spa Lumière · Aïcha Dossou Booking · Prestation · Il y a 2 h',
+      `Lancement pagne Koba 35 000 F CFA Atelier Koba Mission · 3 places · Produit · ${formatSubmittedAt(MISSION.submitted_at!)}`,
+    ])
+    expect(cards[0]!.attributes('href')).toBe('/admin/ugc/price-reviews?demande=b-1&type=booking')
+    page.unmount()
+  })
+})

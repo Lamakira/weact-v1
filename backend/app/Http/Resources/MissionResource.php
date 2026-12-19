@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Enums\ImageContractSupport;
 use App\Enums\ImageContractTerritoire;
+use App\Models\Admin;
 use App\Models\Face;
 use App\Models\Producer;
 use Illuminate\Http\Request;
@@ -75,9 +76,10 @@ class MissionResource extends JsonResource
             'price_proof_required' => (bool) $this->price_proof_required,
             'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
             // Vérification par l'admin d'une mission sans preuve (#316) : jamais publiée avant validation ;
-            // le motif d'un refus est pour le Producteur seul.
+            // le motif d'un refus est pour son Producteur et l'admin.
             'price_review_status' => $this->price_review_status?->value,
-            'price_review_note' => $request->user()?->userable instanceof Producer && $request->user()->userable->id === $this->producer_id
+            'price_review_note' => $request->user() instanceof Admin
+                || ($request->user()?->userable instanceof Producer && $request->user()->userable->id === $this->producer_id)
                 ? $this->price_review_note
                 : null,
             // Autorisation d'image : conditions signées à la publication. Null si la fonctionnalité est

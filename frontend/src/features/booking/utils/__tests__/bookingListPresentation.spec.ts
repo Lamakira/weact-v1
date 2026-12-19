@@ -149,3 +149,22 @@ describe('demande UGC sans preuve de prix retenue par l’admin (#316)', () => {
     expect(bookingListStatusLabel(held('approved'), 'producer')).toBe('Commission à régler')
   })
 })
+
+describe('booking prestation (N4) : jamais « Produit » dans les listes', () => {
+  const prestation = { type_contenu: 'UGC', ugc_nature: 'prestation', nom_produit: 'Soin visage éclat' }
+
+  it.each(['face', 'producer'] as const)('%s : « Prestation : … » et « Prestation seule »', (role) => {
+    const booking = makeBooking({ ...prestation, montant_face_recoit: 0, montant_total_producteur: 0 })
+
+    expect(bookingUgcFacts(booking).product).toBe('Prestation : Soin visage éclat')
+    expect(bookingListAmount(booking, role)).toEqual({ text: 'Prestation seule', caption: 'sans argent' })
+  })
+
+  it('Face : légende d’une prestation payante, puis d’un argent rendu', () => {
+    expect(bookingListAmount(makeBooking({ ...prestation, montant_face_recoit: 36000 }), 'face').caption).toBe('prestation + argent')
+    expect(bookingListAmount(makeBooking({ ...prestation, montant_face_recoit: 36000, face_pay_returned: true }), 'face')).toEqual({
+      text: 'Prestation seule',
+      caption: 'argent rendu au Producteur',
+    })
+  })
+})

@@ -50,7 +50,9 @@ final class UgcCreationGate
 
         $blockedUntil = $this->blockedUntil($producerUserId);
         if ($blockedUntil !== null) {
-            return "Vous ne pouvez plus proposer d'UGC\u{00A0}: deux écarts de valeur ont été prouvés en 12 mois. "
+            $count = $this->countedGaps($producerUserId)->count();
+
+            return "Vous ne pouvez plus proposer d'UGC\u{00A0}: {$count}\u{00A0}écarts de valeur ont été prouvés en ".self::WINDOW_MONTHS."\u{00A0}mois. "
                 ."Vous pourrez de nouveau en proposer le {$this->day($blockedUntil)}. Vos deals en cours continuent normalement.";
         }
 

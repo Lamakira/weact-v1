@@ -198,6 +198,11 @@ export function isPrestationDispute(dispute: UgcDispute | null): boolean {
   return dispute?.type === 'false_visit_confirmation' || dispute?.type === 'prestation_not_provided'
 }
 
+/** Prestation signalée non assurée par la Face (#321), décision attendue : son passage ne se confirme plus. */
+export function isNotProvidedReported(dispute: UgcDispute | null): boolean {
+  return dispute?.type === 'prestation_not_provided' && dispute.status === 'open'
+}
+
 /** Produit signalé non reçu par la Face, décision attendue. */
 export function isNotReceivedReported(dispute: UgcDispute | null): boolean {
   return dispute?.type === 'product_not_received' && dispute.status === 'open'

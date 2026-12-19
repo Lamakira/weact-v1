@@ -25,6 +25,7 @@ export interface DealDisputeSource {
   isActive: boolean
   dealNoun: DisputeReader['dealNoun']
   otherName: string | null
+  isOtherDeleted?: boolean
   /** Rémunération que la Face attendait ; 0 ou null en produit seul. */
   expectedAmount: number | null
 }
@@ -74,6 +75,7 @@ export function useDealDispute(source: () => DealDisputeSource): UseDealDisputeR
     disputeReader: computed(() => ({
       role: current.value.role,
       otherName: current.value.otherName,
+      isOtherDeleted: current.value.isOtherDeleted,
       dealState: disputeDealState(shipment.value, current.value.isActive),
       dealNoun: current.value.dealNoun,
       uploadDeadlineAt: pendingUpload.value?.deadlineAt ?? null,

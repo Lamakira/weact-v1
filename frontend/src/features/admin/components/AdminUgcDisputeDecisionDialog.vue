@@ -131,7 +131,7 @@ function onKeydown(event: KeyboardEvent): void {
           <div>
             <label for="ugc-decision-note" class="block text-dash font-semibold text-ink">Motif de la décision</label>
             <p id="ugc-decision-hint" class="mt-1 text-xs text-ink-2">
-              Envoyé aux deux parties. Entre {{ MIN_LENGTH }} et {{ formatNumber(MAX_LENGTH) }} caractères.
+              {{ option.confirm.note_audience ?? 'Envoyé aux deux parties.' }} Entre {{ MIN_LENGTH }} et {{ formatNumber(MAX_LENGTH) }} caractères.
             </p>
             <textarea
               id="ugc-decision-note"

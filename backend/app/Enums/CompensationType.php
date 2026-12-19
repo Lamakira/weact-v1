@@ -9,11 +9,11 @@ enum CompensationType: string
     case Product = 'product';
     case Hybrid = 'hybrid';
 
-    public function label(): string
+    public function label(bool $prestation = false): string
     {
         return match ($this) {
-            self::Product => 'Produit seul',
-            self::Hybrid => 'Produit + argent',
+            self::Product => $prestation ? 'Prestation seule' : 'Produit seul',
+            self::Hybrid => $prestation ? 'Prestation + argent' : 'Produit + argent',
         };
     }
 

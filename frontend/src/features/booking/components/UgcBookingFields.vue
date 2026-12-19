@@ -6,6 +6,7 @@ import { FloatingDateField, FloatingField, FloatingTextarea } from '@/components
 import type { PrestationLocation, UgcNature } from '../types'
 import { PRESTATION_MAX_DAYS, PRESTATION_MIN_DAYS, prestationPeriodDays } from '@/components/ugc/prestationPeriod'
 import { clothingSizeEntries, EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
+import { ofName } from '@/components/ugc/ugcDisputeText'
 import { CompensationToggle, PriceProofField, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
 
 const props = withDefaults(
@@ -225,7 +226,7 @@ const emit = defineEmits<{
         class="rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-[13px] text-gray-700"
         data-testid="ugc-face-sizes"
       >
-        Tailles de {{ faceName }} :
+        Tailles {{ ofName(faceName) }}&nbsp;:
         <template v-for="({ label, value }, index) in sizeEntries" :key="label">
           <template v-if="index > 0"> · </template>{{ label }} <strong class="font-semibold">{{ value }}</strong>
         </template>

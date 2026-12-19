@@ -74,6 +74,7 @@ class ProducerCandidatureResource extends JsonResource
             'face' => $this->whenLoaded('face', fn () => [
                 'id' => $this->face->uuid,
                 'display_name' => trim($this->face->prenom.' '.$this->face->nom),
+                'is_deleted' => $this->face->anonymized_at !== null,
                 'profile_photo_url' => $this->face->profile_photo_url,
                 'profile_photo_thumbnail_url' => $this->face->thumbnail_url,
                 'category' => $firstCategory,

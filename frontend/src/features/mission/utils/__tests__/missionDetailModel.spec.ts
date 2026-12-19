@@ -514,6 +514,12 @@ describe('carte Paiement', () => {
     ).toBe('Commission payée')
   })
 
+  it.each(['pending', 'refused'] as const)('UGC retenue par la vérification de prix (%s) : rien à régler avant la validation', (review) => {
+    const base = { type_mission: 'ugc', type_compensation: 'product', commission_ugc: 2500 } as Partial<Mission>
+    const card = buildPaymentCard(makeMission({ ...base, status: 'pending_payment', price_review_status: review }), makeSummary('commission'))
+    expect(card.status).toEqual({ label: 'Après vérification', tone: 'mute' })
+  })
+
   // Forme mesurée sur l'API : une mission UGC payante est publiée sans commission ni MissionPayment
   // (`summary.payment` entièrement nul) ; chaque place se règle à l'acceptation d'une Face.
   describe('UGC payant', () => {

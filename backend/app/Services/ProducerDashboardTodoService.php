@@ -13,6 +13,7 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PriceReviewStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -169,7 +170,12 @@ class ProducerDashboardTodoService
     {
         $missions = Mission::query()
             ->where('producer_id', $producer->id)
-            ->where('status', MissionStatus::PendingPayment->value)
+            ->where(fn (Builder $q) => $q
+                ->where('status', MissionStatus::PendingPayment->value)
+                // Mission payante refusée par la vérification de prix (#316) : elle attend en brouillon.
+                ->orWhere(fn (Builder $b) => $b
+                    ->where('status', MissionStatus::Draft->value)
+                    ->where('price_review_status', PriceReviewStatus::Refused->value)))
             ->with(['payment' => fn ($q) => $q->where('status', MissionPaymentStatus::Pending->value)])
             ->get();
 
@@ -177,6 +183,15 @@ class ProducerDashboardTodoService
 
         foreach ($missions as $mission) {
             $url = "/producer/missions/{$mission->uuid}";
+
+            // Retenue par la vérification de prix (#316) : la commission ne se paie pas encore.
+            if ($mission->isHeldForPriceReview()) {
+                if ($mission->price_review_status === PriceReviewStatus::Refused) {
+                    $entries[] = $this->correctionEntry('missions', 'ugc_mission_correction', 'Corriger la mission refusée', $this->missionMeta($mission), $url);
+                }
+
+                continue;
+            }
 
             if ($mission->type_mission === MissionType::Ugc) {
                 $entries[] = $this->entry(
@@ -253,6 +268,15 @@ class ProducerDashboardTodoService
             $faceName = $this->faceName($booking->face?->userable);
             $url = "/producer/bookings/{$booking->uuid}";
 
+            // Retenue par la vérification de prix (#316) : la commission ne se paie pas encore.
+            if ($booking->isHeldForPriceReview()) {
+                if ($booking->price_review_status === PriceReviewStatus::Refused) {
+                    $entries[] = $this->correctionEntry('bookings', 'ugc_booking_correction', "Corriger la demande UGC refusée pour {$faceName}", $booking->nom_produit, $url);
+                }
+
+                continue;
+            }
+
             if ($booking->status === BookingStatus::Pending) {
                 $commissionDeadline = $booking->ugcCommissionPaymentDeadline();
 
@@ -296,6 +320,26 @@ class ProducerDashboardTodoService
         }
 
         return $entries;
+    }
+
+    /**
+     * Demande UGC refusée par la vérification de prix (#316) : à corriger et renvoyer depuis sa fiche, sans échéance.
+     *
+     * @return array{rank: int, at: int, item: array<string, mixed>}
+     */
+    private function correctionEntry(string $category, string $type, string $title, ?string $meta, string $url): array
+    {
+        return $this->entry(
+            category: $category,
+            type: $type,
+            title: $title,
+            baseMeta: [$meta],
+            deadline: null,
+            urgentWording: 'reste',
+            actionLabel: 'Corriger',
+            url: $url,
+            rank: self::RANK_PAYMENT,
+        );
     }
 
     /**

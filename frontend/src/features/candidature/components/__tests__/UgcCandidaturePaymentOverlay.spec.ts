@@ -60,7 +60,7 @@ describe('UgcCandidaturePaymentOverlay (8-5)', () => {
     expect(text).toContain(fmt(15000)) // cash
     expect(text).toContain(fmt(1500)) // frais = round(15000 * 0.10)
     expect(text).toContain(fmt(16500)) // total
-    expect(text).toContain('Alice')
+    expect(text).toContain("Règlement d'Alice")
   })
 
   it('treats a null montant_remuneration as 0 (defensive preview)', () => {

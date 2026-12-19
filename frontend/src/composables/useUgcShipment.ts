@@ -4,9 +4,15 @@ import { bookingApi } from '@/features/booking/services/bookingApi'
 import { candidatureApi } from '@/features/candidature/services/candidatureApi'
 import { faceApi } from '@/features/face/services/faceApi'
 import { getApiErrorMessage } from '@/features/auth/services/authApi'
-import type { ConfirmShipmentPayload, PriceValueAnswer, Shipment } from '@/components/ugc'
+import type { ConfirmShipmentPayload, PriceValueAnswer, Shipment, ShipmentResponse, UgcDisputeContext } from '@/components/ugc'
 
 export type UgcShipmentOwnerKind = 'booking' | 'candidature'
+
+/** Réception ou passage confirmé : l'envoi à jour, et les droits de litige que cette confirmation change. */
+export interface UgcConfirmation {
+  shipment: Shipment
+  dispute: UgcDisputeContext | null
+}
 
 interface UseUgcShipmentReturn {
   isSubmitting: Ref<boolean>
@@ -17,9 +23,13 @@ interface UseUgcShipmentReturn {
     ownerId: string,
     payload: ConfirmShipmentPayload,
   ) => Promise<Shipment | null>
-  confirmReceipt: (shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer | null) => Promise<Shipment | null>
-  confirmVisit: (shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer | null) => Promise<Shipment | null>
+  confirmReceipt: (shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer | null) => Promise<UgcConfirmation | null>
+  confirmVisit: (shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer | null) => Promise<UgcConfirmation | null>
   clearError: () => void
+}
+
+function toConfirmation(response: ShipmentResponse): UgcConfirmation {
+  return { shipment: response.data, dispute: response.ugc_dispute ?? null }
 }
 
 /**
@@ -75,7 +85,7 @@ export function useUgcShipment(): UseUgcShipmentReturn {
     shipmentId: string,
     photos: File[],
     valueAnswer?: PriceValueAnswer | null,
-  ): Promise<Shipment | null> {
+  ): Promise<UgcConfirmation | null> {
     isSubmitting.value = true
     clearError()
 
@@ -83,7 +93,7 @@ export function useUgcShipment(): UseUgcShipmentReturn {
       const response = valueAnswer
         ? await faceApi.confirmShipmentReceipt(shipmentId, photos, valueAnswer)
         : await faceApi.confirmShipmentReceipt(shipmentId, photos)
-      return response.data
+      return toConfirmation(response)
     } catch (err) {
       error.value = getApiErrorMessage(err)
       errorCode.value = extractErrorCode(err)
@@ -101,7 +111,7 @@ export function useUgcShipment(): UseUgcShipmentReturn {
     shipmentId: string,
     photos: File[],
     valueAnswer?: PriceValueAnswer | null,
-  ): Promise<Shipment | null> {
+  ): Promise<UgcConfirmation | null> {
     isSubmitting.value = true
     clearError()
 
@@ -109,7 +119,7 @@ export function useUgcShipment(): UseUgcShipmentReturn {
       const response = valueAnswer
         ? await faceApi.confirmVisit(shipmentId, photos, valueAnswer)
         : await faceApi.confirmVisit(shipmentId, photos)
-      return response.data
+      return toConfirmation(response)
     } catch (err) {
       error.value = getApiErrorMessage(err)
       errorCode.value = extractErrorCode(err)

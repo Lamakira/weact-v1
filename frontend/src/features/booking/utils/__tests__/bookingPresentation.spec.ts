@@ -9,6 +9,7 @@ import {
   formatDeadlineLong,
   formatRemaining,
   nextCountdownLabel,
+  otherKnownName,
   type BookingRole,
 } from '../bookingPresentation'
 
@@ -32,6 +33,18 @@ function title(overrides: Record<string, unknown>, role: BookingRole): string {
   return buildBookingView(makeBooking(overrides), role, new Date('2026-10-20T10:00:00Z').getTime()).title
 }
 
+describe('compte supprimé de l’autre partie', () => {
+  const gone = { is_deleted: true, userable: { prenom: 'Utilisateur', nom: 'supprimé' } }
+
+  it('son nom de remplacement n’entre dans aucune phrase', () => {
+    expect(otherKnownName(makeBooking({ face: gone }), 'producer')).toBeNull()
+    expect(title({ status: 'cancelled_by_face', face: gone }, 'producer')).toBe('Cette Face a annulé le booking')
+    expect(title({ status: 'completed', producer: { is_deleted: true, userable: { display_name: 'Compte supprimé' } } }, 'face')).toBe(
+      'Booking terminé avec ce Producteur',
+    )
+  })
+})
+
 describe('buildBookingView — titres selon le statut et le rôle', () => {
   it.each([
     [{ status: 'pending' }, 'producer', 'Demande envoyée à Adjoua'],
@@ -46,19 +59,42 @@ describe('buildBookingView — titres selon le statut et le rôle', () => {
     [{ status: 'completed' }, 'face', 'Booking terminé avec Tropical Bénin'],
     [{ status: 'refused' }, 'producer', 'Adjoua a refusé la demande'],
     [{ status: 'refused' }, 'face', 'Demande refusée'],
-    [{ status: 'expired' }, 'producer', 'Demande expirée sans réponse de Adjoua'],
+    [{ status: 'expired' }, 'producer', "Demande expirée sans réponse d'Adjoua"],
     [{ status: 'expired', accepted_at: '2026-10-19T10:00:00Z' }, 'producer', 'Demande expirée : paiement non effectué'],
     [{ status: 'expired', accepted_at: '2026-10-19T10:00:00Z' }, 'face', 'Demande expirée : paiement non reçu'],
     [{ status: 'cancelled_by_producer' }, 'producer', 'Booking annulé'],
     [{ status: 'cancelled_by_producer' }, 'face', 'Booking annulé par Tropical Bénin'],
     [{ status: 'cancelled_by_face' }, 'producer', 'Adjoua a annulé le booking'],
     [{ status: 'cancelled_by_face' }, 'face', 'Vous avez annulé le booking'],
-    [{ status: 'no_show' }, 'producer', 'Absence de Adjoua signalée'],
+    [{ status: 'no_show' }, 'producer', "Absence d'Adjoua signalée"],
     [{ status: 'no_show' }, 'face', 'Votre absence a été signalée'],
-    [{ status: 'commission_paid', type_contenu: 'UGC' }, 'producer', 'Commission réglée : en attente de Adjoua'],
+    [{ status: 'commission_paid', type_contenu: 'UGC' }, 'producer', "Commission réglée : en attente d'Adjoua"],
     [{ status: 'commission_paid', type_contenu: 'UGC' }, 'face', 'Nouvelle demande de Tropical Bénin'],
   ] as const)('%j vu par %s → « %s »', (overrides, role, expected) => {
     expect(title(overrides as Record<string, unknown>, role)).toBe(expected)
+  })
+
+  it('élision devant une voyelle dans les titres et « Et ensuite ? »', () => {
+    const next = (overrides: Record<string, unknown>) =>
+      buildBookingView(makeBooking(overrides), 'producer', new Date('2026-10-20T10:00:00Z').getTime()).next.headline
+    const prestation = { type_contenu: 'UGC', ugc_nature: 'prestation', status: 'accepted', validity_ends_on: '2026-11-20', shipment: { tunnel_status: 'awaiting_visit' } }
+
+    expect(title({ status: 'pending', producer: { userable: { display_name: 'Institut Belle' } } }, 'face')).toBe("Nouvelle demande d'Institut Belle")
+    expect(next({ status: 'pending' })).toBe("En attente de la réponse d'Adjoua")
+    expect(next({ status: 'no_show' })).toBe("Vous avez signalé l'absence d'Adjoua")
+    expect(next(prestation)).toBe("Fixez le passage d'Adjoua")
+  })
+
+  it('période finie : annoncée sur la demande à accepter, pas tant que la commission reste à régler', () => {
+    const next = (status: string) =>
+      buildBookingView(
+        makeBooking({ status, type_contenu: 'UGC', ugc_nature: 'prestation', validity_ends_on: '2026-10-19' }),
+        'face',
+        new Date('2026-10-20T10:00:00Z').getTime(),
+      ).next.headline
+
+    expect(next('commission_paid')).toBe('La période de validité est terminée')
+    expect(next('pending')).toBe("Le Producteur doit d'abord régler la commission")
   })
 
   it('« payez avant » retombe sur une formule sans heure quand aucune échéance n’est fournie', () => {
@@ -735,5 +771,31 @@ describe('booking UGC prestation (#320) : passage et vidéo sur place', () => {
     expect(bookingListSubtitle(prestation({ tunnel_status: 'received', recu_le: '2026-12-23T10:20:00+00:00' }), 'producer', at)).toBe('Passage confirmé')
     expect(bookingListAction(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'face', at)?.label).toBe('Confirmer mon passage')
     expect(bookingListAction(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'producer', at)).toBeNull()
+  })
+
+  it.each(['face', 'producer'] as const)('prestation non assurée signalée, vue par %s : décision en attente, plus rien à faire', (role) => {
+    const booking = prestation(
+      { tunnel_status: 'awaiting_visit', recu_le: null },
+      { ugc_dispute: { contest: null, disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'open' }] } },
+    )
+    const view = buildBookingView(booking, role, at)
+
+    expect(view.title).toBe('Prestation non assurée signalée')
+    expect(view.next).toEqual({ headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null })
+    expect(bookingListAction(booking, role, at)).toBeNull()
+  })
+
+  it('signalement retiré : le passage se confirme de nouveau', () => {
+    const booking = prestation(
+      { tunnel_status: 'awaiting_visit', recu_le: null },
+      { ugc_dispute: { contest: null, disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'withdrawn' }] } },
+    )
+    expect(buildBookingView(booking, 'face', at).next.headline).toBe('Fixez votre passage')
+    expect(bookingListAction(booking, 'face', at)?.label).toBe('Confirmer mon passage')
+  })
+
+  it('délais arrêtés par « produit abîmé » : aucune vidéo à envoyer depuis la liste', () => {
+    const booking = makeBooking({ status: 'accepted', type_contenu: 'UGC', shipment: { tunnel_status: 'received', deadlines_paused: true } })
+    expect(bookingListAction(booking, 'face', at)).toBeNull()
   })
 })

@@ -9,6 +9,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { BellRing } from 'lucide-vue-next'
 import { buttonVariants } from '@/components/ui/button'
+import { ofName } from '@/components/ugc/ugcDisputeText'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -38,10 +39,10 @@ const name = computed(() => props.producerName?.trim() || null)
 
 const title = computed(() => {
   if (props.scope === 'candidature') {
-    return name.value ? `Suivez la réponse de ${name.value}` : 'Suivez la réponse du Producteur'
+    return name.value ? `Suivez la réponse ${ofName(name.value)}` : 'Suivez la réponse du Producteur'
   }
   return name.value
-    ? `Ne ratez pas les messages de ${name.value}`
+    ? `Ne ratez pas les messages ${ofName(name.value)}`
     : 'Ne ratez pas les messages du Producteur'
 })
 

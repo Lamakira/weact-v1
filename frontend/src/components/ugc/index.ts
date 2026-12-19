@@ -91,6 +91,7 @@ export {
   currentDispute,
   isNotReceivedReported,
   isDamageReported,
+  isNotProvidedReported,
   type UgcContestPayload,
   type UgcDisputeContext,
   type UgcReportPayload,

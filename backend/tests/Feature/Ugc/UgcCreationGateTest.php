@@ -28,7 +28,7 @@ class UgcCreationGateTest extends TestCase
     use BuildsUgcDisputes;
     use RefreshDatabase;
 
-    private const BLOCKED_BY_COUNT = "Vous ne pouvez plus proposer d'UGC\u{00A0}: deux écarts de valeur ont été prouvés en 12 mois. Vous pourrez de nouveau en proposer le 1 mars 2027. Vos deals en cours continuent normalement.";
+    private const BLOCKED_BY_COUNT = "Vous ne pouvez plus proposer d'UGC\u{00A0}: 2\u{00A0}écarts de valeur ont été prouvés en 12\u{00A0}mois. Vous pourrez de nouveau en proposer le 1 mars 2027. Vos deals en cours continuent normalement.";
 
     protected function setUp(): void
     {
@@ -64,6 +64,21 @@ class UgcCreationGateTest extends TestCase
             ->assertJsonPath('errors.ugc.0', self::BLOCKED_BY_COUNT);
 
         $this->assertSame($before, Booking::count());
+    }
+
+    public function test_the_refusal_gives_the_real_number_of_gaps(): void
+    {
+        $this->provenGap('2026-03-01 09:00:00');
+        $this->provenGap('2026-06-15 09:00:00');
+        $this->provenGap('2026-12-01 09:00:00');
+
+        // Le blocage se lève quand il ne reste qu'un écart : celui du 15 juin sort le 15 juin 2027.
+        $this->createUgcBooking()
+            ->assertStatus(422)
+            ->assertJsonPath(
+                'errors.ugc.0',
+                "Vous ne pouvez plus proposer d'UGC\u{00A0}: 3\u{00A0}écarts de valeur ont été prouvés en 12\u{00A0}mois. Vous pourrez de nouveau en proposer le 15 juin 2027. Vos deals en cours continuent normalement.",
+            );
     }
 
     public function test_two_proven_gaps_block_a_new_ugc_mission(): void

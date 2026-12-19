@@ -43,6 +43,21 @@ afterEach(() => {
   wrapper = null
 })
 
+describe('AdminUgcDisputeDecisionDialog, à qui part le motif', () => {
+  const hint = () => document.querySelector('#ugc-decision-hint')?.textContent?.replace(/\s+/g, ' ').trim()
+
+  it('aux deux parties', () => {
+    mountDialog(option())
+    expect(hint()).toBe('Envoyé aux deux parties. Entre 5 et 1 000 caractères.')
+  })
+
+  it('à la seule partie dont le compte existe encore', () => {
+    const opt = option()
+    mountDialog({ ...opt, confirm: { ...opt.confirm, note_audience: 'Envoyé à Nala Cosmétiques.' } })
+    expect(hint()).toBe('Envoyé à Nala Cosmétiques. Entre 5 et 1 000 caractères.')
+  })
+})
+
 describe('AdminUgcDisputeDecisionDialog, vidéo retirée', () => {
   it('nomme la vidéo qui sera retirée avant les conséquences', () => {
     mountDialog(option(WARNING))

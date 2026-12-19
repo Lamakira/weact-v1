@@ -67,6 +67,7 @@ async function mountPage(mission: AdminMissionData) {
     routes: [
       { path: '/admin/missions', name: 'admin-missions-list', component: { template: '<div>List</div>' } },
       { path: '/admin/producers/:id', name: 'admin-producer-detail', component: { template: '<div>Producer</div>' } },
+      { path: '/admin/ugc/price-reviews', name: 'admin-ugc-price-reviews', component: { template: '<div>Demandes</div>' } },
       { path: '/admin/missions/:id', name: 'admin-mission-detail', component: AdminMissionDetailPage },
     ],
   })
@@ -97,5 +98,17 @@ describe('AdminMissionDetailPage', () => {
     const wrapper = await mountPage(makeMission())
 
     expect(wrapper.text()).toContain('2 journées (max 16h)')
+  })
+
+  it('mission à vérifier ou refusée : le badge le dit, à la place de « En attente de paiement »', async () => {
+    const held = { type_mission: 'ugc', status: 'pending_payment', status_label: 'En attente de paiement' }
+    const pending = await mountPage(makeMission({ ...held, price_review_status: 'pending' }))
+    expect(pending.get('[data-testid="admin-price-review-badge"]').attributes('href')).toBe('/admin/ugc/price-reviews')
+    expect(pending.text()).toContain('À vérifier')
+    expect(pending.text()).not.toContain('En attente de paiement')
+
+    const refused = await mountPage(makeMission({ ...held, status: 'draft', price_review_status: 'refused', price_review_note: 'Prix introuvable.' }))
+    expect(refused.get('[data-testid="admin-price-review-badge"]').text()).toBe('Refusée')
+    expect(refused.get('[data-testid="admin-price-review-note"]').text()).toContain('Prix introuvable.')
   })
 })

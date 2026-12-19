@@ -155,6 +155,7 @@ describe('AdminUgcDisputesPage : liste et détail', () => {
   it('liste les litiges dans l\'ordre du serveur, avec leur ancienneté, et ouvre le premier', async () => {
     serverHolds([OLDEST, makeDispute(), makeDispute({ id: 'litige-recent', opened_at: '2026-12-16T09:00:00+00:00' })])
     const page = await openPage()
+    expect(page.text()).toContain('Litiges ouverts par les Producteurs et les Faces. Les plus anciens en premier.')
 
     expect(page.text()).toContain('À trancher (3)')
     expect(cards(page).map((card) => card.text().replace(/\u00A0/g, ' '))).toEqual([

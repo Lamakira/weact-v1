@@ -18,6 +18,38 @@ function mountModal(props: Partial<InstanceType<typeof UgcEngagementModal>['$pro
   })
 }
 
+describe('UgcEngagementModal, booking prestation', () => {
+  const prestation = { isPrestation: true, producerName: 'Spa Lumière', nomProduit: 'Soin visage éclat' }
+  const read = (props: Parameters<typeof mountModal>[0]) => mountModal(props).text().replace(/\s+/g, ' ')
+
+  it('décrit le passage, jamais un colis', () => {
+    const wrapper = mountModal({ ...prestation, typeCompensation: 'product', nombreVideos: 2 })
+    const text = wrapper.text().replace(/\s+/g, ' ')
+
+    expect(text).toContain('Prestation : Soin visage éclat')
+    expect(text).toContain('Prestation seule Aucun montant en argent : vous recevez la prestation (Soin visage éclat).')
+    expect(text).toContain('Vous fixez le créneau avec Spa Lumière dans la conversation, ouverte dès que vous acceptez.')
+    expect(text).toContain('Sur place, confirmez votre passage avec 1 ou 2 photos : le délai démarre.')
+    expect(text).toContain('Vidéo sur place : à livrer sous 3 jours')
+    expect(text).toContain('Vidéo Avis : à livrer sous 7 jours après la validation de la vidéo sur place')
+    expect(text).toContain(
+      'Ne pas confirmer votre passage pendant la période de validité, ou dépasser un délai sans livrer, entraîne la suspension automatique de votre compte.',
+    )
+    expect(text).not.toMatch(/produit|unboxing|expédi|colis|—/i)
+    expect(wrapper.findAllComponents(ChronoRing).map((ring) => [ring.props('label'), ring.attributes('aria-label')])).toEqual([
+      ['3', 'Délai de la vidéo sur place\u00A0: 3 jours, non démarré'],
+      ['7', 'Délai de la vidéo Avis\u00A0: 7 jours, non démarré'],
+    ])
+  })
+
+  it('payant : le montant, en plus de la prestation', () => {
+    const text = read({ ...prestation, typeCompensation: 'hybrid', montantFaceRecoit: 36000 })
+
+    expect(text).toContain('36 000 F CFAen plus de la prestation : Soin visage éclat')
+    expect(text).not.toContain('Prestation seule')
+  })
+})
+
 describe('UgcEngagementModal', () => {
   it('renders nothing when closed', () => {
     const wrapper = mountModal({ isOpen: false })
@@ -30,9 +62,10 @@ describe('UgcEngagementModal', () => {
 
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Accepter ce deal UGC')
+    expect(wrapper.text()).not.toContain('—')
     expect(wrapper.text()).toContain('Tenue Shade Fit')
-    expect(wrapper.text()).toContain('Vidéo Unboxing — à livrer sous 7 jours')
-    expect(wrapper.text()).toContain('Vidéo Avis — à livrer sous 14 jours')
+    expect(wrapper.text()).toContain('Vidéo Unboxing : à livrer sous 7 jours')
+    expect(wrapper.text()).toContain('Vidéo Avis : à livrer sous 14 jours')
   })
 
   it('renders two ChronoRing at progress 0 with labels 7 and 14', () => {
@@ -48,6 +81,7 @@ describe('UgcEngagementModal', () => {
 
   it('shows the extras line only when nombreVideos exceeds 2', () => {
     const withExtras = mountModal({ nombreVideos: 4 })
+    expect(withExtras.text()).not.toContain('—')
     expect(withExtras.find('[data-testid="ugc-engagement-extras"]').exists()).toBe(true)
     expect(withExtras.text()).toContain('+ 2 vidéo(s) supplémentaire(s)')
 

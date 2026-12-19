@@ -52,12 +52,15 @@ const emailLabel = computed(() => {
 const alerts = computed<AccountAlert[]>(() => {
   const list: AccountAlert[] = []
   if (suspension?.isSuspended.value) {
+    const cause = suspension.suspension.value?.reason === 'visit_not_confirmed'
+      ? "Vous n'avez pas confirmé votre passage à temps."
+      : 'Vous avez dépassé une deadline UGC.'
     list.push({
       id: 'ugc-suspension',
       tone: 'danger',
       icon: Ban,
       title: 'Compte suspendu.',
-      message: 'Vous avez dépassé une deadline UGC. Vos missions sont en pause et votre accès UGC est bloqué.',
+      message: `${cause} Vos missions sont en pause et votre accès UGC est bloqué.`,
       blocking: true,
       actionLabel: 'Voir les détails',
       onAction: () => { void router.push({ name: 'face-ugc-suspension' }) },

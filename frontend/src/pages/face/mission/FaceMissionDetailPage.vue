@@ -466,16 +466,22 @@ async function handleConfirmReceipt(): Promise<void> {
   const closesReport = isNotReceivedReported(candidatureDispute.value)
   closeReceiptModal()
 
-  const updated = valueAnswer
+  const confirmed = valueAnswer
     ? await confirmReceipt(shipment.id, photos, valueAnswer)
     : await confirmReceipt(shipment.id, photos)
-  if (updated) {
+  if (confirmed) {
     // Assignation locale via le setter existant (D-3.4.d) — le statut candidature ne bouge pas.
     // Snapshot relu après l'await : la ref peut avoir été remplacée/vidée pendant la requête.
     const current = candidature.value
-    if (current) setCandidature({ ...current, shipment: updated })
+    if (current) {
+      setCandidature({
+        ...current,
+        shipment: confirmed.shipment,
+        ...(confirmed.dispute ? { ugc_dispute: confirmed.dispute } : {}),
+      })
+    }
     if (closesReport) {
-      // La 200 ne porte pas le litige, que cette confirmation vient de fermer.
+      // Cette confirmation ferme le litige : la mission entière change d'état, elle est relue.
       toast.success('Réception confirmée. Le litige est fermé.')
       await refetchMission()
     } else {

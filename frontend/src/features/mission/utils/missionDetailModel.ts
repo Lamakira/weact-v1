@@ -1,3 +1,4 @@
+import { isHeldForPriceReview } from '@/components/ugc/priceReview'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
 import type { Mission, MissionSummary, MissionSummaryStep } from '../types'
@@ -510,6 +511,8 @@ export function buildPaymentCard(mission: Mission, summary: MissionSummary): Pay
 
     const commission = mission.commission_ugc ?? 0
     if (commission > 0) rows.push({ label: 'Commission', value: formatMoney(commission) })
+    // Demande retenue par l'admin ou refusée (#316) : la commission ne se règle qu'après la vérification.
+    if (isHeldForPriceReview(mission)) return { rows, status: { label: 'Après vérification', tone: 'mute' } }
     if (mission.status === 'draft') return { rows, status: { label: 'Non publiée', tone: 'mute' } }
     if (mission.commission_refund === 'done') return { rows, status: { label: 'Commission remboursée', tone: 'mute' } }
     if (mission.commission_refund === 'requested') {

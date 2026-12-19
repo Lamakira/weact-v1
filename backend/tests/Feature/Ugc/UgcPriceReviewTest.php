@@ -447,6 +447,37 @@ class UgcPriceReviewTest extends TestCase
         $this->actingAs($this->faceUser)->getJson('/api/v1/bookings')->assertJsonCount(1, 'data');
     }
 
+    /** La fiche remplace son booking par la réponse : elle doit porter tout ce que la fiche affiche, la Face comprise. */
+    public function test_every_price_review_answer_carries_the_same_booking_as_its_page(): void
+    {
+        $this->createBooking($this->productBooking())->assertCreated();
+        $booking = Booking::firstOrFail();
+        $page = $this->actingAs($this->producerUser)->getJson('/api/v1/bookings/'.$booking->uuid)->assertOk()->json('data');
+        $this->assertSame($this->face->prenom, $page['face']['userable']['prenom']);
+
+        $resent = $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings/'.$booking->uuid.'/price-review/resubmit', ['valeur_produit' => 30000], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.price_review_status', 'pending')
+            ->json('data');
+        $withProof = $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings/'.$booking->uuid.'/price-review/resubmit', ['price_proof_links' => ['https://boutique.example.com/karite']], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonCount(1, 'data.price_proofs')
+            ->json('data');
+        $cancelled = $this->actingAs($this->producerUser)
+            ->postJson('/api/v1/bookings/'.$booking->uuid.'/cancel', ['cancellation_reason' => 'other', 'custom_cancellation_reason' => 'Produit retiré de la vente.'])
+            ->assertOk()
+            ->json('data');
+
+        foreach ([$resent, $withProof, $cancelled] as $answer) {
+            $this->assertSame([], array_values(array_diff(array_keys($page), array_keys($answer))));
+            $this->assertSame($page['face'], $answer['face']);
+            $this->assertSame($page['producer'], $answer['producer']);
+            $this->assertCount(1, $answer['product_photos']);
+        }
+    }
+
     public function test_a_hybrid_commission_does_not_move_with_the_declared_value(): void
     {
         $this->createBooking($this->productBooking([
@@ -510,7 +541,7 @@ class UgcPriceReviewTest extends TestCase
             ], ['Accept' => 'application/json'])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'UGC_CREATION_BLOCKED')
-            ->assertJsonPath('errors.ugc.0', "Vous ne pouvez plus proposer d'UGC\u{00A0}: deux écarts de valeur ont été prouvés en 12 mois. Vous pourrez de nouveau en proposer le 1 mars 2027. Vos deals en cours continuent normalement.");
+            ->assertJsonPath('errors.ugc.0', "Vous ne pouvez plus proposer d'UGC\u{00A0}: 2\u{00A0}écarts de valeur ont été prouvés en 12\u{00A0}mois. Vous pourrez de nouveau en proposer le 1 mars 2027. Vos deals en cours continuent normalement.");
 
         $fresh = $booking->fresh();
         $this->assertSame(PriceReviewStatus::Refused, $fresh->price_review_status);

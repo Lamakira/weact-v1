@@ -10,11 +10,16 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Ugc\ConfirmReceiptRequest;
 use App\Http\Requests\Ugc\ConfirmVisitRequest;
 use App\Http\Resources\ShipmentResource;
+use App\Http\Resources\UgcDisputeContextResource;
+use App\Models\Booking;
+use App\Models\Candidature;
 use App\Models\Shipment;
+use App\Models\User;
 use App\Services\Ugc\UgcDisputeEligibility;
 use App\Services\Ugc\UgcShipmentService;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\MissingValue;
 use Illuminate\Support\Facades\Gate;
 
 class UgcEngagementController extends Controller
@@ -56,6 +61,7 @@ class UgcEngagementController extends Controller
             'received' => response()->json([
                 'data' => new ShipmentResource($result['shipment']->load('receptionPhotos')),
                 'message' => 'Réception confirmée — le chrono Unboxing démarre',
+                'ugc_dispute' => $this->disputeContext($result['shipment'], $request->user()),
             ]),
             'already' => response()->json(
                 ErrorCodes::AlreadyReceived->envelope($this->alreadyReceivedMessage($shipment)),
@@ -103,6 +109,7 @@ class UgcEngagementController extends Controller
                 'data' => new ShipmentResource($result['shipment']->load('receptionPhotos')),
                 'message' => "Passage confirmé\u{00A0}: la vidéo sur place est à livrer sous "
                     .(int) config('ugc.deliverable_days.prestation_on_site', 3)."\u{00A0}jours.",
+                'ugc_dispute' => $this->disputeContext($result['shipment'], $request->user()),
             ]),
             'already' => response()->json(ErrorCodes::AlreadyVisited->envelope('Votre passage est déjà confirmé.'), 422),
             'too_early' => response()->json(ErrorCodes::VisitTooEarly->envelope(
@@ -134,6 +141,15 @@ class UgcEngagementController extends Controller
                 422
             ),
         };
+    }
+
+    /** Droits de litige d'après la confirmation, comme sur la fiche : la page n'a pas à se recharger. */
+    private function disputeContext(Shipment $shipment, User $viewer): UgcDisputeContextResource|MissingValue
+    {
+        /** @var Booking|Candidature $deal */
+        $deal = $shipment->owner()->firstOrFail();
+
+        return UgcDisputeContextResource::forViewer($deal->load(['shipment', 'ugcDisputes']), $viewer);
     }
 
     /** « 24 décembre 2026 » : un jour de la période de validité, déjà en date du Bénin. */

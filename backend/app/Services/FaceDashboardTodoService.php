@@ -597,8 +597,7 @@ class FaceDashboardTodoService
      */
     private function ugcTunnelEntries(User $user, Face $face): array
     {
-        $activeStatuses = [UgcTunnelStatus::Received->value, UgcTunnelStatus::AvisPending->value];
-        $withShipment = fn (Builder $q) => $q->whereIn('tunnel_status', $activeStatuses);
+        $withShipment = fn (Builder $q) => Shipment::whereFaceVideoExpected($q);
         $validatedUnboxing = fn (Relation $q) => $q
             ->where('kind', DeliverableKind::Unboxing->value)
             ->where('validation_status', DeliverableValidationStatus::Validated->value);
@@ -661,8 +660,7 @@ class FaceDashboardTodoService
         string $url,
         ?string $missionMeta = null,
     ): ?array {
-        // Délais arrêtés par un signalement « produit abîmé » (#314) : rien ne court, rien à rappeler.
-        if ($shipment === null || $shipment->deadlines_paused_at !== null) {
+        if ($shipment === null) {
             return null;
         }
         // Temps passé en litige « produit abîmé », ajouté à l'échéance comme dans UgcDeadlineService.

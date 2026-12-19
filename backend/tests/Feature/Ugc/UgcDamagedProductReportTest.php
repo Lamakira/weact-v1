@@ -45,6 +45,25 @@ class UgcDamagedProductReportTest extends TestCase
         $this->setUpDisputeParties();
     }
 
+    /** La page n'a pas à se recharger : la réponse ouvre déjà « Signaler un produit abîmé », 72 h après la réception. */
+    #[DataProvider('ugcDealForms')]
+    public function test_confirming_the_reception_answers_with_the_right_to_report_a_damaged_product(string $form): void
+    {
+        $this->travelTo('2026-12-14 10:00:00');
+        $deal = $this->makeShippedDeal($form);
+
+        $this->actingAs($this->faceUser)
+            ->post(
+                "/api/v1/face/shipments/{$deal->shipment()->sole()->uuid}/confirm-receipt",
+                ['reception_photos' => [UploadedFile::fake()->image('recu.jpg', 800, 600)]],
+                ['Accept' => 'application/json'],
+            )
+            ->assertOk()
+            ->assertJsonPath('ugc_dispute.damage.allowed', true)
+            ->assertJsonPath('ugc_dispute.damage.deadline_at', '2026-12-17T10:00:00+00:00')
+            ->assertJsonPath('ugc_dispute.report.allowed', false);
+    }
+
     #[DataProvider('ugcDealForms')]
     public function test_the_face_reports_a_damaged_product(string $form): void
     {
