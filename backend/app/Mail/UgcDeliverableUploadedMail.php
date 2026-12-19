@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Models\Booking;
 use App\Models\Deliverable;
 use Illuminate\Mail\Mailables\Content;
 
@@ -33,7 +34,7 @@ final class UgcDeliverableUploadedMail extends BaseMail
             with: [
                 'producerName' => $this->producerName,
                 'productName' => $this->productName,
-                'kindLabel' => $this->deliverable->kind->label(),
+                'kindLabel' => $this->deliverable->kind->labelFor(Booking::ownsPrestation($this->deliverable)),
                 'dealUrl' => $this->dealUrl,
             ],
         );

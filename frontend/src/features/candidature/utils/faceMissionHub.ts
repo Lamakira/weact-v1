@@ -14,6 +14,7 @@ import {
 } from '@/components/ugc/ugc'
 import {
   currentDispute,
+  isDamageReported,
   isNotReceivedReported,
   isReceptionContested,
 } from '@/components/ugc/ugcDispute'
@@ -333,11 +334,16 @@ export function deriveFaceHubState(
       const dispute = currentDispute(candidature.ugc_dispute)
       const contested = isReceptionContested(dispute)
       const reported = isNotReceivedReported(dispute)
+      // Produit abîmé signalé (#314) : délais arrêtés, la décision de l'administrateur est attendue.
+      const damaged = isDamageReported(dispute)
       const upload = contested ? activeUpload(candidature.shipment, candidature.deliverables) : null
-      if (contested || reported) {
+      if (contested || reported || damaged) {
         return {
           steps, currentStep: 3, stopped: false, chatOpen,
-          pill: { tone: 'warn', label: reported ? 'Produit non reçu signalé' : 'Réception contestée' },
+          pill: {
+            tone: 'warn',
+            label: damaged ? 'Produit abîmé signalé' : reported ? 'Produit non reçu signalé' : 'Réception contestée',
+          },
           action: upload
             ? uploadAction
             : chatOpen ? chatAction : browseAction,
@@ -350,7 +356,9 @@ export function deriveFaceHubState(
               }
             : {
                 headline: 'Décision en attente',
-                text: 'Un administrateur examine le litige. Vous recevrez sa décision par notification et par e-mail.',
+                text: damaged
+                  ? 'Un administrateur examine le litige. Vos délais sont arrêtés jusqu’à sa décision.'
+                  : 'Un administrateur examine le litige. Vous recevrez sa décision par notification et par e-mail.',
                 who: 'C’est à l’administrateur d’agir',
                 deadline: null,
               },
@@ -377,7 +385,7 @@ export function deriveFaceHubState(
           barAction: { key: 'receipt', label: 'Produit reçu', sub: '', kind: 'primary' },
           next: {
             headline: 'Confirmez la réception du produit',
-            text: `Le colis est parti le ${formatBusinessDay(candidature.shipment.shipped_at)}.${canReport ? " S'il n'est pas arrivé, signalez-le." : ''}`,
+            text: `${candidature.shipment.shipped_at ? `Le colis est parti le ${formatBusinessDay(candidature.shipment.shipped_at)}.` : ''}${canReport ? " S'il n'est pas arrivé, signalez-le." : ''}`,
             who: 'C’est à vous d’agir',
             deadline: null,
           },

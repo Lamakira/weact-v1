@@ -167,7 +167,7 @@ class UgcDisputeAccountDeletionTest extends TestCase
 
     /**
      * Le deal court encore, sauf le booking d'un Producteur : sa commission retient le compte
-     * jusqu'à la fin du booking.
+     * jusqu'à la fin du booking. Le booking d'une Face partie que la décision laisse continuer est clos.
      */
     #[DataProvider('decisionsAfterSelfDeletion')]
     public function test_the_admin_still_decides_and_only_the_remaining_party_is_told(string $path, string $form, UgcDisputeType $type, string $outcome): void
@@ -186,10 +186,15 @@ class UgcDisputeAccountDeletionTest extends TestCase
             : [$this->producerUser, $this->faceUser];
 
         $this->deleteThrough($path)->assertOk();
-        $refund = $this->option($outcome, $dispute)['refund_amount'];
-        $this->resolve($dispute, expectedRefund: $refund, outcome: $outcome)
+        $option = $this->option($outcome, $dispute);
+        $this->resolve($dispute, expectedRefund: $option['refund_amount'], outcome: $outcome)
             ->assertOk()
             ->assertJsonPath('data.outcome', $outcome);
+        // Booking de la Face partie, décision qui laisse le deal continuer : il est clos par la décision,
+        // la commission de 3 000 F CFA rendue au Producteur (#312, correctif de revue point 6).
+        $closedByDecision = $path === 'self_face' && $deal instanceof Booking
+            && $outcome === ($type->closesInFavorOfFace() ? 'favor_producer' : 'favor_face');
+        $this->assertSame($closedByDecision, $option['face_gone'] ?? false);
 
         $this->assertSame(UgcDisputeStatus::Resolved, $dispute->fresh()->status);
         $this->assertSame(0, Notification::query()->where('user_id', $deleted->id)->count());
@@ -199,6 +204,11 @@ class UgcDisputeAccountDeletionTest extends TestCase
         );
         Mail::assertQueuedCount(1);
         Mail::assertQueued(UgcDisputeMail::class, fn (UgcDisputeMail $mail) => $mail->hasTo($remaining->email));
+        if ($closedByDecision) {
+            // Un seul avis et un seul e-mail annoncent le montant rendu : ceux du litige.
+            $this->assertSame(3000, (int) $remaining->fresh()->balance);
+            $this->assertStringContainsString("3\u{202F}000\u{00A0}F\u{00A0}CFA ont été crédités", Notification::query()->where('user_id', $remaining->id)->sole()->data['message']);
+        }
         // Les listeners avalent leurs erreurs : un échec ne se verrait que là.
         Log::shouldNotHaveReceived('warning');
         Log::shouldNotHaveReceived('error');

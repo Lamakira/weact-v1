@@ -211,6 +211,8 @@ Un compte ne peut pas être supprimé tant qu'un paiement ouvert depuis moins de
 
 La commission de publication d'une mission clôturée suit le même chemin : si elle devient due après la suppression du compte, elle est notée `manual_refund_due` au lieu d'être créditée (même alerte). Si aucune transaction FedaPay n'est connue pour cette mission, l'alerte dit « sans transaction FedaPay connue » et donne `ligne_a_cloturer` (`mission-<id>`) : rembourser par dépôt Mobile Money, puis passer cette valeur à `markRefunded` (étape 3).
 
+**Complément de commission annulé mais payé** : quand la commission d'un deal est rendue, le complément encore dû est annulé. Si un paiement déjà ouvert aboutit ensuite, il est noté `manual_refund_due` avec la raison `commission_supplement_cancelled`, et l'alerte dit « Paiement reçu sur un complément de commission annulé ». Le compte du Producteur existe toujours : il lit, au retour de FedaPay, que son paiement lui sera rendu. Même procédure ci-dessous ; `producer_user_id` est dans `metadata`.
+
 **À rembourser** (doit être vide) :
 
 ```sql

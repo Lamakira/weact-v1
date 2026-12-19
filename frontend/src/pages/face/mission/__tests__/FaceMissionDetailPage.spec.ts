@@ -1125,7 +1125,7 @@ describe('FaceMissionDetailPage', () => {
             UgcEngagementModal: true,
             RatingDisplay: true,
             UgcFaceTrackingCard: {
-              props: ['shipment', 'current', 'isSubmitting', 'isUploading', 'uploadProgress', 'deliverables'],
+              props: ['shipment', 'current', 'isSubmitting', 'isUploading', 'uploadProgress', 'deliverables', 'damage'],
               emits: ['confirm-receipt', 'upload'],
               // `new File` vit dans methods (scope JS) — indisponible dans le scope template Vue.
               methods: {
@@ -1205,7 +1205,8 @@ describe('FaceMissionDetailPage', () => {
         recu_le: '2026-06-12T12:00:00+00:00',
         unboxing_deadline_at: '2026-06-19T12:00:00+00:00',
       })
-      mockConfirmReceipt.mockResolvedValue(receivedShipment)
+      const dispute = { contest: null, report: { allowed: false, available_at: null, blocked_reason: 'already_received' }, damage: { allowed: true, deadline_at: '2026-06-15T12:00:00+00:00', blocked_reason: null }, disputes: [] }
+      mockConfirmReceipt.mockResolvedValue({ shipment: receivedShipment, dispute })
 
       const wrapper = mountTrackingPage()
       await flushPromises()
@@ -1226,7 +1227,7 @@ describe('FaceMissionDetailPage', () => {
       expect(mockConfirmReceipt).toHaveBeenCalledWith('shipment-uuid-1', [expect.any(File)])
       // Assignation locale via le setter existant — pas de refetch (D-3.4.d).
       expect(mockSetCandidature).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'candidature-1', shipment: receivedShipment }),
+        expect.objectContaining({ id: 'candidature-1', shipment: receivedShipment, ugc_dispute: dispute }),
       )
       expect(mockFetchMission).not.toHaveBeenCalled()
       expect(mockToast.success).toHaveBeenCalledWith('Réception confirmée. Vous avez 7 jours pour envoyer la vidéo Unboxing.')

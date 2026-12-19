@@ -86,6 +86,11 @@ class UgcDeliverableService
             /** @var Shipment $locked */
             $locked = Shipment::query()->lockForUpdate()->findOrFail($shipment->id);
 
+            // Signalement « produit abîmé » ouvert (#314) : délais arrêtés, aucun envoi avant la décision.
+            if ($locked->deadlinesArePaused()) {
+                return ['outcome' => 'deadlines_paused'];
+            }
+
             // Idempotence (AC3, préservée 4.1) : un livrable du cycle courant est
             // déjà soumis (tunnel en *_in_review) → already_uploaded. Un 2ᵉ POST ne
             // crée jamais de 2ᵉ ligne, n'écrase aucun fichier, ne re-dispatch rien.
@@ -184,6 +189,7 @@ class UgcDeliverableService
                         'review_note' => null,
                         'validated_at' => null,
                         'submitted_at' => now(),       // nouveau cycle SLA (D-4.3.g)
+                        'review_paused_seconds' => 0,
                         'video_path' => $media['video_path'],
                         'thumbnail_path' => $media['thumbnail_path'],
                         'duree_seconds' => $media['duree_seconds'],
@@ -304,6 +310,10 @@ class UgcDeliverableService
                 // ambre/orange sur l'Avis. No-op à la clôture (completed n'est plus
                 // escaladé) et au reject/retouche (même chrono → compteur conservé).
                 'last_notified_threshold' => 0,
+                // Le temps de pause déjà rendu à l'Unboxing ne décale pas l'Avis (C8, user story 67).
+                ...($fresh->kind === DeliverableKind::Unboxing
+                    ? ['avis_extension_base_seconds' => (int) $shipment->deadline_extension_seconds]
+                    : []),
             ]);
 
             // Valider l'Avis clôture le deal, dans la MÊME transaction (atomicité argent/tunnel).
@@ -487,7 +497,7 @@ class UgcDeliverableService
     /**
      * Lock livrable + shipment, gardes owner/refund, préconditions review
      * (idempotence in_review + cohérence tunnel ↔ kind). Renvoie le contexte
-     * verrouillé ou un code d'outcome ('invalid_status' | 'refund_in_progress').
+     * verrouillé ou un code d'outcome ('invalid_status' | 'refund_in_progress' | 'deadlines_paused').
      *
      * @return array{0: Shipment, 1: Deliverable, 2: Booking|Candidature}|string
      */
@@ -505,6 +515,12 @@ class UgcDeliverableService
 
         if ($shipment === null) {
             return 'invalid_status';
+        }
+
+        // Signalement « produit abîmé » ouvert (#314) : valider l'Avis terminerait le deal et verserait
+        // la part de la Face, qu'une décision pour elle doit rendre au Producteur. Rien avant la décision.
+        if ($shipment->deadlinesArePaused()) {
+            return 'deadlines_paused';
         }
 
         // Idempotence : seul un in_review est révisable (re-statuer = 422, no-op).

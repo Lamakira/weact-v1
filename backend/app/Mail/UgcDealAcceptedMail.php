@@ -6,7 +6,10 @@ namespace App\Mail;
 
 use Illuminate\Mail\Mailables\Content;
 
-/** Email Producteur (vouvoiement, D-7.1.e) : la Face a accepté → expédier le produit (ugc-7-3). */
+/**
+ * Email Producteur (vouvoiement, D-7.1.e) : la Face a accepté → expédier le produit (ugc-7-3).
+ * Booking prestation (#319) : rien à expédier, le créneau se fixe dans la conversation.
+ */
 final class UgcDealAcceptedMail extends BaseMail
 {
     public function __construct(
@@ -14,11 +17,14 @@ final class UgcDealAcceptedMail extends BaseMail
         public readonly string $faceName,
         public readonly string $productName,
         public readonly string $dealUrl,
+        public readonly bool $prestation = false,
     ) {}
 
     protected function subjectLine(): string
     {
-        return 'Votre deal UGC est accepté : expédiez le produit 🚚';
+        return $this->prestation
+            ? 'Votre deal UGC est accepté : fixez le passage de la Face'
+            : 'Votre deal UGC est accepté : expédiez le produit 🚚';
     }
 
     public function content(): Content
@@ -30,6 +36,7 @@ final class UgcDealAcceptedMail extends BaseMail
                 'faceName' => $this->faceName,
                 'productName' => $this->productName,
                 'dealUrl' => $this->dealUrl,
+                'prestation' => $this->prestation,
             ],
         );
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Ugc;
 
+use App\Enums\BookingStatus;
 use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\MissionStatus;
@@ -19,6 +20,7 @@ use App\Events\ProductReceived;
 use App\Events\ShipmentConfirmed;
 use App\Events\UgcMissionDealAccepted;
 use App\Mail\UgcDeadlineApproachingMail;
+use App\Mail\WalletCreditedMail;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -37,8 +39,9 @@ use Tests\TestCase;
 
 /**
  * Un compte supprimé ne reçoit plus rien au sujet d'un deal UGC, ni dans l'app ni à son adresse
- * neutralisée (#282). Le deal, lui, va jusqu'au bout. Seul un deal produit seul laisse une Face
- * supprimer son compte : un séquestre la retient.
+ * neutralisée (#282). Une place de mission va jusqu'au bout ; un booking est clos par la suppression,
+ * sauf litige ouvert (#312). Seul un deal dont le séquestre n'est plus bloqué laisse une Face supprimer
+ * son compte.
  */
 class UgcDeletedAccountMessagesTest extends TestCase
 {
@@ -70,7 +73,7 @@ class UgcDeletedAccountMessagesTest extends TestCase
     #[DataProvider('productOnlyDeals')]
     public function test_a_deleted_face_gets_no_deadline_reminder(string $form): void
     {
-        $this->makeReceivedDeal($form, ['recu_le' => now()]);
+        $deal = $this->makeReceivedDeal($form, ['recu_le' => now()]);
         $this->deleteAccountOf($this->faceUser);
 
         // Jours 3, 5 et 6 sur 7 : les trois paliers de rappel.
@@ -80,7 +83,14 @@ class UgcDeletedAccountMessagesTest extends TestCase
         }
 
         $this->assertNothingSentTo($this->faceUser);
-        Mail::assertNothingOutgoing();
+        if ($deal instanceof Booking) {
+            // #312 : la suppression clôt le booking et rend la commission ; seul le Producteur reçoit un e-mail.
+            $this->assertSame(BookingStatus::CancelledByFace, $deal->fresh()->status);
+            Mail::assertQueuedCount(1);
+            Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail): bool => $mail->hasTo($this->producerUser->email));
+        } else {
+            Mail::assertNothingOutgoing();
+        }
         $this->assertNoFailureWasSwallowed();
     }
 
@@ -89,6 +99,25 @@ class UgcDeletedAccountMessagesTest extends TestCase
     {
         $deal = $this->makeReceivedDeal($form, ['recu_le' => now()->subDays(8)]);
         $this->deleteAccountOf($this->faceUser);
+
+        if ($deal instanceof Booking) {
+            // #312 : la suppression a déjà clos le booking et rendu la commission. À l'échéance, il ne
+            // bouge plus : ni suspension, ni avis au Producteur, ni argent.
+            $balance = (int) $this->producerUser->fresh()->balance;
+            $this->assertSame(BookingStatus::CancelledByFace, $deal->fresh()->status);
+            $this->assertSame(['ugc_commission_refunded'], $this->typesSentTo($this->producerUser));
+
+            $this->processDeadlines();
+
+            $this->assertSame(UgcTunnelStatus::Received, $deal->shipment()->first()->tunnel_status);
+            $this->assertSame(0, UgcSuspension::query()->count());
+            $this->assertSame(['ugc_commission_refunded'], $this->typesSentTo($this->producerUser));
+            $this->assertSame($balance, (int) $this->producerUser->fresh()->balance);
+            $this->assertNothingSentTo($this->faceUser);
+            $this->assertNoFailureWasSwallowed();
+
+            return;
+        }
 
         $this->processDeadlines();
 
@@ -101,8 +130,28 @@ class UgcDeletedAccountMessagesTest extends TestCase
         $deal = $this->makeShippedDeal($form);
         $dispute = $this->makeDispute($deal, UgcDisputeType::ProductNotReceived);
         $this->deleteAccountOf($this->faceUser);
-        $this->resolve($dispute, expectedRefund: 0)->assertOk();
+        // Booking : la décision le clôt et rend la commission, annoncée à l'admin (point 32).
+        $this->resolve($dispute, expectedRefund: $deal instanceof Booking ? 3000 : 0)->assertOk();
         $this->assertSame(UgcTunnelStatus::Received, $deal->shipment()->first()->tunnel_status);
+
+        if ($deal instanceof Booking) {
+            // #312 relancé par la décision (correctif de revue, point 6) : le booking continue sans sa
+            // Face, il est clos dans la même transaction et la commission rendue. Plus rien à l'échéance.
+            $this->assertSame(BookingStatus::CancelledByFace, $deal->fresh()->status);
+            $this->assertNotNull($deal->fresh()->commission_refunded_at);
+            $balance = (int) $this->producerUser->fresh()->balance;
+
+            $this->travel(8)->days();
+            $this->processDeadlines();
+
+            $this->assertSame(0, UgcSuspension::query()->count());
+            $this->assertSame($balance, (int) $this->producerUser->fresh()->balance);
+            $this->assertNotContains('ugc_face_suspended', $this->typesSentTo($this->producerUser));
+            $this->assertNothingSentTo($this->faceUser);
+            $this->assertNoFailureWasSwallowed();
+
+            return;
+        }
 
         $this->travel(6)->days();
         $this->processDeadlines();
@@ -126,7 +175,11 @@ class UgcDeletedAccountMessagesTest extends TestCase
         $this->processDeadlines();
 
         $this->assertNothingSentTo($deleted);
-        $this->assertSame(UgcTunnelStatus::Suspended, $late->shipment()->first()->tunnel_status);
+        // #312 : un booking a été clos par la suppression, il ne bouge plus ; une place va jusqu'à la suspension.
+        $this->assertSame(
+            $late instanceof Booking ? UgcTunnelStatus::Received : UgcTunnelStatus::Suspended,
+            $late->shipment()->first()->tunnel_status,
+        );
         $this->assertSame(['ugc_deliverable_deadline_approaching'], $this->typesSentTo($this->faceUser));
         Mail::assertQueued(UgcDeadlineApproachingMail::class, 1);
         Mail::assertQueued(UgcDeadlineApproachingMail::class, fn (UgcDeadlineApproachingMail $mail): bool => $mail->hasTo($this->faceUser->email));

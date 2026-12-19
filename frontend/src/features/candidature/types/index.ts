@@ -246,6 +246,8 @@ export const CandidatureStatusColor: Record<CandidatureStatusType, string> = {
 export interface FaceSummary {
   id: string
   display_name: string
+  /** Compte supprimé : son nom de remplacement n'entre dans aucune phrase. */
+  is_deleted?: boolean
   profile_photo_url: string | null
   // 150px avatar variant — server falls back to the original while the
   // variant job is pending

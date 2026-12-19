@@ -19,6 +19,10 @@ return [
     'deliverable_days' => [
         'unboxing' => 7,
         'avis' => 14,
+        // Booking prestation (#320) : vidéo sur place à partir de la confirmation de passage, avis à
+        // partir de la validation de la vidéo sur place. Lus par UgcDeadlineService selon la nature.
+        'prestation_on_site' => 3,
+        'prestation_avis' => 7,
     ],
     // Durée d'une suspension UGC, en jours. Source UNIQUE : fenêtre « terminer en
     // retard » (resumeForLateCompletion) ET levée automatique (ugc:enforce-suspensions)
@@ -76,4 +80,10 @@ return [
     // Litige UGC (jours) : la Face peut signaler un produit non reçu à partir de
     // shipped_at + N jours, borne incluse.
     'not_received_report_days' => 7,
+    // Litige UGC (heures) : la Face peut signaler un produit abîmé ou différent jusqu'à
+    // recu_le + N h, borne incluse (#314). Ses délais s'arrêtent tant que le litige est ouvert.
+    'damage_report_hours' => 72,
+    // Litige UGC (heures) : le Producteur d'un booking prestation peut signaler une fausse
+    // confirmation de passage jusqu'à recu_le + N h, borne incluse (#321).
+    'false_visit_report_hours' => 72,
 ];

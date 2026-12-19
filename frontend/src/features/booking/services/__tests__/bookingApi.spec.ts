@@ -97,6 +97,38 @@ describe('bookingApi.createBooking — FormData photos produit', () => {
   })
 })
 
+describe('bookingApi.createBooking — preuve de prix (#315)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockPost.mockResolvedValue({ data: { data: { id: 'b-1' } } })
+    mockGetCsrfCookie.mockResolvedValue(undefined)
+  })
+
+  it('envoie les fichiers et les liens de preuve en tableaux multipart', async () => {
+    const photo = new File(['a'], 'a.jpg', { type: 'image/jpeg' })
+    const pdf = new File(['%PDF-'], 'devis.pdf', { type: 'application/pdf' })
+
+    await bookingApi.createBooking(makeUgcData({
+      product_photos: [photo],
+      price_proof_files: [pdf],
+      price_proof_links: ['https://spa-lumiere.bj/tarifs'],
+    }))
+
+    const formData = mockPost.mock.calls[0]![1] as FormData
+    expect(formData.getAll('price_proof_files[]')).toEqual([pdf])
+    expect(formData.getAll('price_proof_links[]')).toEqual(['https://spa-lumiere.bj/tarifs'])
+    expect(formData.has('price_proof_links')).toBe(false)
+  })
+
+  it('un lien seul part en JSON, sans FormData', async () => {
+    await bookingApi.createBooking(makeUgcData({ price_proof_links: ['https://spa-lumiere.bj'] }))
+
+    const payload = mockPost.mock.calls[0]![1]
+    expect(payload).not.toBeInstanceOf(FormData)
+    expect(payload).toMatchObject({ price_proof_links: ['https://spa-lumiere.bj'] })
+  })
+})
+
 describe('bookingApi.getBookings — tri et pagination serveur', () => {
   beforeEach(() => {
     vi.clearAllMocks()

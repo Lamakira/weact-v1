@@ -20,7 +20,10 @@ onMounted(fetchStatus)
 
 const deal = computed(() => suspension.value?.deal ?? null)
 // Deal clos par litige : plus de reprise en retard possible (le serveur la refuserait).
-const isDealClosed = computed(() => deal.value?.closed_by_dispute === true)
+const isClosedByDispute = computed(() => deal.value?.closed_by_dispute === true)
+// Prestation sans passage (#322) : le booking est clos avec la suspension, rien à terminer.
+const isVisitMissed = computed(() => suspension.value?.reason === 'visit_not_confirmed')
+const isDealClosed = computed(() => isClosedByDispute.value || isVisitMissed.value)
 const canFinishLate = computed(() => !!deal.value?.owner_uuid && !isDealClosed.value)
 const isPayReturned = computed(() => deal.value?.face_pay_returned === true)
 const appealStatus = computed(() => suspension.value?.appeal_status ?? 'none')
@@ -119,7 +122,7 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
           <div class="flex-1 min-w-0">
             <h2 class="text-sm font-semibold text-red-800">Compte suspendu</h2>
             <p class="mt-1 text-sm text-red-700">
-              Vous avez dépassé une deadline UGC. Vos missions sont en pause.
+              {{ isVisitMissed ? "Vous n'avez pas confirmé votre passage à temps." : 'Vous avez dépassé une deadline UGC.' }} Vos missions sont en pause.
             </p>
           </div>
         </div>
@@ -135,7 +138,10 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
             <XCircle class="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
             <div class="min-w-0">
               <p class="text-sm font-semibold text-slate-900">{{ suspension.reason_label }}</p>
-              <p v-if="deal && deal.missed_deadline_at" class="text-xs text-slate-500">
+              <p v-if="deal && isVisitMissed" class="text-xs text-slate-500">
+                {{ deal.product_name }} · Aucun passage confirmé pendant la période de validité.
+              </p>
+              <p v-else-if="deal && deal.missed_deadline_at" class="text-xs text-slate-500">
                 {{ deal.product_name }} · Deadline dépassée le
                 {{ formatDateTime(deal.missed_deadline_at) }}
               </p>
@@ -163,8 +169,11 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
           Comment réactiver
         </h2>
         <div class="rounded-xl border border-[#198496]/25 bg-[#198496]/[0.03] p-4 space-y-3">
-          <p v-if="isDealClosed" class="text-sm text-slate-700 leading-snug">
+          <p v-if="isClosedByDispute" class="text-sm text-slate-700 leading-snug">
             Un administrateur a clos ce deal après un litige&nbsp;: vous ne pouvez plus envoyer votre vidéo.
+          </p>
+          <p v-else-if="isVisitMissed" class="text-sm text-slate-700 leading-snug">
+            Ce booking est clos&nbsp;: vous n’avez plus rien à faire dessus.
           </p>
           <div v-for="(step, index) in reactivationSteps" :key="step" class="flex items-start gap-3">
             <span

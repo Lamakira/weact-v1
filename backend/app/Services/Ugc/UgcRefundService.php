@@ -6,6 +6,7 @@ namespace App\Services\Ugc;
 
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\BookingStatus;
+use App\Enums\CommissionSupplementStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
@@ -14,8 +15,12 @@ use App\Enums\WalletCreditMotif;
 use App\Events\UgcCommissionRefunded;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\CommissionSupplement;
+use App\Models\Face;
 use App\Models\Mission;
 use App\Models\Producer;
+use App\Models\ReliabilityReport;
+use App\Models\Shipment;
 use App\Models\User;
 use App\Services\Account\ManualRefundLedger;
 use App\Services\WalletService;
@@ -133,6 +138,125 @@ class UgcRefundService
     }
 
     /**
+     * Verrous d'une clôture « Face disparue », dans l'ordre des litiges : envoi, litige, puis booking.
+     * Dans la transaction de l'appelant. Null quand l'envoi verrouillé ne passe pas `$shipmentStillDue`,
+     * quand un litige est ouvert (même arrivé entre-temps : il gagne) ou quand le booking a disparu.
+     *
+     * @param  (\Closure(Shipment|null): bool)|null  $shipmentStillDue  relu sous le verrou de l'envoi
+     * @return array{shipment: Shipment|null, booking: Booking, face_id: int}|null booking verrouillé et
+     *                                                                             sa Face en faces.id
+     */
+    public function lockBookingOfGoneFace(Booking $booking, ?\Closure $shipmentStillDue = null): ?array
+    {
+        $shipment = Shipment::query()
+            ->where('owner_type', $booking->getMorphClass())
+            ->where('owner_id', $booking->getKey())
+            ->lockForUpdate()
+            ->first();
+
+        if (($shipmentStillDue !== null && ! $shipmentStillDue($shipment))
+            || $booking->ugcDisputes()->open()->lockForUpdate()->exists()) {
+            return null;
+        }
+
+        /** @var Booking|null $locked */
+        $locked = Booking::query()->lockForUpdate()->find($booking->getKey());
+        if ($locked === null) {
+            return null;
+        }
+
+        $faceId = (int) User::whereKey($locked->face_id)
+            ->where('userable_type', Face::class)
+            ->value('userable_id'); // booking.face_id = users.id → faces.id
+
+        return ['shipment' => $shipment, 'booking' => $locked, 'face_id' => $faceId];
+    }
+
+    /**
+     * closeBookingOfGoneFace rendrait-il quelque chose ? Mêmes gardes, sans journal : à lire avant un
+     * effet qui ne doit jamais exister sans la clôture (suspension d'une Face absente).
+     */
+    public function goneFaceClosureApplies(Booking $locked): bool
+    {
+        return $locked->type_contenu === 'UGC'
+            && $locked->status === BookingStatus::Accepted
+            && $locked->commission_refunded_at === null
+            && $locked->commission_paid_at !== null
+            && (int) $locked->commission_ugc > 0;
+    }
+
+    /**
+     * Montant que closeBookingOfGoneFace créditerait maintenant : la commission, plus le séquestre encore
+     * bloqué. Zéro quand la clôture ne s'applique pas. N'écrit rien.
+     */
+    public function goneFaceRefundAmount(Booking $booking): int
+    {
+        if (! $this->goneFaceClosureApplies($booking)) {
+            return 0;
+        }
+
+        return (int) $booking->commission_ugc
+            + ($this->escrow->holdsFaceShare($booking) ? (int) $booking->montant_face_recoit : 0);
+    }
+
+    /**
+     * Booking UGC payé dont la Face est partie sans finir son deal (décision 1 du PO, 2026-12-17) :
+     * suspendue sans reprise, ou compte supprimé. Dans les deux formules, produit envoyé ou non :
+     * - séquestre d'un UGC payant encore bloqué rendu au Producteur (déjà rendu : rien de plus) ;
+     * - commission rendue en crédit, avec la raison ;
+     * - booking clos en `cancelled_by_face`, motif Booking::FACE_GONE_CLOSURE_REASON, sans les effets
+     *   d'une annulation (ni 90 %, ni malus, ni événement d'annulation), comme un booking clos par litige.
+     * Le contrat d'image et les vidéos validées ne sont pas touchés. Ne lit aucune donnée d'expédition.
+     *
+     * Sous le verrou du booking de l'appelant, dans sa transaction. Idempotent : un booking déjà clos ou
+     * déjà remboursé ne rend rien. UgcCommissionRefunded part après le commit. NE catch PAS.
+     *
+     * @param  bool  $announcedByDispute  clôture par un litige, dont l'avis dit le montant au Producteur
+     * @return int Montant crédité au Producteur MAINTENANT ; 0 sur garde (déjà réglé, hors périmètre).
+     */
+    public function closeBookingOfGoneFace(Booking $locked, UgcRefundReason $reason, bool $announcedByDispute = false): int
+    {
+        if ($locked->type_contenu !== 'UGC'
+            || $locked->status !== BookingStatus::Accepted
+            || ! $this->guardSharedRefundPreconditions($locked, 'booking_id', $reason)) {
+            return 0;
+        }
+
+        $escrowCredited = $this->escrow->refundUgcFaceGoneToProducer($locked, $this->wallet, $reason)
+            ? (int) $locked->montant_face_recoit
+            : 0;
+        $commission = (int) $locked->commission_ugc;
+
+        $locked->update([
+            ...$this->refundStampColumns($locked, $reason),
+            'status' => BookingStatus::CancelledByFace,
+            'cancellation_reason' => Booking::FACE_GONE_CLOSURE_REASON,
+        ]);
+        $this->cancelDueSupplement($locked);
+        // Le service d'argent écrit sur sa propre instance : ne pas laisser l'ancienne aux listeners.
+        $locked->unsetRelation('escrowTransaction');
+
+        $this->wallet->credit(
+            (int) $locked->producer_id,
+            $commission,
+            $locked,
+            WalletCreditMotif::UgcBookingClosedRefund->label(),
+        );
+        $this->recordFinancialEvent(
+            FinancialEventType::Refund,
+            $locked,
+            $commission,
+            ['fedapay_ref' => (string) $locked->fedapay_transaction_id, 'status' => 'refunded',
+                'metadata' => ['kind' => 'ugc_face_gone', 'reason' => $reason->value, 'settlement' => 'wallet']],
+        );
+
+        $credited = $escrowCredited + $commission;
+        DB::afterCommit(fn () => UgcCommissionRefunded::dispatch($locked->fresh() ?? $locked, $credited, $announcedByDispute));
+
+        return $credited;
+    }
+
+    /**
      * Règlement booking SOUS LOCK, DANS la transaction de l'appelant. Retourne le
      * booking réglé (à dispatcher APRÈS le commit) ou null sur garde déterministe
      * (hors-périmètre, déjà réglé, sans encaissement, commission invalide).
@@ -157,6 +281,7 @@ class UgcRefundService
         }
 
         $locked->update($this->refundStampColumns($locked, $reason));
+        $this->cancelDueSupplement($locked);
 
         // RH.2 : dénoue l'escrow du net Face de l'hybride (no-op produit-seul : aucun escrow).
         // Ne déplace pas d'argent ni n'enregistre de FinancialEvent (le crédit complet + l'audit
@@ -289,6 +414,26 @@ class UgcRefundService
             'commission_refund_reason' => $reason,
             'commission_refunded_at' => now(),
         ];
+    }
+
+    /**
+     * Commission rendue : le complément encore dû sur ce booking (#318) n'a plus d'objet, il est annulé dans
+     * la même transaction. Un complément payé n'est pas touché. Une mission n'en porte jamais
+     * (ReliabilityReportService::supplementApplies). Sous le verrou du booking, que
+     * ReliabilityReportService::decide() prend aussi avant d'en créer un.
+     */
+    private function cancelDueSupplement(Booking $locked): void
+    {
+        // Deux requêtes : une sous-requête dans l'UPDATE verrouillerait le signalement, que decide() tient.
+        $reportIds = ReliabilityReport::query()
+            ->where('owner_type', $locked->getMorphClass())
+            ->where('owner_id', $locked->getKey())
+            ->pluck('id');
+
+        CommissionSupplement::query()
+            ->pending()
+            ->whereIn('reliability_report_id', $reportIds)
+            ->update(['status' => CommissionSupplementStatus::Cancelled]);
     }
 
     public function expireBookingPastAcceptanceWindow(Booking $booking): bool

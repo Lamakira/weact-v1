@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod'
+import type { UgcDisputeContext } from './ugcDispute'
 
 export const UGC_COMMISSION_RATE = 0.05
 export const UGC_COMMISSION_FLOOR = 2500
@@ -26,6 +27,15 @@ export const UGC_UNBOXING_DAYS = 7
  *  (« 14 jours ») : la deadline Avis affichée vient TOUJOURS du serveur
  *  (`avis_deadline_at`), jamais d'un calcul front (NFR3, D-4.6.a). */
 export const UGC_AVIS_DAYS = 14
+
+/** Miroirs de backend/config/ugc.php `deliverable_days.prestation_on_site` et `prestation_avis` (#320) :
+ *  copy statique (« 3 jours », « 7 jours ») ; les échéances affichées viennent du serveur. */
+export const UGC_PRESTATION_ON_SITE_DAYS = 3
+export const UGC_PRESTATION_AVIS_DAYS = 7
+/** Miroir de backend/config/ugc.php `damage_report_hours` (#314) : copy statique « 72 h ». */
+export const UGC_DAMAGE_REPORT_HOURS = 72
+/** Miroir de backend/config/ugc.php `false_visit_report_hours` (72 h, #321) : copy statique « 3 jours ». */
+export const UGC_FALSE_VISIT_DAYS = 3
 
 export type UgcCompensationType = 'product' | 'hybrid'
 
@@ -64,22 +74,29 @@ export type StatusPillKind =
  */
 export interface Shipment {
   id: string
-  transporteur: string
-  numero_suivi: string
+  /** Null pour un booking prestation (#319) : rien n'est expédié. Toujours rempli pour un produit. */
+  transporteur: string | null
+  numero_suivi: string | null
   note_envoi: string | null
   tunnel_status: string
   tunnel_status_label: string
-  shipped_at: string
+  /** Null pour un booking prestation (#319), en attente de passage. */
+  shipped_at: string | null
   recu_le: string | null
   /** Échéance Unboxing dérivée serveur (recu_le + config) — null avant réception (3.3 AC7). */
   unboxing_deadline_at: string | null
   /** Échéance Avis dérivée serveur (validated_at Unboxing + config) — null hors avis_pending (4.6). */
   avis_deadline_at: string | null
+  /** Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court. */
+  deadlines_paused?: boolean
+  /** Temps qui attend la Face, figé au signalement, en secondes ; null hors pause. */
+  paused_remaining_seconds?: number | null
+  /** Null pour un booking prestation (#319) : aucun destinataire de colis. */
   destinataire: {
     nom: string
     ville: string | null
     pays: string | null
-  }
+  } | null
   /** Photos de réception (preuve « produit reçu » uploadée par la Face — spec réception).
    *  URLs signées (disque privé). Absente/vide pour les shipments pré-deploy — les UI
    *  tolèrent l'absence (aucune section vide). */
@@ -96,6 +113,8 @@ export interface ConfirmShipmentPayload {
 export interface ShipmentResponse {
   data: Shipment
   message?: string
+  /** Réception et passage confirmés par la Face : ses droits de litige d'après la confirmation. */
+  ugc_dispute?: UgcDisputeContext
 }
 
 // ---------- Deliverable (livrable vidéo UGC, stories 4.1/4.2) ----------
@@ -122,6 +141,35 @@ export interface ProductPhoto {
   grid_url: string | null
   large_url: string | null
 }
+
+/**
+ * Preuve de prix d'un UGC (#315) — miroir de PriceProofResource. `url` est l'adresse à
+ * ouvrir : URL signée à durée courte pour un fichier, le lien lui-même pour un lien.
+ */
+export interface PriceProof {
+  id: string
+  kind: 'file' | 'link'
+  /** Nom du fichier envoyé, ou le lien lui-même. */
+  name: string | null
+  mime_type: string | null
+  url: string | null
+  created_at: string | null
+}
+
+/** Au plus 5 preuves de prix par booking ou mission, fichiers et liens réunis. */
+export const PRICE_PROOF_MAX = 5
+
+/**
+ * Réponse de la Face à « La valeur annoncée correspond-elle ? » (#317), envoyée avec la confirmation
+ * de réception. Obligatoire sur un deal du nouveau régime (`price_proof_required`).
+ */
+export type PriceValueAnswer = 'yes' | 'no' | 'unknown'
+
+export const PRICE_VALUE_ANSWERS: ReadonlyArray<{ value: PriceValueAnswer; label: string }> = [
+  { value: 'yes', label: 'Oui' },
+  { value: 'no', label: 'Non' },
+  { value: 'unknown', label: 'Je ne sais pas' },
+]
 
 /**
  * Métadonnées d'un livrable vidéo — miroir de DeliverableResource (4.1).
@@ -180,8 +228,12 @@ export interface DeliverableReviewItem {
   mission_id: string | null
   /** Pourquoi la vidéo ne peut pas être validée ; null si elle peut l'être. */
   validation_block: DeliverableValidationBlock | null
+  /** Signalement « produit abîmé » ouvert (#314) : ni validation, ni refus, ni retouche avant la décision. */
+  review_paused?: boolean
   face_name: string | null
   product_name: string | null
+  /** Booking prestation (#319) ou produit expédié. */
+  nature?: 'product' | 'prestation'
   video_url: string
   thumbnail_url: string | null
   /** Argent du deal déjà rendu au Producteur : valider cette vidéo ne verse rien à la Face. */
@@ -217,12 +269,27 @@ export interface DeliverableAssetItem {
   download_url: string
 }
 
-export interface DeliverableAssetListResponse {
-  data: DeliverableAssetItem[]
+/**
+ * Vidéo retirée au Producteur par un litige qui a clos le deal (#313) : hors de la liste, sans
+ * aucun lien. `notice` est l'avis reçu par le Producteur, identique pour les vidéos d'un même deal.
+ */
+export interface WithdrawnDeliverableItem {
+  id: string
+  kind_label: string
+  face_name: string | null
+  product_name: string | null
+  withdrawn_at: string | null
+  notice: string | null
 }
 
-/** Motif de suspension UGC (miroir UgcSuspensionReason backend, story 5.1/5.2). */
-export type UgcSuspensionReasonCode = 'unboxing_deadline_missed' | 'avis_deadline_missed'
+export interface DeliverableAssetListResponse {
+  data: DeliverableAssetItem[]
+  /** Absent des réponses d'avant le retrait. */
+  withdrawn?: WithdrawnDeliverableItem[]
+}
+
+/** Motif de suspension UGC (miroir UgcSuspensionReason backend, story 5.1/5.2 ; prestation sans passage : #322). */
+export type UgcSuspensionReasonCode = 'unboxing_deadline_missed' | 'avis_deadline_missed' | 'visit_not_confirmed'
 
 /** Deal en cause d'une suspension — null si shipment supprimé. */
 export interface UgcSuspensionDeal {
@@ -288,6 +355,9 @@ export const ugcShipmentSchema = z.object({
  */
 export function tunnelStatusToPillKind(status: string): StatusPillKind {
   switch (status) {
+    // Booking prestation (#319) : accepté, la Face n'est pas encore passée.
+    case 'awaiting_visit':
+      return 'accepted'
     case 'shipped':
       return 'shipped'
     case 'received':
@@ -342,7 +412,17 @@ export interface ActiveUpload {
 
 export const VIDEO_LABELS = { unboxing: 'Unboxing', avis: 'Avis' } as const
 
+/**
+ * Nom d'une vidéo dans une phrase (« votre vidéo … ») : sur une prestation (#320), l'Unboxing est la
+ * vidéo sur place.
+ */
+export function videoLabel(kind: 'unboxing' | 'avis', prestation: boolean): string {
+  return prestation && kind === 'unboxing' ? 'sur place' : VIDEO_LABELS[kind]
+}
+
 export function activeUpload(shipment: Shipment | null | undefined, deliverables: Deliverable[] = []): ActiveUpload | null {
+  // Délais arrêtés (#314) : aucun chrono ne court, la carte du litige dit le temps qui attend la Face.
+  if (shipment?.deadlines_paused) return null
   if (shipment?.tunnel_status === 'received' && shipment.recu_le && shipment.unboxing_deadline_at) {
     return { kind: 'unboxing', startedAt: shipment.recu_le, deadlineAt: shipment.unboxing_deadline_at }
   }
@@ -362,6 +442,9 @@ function shipmentTunnelStep(shipment: Shipment): number {
   switch (shipment.tunnel_status) {
     case 'closed_by_dispute':
       return 0
+    // Booking prestation (#319) : accepté, rien n'est expédié.
+    case 'awaiting_visit':
+      return 3
     case 'shipped':
       return 4
     case 'received':

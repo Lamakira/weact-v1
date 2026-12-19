@@ -12,12 +12,14 @@ const props = defineProps<{
   hidePhotos?: boolean
   /** Phrase sous l'envoi : pourquoi la réception ne peut pas être contestée. */
   note?: string | null
+  /** Deal clos hors litige (booking clos sans les vidéos) : ce libellé, neutre, remplace l'état de l'envoi. */
+  closedLabel?: string | null
 }>()
 
-const pillKind = computed(() => tunnelStatusToPillKind(props.shipment.tunnel_status))
+const pillKind = computed(() => props.closedLabel ? 'closed' : tunnelStatusToPillKind(props.shipment.tunnel_status))
 
 const destinataireLine = computed(() =>
-  [props.shipment.destinataire.nom, props.shipment.destinataire.ville, props.shipment.destinataire.pays]
+  [props.shipment.destinataire?.nom, props.shipment.destinataire?.ville, props.shipment.destinataire?.pays]
     .filter((part): part is string => !!part)
     .join(' · '),
 )
@@ -31,7 +33,7 @@ const destinataireLine = computed(() =>
         <Truck class="h-4 w-4 text-weact" />
         Expédition
       </h2>
-      <StatusPill :kind="pillKind">{{ shipment.tunnel_status_label }}</StatusPill>
+      <StatusPill :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>
     </div>
 
     <dl class="space-y-2 text-sm">
@@ -43,7 +45,7 @@ const destinataireLine = computed(() =>
         <dt class="shrink-0 text-gray-500">Numéro de suivi</dt>
         <dd class="min-w-0 text-right font-medium wrap-anywhere text-gray-900">{{ shipment.numero_suivi }}</dd>
       </div>
-      <div class="flex justify-between gap-4">
+      <div v-if="shipment.shipped_at" class="flex justify-between gap-4">
         <dt class="shrink-0 text-gray-500">Expédié le</dt>
         <dd class="text-right text-gray-900">{{ formatBusinessDateTime(shipment.shipped_at, 'long') }}</dd>
       </div>

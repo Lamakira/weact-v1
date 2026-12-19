@@ -2,16 +2,19 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowRight, Calendar, CalendarClock, Clock, MapPin, Package, Video } from 'lucide-vue-next'
-import type { Booking, BookingFaceUserable, BookingProducerUserable } from '../types'
+import { isClosedWithoutVideos, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
 import BookingStatusBadge from './BookingStatusBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { isClosedByDispute } from '@/components/ugc/ugc'
+import { isHeldForPriceReview, PRICE_REVIEW_INTENT_QUERY } from '@/components/ugc/priceReview'
+import UgcPriceReviewNotice from '@/components/ugc/UgcPriceReviewNotice.vue'
 import {
   bookingListAction,
   bookingListAmount,
   bookingListStatusLabel,
   bookingListSubtitle,
   bookingUgcFacts,
+  otherKnownName,
 } from '../utils/bookingPresentation'
 
 const props = defineProps<{
@@ -52,6 +55,20 @@ const subtitle = computed(() => bookingListSubtitle(props.booking, isFace.value 
 
 /** Action principale + échéance (lot D7) : mène à la page du booking, sans rien muter depuis la liste. */
 const listAction = computed(() => bookingListAction(props.booking, isFace.value ? 'face' : 'producer'))
+
+/** Demande UGC retenue par l'admin (#316), vue par le Producteur : actions de la maquette P2, menées à la page. */
+const priceReview = computed<'pending' | 'refused' | null>(() => {
+  if (isFace.value || props.booking.status !== 'pending') return null
+  const booking = props.booking
+  return isHeldForPriceReview(booking) ? booking.price_review_status : null
+})
+
+const priceReviewLinks = computed(() => {
+  const to = (intent: string) => ({ name: 'producer-booking-detail', params: { id: props.booking.id }, query: { [PRICE_REVIEW_INTENT_QUERY]: intent } })
+  return { addProof: to('add-proof'), resubmit: to('resubmit'), cancel: to('cancel') }
+})
+
+const faceFirstName = computed(() => otherKnownName(props.booking, 'producer') ?? 'La Face')
 
 const counterpartInitials = computed(() => counterpartName.value.charAt(0).toUpperCase())
 
@@ -105,7 +122,9 @@ const formattedDateRange = computed(() => {
       <BookingStatusBadge
         :status="booking.status"
         :label="statusLabel"
+        :price-review="priceReview"
         :closed-by-dispute="isClosedByDispute(booking.shipment)"
+        :closed-without-videos="isClosedWithoutVideos(booking)"
       />
       <span class="text-xs text-muted-foreground">
         {{ booking.type_contenu }}
@@ -178,9 +197,20 @@ const formattedDateRange = computed(() => {
       </p>
     </div>
 
+    <!-- Demande sans preuve de prix retenue par l'admin (#316, maquette P2) -->
+    <UgcPriceReviewNotice
+      v-if="priceReview"
+      class="mt-3 border-t border-border pt-3"
+      :status="priceReview"
+      :audience="`${faceFirstName} ne voit votre demande qu’après.`"
+      :note="booking.price_review_note ?? null"
+      :links="priceReviewLinks"
+      hide-pill
+    />
+
     <!-- Échéance + action principale (lot D7), quand l'utilisateur doit agir -->
     <div
-      v-if="listAction"
+      v-else-if="listAction"
       class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-3"
     >
       <p

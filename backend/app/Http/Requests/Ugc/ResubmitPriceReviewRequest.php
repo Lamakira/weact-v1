@@ -1,0 +1,81 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests\Ugc;
+
+use App\Models\Booking;
+use App\Models\Mission;
+use App\Models\Producer;
+use App\Rules\NoContactDetails;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
+
+/**
+ * Le Producteur corrige une demande UGC retenue par la vérification de prix (#316) : nouvelle valeur
+ * déclarée, nouvelle description, preuves de prix. Tout est facultatif ; l'état (en attente ou refusée)
+ * se vérifie sous verrou dans PriceReviewService::resubmit.
+ *
+ * Route `bookings/{booking}/price-review/resubmit` ou `producer/missions/{mission}/price-review/resubmit`.
+ */
+class ResubmitPriceReviewRequest extends FormRequest
+{
+    use PriceProofRules;
+
+    private const MAX_UNSIGNED_INTEGER = 4294967295;
+
+    public function authorize(): bool
+    {
+        $user = $this->user();
+        $owner = $this->owner();
+
+        if ($user === null || ! $user->userable instanceof Producer) {
+            return false;
+        }
+
+        return $owner instanceof Booking
+            ? $owner->producer_id === $user->id
+            : $owner instanceof Mission && $owner->producer_id === $user->userable_id;
+    }
+
+    /**
+     * @return array<string, array<int, mixed>>
+     */
+    public function rules(): array
+    {
+        return [
+            'valeur_produit' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_UNSIGNED_INTEGER],
+            // Description d'une prestation (1 000 caractères, sans coordonnées) ou d'une mission.
+            'description' => $this->owner() instanceof Mission
+                ? ['nullable', 'string', 'max:10000']
+                : ['nullable', 'string', 'max:1000', new NoContactDetails],
+            ...$this->priceProofRules(),
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'valeur_produit.integer' => 'La valeur déclarée doit être un nombre entier.',
+            'valeur_produit.min' => 'La valeur déclarée doit être supérieure ou égale à :min.',
+            'valeur_produit.max' => 'La valeur déclarée est trop élevée.',
+            'description.max' => 'La description ne doit pas dépasser :max caractères.',
+            ...$this->priceProofMessages(),
+        ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(fn (Validator $validator) => $this->validatePriceProofCount($validator));
+    }
+
+    public function owner(): Booking|Mission|null
+    {
+        $owner = $this->route('booking') ?? $this->route('mission');
+
+        return $owner instanceof Booking || $owner instanceof Mission ? $owner : null;
+    }
+}

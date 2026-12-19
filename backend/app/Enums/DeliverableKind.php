@@ -26,4 +26,10 @@ enum DeliverableKind: string
             self::Avis => 'Avis',
         };
     }
+
+    /** Libellé selon la nature du deal : sur une prestation (#320), l'Unboxing est la vidéo sur place. */
+    public function labelFor(bool $prestation): string
+    {
+        return $prestation && $this === self::Unboxing ? 'Vidéo sur place' : $this->label();
+    }
 }

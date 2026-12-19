@@ -2,13 +2,15 @@ import { formatBusinessDateTime, formatBusinessDay } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import {
   isNotReceivedReported,
+  UGC_DISPUTE_ALREADY_OPEN,
+  UGC_DISPUTE_ALREADY_OPEN_TEXT,
   isReceptionRecordedByAdmin,
   type UgcDispute,
   type UgcDisputeContest,
   type UgcDisputedDeal,
   type UgcDisputeParty,
 } from './ugcDispute'
-import { UGC_UNBOXING_DAYS, isClosedByDispute, type Shipment } from './ugc'
+import { isClosedByDispute, type Shipment } from './ugc'
 
 /**
  * Toute la copie du litige UGC côté Face et Producteur. Les composants ne font que l'afficher.
@@ -25,6 +27,8 @@ export interface DisputeReader {
   role: UgcDisputeParty
   /** L'autre partie : prénom de la Face, ou nom du Producteur ; null si l'API ne le donne pas. */
   otherName: string | null
+  /** Le compte de l'autre partie est supprimé. */
+  isOtherDeleted?: boolean
   dealState: DisputeDealState
   /** Nom du deal dans les phrases : « Le booking est clos. » */
   dealNoun: 'booking' | 'deal'
@@ -36,6 +40,15 @@ export interface DisputeReader {
   reception?: DisputeReception | null
   /** Face seulement : son compte est suspendu, par ce deal ou un autre. */
   isSuspended?: boolean
+  /** Délais arrêtés par un signalement « produit abîmé » (#314) : la vidéo attendue et le temps qui l'attend. */
+  pausedVideo?: PausedVideo | null
+}
+
+export interface PausedVideo {
+  /** « Vidéo Unboxing ». */
+  label: string
+  /** Temps qui restait au signalement, en secondes (API). */
+  remainingSeconds: number
 }
 
 export interface DisputeReception {
@@ -83,6 +96,8 @@ export function contestBlockedText(contest: UgcDisputeContest | null | undefined
         : 'Le délai pour contester la réception est terminé.'
     case 'recorded_by_admin':
       return 'Réception enregistrée par un administrateur après le litige. Elle ne peut pas être contestée.'
+    case UGC_DISPUTE_ALREADY_OPEN:
+      return UGC_DISPUTE_ALREADY_OPEN_TEXT
     default:
       return null
   }
@@ -93,9 +108,43 @@ export interface DisputeStatement {
   text: TextPart[]
 }
 
+/**
+ * Durée lue par la Face pendant la pause : « 5 j 6 h » (court) ou « 5 jours et 6 heures » (long).
+ * Sous une heure, en minutes.
+ */
+export function formatPausedDuration(seconds: number, style: 'short' | 'long' = 'short'): string {
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const minutes = Math.max(1, Math.floor(seconds / 60))
+  const unit = (count: number, word: string, short: string): string =>
+    style === 'short' ? `${count}${NBSP}${short}` : `${count}${NBSP}${word}${count > 1 ? 's' : ''}`
+  const parts = [days > 0 ? unit(days, 'jour', 'j') : null, hours > 0 ? unit(hours, 'heure', 'h') : null].filter(
+    (part): part is string => part !== null,
+  )
+  if (parts.length === 0) return unit(minutes, 'minute', 'min')
+  return parts.join(style === 'short' ? ' ' : ' et ')
+}
+
 /** Titre et phrase principale de la carte du litige. */
 export function disputeStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const statement = statementByType(dispute, reader)
+  if (!dispute.face_gone_refund) return statement
+  // La Face a supprimé son compte : le deal n'a pas continué, le booking est clos et remboursé.
+  return {
+    title: statement.title,
+    text: [
+      `Le booking est clos${NBSP}: la Face a supprimé son compte. `,
+      { strong: formatMoney(dispute.face_gone_refund) },
+      ' ont été crédités sur votre portefeuille.',
+    ],
+  }
+}
+
+function statementByType(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
   if (dispute.type === 'product_not_received') return notReceivedStatement(dispute, reader)
+  if (dispute.type === 'product_damaged') return damagedStatement(dispute, reader)
+  if (dispute.type === 'false_visit_confirmation') return falseVisitStatement(dispute, reader)
+  if (dispute.type === 'prestation_not_provided') return notProvidedStatement(dispute, reader)
   // Un type ou un état sans copie propre reste lisible par ses libellés serveur.
   if (dispute.type !== 'reception_contested') return { title: dispute.type_label, text: [] }
 
@@ -224,13 +273,10 @@ export function recordedUploadDeadline(deal: UgcDisputedDeal): string | null {
     : null
 }
 
-/** Fenêtre « Produit reçu » : confirmer ferme aussi le signalement ouvert. */
+/** Fenêtre « Produit reçu » : confirmer ferme aussi le signalement ouvert. Le délai de 7 jours est dit par UgcReceptionNextSteps, dans la même fenêtre. */
 export function receiptConfirmationText(dispute: UgcDispute | null): string {
   const closing = isNotReceivedReported(dispute) ? `${NBSP}: le litige se fermera` : ''
-  return (
-    `Joignez 1 à 2 photos du produit reçu, puis confirmez${closing}. `
-    + `Vous aurez ensuite ${UGC_UNBOXING_DAYS} jours pour envoyer la vidéo Unboxing. Cette action est définitive.`
-  )
+  return `Joignez 1 à 2 photos du produit reçu, puis confirmez${closing}. Cette action est définitive.`
 }
 
 /** Réception à donner au lecteur du litige ; null tant que le produit n'est pas reçu. */
@@ -307,4 +353,132 @@ function recordedReceptionStatement(reader: DisputeReader): DisputeStatement {
     }
   }
   return { title, text: deadline ? ['Envoyez votre vidéo Unboxing avant le ', deadline, '.'] : [recorded] }
+}
+
+/** Produit abîmé ou différent, signalé par la Face (#314). */
+function damagedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const other = otherParty(reader)
+  switch (dispute.status) {
+    case 'open':
+      return isProducer
+        ? {
+            title: `${other.subject} signale un produit abîmé ou différent`,
+            text: [
+              `Motif${NBSP}: «${NBSP}${dispute.reason_label}${NBSP}». Un administrateur compare ses photos et les vôtres, puis tranche. Ses délais sont arrêtés pendant ce temps.`,
+            ],
+          }
+        : {
+            title: 'Votre signalement est en cours',
+            text: [`Un administrateur examine votre photo et celles ${other.of}. Vous recevrez sa décision par notification et par e-mail.`],
+          }
+    case 'withdrawn':
+      return isProducer
+        ? { title: `${other.subject} a retiré son signalement`, text: ['Le litige est fermé et le deal continue.'] }
+        : {
+            title: 'Vous avez retiré votre signalement',
+            text: [`Le litige est fermé.${reader.dealState === 'active' ? ' Vos délais ont repris.' : ''}`],
+          }
+    case 'resolved':
+      return dispute.outcome === 'favor_producer' ? damageRejectedStatement(reader) : notReceivedClosing(dispute, reader)
+    default:
+      return { title: dispute.type_label, text: [] }
+  }
+}
+
+const UNDER_REVIEW: DisputeStatement = {
+  title: 'Un administrateur examine votre signalement',
+  text: ['Vous recevrez sa décision par notification et par e-mail.'],
+}
+
+/** Fausse confirmation de passage, signalée par le Producteur d'une prestation (#321). */
+function falseVisitStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const other = otherParty(reader)
+  switch (dispute.status) {
+    case 'open':
+      return isProducer
+        ? UNDER_REVIEW
+        : {
+            title: `${other.subject} signale une fausse confirmation de passage`,
+            text: [
+              `Motif${NBSP}: «${NBSP}${dispute.reason_label}${NBSP}». Un administrateur compare vos photos et va trancher.`,
+            ],
+          }
+    case 'withdrawn':
+      return isProducer
+        ? { title: 'Vous avez retiré votre signalement', text: ['Le litige est fermé. Le passage reste confirmé.'] }
+        : {
+            title: `${other.subject} a retiré son signalement`,
+            text: [`Le litige est fermé.${reader.dealState === 'active' ? ' Vos délais restent les mêmes.' : ''}`],
+          }
+    case 'resolved': {
+      if (dispute.outcome === 'favor_producer') return resolvedStatement(dispute, reader)
+      const title = isProducer ? `Un administrateur a donné raison ${other.to}` : 'Un administrateur vous a donné raison'
+      const confirmed = 'Le passage reste confirmé'
+      if (reader.dealState === 'suspended') return { title, text: [`${confirmed}. Le deal est suspendu.`] }
+      if (reader.dealState !== 'active') return { title, text: [`${confirmed}.`] }
+      return {
+        title,
+        text: [
+          `${confirmed} et le deal continue. `,
+          isProducer ? 'Vous pouvez de nouveau valider la vidéo Avis.' : 'Vos délais restent les mêmes.',
+        ],
+      }
+    }
+    default:
+      return { title: dispute.type_label, text: [] }
+  }
+}
+
+/** Prestation non assurée, signalée par la Face (#321). */
+function notProvidedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const other = otherParty(reader)
+  switch (dispute.status) {
+    case 'open':
+      return isProducer
+        ? {
+            title: `${other.subject} signale une prestation non assurée`,
+            text: [
+              `Motif${NBSP}: «${NBSP}${dispute.reason_label}${NBSP}». Un administrateur vérifie avec vous deux, puis tranche.`,
+            ],
+          }
+        : UNDER_REVIEW
+    case 'withdrawn':
+      return isProducer
+        ? { title: `${other.subject} a retiré son signalement`, text: ['Le litige est fermé et le deal continue.'] }
+        : { title: 'Vous avez retiré votre signalement', text: ['Le litige est fermé et le deal continue.'] }
+    case 'resolved': {
+      if (dispute.outcome === 'favor_face') return notReceivedClosing(dispute, reader)
+      const title = isProducer ? 'Un administrateur vous a donné raison' : `Un administrateur a donné raison ${other.to}`
+      if (reader.dealState !== 'active') return { title, text: [NOTHING_CHANGES] }
+      return { title, text: ["Le deal continue. Aucun passage n'est enregistré."] }
+    }
+    default:
+      return { title: dispute.type_label, text: [] }
+  }
+}
+
+/** Raison au Producteur : le deal reprend avec le temps qui restait à la Face au signalement. */
+function damageRejectedStatement(reader: DisputeReader): DisputeStatement {
+  const isProducer = reader.role === 'producer'
+  const title = isProducer ? 'Un administrateur vous a donné raison' : `Un administrateur a donné raison ${otherParty(reader).to}`
+  if (reader.dealState !== 'active') return { title, text: [NOTHING_CHANGES] }
+
+  const deadline = reader.uploadDeadlineAt ? { strong: formatBusinessDateTime(reader.uploadDeadlineAt, 'long') } : null
+  if (isProducer) {
+    return {
+      title,
+      text: deadline
+        ? [`Le deal reprend${NBSP}: ${otherParty(reader).subject} a jusqu'au `, deadline, ' pour envoyer sa vidéo.']
+        : ['Le deal reprend.'],
+    }
+  }
+  return {
+    title,
+    text: deadline
+      ? ['Le deal reprend avec le temps qui vous restait. Envoyez votre vidéo avant le ', deadline, '.']
+      : ['Le deal reprend avec le temps qui vous restait.'],
+  }
 }

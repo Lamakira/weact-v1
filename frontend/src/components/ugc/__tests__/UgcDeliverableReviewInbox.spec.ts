@@ -158,3 +158,23 @@ describe('UgcDeliverableReviewInbox — argent déjà rendu au Producteur', () =
     }
   })
 })
+
+describe('UgcDeliverableReviewInbox, brief selon la nature du deal', () => {
+  const brief = async (overrides: Partial<DeliverableReviewItem>) => {
+    mockFetchPending.mockImplementation(async () => {
+      itemsRef.value = [makeItem(overrides)]
+    })
+    const wrapper = mount(UgcDeliverableReviewInbox)
+    await flushPromises()
+    return wrapper.get('[data-testid="ugc-review-brief"]').text()
+  }
+
+  it('prestation : ni déballage, ni produit', async () => {
+    const text = await brief({ owner_type: 'booking', nature: 'prestation', kind_label: 'Sur place', product_name: 'Soin visage éclat' })
+    expect(text).toBe('Vidéo sur place 30-60 s · format vertical · mise en avant du lieu et de la prestation.')
+  })
+
+  it('produit : texte inchangé', async () => {
+    expect(await brief({ nature: 'product' })).toContain('Déballage 30-60 s')
+  })
+})

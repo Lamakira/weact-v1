@@ -11,6 +11,7 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PriceReviewStatus;
 use App\Exceptions\SignatureCodeException;
 use App\Models\Candidature;
 use App\Models\Mission;
@@ -21,8 +22,11 @@ use App\Models\Shipment;
 use App\Models\User;
 use App\Services\DateChange\DateChangeNotifier;
 use App\Services\ImageContract\ImageContractService;
+use App\Services\Ugc\PriceProofService;
 use App\Services\Ugc\UgcCommissionService;
+use App\Services\Ugc\UgcCreationGate;
 use App\Services\Ugc\UgcMediaCleanupService;
+use App\Support\PriceProofs;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -33,6 +37,7 @@ class MissionService
         private readonly MissionPaymentService $missionPaymentService,
         private readonly UgcCommissionService $ugcCommissionService,
         private readonly ProductPhotoService $productPhotoService,
+        private readonly PriceProofService $priceProofService,
         private readonly UgcMediaCleanupService $ugcMediaCleanupService,
         private readonly ImageContractService $imageContractService,
         private readonly DateChangeNotifier $dateChangeNotifier,
@@ -57,8 +62,10 @@ class MissionService
      * @throws ValidationException
      * @throws SignatureCodeException
      */
-    public function createMission(Producer $producer, array $data, ?User $signer = null, ?string $userAgent = null): Mission
+    public function createMission(Producer $producer, array $data, ?User $signer = null, ?string $userAgent = null, ?PriceProofs $priceProofs = null): Mission
     {
+        // Preuves de prix (#315) : celles de la requête ; à défaut, lues dans les données validées.
+        $priceProofs ??= PriceProofs::fromValidated($data);
         $withContract = $this->imageContractService->enabled();
         if ($withContract && ($signer === null || ! is_array($data['image_terms'] ?? null) || ! is_array($data['signature'] ?? null))) {
             throw ValidationException::withMessages([
@@ -68,7 +75,7 @@ class MissionService
 
         $failure = null;
 
-        $mission = DB::transaction(function () use ($producer, $data, $signer, $userAgent, $withContract, &$failure): ?Mission {
+        $mission = DB::transaction(function () use ($producer, $data, $signer, $userAgent, $withContract, $priceProofs, &$failure): ?Mission {
             $challenge = null;
             if ($withContract) {
                 $verified = $this->imageContractService->verifyMissionPublishCode($signer, (string) ($data['signature']['code'] ?? ''));
@@ -81,7 +88,7 @@ class MissionService
             }
 
             $mission = ($data['type_mission'] ?? null) === MissionType::Ugc->value
-                ? $this->createUgcMission($producer, $data)
+                ? $this->createUgcMission($producer, $data, $priceProofs)
                 : $this->createStandardMission($producer, $data);
 
             if ($challenge !== null) {
@@ -143,8 +150,9 @@ class MissionService
      *
      * @param  array<string, mixed>  $data
      */
-    private function createUgcMission(Producer $producer, array $data): Mission
+    private function createUgcMission(Producer $producer, array $data, PriceProofs $priceProofs): Mission
     {
+        app(UgcCreationGate::class)->assertCanCreate($producer); // #318 : sanctions de fiabilité
         $compensation = $data['type_compensation'];
         $valeurProduit = (int) $data['valeur_produit'];
 
@@ -154,7 +162,6 @@ class MissionService
 
         // ugc-8-4 (D-8.4.c) : hybride publié SANS paiement (commission sur cash, par-Face
         // à l'acceptation) ; produit-seul = gate commission produit (PendingPayment), inchangé.
-        $status = $isHybrid ? MissionStatus::Published : MissionStatus::PendingPayment;
         $commission = $isHybrid ? null : $this->ugcCommissionService->compute($valeurProduit);
 
         // Photos produit (spec photos produit) : création + stockage originaux + rows
@@ -162,6 +169,15 @@ class MissionService
         // et la mission est rollbackée. Jobs de variantes afterCommit.
         /** @var list<\Illuminate\Http\UploadedFile> $productPhotos */
         $productPhotos = $data['product_photos'] ?? [];
+
+        // Sans aucune preuve, l'admin vérifie la valeur avant la publication (#316, C9). Un hybride, publié
+        // d'habitude dès sa création, reste en brouillon : aucune Face ne voit un brouillon.
+        $priceReview = $priceProofs->isEmpty() ? PriceReviewStatus::Pending : null;
+        $status = match (true) {
+            ! $isHybrid => MissionStatus::PendingPayment,
+            $priceReview !== null => MissionStatus::Draft,
+            default => MissionStatus::Published,
+        };
 
         return DB::transaction(function () use (
             $producer,
@@ -174,6 +190,8 @@ class MissionService
             $status,
             $commission,
             $productPhotos,
+            $priceProofs,
+            $priceReview,
         ): Mission {
             /** @var Mission $mission */
             $mission = $producer->missions()->create([
@@ -189,18 +207,24 @@ class MissionService
                 'genre_voulu' => $data['genre_voulu'],
                 'lieu' => null, // dotation UGC : pas de lieu de tournage (invariant serveur)
                 'duree' => null, // dotation UGC : pas de durée de tournage (invariant serveur)
-                'status' => $status,                                  // D-8.4.c : hybride = Published, produit-seul = PendingPayment
+                'status' => $status,                                  // D-8.4.c : hybride = Published (Draft si vérifié, #316), produit-seul = PendingPayment
                 'type_compensation' => $compensation,
                 'nom_produit' => $data['nom_produit'],
                 'valeur_produit' => $valeurProduit,
                 'nombre_videos' => $nombreVideos,
                 'montant_remuneration' => $isHybrid ? $montantRemuneration : null,
                 'commission_ugc' => $commission,                      // D-8.4.c : null pour l'hybride
+                'price_proof_required' => true,                       // C1 : toute nouvelle mission UGC
+                'price_review_status' => $priceReview,
             ]);
 
             // Photos d'une mission = disque PUBLIC (vitrine visible des candidates,
             // URLs asset directes) — décision PO 2026-07-06.
             $this->productPhotoService->attach($mission, $productPhotos, 'public');
+
+            // Preuves de prix : disque UGC PRIVÉ (URL signées), contrairement aux photos produit.
+            // Preuves de prix (#315), stockées dans la même transaction.
+            $this->priceProofService->attach($mission, $priceProofs);
 
             return $mission;
         });
@@ -555,6 +579,10 @@ class MissionService
      */
     public function addPlaces(Mission $mission, int $places): Mission
     {
+        if ($mission->type_mission === MissionType::Ugc) {
+            app(UgcCreationGate::class)->assertCanCreate($mission->producer); // #318 : de nouvelles places = de nouveaux UGC
+        }
+
         return DB::transaction(function () use ($mission, $places): Mission {
             /** @var Mission $locked */
             $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);

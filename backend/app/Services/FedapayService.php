@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\CommissionSupplement;
 use App\Models\FaceSubscription;
 use App\Models\Mission;
 use App\Models\MissionPayment;
@@ -228,6 +229,22 @@ class FedapayService
             description: "Commission UGC — Mission #{$mission->id} — {$mission->titre}",
             metadata: ['type' => 'ugc_mission', 'mission_id' => $mission->id, 'idempotency_key' => $idempotencyKey],
             payer: $producerUser,
+        );
+    }
+
+    /**
+     * Checkout du complément de commission dû après une sous-déclaration prouvée (#318), payé
+     * comme une commission UGC.
+     *
+     * @return array{fedapay_transaction_id: int, checkout_url: string}
+     */
+    public function initiatePaymentForCommissionSupplement(CommissionSupplement $supplement, User $producer, string $idempotencyKey): array
+    {
+        return $this->createUgcCommissionCheckout(
+            amount: $supplement->amount,
+            description: "Complément de commission UGC\u{00A0}: #{$supplement->id}",
+            metadata: ['type' => 'commission_supplement', 'commission_supplement_id' => $supplement->id, 'idempotency_key' => $idempotencyKey],
+            payer: $producer,
         );
     }
 

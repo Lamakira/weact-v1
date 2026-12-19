@@ -11,7 +11,10 @@ use App\Enums\CompensationType;
 use App\Enums\DisputeResolutionOutcome;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
+use App\Enums\PriceReviewStatus;
+use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
 use App\Events\BookingAccepted;
 use App\Events\BookingCancelled;
@@ -35,9 +38,13 @@ use App\Models\User;
 use App\Services\Account\ManualRefundLedger;
 use App\Services\Agenda\FaceAgendaService;
 use App\Services\ImageContract\ImageContractService;
+use App\Services\Ugc\PriceProofService;
 use App\Services\Ugc\UgcCommissionService;
+use App\Services\Ugc\UgcCreationGate;
 use App\Services\Ugc\UgcRefundService;
+use App\Services\Ugc\UgcTunnelGuard;
 use App\Support\FedapayPollCache;
+use App\Support\PriceProofs;
 use App\ValueObjects\BookingPricing;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -73,9 +80,11 @@ class BookingService
         private readonly UgcCommissionService $ugcCommissionService,
         private readonly UgcRefundService $ugcRefundService,
         private readonly ProductPhotoService $productPhotoService,
+        private readonly PriceProofService $priceProofService,
         private readonly ImageContractService $imageContractService,
         private readonly FaceAgendaService $faceAgendaService,
         private readonly ManualRefundLedger $manualRefunds,
+        private readonly UgcTunnelGuard $tunnelGuard,
     ) {}
 
     /**
@@ -87,8 +96,10 @@ class BookingService
      *
      * @throws ValidationException
      */
-    public function create(array $data, User $producer, ?string $userAgent = null): Booking
+    public function create(array $data, User $producer, ?string $userAgent = null, ?PriceProofs $priceProofs = null): Booking
     {
+        // Preuves de prix (#315) : celles de la requête ; à défaut, lues dans les données validées.
+        $priceProofs ??= PriceProofs::fromValidated($data);
         $face = Face::where('uuid', $data['face_id'])->firstOrFail();
         $faceUser = User::where('userable_type', Face::class)
             ->where('userable_id', $face->id)
@@ -132,7 +143,7 @@ class BookingService
         // dans la transaction annulerait l'incrément du compteur de tentatives.
         $failure = null;
 
-        $booking = DB::transaction(function () use ($data, $producer, $faceUser, $face, $withContract, $userAgent, &$failure): ?Booking {
+        $booking = DB::transaction(function () use ($data, $producer, $faceUser, $face, $withContract, $userAgent, $priceProofs, &$failure): ?Booking {
             $challenge = null;
             if ($withContract) {
                 $verified = $this->imageContractService->verifyProducerCode($producer, (string) ($data['signature']['code'] ?? ''));
@@ -149,7 +160,7 @@ class BookingService
             // modèle two-sided : Producteur +10 % flat, Face −palier, WeAct les deux). Pas de tarif
             // horaire ni de garde tarif. Le chemin cash reste strictement inchangé.
             $booking = ($data['type_contenu'] ?? null) === 'UGC'
-                ? $this->createUgcBooking($data, $producer, $faceUser, $face)
+                ? $this->createUgcBooking($data, $producer, $faceUser, $face, $priceProofs)
                 : $this->createCashBooking($data, $producer, $faceUser, $face);
 
             if ($challenge !== null) {
@@ -223,8 +234,9 @@ class BookingService
      *
      * @param  array<string, mixed>  $data
      */
-    private function createUgcBooking(array $data, User $producer, User $faceUser, Face $face): Booking
+    private function createUgcBooking(array $data, User $producer, User $faceUser, Face $face, PriceProofs $priceProofs): Booking
     {
+        app(UgcCreationGate::class)->assertCanCreate($producer); // #318 : sanctions de fiabilité
         $compensation = $data['type_compensation'];
         $valeurProduit = (int) $data['valeur_produit'];
         $isHybrid = $compensation === CompensationType::Hybrid->value;
@@ -243,16 +255,31 @@ class BookingService
             $montantFaceRecoit = $pricing->faceReceives;           // cash − round(cash×palier)
         } else {
             $montantRemuneration = 0;
-            $commission = $this->ugcCommissionService->compute($valeurProduit); // produit seul (inchangé)
-            $montantTotalProducteur = $commission;
-            $montantFaceRecoit = 0;
+            $amounts = $this->ugcCommissionService->productOnlyAmounts($valeurProduit); // produit seul
+            $commission = $amounts['commission_ugc'];
+            $montantTotalProducteur = $amounts['montant_total_producteur'];
+            $montantFaceRecoit = $amounts['montant_face_recoit'];
         }
+
+        // Nature (#319) : absente = produit. Une prestation n'a ni photo produit ni expédition ; un
+        // produit n'a aucun champ de prestation, même si un client en envoie.
+        $isPrestation = ($data['ugc_nature'] ?? null) === UgcNature::Prestation->value;
+        $prestation = $isPrestation
+            ? [
+                'ugc_nature' => UgcNature::Prestation,
+                'prestation_description' => $data['prestation_description'],
+                'prestation_location' => $data['prestation_location'],
+                'prestation_address' => $data['prestation_address'],
+                'validity_starts_on' => $data['validity_starts_on'],
+                'validity_ends_on' => $data['validity_ends_on'],
+            ]
+            : ['ugc_nature' => UgcNature::Product];
 
         // Photos produit (spec photos produit) : création + stockage originaux + rows
         // en transaction — sur throw, ProductPhotoService nettoie les fichiers écrits
         // et le booking est rollbacké. Jobs de variantes afterCommit.
         /** @var list<\Illuminate\Http\UploadedFile> $productPhotos */
-        $productPhotos = $data['product_photos'] ?? [];
+        $productPhotos = $isPrestation ? [] : ($data['product_photos'] ?? []);
 
         return DB::transaction(function () use (
             $producer,
@@ -267,6 +294,8 @@ class BookingService
             $montantTotalProducteur,
             $montantFaceRecoit,
             $productPhotos,
+            $priceProofs,
+            $prestation,
         ): Booking {
             $booking = Booking::create([
                 'face_id' => $faceUser->id,
@@ -289,6 +318,11 @@ class BookingService
                 'nombre_videos' => $nombreVideos,
                 'montant_remuneration' => $isHybrid ? $montantRemuneration : null,
                 'commission_ugc' => $commission,
+                // Nouveau régime (C1) : tout nouveau booking UGC, avec ou sans preuve jointe.
+                'price_proof_required' => true,
+                // Sans aucune preuve, l'admin vérifie la valeur avant que la demande parte (#316, C9).
+                'price_review_status' => $priceProofs->isEmpty() ? PriceReviewStatus::Pending : null,
+                ...$prestation,
             ]);
 
             // Photos d'un booking = disque UGC PRIVÉ (URLs signées, deux parties) —
@@ -298,6 +332,9 @@ class BookingService
                 $productPhotos,
                 (string) config('ugc.storage_disk', 'local'),
             );
+
+            // Preuves de prix (#315), stockées dans la même transaction.
+            $this->priceProofService->attach($booking, $priceProofs);
 
             return $booking;
         });
@@ -346,6 +383,9 @@ class BookingService
                     'status' => ['Ce booking ne peut pas être accepté dans son état actuel.'],
                 ]);
             }
+
+            // Prestation : plus d'acceptation après la période de validité (la Face ne pourrait plus passer).
+            $booking->assertPrestationPeriodNotOver('ce booking ne peut plus être accepté.');
 
             // Anti double-booking : les demandes Pending peuvent se chevaucher (la Face choisit),
             // mais une seule peut être acceptée par plage. On sérialise les accepts d'une même
@@ -417,6 +457,12 @@ class BookingService
                 'accepted_at' => now(),
                 'payment_reminder_sent_at' => null,
             ]);
+
+            // Booking prestation (#319) : le tunnel s'ouvre ici, sous le verrou de l'acceptation, là
+            // où l'expédition d'un produit devient possible (même garde). Aucune donnée d'expédition.
+            if ($booking->isPrestation() && $this->tunnelGuard->blocker($booking) === null) {
+                $booking->shipment()->create(['tunnel_status' => UgcTunnelStatus::AwaitingVisit]);
+            }
 
             BookingAccepted::dispatch($booking);
 

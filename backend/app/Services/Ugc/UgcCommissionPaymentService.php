@@ -7,13 +7,16 @@ namespace App\Services\Ugc;
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
+use App\Enums\ErrorCodes;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PriceReviewStatus;
 use App\Enums\UgcRefundReason;
 use App\Events\BookingCommissionPaid;
 use App\Events\UgcCommissionRefunded;
+use App\Exceptions\CodedValidationException;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -272,6 +275,19 @@ class UgcCommissionPaymentService
 
             if ($this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)) {
                 return $booking; // guard double event
+            }
+
+            // Demande retenue par la vérification de prix (#316) : l'initiation est refusée, un paiement
+            // ne devrait jamais arriver. Comme un paiement sur un booking non payable : rien ne s'ouvre,
+            // jamais d'exception (webhook), journalisé pour un remboursement par l'ops.
+            if ($booking->isHeldForPriceReview()) {
+                Log::critical('UGC: paiement reçu sur une demande en vérification de prix — remboursement ops requis', [
+                    'booking_id' => $booking->id,
+                    'price_review_status' => $booking->price_review_status?->value,
+                    'fedapay_ref' => $fedapayRef,
+                ]);
+
+                return $booking;
             }
 
             $booking->update(['status' => BookingStatus::CommissionPaid, 'commission_paid_at' => now()]);
@@ -757,6 +773,18 @@ class UgcCommissionPaymentService
                 return $mission;
             }
 
+            // Mission retenue par la vérification de prix (#316) : jamais publiée avant la validation.
+            // Même traitement qu'un paiement sur une mission non publiable, jamais d'exception (webhook).
+            if ($mission->isHeldForPriceReview()) {
+                Log::critical('UGC: paiement reçu sur une mission en vérification de prix — remboursement ops requis', [
+                    'mission_id' => $mission->id,
+                    'price_review_status' => $mission->price_review_status?->value,
+                    'fedapay_ref' => $fedapayRef,
+                ]);
+
+                return $mission;
+            }
+
             if ($mission->status !== MissionStatus::PendingPayment) {
                 // Statut terminal : paiement arrivé sur une mission non-publiable.
                 // NE PAS throw (poison webhook) — journaliser pour l'ops (refund = 2.5).
@@ -867,6 +895,9 @@ class UgcCommissionPaymentService
             ]);
         }
 
+        $this->assertNotHeldForPriceReview($booking);
+        $booking->assertPrestationPeriodNotOver('la commission ne peut plus être réglée.');
+
         // Fenêtre de 48 h (lot B10) appliquée dès le checkout : tant que le cron n'est pas
         // passé la demande est encore Pending, mais plus payable.
         $deadline = $booking->ugcCommissionPaymentDeadline();
@@ -889,10 +920,34 @@ class UgcCommissionPaymentService
             ]);
         }
 
+        $this->assertNotHeldForPriceReview($mission);
+
         if ($mission->status !== MissionStatus::PendingPayment) {
             throw ValidationException::withMessages([
                 'status' => ['La commission de cette mission ne peut pas être payée dans son état actuel.'],
             ]);
         }
+
+        // Date limite de candidature passée : plus aucune Face ne pourrait candidater après la publication.
+        $mission->assertCandidatureDeadlineNotPassed('la commission ne peut plus être réglée.');
+    }
+
+    /**
+     * Demande sans preuve de prix, en attente de l'admin ou refusée (#316) : rien ne se paie avant la
+     * validation, un refus ne déplace donc aucun argent (contrat C9).
+     *
+     * @throws CodedValidationException
+     */
+    private function assertNotHeldForPriceReview(Booking|Mission $owner): void
+    {
+        if (! $owner->isHeldForPriceReview()) {
+            return;
+        }
+
+        throw CodedValidationException::withCode(ErrorCodes::PriceReviewPending, [
+            'status' => [$owner->price_review_status === PriceReviewStatus::Refused
+                ? "Un administrateur a refusé cette demande\u{00A0}: corrigez-la et renvoyez-la avant de régler la commission."
+                : "Un administrateur vérifie la valeur déclarée\u{00A0}: vous pourrez régler la commission dès qu'il aura validé la demande."],
+        ]);
     }
 }

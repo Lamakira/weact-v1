@@ -15,7 +15,9 @@ import {
   CheckCircle,
   XCircle,
 } from 'lucide-vue-next'
+import AdminDealStatusBadge from '@/features/admin/components/AdminDealStatusBadge.vue'
 import { useAdminMissions } from '@/features/admin/composables/useAdminMissions'
+import { PriceProofList } from '@/components/ugc'
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
 
 const route = useRoute()
@@ -96,13 +98,13 @@ function goToProducer(producerId: string): void {
           <p class="mt-1 text-sm text-gray-500">
             Mission #{{ mission.id }} — Créée le {{ formatDate(mission.created_at) }}
           </p>
+          <p
+            v-if="mission.price_review_status === 'refused' && mission.price_review_note"
+            class="mt-2 max-w-prose text-sm break-words text-red-700"
+            data-testid="admin-price-review-note"
+          >Motif du refus&nbsp;: {{ mission.price_review_note }}</p>
         </div>
-        <span
-          class="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium shrink-0"
-          :class="getStatusClass(mission.status)"
-        >
-          {{ mission.status_label }}
-        </span>
+        <AdminDealStatusBadge :deal="mission" :status-class="getStatusClass(mission.status)" linked />
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -120,6 +122,12 @@ function goToProducer(producerId: string): void {
             <h2 class="text-lg font-semibold text-gray-900 mb-4">Profil recherché</h2>
             <p v-if="mission.profil_recherche" class="text-sm text-gray-700 whitespace-pre-line">{{ mission.profil_recherche }}</p>
             <p v-else class="text-sm text-gray-400 italic">Non spécifié</p>
+          </div>
+
+          <!-- Preuve de prix (#315) : jointe par le Producteur à la publication -->
+          <div v-if="mission.price_proofs?.length" class="rounded-xl border border-gray-200 bg-white p-6">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">Preuve de prix</h2>
+            <PriceProofList :proofs="mission.price_proofs" title="" />
           </div>
 
           <!-- Mission Details Grid -->

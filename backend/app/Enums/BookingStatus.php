@@ -27,17 +27,17 @@ enum BookingStatus: string
     {
         return match ($this) {
             self::Pending => 'En attente',
-            self::Accepted => 'Acceptee',
-            self::Refused => 'Refusee',
-            self::Paid => 'Payee',
+            self::Accepted => 'Acceptée',
+            self::Refused => 'Refusée',
+            self::Paid => 'Payée',
             self::InProgress => 'En cours',
-            self::ConfirmedByFace => 'Confirmee par la Face',
-            self::ConfirmedByProducer => 'Confirmee par le Producteur',
-            self::Completed => 'Terminee',
-            self::Expired => 'Expire',
-            self::CancelledByProducer => 'Annulee par le Producteur',
-            self::CancelledByFace => 'Annulee par la Face',
-            self::NoShow => 'Absence signalee',
+            self::ConfirmedByFace => 'Confirmée par la Face',
+            self::ConfirmedByProducer => 'Confirmée par le Producteur',
+            self::Completed => 'Terminée',
+            self::Expired => 'Expirée',
+            self::CancelledByProducer => 'Annulée par le Producteur',
+            self::CancelledByFace => 'Annulée par la Face',
+            self::NoShow => 'Absence signalée',
             self::CommissionPaid => 'Commission payée',
         };
     }

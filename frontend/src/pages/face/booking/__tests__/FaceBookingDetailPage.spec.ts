@@ -224,7 +224,7 @@ async function mountPage(
           template: '<div data-testid="tracking-card-stub"/>',
         },
         UgcFaceTrackingCard: {
-          props: ['shipment', 'current', 'isSubmitting', 'isUploading', 'uploadProgress', 'deliverables'],
+          props: ['shipment', 'current', 'isSubmitting', 'isUploading', 'uploadProgress', 'deliverables', 'damage'],
           emits: ['confirm-receipt', 'upload'],
           // `new File` vit dans methods (scope JS) — indisponible dans le scope template Vue.
           methods: {
@@ -236,6 +236,7 @@ async function mountPage(
           template: `<div>
             <button data-testid="face-tracking-card-stub" :data-current="current" :data-deliverables-count="deliverables.length" @click="$emit('confirm-receipt')"></button>
             <button data-testid="face-tracking-upload-stub" @click="emitUpload"></button>
+            <button v-if="damage?.allowed" data-testid="face-tracking-damage-stub"></button>
           </div>`,
         },
         ConfirmModal: {
@@ -679,6 +680,46 @@ describe('FaceBookingDetailPage — UGC commission CTA (story 1.6)', () => {
     expect(opened.attributes('data-open')).toBe('true')
     // RH.2 : l'overlay reçoit le règlement complet (montant_total_producteur), pas la commission.
     expect(opened.attributes('data-amount')).toBe('57500')
+  })
+
+  it('#316 : une demande sans preuve en attente de l’admin ne se paie pas et propose une preuve ou l’annulation', async () => {
+    mockUserableType.value = 'Producer'
+    mockUserId.value = 2
+    const wrapper = await mountPage(
+      makeBooking({ status: 'pending', type_contenu: 'UGC', commission_ugc: 2500, producer_id: 2, price_review_status: 'pending' }),
+      { pay: '1' },
+    )
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ugc-pay-commission-cta"]').exists()).toBe(false)
+    // ?pay=1 n'ouvre pas le tunnel tant que l'admin n'a pas validé.
+    expect(wrapper.find('[data-testid="ugc-overlay-stub"][data-open="true"]').exists()).toBe(false)
+    const notice = wrapper.get('[data-testid="booking-price-review"]')
+    expect(notice.text()).toContain('Un administrateur vérifie la valeur déclarée, en général sous 24')
+    expect(notice.find('[data-testid="price-review-add-proof"]').exists()).toBe(true)
+    expect(notice.find('[data-testid="price-review-cancel"]').text()).toBe('Annuler la demande')
+    expect(wrapper.get('[data-testid="booking-pill"]').text()).toBe('À vérifier par l’admin')
+  })
+
+  it('#316 : une demande refusée montre le motif et « Corriger et renvoyer »', async () => {
+    mockUserableType.value = 'Producer'
+    mockUserId.value = 2
+    const wrapper = await mountPage(
+      makeBooking({
+        status: 'pending',
+        type_contenu: 'UGC',
+        commission_ugc: 2500,
+        producer_id: 2,
+        price_review_status: 'refused',
+        price_review_note: 'La valeur ne correspond pas aux tarifs publiés.',
+      }),
+    )
+
+    expect(wrapper.find('[data-testid="ugc-pay-commission-cta"]').exists()).toBe(false)
+    const notice = wrapper.get('[data-testid="booking-price-review"]')
+    expect(notice.get('[data-testid="price-review-note"]').text()).toContain('La valeur ne correspond pas aux tarifs publiés.')
+    expect(notice.get('[data-testid="price-review-resubmit"]').text()).toBe('Corriger et renvoyer')
+    expect(wrapper.get('[data-testid="booking-pill"]').text()).toBe('Refusée')
   })
 
   it('auto-opens the UgcPaymentOverlay on arrival with ?pay=1 for an eligible Producer', async () => {
@@ -1130,14 +1171,15 @@ describe('FaceBookingDetailPage — carte de suivi Face & réception (story 3.4)
   })
 
   it('confirms the receipt through the modal and applies the shipment locally without refetching (D-3.3.i)', async () => {
-    mockConfirmReceipt.mockResolvedValue(
-      makeShipment({
+    mockConfirmReceipt.mockResolvedValue({
+      shipment: makeShipment({
         tunnel_status: 'received',
         tunnel_status_label: 'Produit reçu',
         recu_le: '2026-06-12T12:00:00+00:00',
         unboxing_deadline_at: '2026-06-19T12:00:00+00:00',
       }),
-    )
+      dispute: { contest: null, report: { allowed: false, available_at: null, blocked_reason: 'already_received' }, damage: { allowed: true, deadline_at: '2026-06-15T12:00:00+00:00', blocked_reason: null }, disputes: [] },
+    })
     const wrapper = await mountPage(makeUgcBooking({ shipment: makeShipment() }))
 
     // Le CTA de la carte ouvre la modal — pas de POST direct (D-3.4.c).
@@ -1157,6 +1199,8 @@ describe('FaceBookingDetailPage — carte de suivi Face & réception (story 3.4)
     expect(mockFetchBooking).toHaveBeenCalledTimes(1) // mount uniquement — pas de refetch
     expect(mockToastSuccess).toHaveBeenCalledWith('Réception confirmée. Vous avez 7 jours pour envoyer la vidéo Unboxing.')
     expect((mockBooking.value?.shipment as Record<string, unknown>).tunnel_status).toBe('received')
+    // « Signaler un produit abîmé » est là sans rechargement.
+    expect(wrapper.find('[data-testid="face-tracking-damage-stub"]').exists()).toBe(true)
   })
 
   it('refetches the booking when receipt fails with ALREADY_RECEIVED', async () => {

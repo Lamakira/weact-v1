@@ -4,8 +4,12 @@ import { formatApiError, getApiErrorDetails } from '@/services/errorFormatter'
 import {
   ugcDisputeApi,
   type UgcContestPayload,
+  type UgcDamagePayload,
   type UgcDisputeContext,
+  type UgcDisputeParty,
   type UgcDisputeResponse,
+  type UgcPrestationDisputeKind,
+  type UgcPrestationDisputePayload,
   type UgcReportPayload,
 } from '@/components/ugc/ugcDispute'
 
@@ -13,6 +17,8 @@ import {
 export interface UgcContestErrors {
   reason: string | null
   message: string | null
+  /** Photos d'un produit abîmé (#314) ; absent des autres formulaires. */
+  photos?: string | null
 }
 
 /**
@@ -47,9 +53,23 @@ interface UseUgcDisputeReturn {
   reportErrors: Ref<UgcContestErrors>
   reportFailure: Ref<string | null>
   report: UgcDisputeForm<UgcReportPayload>['submit']
+  isReportingDamage: Ref<boolean>
+  damageErrors: Ref<UgcContestErrors>
+  damageFailure: Ref<string | null>
+  reportDamage: UgcDisputeForm<UgcDamagePayload>['submit']
+  /** Litiges d'une prestation (#321), booking seulement. */
+  isReportingPrestation: Ref<boolean>
+  prestationErrors: Ref<UgcContestErrors>
+  prestationFailure: Ref<string | null>
+  reportPrestation: (
+    kind: UgcPrestationDisputeKind,
+    bookingId: string,
+    payload: UgcPrestationDisputePayload,
+  ) => Promise<UgcDisputeResult>
   isWithdrawing: Ref<boolean>
   withdrawFailure: Ref<string | null>
-  withdraw: (disputeId: string) => Promise<UgcDisputeResult>
+  /** `side` : qui retire, le Producteur sa contestation ou la Face son signalement de produit abîmé. */
+  withdraw: (disputeId: string, side?: UgcDisputeParty) => Promise<UgcDisputeResult>
 }
 
 /** Ouverture d'un litige par l'une des parties : envoi unique, erreurs de saisie à part de la panne. */
@@ -70,8 +90,13 @@ function useDisputeForm<Payload>(
       return saved(await send(kind, ownerId, payload))
     } catch (error) {
       const details = getApiErrorDetails(error)
-      const refused = { reason: details.reason?.[0] ?? null, message: details.message?.[0] ?? null }
-      if (refused.reason !== null || refused.message !== null) {
+      const photoError = Object.entries(details).find(([field]) => field.startsWith('damage_photos'))?.[1]?.[0] ?? null
+      const refused = {
+        reason: details.reason?.[0] ?? null,
+        message: details.message?.[0] ?? null,
+        ...(photoError === null ? {} : { photos: photoError }),
+      }
+      if (refused.reason !== null || refused.message !== null || photoError !== null) {
         errors.value = refused
         return RETRY
       }
@@ -86,21 +111,27 @@ function useDisputeForm<Payload>(
 
 /**
  * Actions des deux parties sur un litige UGC, pour un booking comme pour une candidature : le
- * Producteur conteste la réception et retire sa contestation, la Face signale un produit non reçu.
+ * Producteur conteste la réception et retire sa contestation, la Face signale un produit non reçu,
+ * ou abîmé (#314) et retire ce signalement.
  */
 export function useUgcDispute(): UseUgcDisputeReturn {
   const contest = useDisputeForm<UgcContestPayload>((...args) => ugcDisputeApi.contest(...args))
   const report = useDisputeForm<UgcReportPayload>((...args) => ugcDisputeApi.report(...args))
+  const damage = useDisputeForm<UgcDamagePayload>((...args) => ugcDisputeApi.reportDamage(...args))
+  // Le premier argument porte le type de litige de la prestation, pas « booking » ou « candidature ».
+  const prestation = useDisputeForm<UgcPrestationDisputePayload & { kind: UgcPrestationDisputeKind }>(
+    (_owner, bookingId, { kind, ...payload }) => ugcDisputeApi.reportPrestation(kind, bookingId, payload),
+  )
   const isWithdrawing = ref(false)
   const withdrawFailure = ref<string | null>(null)
 
-  async function withdraw(disputeId: string): Promise<UgcDisputeResult> {
+  async function withdraw(disputeId: string, side: UgcDisputeParty = 'producer'): Promise<UgcDisputeResult> {
     if (isWithdrawing.value) return RETRY
     isWithdrawing.value = true
     withdrawFailure.value = null
 
     try {
-      return saved(await ugcDisputeApi.withdraw(disputeId))
+      return saved(await ugcDisputeApi.withdraw(disputeId, side))
     } catch (error) {
       return failed(error, withdrawFailure)
     } finally {
@@ -117,6 +148,14 @@ export function useUgcDispute(): UseUgcDisputeReturn {
     reportErrors: report.errors,
     reportFailure: report.failure,
     report: report.submit,
+    isReportingDamage: damage.isSubmitting,
+    damageErrors: damage.errors,
+    damageFailure: damage.failure,
+    reportDamage: damage.submit,
+    isReportingPrestation: prestation.isSubmitting,
+    prestationErrors: prestation.errors,
+    prestationFailure: prestation.failure,
+    reportPrestation: (kind, bookingId, payload) => prestation.submit('booking', bookingId, { kind, ...payload }),
     isWithdrawing,
     withdrawFailure,
     withdraw,

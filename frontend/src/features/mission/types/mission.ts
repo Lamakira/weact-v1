@@ -2,7 +2,7 @@
  * Mission feature types
  */
 
-import type { Deliverable, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { Deliverable, PriceProof, PriceReviewStatus, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { MissionRating } from '@/features/candidature/types'
 import type { ImageContract, ImageSignature, ImageTerms, MissionImageTerms } from '@/features/imageContract/types'
 import type { MissionDateChange } from '@/features/dateChange/types'
@@ -123,6 +123,7 @@ export type MissionSummaryStep =
   | 'ready'
   | 'attendance'
   | 'commission'
+  | 'price_review' // UGC produit seul retenue par la vérification de prix (#316), commission pas encore payable
   | 'tunnel'
   | 'closed' // UGC clôturée sans aucune Face engagée
   | 'completed'
@@ -252,6 +253,12 @@ export interface Mission {
   // Photos produit UGC (spec photos produit, `whenLoaded`) — clé OMISE sur les
   // listes, chargée sur les détails. URLs publiques directes (disque public).
   product_photos?: ProductPhoto[]
+  // Preuve de prix (#315) : mission du nouveau régime, et preuves au détail seulement (clé omise sur les listes).
+  price_proof_required?: boolean
+  price_proofs?: PriceProof[]
+  // Vérification par l'admin d'une demande sans preuve (#316) : null = aucune ; le motif n'est lu que par le Producteur.
+  price_review_status?: PriceReviewStatus | null
+  price_review_note?: string | null
   producer?: MissionProducer
   created_at: string
   updated_at: string
@@ -288,6 +295,9 @@ export interface CreateMissionData {
   // Photos produit (0-2, facultatives, création seulement) — leur présence
   // bascule l'envoi en FormData
   product_photos?: File[]
+  // Preuve de prix (#315) : facultative ; des fichiers basculent l'envoi en FormData
+  price_proof_files?: File[]
+  price_proof_links?: string[]
   // Autorisation d'image (création seulement, drapeau actif) : conditions + signature du Producteur
   image_terms?: ImageTerms
   signature?: ImageSignature

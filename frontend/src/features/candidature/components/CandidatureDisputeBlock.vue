@@ -14,6 +14,7 @@ import {
 } from '@/components/ugc'
 import { useDealDispute } from '@/composables/useDealDispute'
 import type { ProducerCandidature } from '../types'
+import { candidateFirstName } from '../utils/candidateFirstName'
 
 /**
  * Réception et litige UGC d'une candidature, sur sa carte (Producteur) : photos à vérifier et
@@ -38,8 +39,8 @@ const { dispute, disputeReader: reader } = useDealDispute(() => ({
   deal: props.candidature,
   isActive: ['confirmed', 'in_progress'].includes(props.candidature.status),
   dealNoun: 'deal',
-  // L'API donne « prénom nom » ; les phrases du litige n'emploient que le prénom.
-  otherName: props.candidature.face.display_name.split(' ')[0] || null,
+  otherName: candidateFirstName(props.candidature.face),
+  isOtherDeleted: props.candidature.face.is_deleted,
   expectedAmount: null,
 }))
 

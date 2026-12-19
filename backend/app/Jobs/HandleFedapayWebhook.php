@@ -8,6 +8,7 @@ use App\Enums\FaceSubscriptionStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionType;
 use App\Models\Booking;
+use App\Models\CommissionSupplement;
 use App\Models\FaceSubscription;
 use App\Models\FedapayWebhookEvent;
 use App\Models\FinancialEvent;
@@ -20,6 +21,7 @@ use App\Services\BookingService;
 use App\Services\FaceSubscriptionPaymentService;
 use App\Services\FedapayService;
 use App\Services\MissionPaymentService;
+use App\Services\Ugc\CommissionSupplementPaymentService;
 use App\Services\Ugc\UgcCommissionPaymentService;
 use App\Services\WalletService;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -96,7 +98,7 @@ class HandleFedapayWebhook implements ShouldQueue
             return;
         }
 
-        // Remboursement fait à la main dans FedaPay pour un Producteur au compte supprimé : attendu.
+        // Remboursement fait à la main dans FedaPay (Producteur au compte supprimé, complément annulé) : attendu.
         if ($this->eventName === 'transaction.refunded' && app(ManualRefundLedger::class)->markRefunded((string) $transactionId)) {
             $this->markProcessed($webhookEvent);
 
@@ -283,6 +285,34 @@ class HandleFedapayWebhook implements ShouldQueue
                         'transaction_status' => $transactionData['status'] ?? null,
                     ]),
                     default => Log::info('Fedapay webhook: unhandled UGC mission event', ['event' => $this->eventName]),
+                };
+
+                $this->markProcessed($webhookEvent);
+
+                return;
+            }
+
+            // Complément de commission dû après une sous-déclaration prouvée (#318). Règlement
+            // no-throw et idempotent sous verrou : `transferred` (ramené à `approved`) ou un webhook
+            // rejoué ne crédite rien deux fois.
+            $supplement = CommissionSupplement::where('fedapay_transaction_id', (string) $transactionId)->first();
+
+            if ($supplement) {
+                $supplementPayments = app(CommissionSupplementPaymentService::class);
+
+                match ($event) {
+                    'transaction.approved' => $supplementPayments->markPaid($supplement, $fedapayRef),
+                    'transaction.declined', 'transaction.canceled' => $supplementPayments->markFailed(
+                        $supplement,
+                        $fedapayRef,
+                        "Payment {$this->eventName}"
+                    ),
+                    'transaction.refunded' => Log::critical('Fedapay webhook: remboursement inattendu d\'un complément de commission — geste hors procédure, vérifier', [
+                        'commission_supplement_id' => $supplement->id,
+                        'fedapay_transaction_id' => $transactionId,
+                        'transaction_status' => $transactionData['status'] ?? null,
+                    ]),
+                    default => Log::info('Fedapay webhook: unhandled commission supplement event', ['event' => $this->eventName]),
                 };
 
                 $this->markProcessed($webhookEvent);

@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Account;
 
 use App\Enums\BookingStatus;
+use App\Enums\CommissionSupplementStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\FaceSubscriptionStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Models\Booking;
+use App\Models\CommissionSupplement;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\FinancialEvent;
@@ -134,6 +136,14 @@ final class OpenPaymentCheck
                 ->where('producer_id', $user->userable_id)
                 ->where('status', MissionStatus::PendingPayment->value)
                 ->whereNull('commission_paid_at')
+                ->whereNotNull('fedapay_transaction_id')
+                ->pluck('updated_at', 'fedapay_transaction_id'))
+            // Complément de commission (#318) dont le paiement est ouvert, ou annulé pendant qu'il l'était.
+            ->union(CommissionSupplement::query()
+                ->where(fn ($q) => $q->pending()->orWhere(fn ($q) => $q
+                    ->where('status', CommissionSupplementStatus::Cancelled)
+                    ->where('updated_at', '>=', now()->subHours(self::BLOCKING_HOURS))))
+                ->where('producer_user_id', $user->id)
                 ->whereNotNull('fedapay_transaction_id')
                 ->pluck('updated_at', 'fedapay_transaction_id'));
     }

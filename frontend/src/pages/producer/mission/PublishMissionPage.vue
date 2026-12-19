@@ -18,6 +18,7 @@ import { buildRepublishValues } from '@/features/mission/utils/republishPrefill'
 import EmailVerificationRequired from '@/components/EmailVerificationRequired.vue'
 import { MissionStatus, isUgcMission, type Mission } from '@/features/mission/types'
 import { captureAnalyticsEvent, isFormFieldTarget } from '@/lib/analytics'
+import { isHeldForPriceReview } from '@/components/ugc/priceReview'
 
 const route = useRoute()
 const router = useRouter()
@@ -61,7 +62,11 @@ function handleSuccess(mission: Mission): void {
   })
   // Une mission UGC reste `pending_payment` (non publiée) tant que la commission n'est pas réglée (D-1.4.e).
   // On redirige vers la page détail avec ?pay={id} pour ouvrir automatiquement le tunnel de paiement.
-  if (mission.status === MissionStatus.PENDING_PAYMENT) {
+  // Sans preuve de prix, la mission attend la vérification de l'admin (#316) : ni tunnel, ni publication.
+  if (isHeldForPriceReview(mission)) {
+    success('Mission UGC créée. Un administrateur vérifie la valeur déclarée avant de la publier.')
+    router.push({ name: 'producer-mission-detail', params: { id: mission.id } })
+  } else if (mission.status === MissionStatus.PENDING_PAYMENT) {
     success('Mission UGC créée. Réglez la commission pour la publier.')
     router.push({ name: 'producer-mission-detail', params: { id: mission.id }, query: { pay: mission.id } })
   } else {

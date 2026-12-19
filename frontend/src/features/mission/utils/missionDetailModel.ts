@@ -1,3 +1,4 @@
+import { isHeldForPriceReview } from '@/components/ugc/priceReview'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
 import type { Mission, MissionSummary, MissionSummaryStep } from '../types'
@@ -48,7 +49,8 @@ export function getMissionSteps(mission: Mission): StepDef[] {
  */
 export function getCurrentStepIndex(step: MissionSummaryStep, steps: StepDef[]): number {
   if (step === 'completed') return steps.length
-  const key = step === 'ready' || step === 'attendance' ? 'shooting' : step
+  // Vérification de prix (#316) : la barre reste sur l'étape de la commission, qui attend l'admin.
+  const key = step === 'ready' || step === 'attendance' ? 'shooting' : step === 'price_review' ? 'commission' : step
   return steps.findIndex((s) => s.key === key)
 }
 
@@ -258,6 +260,22 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
   const isUgc = isUgcMissionType(mission)
   const { selection, candidatures } = summary
   const shootDate = formatShortDate(mission.date_tournage)
+
+  // Mission UGC sans preuve de prix retenue par l'admin (#316) : ni commission, ni publication avant sa validation.
+  if (isUgc && mission.price_review_status === 'pending') {
+    return block(
+      'Un administrateur vérifie votre mission',
+      'Vous serez prévenu par e-mail dès qu\'il a tranché. Les Faces ne voient pas la mission avant.',
+      'Vérification en cours',
+    )
+  }
+  if (isUgc && mission.price_review_status === 'refused') {
+    return block(
+      'Corrigez votre mission',
+      'Avec une preuve de prix, la mission renvoyée part sans attendre. Sans preuve, un administrateur la vérifie de nouveau.',
+      WHO_YOU,
+    )
+  }
 
   if (summary.step === 'draft') {
     return block(
@@ -493,6 +511,8 @@ export function buildPaymentCard(mission: Mission, summary: MissionSummary): Pay
 
     const commission = mission.commission_ugc ?? 0
     if (commission > 0) rows.push({ label: 'Commission', value: formatMoney(commission) })
+    // Demande retenue par l'admin ou refusée (#316) : la commission ne se règle qu'après la vérification.
+    if (isHeldForPriceReview(mission)) return { rows, status: { label: 'Après vérification', tone: 'mute' } }
     if (mission.status === 'draft') return { rows, status: { label: 'Non publiée', tone: 'mute' } }
     if (mission.commission_refund === 'done') return { rows, status: { label: 'Commission remboursée', tone: 'mute' } }
     if (mission.commission_refund === 'requested') {

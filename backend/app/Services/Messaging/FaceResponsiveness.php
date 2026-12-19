@@ -193,7 +193,7 @@ final class FaceResponsiveness
     /**
      * Payload `data` de GET /bookings/{booking}/face-response.
      *
-     * @return array{face_first_name: string, unread_email_after_minutes: int, urgent: bool, typical_response_minutes: int|null, overdue: bool}
+     * @return array{face_first_name: string, unread_email_after_minutes: int, urgent: bool, typical_response_minutes: int|null, overdue: bool, face_is_deleted?: true}
      */
     public function noticeForBooking(Booking $booking): array
     {
@@ -216,7 +216,7 @@ final class FaceResponsiveness
     /**
      * Payload `data` de GET /producer/conversations/{conversation}/face-response.
      *
-     * @return array{face_first_name: string, unread_email_after_minutes: int, urgent: bool, typical_response_minutes: int|null, overdue: bool}
+     * @return array{face_first_name: string, unread_email_after_minutes: int, urgent: bool, typical_response_minutes: int|null, overdue: bool, face_is_deleted?: true}
      */
     public function noticeForConversation(Conversation $conversation): array
     {
@@ -239,7 +239,7 @@ final class FaceResponsiveness
 
     /**
      * @param  iterable<object{sender_id: int, created_at: CarbonInterface|null}>  $messages
-     * @return array{face_first_name: string, unread_email_after_minutes: int, urgent: bool, typical_response_minutes: int|null, overdue: bool}
+     * @return array{face_first_name: string, unread_email_after_minutes: int, urgent: bool, typical_response_minutes: int|null, overdue: bool, face_is_deleted?: true}
      */
     private function notice(?string $displayName, ?User $faceUser, ?CarbonInterface $shootStart, iterable $messages): array
     {
@@ -247,15 +247,18 @@ final class FaceResponsiveness
         // Sans compte Face rattaché, rien n'est affirmé : pas de délai habituel, pas de « sans réponse »
         $pendingSince = $faceUser === null ? null : $this->pendingSince($messages, $faceUser->id);
 
-        $firstName = trim(explode(' ', trim((string) $displayName))[0]);
+        $isDeleted = $faceUser?->hasAnonymizedEmail() === true;
+        $firstName = $isDeleted ? '' : trim(explode(' ', trim((string) $displayName))[0]);
 
-        return [
+        $notice = [
             'face_first_name' => $firstName !== '' ? $firstName : 'La Face',
             'unread_email_after_minutes' => $this->unreadEmailAfterMinutes($shootStart),
             'urgent' => $urgent,
             'typical_response_minutes' => $faceUser === null ? null : $this->typicalResponseMinutes($faceUser),
             'overdue' => $this->isOverdue($pendingSince, $urgent),
         ];
+
+        return $isDeleted ? [...$notice, 'face_is_deleted' => true] : $notice;
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Tests\Feature\Admin;
 use App\Enums\AdminRole;
 use App\Enums\BookingStatus;
 use App\Enums\DisputeResolutionOutcome;
+use App\Enums\PriceProofKind;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
@@ -62,6 +63,29 @@ class AdminUgcDisputeTest extends TestCase
         }
 
         $this->assertSame(UgcDisputeStatus::Open, $dispute->fresh()->status);
+    }
+
+    // --- Preuve de prix (#315) ---
+
+    #[DataProvider('ugcDealForms')]
+    public function test_the_listed_dispute_shows_the_price_proof_of_the_deal(string $form): void
+    {
+        $deal = $this->makeReceivedDeal($form);
+        $owner = $deal instanceof Candidature ? $deal->mission : $deal;
+        $owner->priceProofs()->create(['kind' => PriceProofKind::Link, 'url' => 'https://boutique.example.com/karite']);
+        $this->makeDispute($deal);
+
+        $this->assertSame(
+            [['kind' => 'link', 'name' => 'https://boutique.example.com/karite', 'url' => 'https://boutique.example.com/karite']],
+            array_map(fn (array $proof) => array_intersect_key($proof, array_flip(['kind', 'name', 'url'])), $this->listedDispute()['price_proofs']),
+        );
+    }
+
+    public function test_a_dispute_on_a_deal_without_price_proof_lists_none(): void
+    {
+        $this->makeDispute($this->makeReceivedDeal('product_booking'));
+
+        $this->assertSame([], $this->listedDispute()['price_proofs']);
     }
 
     // --- Liste et compteur ---
@@ -121,6 +145,9 @@ class AdminUgcDisputeTest extends TestCase
             'id' => $deal->uuid,
             'product_name' => 'Coffret karité',
             'product_value' => 60000,
+            'nature' => 'product',
+            'validity_starts_on' => null,
+            'validity_ends_on' => null,
         ], $item['deal']);
         $this->assertSame(['paid' => 44000, 'paid_note' => null, 'held' => 36000, 'held_note' => null], $item['amounts']);
         $this->assertSame([

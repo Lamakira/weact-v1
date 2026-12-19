@@ -144,20 +144,24 @@ class AdminUgcDisputeController extends Controller
     {
         return [
             'resolvedBy',
+            'damagePhotos',
             'owner' => function (MorphTo $owner): void {
                 $owner->morphWith([
                     Booking::class => [
                         'face.userable' => fn (MorphTo $face) => $face->morphWith([Face::class => ['activeUgcSuspension']]),
                         'producer.userable',
                         'productPhotos',
+                        'priceProofs',
                         'shipment.receptionPhotos',
                         'escrowTransaction',
+                        'deliverables',
                     ],
                     Candidature::class => [
                         'face.activeUgcSuspension',
-                        'mission' => fn (BelongsTo $mission) => $mission->scopes('withFreePlaceFacts')->with(['producer', 'productPhotos']),
+                        'mission' => fn (BelongsTo $mission) => $mission->scopes('withFreePlaceFacts')->with(['producer', 'productPhotos', 'priceProofs']),
                         'shipment.receptionPhotos',
                         'paymentEntry',
+                        'deliverables',
                     ],
                 ]);
             },

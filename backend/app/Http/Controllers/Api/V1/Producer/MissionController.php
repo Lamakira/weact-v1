@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Api\V1\Producer;
 
 use App\Enums\DateChangeReason;
 use App\Enums\MissionStatus;
+use App\Enums\MissionType;
+use App\Http\Controllers\Api\V1\Concerns\LoadsProducerMissionDetail;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Mission\AddMissionPlacesRequest;
 use App\Http\Requests\Mission\CloseMissionRequest;
@@ -24,7 +26,6 @@ use App\Services\DateChange\MissionDateChangeService;
 use App\Services\FreedPlaceService;
 use App\Services\MissionService;
 use App\Services\MissionSummaryService;
-use App\Support\DateChangePayload;
 use App\Support\LifecycleSort;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +33,8 @@ use Illuminate\Http\Request;
 
 class MissionController extends Controller
 {
+    use LoadsProducerMissionDetail;
+
     public function __construct(
         private readonly MissionService $missionService,
     ) {}
@@ -140,32 +143,6 @@ class MissionController extends Controller
     }
 
     /**
-     * Attributs de détail Producteur partagés par show et addPlaces (places libérées,
-     * résumé du cycle de vie, can_complete, has_paid_payment, can_add_places).
-     */
-    private function loadDetailAttributes(Mission $mission, FreedPlaceService $freedPlaces, MissionSummaryService $summaries): void
-    {
-        // Lot B4 : places libérées (détail seulement : pas de requête par ligne sur les listes).
-        $freedCount = FreedPlaceService::pendingFreedEntries($mission)->count();
-        $mission->setAttribute('freed_places_count', $freedCount);
-        $mission->setAttribute('can_replace_freed_place', $freedPlaces->canReplaceNow($mission, $freedCount));
-
-        // Lot C1 : résumé du cycle de vie (barre d'étapes), détail Producer uniquement.
-        $mission->loadProducerFacts()->load(['producer', 'productPhotos']);
-        if (config('image_contracts.enabled')) {
-            $mission->load('imageTerms');
-        }
-        $summary = $summaries->summarize($mission, $freedCount);
-        $mission->setAttribute('summary', $summary);
-        // Valeurs déjà connues du résumé : évitent de refaire completionBlocker() et l'existence du paiement.
-        $mission->setAttribute('can_complete', $mission->hasCompletableStatus() && $summary['completion_blocker'] === null);
-        $mission->setAttribute('has_paid_payment', $summary['payment']['status'] === 'paid');
-        $mission->setAttribute('can_add_places', $mission->canAddPlaces());
-        // Changement de date (détail seulement : pas de requête par ligne sur les listes).
-        $mission->setAttribute('date_change', DateChangePayload::forProducer($mission));
-    }
-
-    /**
      * Lot B4 (D2) : donne une place libérée à une candidature non retenue de la mission.
      */
     public function replaceFreedPlace(ReplaceFreedPlaceRequest $request, Mission $mission, FreedPlaceService $freedPlaces): JsonResponse
@@ -193,13 +170,20 @@ class MissionController extends Controller
             $request->validated(),
             $user,
             $request->userAgent(),
+            $request->priceProofs(),
         );
 
-        $message = $mission->status === MissionStatus::PendingPayment
-            ? 'Mission UGC créée. Réglez la commission pour la publier.'
-            : 'Mission publiée avec succès';
+        $message = match (true) {
+            // Sans preuve de prix, l'admin vérifie la valeur avant la commission et la publication (#316).
+            $mission->isHeldForPriceReview() => 'Mission UGC créée. Un administrateur vérifie la valeur déclarée avant de la publier.',
+            $mission->status === MissionStatus::PendingPayment => 'Mission UGC créée. Réglez la commission pour la publier.',
+            default => 'Mission publiée avec succès',
+        };
 
         $mission->loadProducerFacts()->load('productPhotos');
+        if ($mission->type_mission === MissionType::Ugc) {
+            $mission->load('priceProofs');
+        }
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
         }

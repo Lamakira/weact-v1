@@ -159,6 +159,28 @@ describe('AddPlacesDialog', () => {
     expect(wrapper.emitted('added')).toBeUndefined()
   })
 
+  it('sanctions de fiabilité (#318) : affiche le refus du serveur, pas le message générique', async () => {
+    const refusal = "Vous ne pouvez plus proposer d'UGC tant que le complément de commission de 3\u00A0500\u00A0F\u00A0CFA n'est pas payé. Vos deals en cours continuent normalement."
+    mockAddPlaces.mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 422,
+        data: {
+          error: { code: 'UGC_CREATION_BLOCKED', message: 'Les données fournies ne sont pas valides', details: { ugc: [refusal] } },
+          errors: { ugc: [refusal] },
+          message: 'Les données fournies ne sont pas valides',
+        },
+      },
+    })
+    const wrapper = renderDialog()
+
+    byId('add-places-confirm')!.click()
+    await flushPromises()
+
+    expect(byId('add-places-error')!.textContent?.trim()).toBe(refusal)
+    expect(wrapper.emitted('added')).toBeUndefined()
+  })
+
   it('« Annuler » émet cancel', async () => {
     const wrapper = renderDialog()
 

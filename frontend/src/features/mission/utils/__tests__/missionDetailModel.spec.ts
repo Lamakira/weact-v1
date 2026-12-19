@@ -100,6 +100,8 @@ describe('étapes', () => {
 
   it.each([
     ['commission', 0],
+    // Retenue par la vérification de prix (#316) : la barre reste sur la commission, pas encore payable.
+    ['price_review', 0],
     ['recruiting', 1],
     ['tunnel', 2],
     ['completed', 4],
@@ -510,6 +512,12 @@ describe('carte Paiement', () => {
     expect(
       buildPaymentCard(makeMission({ ...base, commission_paid_at: '2026-10-19T10:00:00+00:00' }), makeSummary('recruiting')).status.label,
     ).toBe('Commission payée')
+  })
+
+  it.each(['pending', 'refused'] as const)('UGC retenue par la vérification de prix (%s) : rien à régler avant la validation', (review) => {
+    const base = { type_mission: 'ugc', type_compensation: 'product', commission_ugc: 2500 } as Partial<Mission>
+    const card = buildPaymentCard(makeMission({ ...base, status: 'pending_payment', price_review_status: review }), makeSummary('commission'))
+    expect(card.status).toEqual({ label: 'Après vérification', tone: 'mute' })
   })
 
   // Forme mesurée sur l'API : une mission UGC payante est publiée sans commission ni MissionPayment

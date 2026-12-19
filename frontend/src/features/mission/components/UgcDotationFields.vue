@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Video, Package, Coins, Film, Wallet } from 'lucide-vue-next'
 import { FloatingField } from '@/components/ui/form'
-import { CompensationToggle, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
+import { CompensationToggle, PriceProofField, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
 
 withDefaults(
   defineProps<{
@@ -13,6 +13,10 @@ withDefaults(
     productPhotos?: File[]
     /** Upload uniquement à la création (v1) — masqué en mode édition. */
     showProductPhotos?: boolean
+    /** Preuve de prix (#315) : fichiers et liens, facultatifs, création seulement (comme les photos). */
+    priceProofFiles?: File[]
+    priceProofLinks?: string[]
+    priceProofError?: string
     compensationTypeError?: string
     nomProduitError?: string
     valeurProduitError?: string
@@ -23,6 +27,9 @@ withDefaults(
   {
     productPhotos: () => [],
     showProductPhotos: true,
+    priceProofFiles: () => [],
+    priceProofLinks: () => [],
+    priceProofError: undefined,
     compensationTypeError: undefined,
     nomProduitError: undefined,
     valeurProduitError: undefined,
@@ -39,6 +46,8 @@ const emit = defineEmits<{
   'update:nombreVideos': [value: string | number]
   'update:montantRemuneration': [value: string | number]
   'update:productPhotos': [value: File[]]
+  'update:priceProofFiles': [value: File[]]
+  'update:priceProofLinks': [value: string[]]
 }>()
 </script>
 
@@ -100,6 +109,16 @@ const emit = defineEmits<{
       :error="valeurProduitError"
       required
       @update:model-value="emit('update:valeurProduit', $event)"
+    />
+
+    <!-- Preuve de prix (#315) : photo, PDF ou lien, facultative, création seulement -->
+    <PriceProofField
+      v-if="showProductPhotos"
+      :files="priceProofFiles"
+      :links="priceProofLinks"
+      :error="priceProofError"
+      @update:files="emit('update:priceProofFiles', $event)"
+      @update:links="emit('update:priceProofLinks', $event)"
     />
 
     <!-- Nombre de vidéos : product verrouillé / hybrid éditable -->

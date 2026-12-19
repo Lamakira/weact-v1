@@ -24,6 +24,7 @@ import {
   Gift,
   CalendarDays,
   UploadCloud,
+  MapPinCheck,
 } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
@@ -48,6 +49,7 @@ import {
   UGC_CHAT_VIEW_STATUSES,
   getCancellationReasonLabel,
   isCancellableBy,
+  isClosedWithoutVideos,
   type Booking,
   type BookingCancellationPayload,
   type BookingStatusType,
@@ -68,6 +70,7 @@ import {
   UgcReceptionContestCard,
   UgcDisputeCard,
   UgcDisputeFormDialog,
+  UgcDamageReportDialog,
   DISPUTE_ANCHOR,
   contestBlockedText,
   type UgcContestPayload,
@@ -77,7 +80,25 @@ import {
   receiptConfirmationText,
   ProductPhotoGallery,
   ProductPhotosUpload,
+  UgcValueQuestion,
+  UgcReceptionNextSteps,
+  type PriceValueAnswer,
+  PriceProofList,
+  UgcPrestationSummary,
+  UgcPriceReviewNotice,
+  UgcPriceReviewResubmitDialog,
+  PRICE_REVIEW_INTENT_QUERY,
+  isHeldForPriceReview,
+  currentDispute,
+  isNotProvidedReported,
+  priceReviewIntentFrom,
+  resubmitPriceReview,
+  type PriceReviewResubmitPayload,
+  UgcVisitConfirmDialog,
+  UgcVisitConfirmedCard,
+  UGC_PRESTATION_ON_SITE_DAYS,
   ugcTunnelStep,
+  activeUpload,
   UGC_UNBOXING_DAYS,
   type ConfirmShipmentPayload,
 } from '@/components/ugc'
@@ -93,15 +114,23 @@ import { contrepartieLines, netLine } from '@/features/imageContract/utils/contr
 import { useToast } from '@/composables/useToast'
 import { usePaymentReturn } from '@/composables/usePaymentReturn'
 import PaymentReturnBanner from '@/components/payment/PaymentReturnBanner.vue'
-import { useUgcShipment } from '@/composables/useUgcShipment'
+import { useUgcShipment, type UgcConfirmation } from '@/composables/useUgcShipment'
 import { useUgcDeliverable } from '@/composables/useUgcDeliverable'
 import { useDealDispute } from '@/composables/useDealDispute'
 import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
+import type {
+  UgcDamagePayload,
+  UgcPrestationDisputeKind,
+  UgcPrestationDisputePayload,
+} from '@/components/ugc/ugcDispute'
 import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDeadline'
+import { formatApiError } from '@/services/errorFormatter'
 import {
   bookingAmountLabels,
   buildBookingView,
   nextCountdownLabel,
+  isOtherDeleted,
+  isPrestationOver,
   otherKnownName,
   isBookingClosed,
   formatShortDate,
@@ -147,8 +176,45 @@ const canPayUgcCommission = computed<boolean>(
   () =>
     !isFace.value
     && booking.value?.type_contenu === 'UGC'
-    && booking.value?.status === BookingStatus.PENDING,
+    && booking.value?.status === BookingStatus.PENDING
+    && !isHeldForPriceReview(booking.value),
 )
+
+// Demande sans preuve de prix retenue par l'admin (#316) : pas de commission tant qu'elle n'est
+// pas validée ; le Producteur joint une preuve, corrige et renvoie, ou annule.
+const priceReview = computed<'pending' | 'refused' | null>(() => {
+  const current = booking.value
+  if (isFace.value || current?.status !== BookingStatus.PENDING) return null
+  return isHeldForPriceReview(current) ? current.price_review_status : null
+})
+const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
+const isResubmittingPriceReview = ref(false)
+const priceReviewFailure = ref<string | null>(null)
+
+function openPriceReviewDialog(mode: 'add-proof' | 'resubmit'): void {
+  priceReviewFailure.value = null
+  priceReviewDialogMode.value = mode
+}
+
+async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): Promise<void> {
+  if (!booking.value || isResubmittingPriceReview.value) return
+  isResubmittingPriceReview.value = true
+  priceReviewFailure.value = null
+  try {
+    const updated = await resubmitPriceReview<Booking>('booking', booking.value.id, payload)
+    booking.value = updated
+    priceReviewDialogMode.value = null
+    toast.success(
+      isHeldForPriceReview(updated)
+        ? 'Demande renvoyée. Un administrateur la vérifie avant de l’envoyer.'
+        : 'Demande renvoyée. Vous pouvez régler la commission.',
+    )
+  } catch (error) {
+    priceReviewFailure.value = formatApiError(error, 'La demande n’a pas pu être renvoyée. Réessayez.')
+  } finally {
+    isResubmittingPriceReview.value = false
+  }
+}
 
 // UGC engagement modal (2.4) — règles + chronos avant l'accept d'un booking UGC.
 const showEngagementModal = ref(false)
@@ -171,6 +237,7 @@ const {
   errorCode: shipmentErrorCode,
   confirmShipment,
   confirmReceipt,
+  confirmVisit,
 } = useUgcShipment()
 
 // Upload du livrable Unboxing (4.2) — sibling de useUgcShipment, noms distincts
@@ -184,6 +251,8 @@ const {
 } = useUgcDeliverable()
 
 const isUgc = computed(() => booking.value?.type_contenu === 'UGC')
+// Booking prestation (#319) : rien à expédier, la Face passe pendant la période de validité.
+const isPrestation = computed(() => isUgc.value && booking.value?.ugc_nature === 'prestation')
 // Commission UGC déjà réglée côté Producteur : le récap n'affiche plus « À payer maintenant ».
 const ugcCommissionPaid = computed(() =>
   ['commission_paid', 'accepted', 'completed'].includes(booking.value?.status ?? ''),
@@ -197,6 +266,13 @@ const ugcTimelineCurrent = computed(() =>
 const showReceiptModal = ref(false)
 // Photos de réception (spec réception) : 1-2 obligatoires avant de confirmer.
 const receiptPhotos = ref<File[]>([])
+// Question de valeur (#317) : obligatoire sur un deal du nouveau régime.
+const receiptValueAnswer = ref<PriceValueAnswer | null>(null)
+const asksValue = computed(() => booking.value?.price_proof_required === true)
+const canConfirmReceipt = computed(
+  () => receiptPhotos.value.length > 0 && (!asksValue.value || receiptValueAnswer.value !== null),
+)
+// Prestation (#320) : la même carte, sans colis ; elle porte « Confirmer mon passage ».
 const showFaceTrackingCard = computed(
   () => isFace.value && isUgc.value && !!booking.value?.shipment,
 )
@@ -206,6 +282,7 @@ const receiptModalMessage = computed(() => receiptConfirmationText(ugcDispute.va
 
 function openReceiptModal(): void {
   receiptPhotos.value = []
+  receiptValueAnswer.value = null
   showReceiptModal.value = true
 }
 
@@ -213,6 +290,20 @@ function closeReceiptModal(): void {
   showReceiptModal.value = false
   receiptPhotos.value = []
 }
+
+// Confirmation de passage d'une prestation (#320, maquette F2).
+const showVisitDialog = ref(false)
+const visitFailure = ref<string | null>(null)
+/** Son signalement « prestation non assurée » est ouvert : le passage ne se confirme plus (#321). */
+const isVisitBlocked = computed(() => isNotProvidedReported(currentDispute(booking.value?.ugc_dispute)))
+// Seulement sur un deal en cours : un booking annulé ou clos garde son envoi en attente de passage.
+const isAwaitingVisit = computed(
+  () => isFace.value
+    && isPrestation.value
+    && booking.value?.status === BookingStatus.ACCEPTED
+    && booking.value.shipment?.tunnel_status === 'awaiting_visit'
+    && !isClosedWithoutVideos(booking.value),
+)
 
 // Chat (3.1 AC8) : l'UGC ouvre à Accepted ; le cash garde sa constante (D-3.2.d).
 const canShowChat = computed(() => {
@@ -227,6 +318,7 @@ const canConfirmShipment = computed(
   () =>
     !isFace.value
     && isUgc.value
+    && !isPrestation.value
     && booking.value?.status === BookingStatus.ACCEPTED
     && !booking.value?.shipment,
 )
@@ -313,6 +405,7 @@ const {
   isActive: booking.value?.status === BookingStatus.ACCEPTED,
   dealNoun: 'booking',
   otherName: booking.value ? otherKnownName(booking.value, role.value) : null,
+  isOtherDeleted: booking.value ? isOtherDeleted(booking.value, role.value) : false,
   expectedAmount: booking.value?.montant_face_recoit ?? null,
 }))
 const receptionContest = computed(() => booking.value?.ugc_dispute?.contest ?? null)
@@ -539,10 +632,20 @@ watch(
 // Lot C6 : UNE action principale par état (en haut à droite, ou dans la barre collée en bas
 // sur téléphone). Les actions secondaires (refuser, signaler une absence, contester…)
 // restent disponibles dans la page, en retrait. Premier cas qui s'applique, dans l'ordre.
+/** Le serveur refuse une prestation dont la période est finie : la demande ne peut plus qu'être refusée. */
+const canAccept = computed(() => booking.value?.can_accept === true && !isPrestationOver(booking.value, nowTimestamp.value))
+
 const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
   const current = booking.value
   if (!current) return null
 
+  // Demande retenue par l'admin (#316) : la corriger, ou y joindre une preuve.
+  if (priceReview.value === 'refused') {
+    return { key: 'price-review-resubmit', label: 'Corriger et renvoyer', testid: 'price-review-primary' }
+  }
+  if (priceReview.value === 'pending') {
+    return { key: 'price-review-add-proof', label: 'Ajouter une preuve de prix', kind: 'ghost', testid: 'price-review-primary' }
+  }
   if (current.can_pay && !isPaymentOverdue.value) {
     return { key: 'pay', label: `Payer ${formatMoney(current.montant_total_producteur)}`, icon: Wallet }
   }
@@ -554,7 +657,7 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
       testid: 'ugc-pay-commission-cta',
     }
   }
-  if (current.can_accept) {
+  if (canAccept.value) {
     return { key: 'accept', label: 'Accepter', icon: CheckCircle, loading: isAccepting.value }
   }
   if (confirmLabel.value && !isBeforeShootingDate.value) {
@@ -573,6 +676,9 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
       icon: UploadCloud,
       loading: isUploadingDeliverable.value,
     }
+  }
+  if (isAwaitingVisit.value && !isVisitBlocked.value) {
+    return { key: 'visit', label: 'Confirmer mon passage', icon: MapPinCheck, loading: isSubmittingShipment.value }
   }
   if (canShowChat.value && current.status !== BookingStatus.COMPLETED) {
     // Colis en route : « Produit reçu » est le seul bouton plein de la page de la Face.
@@ -613,9 +719,12 @@ const messagingLockedText = computed<string | null>(() => {
   if (status !== BookingStatus.PENDING && status !== BookingStatus.ACCEPTED && status !== BookingStatus.COMMISSION_PAID) {
     return null
   }
-  return isUgc.value
-    ? "La messagerie s'ouvre quand la Face accepte la demande."
-    : "La messagerie s'ouvre après le paiement. Avant, les échanges passent par le brief et la demande."
+  if (isUgc.value) {
+    return isFace.value
+      ? "La messagerie s'ouvre quand vous acceptez la demande."
+      : "La messagerie s'ouvre quand la Face accepte la demande."
+  }
+  return "La messagerie s'ouvre après le paiement. Avant, les échanges passent par le brief et la demande."
 })
 
 const actionBarSub = computed<string>(() => nextCountdown.value ?? view.value?.next.who ?? '')
@@ -648,6 +757,12 @@ function runAction(action: BookingPrimaryActionModel | null): void {
     case 'pay-commission':
       showUgcPaymentOverlay.value = true
       break
+    case 'price-review-resubmit':
+      openPriceReviewDialog('resubmit')
+      break
+    case 'price-review-add-proof':
+      openPriceReviewDialog('add-proof')
+      break
     case 'accept':
       handleAccept()
       break
@@ -662,6 +777,9 @@ function runAction(action: BookingPrimaryActionModel | null): void {
       break
     case 'receipt':
       openReceiptModal()
+      break
+    case 'visit':
+      showVisitDialog.value = true
       break
     case 'upload':
       openUploadPicker()
@@ -1054,22 +1172,32 @@ async function handleConfirmShipment(payload: ConfirmShipmentPayload): Promise<v
   toast.error(shipmentError.value || "Erreur lors de la confirmation de l'expédition")
 }
 
+/** La ref peut avoir été vidée pendant l'attente (navigation, refetch concurrent). */
+function applyConfirmation({ shipment, dispute }: UgcConfirmation): void {
+  if (!booking.value) return
+  booking.value.shipment = shipment
+  if (dispute) booking.value.ugc_dispute = dispute
+}
+
 async function handleConfirmReceipt(): Promise<void> {
   // Le bouton « Confirmer » de la modale est désactivé tant qu'aucune photo n'est
   // jointe (garde UI) ; défense en profondeur ici (le backend impose 1-2 photos).
-  if (!booking.value?.shipment || receiptPhotos.value.length === 0) return
+  if (!booking.value?.shipment || !canConfirmReceipt.value) return
 
   const photos = receiptPhotos.value
+  // Ancien deal : appel inchangé, sans réponse.
+  const valueAnswer = asksValue.value ? receiptValueAnswer.value : null
   const closesReport = isReportOpen.value
   closeReceiptModal()
 
-  const shipment = await confirmReceipt(booking.value.shipment.id, photos)
-  if (shipment) {
-    // D-3.3.i/D-3.4.d : la 200 porte la ShipmentResource à jour — pas de refetch.
-    // La ref peut avoir été vidée pendant l'await (navigation, refetch concurrent).
-    if (booking.value) booking.value.shipment = shipment
+  const confirmed = valueAnswer
+    ? await confirmReceipt(booking.value.shipment.id, photos, valueAnswer)
+    : await confirmReceipt(booking.value.shipment.id, photos)
+  if (confirmed) {
+    // D-3.3.i/D-3.4.d : la 200 porte l'envoi et les droits de litige à jour — pas de refetch.
+    applyConfirmation(confirmed)
     if (closesReport) {
-      // La 200 ne porte pas le litige, que cette confirmation vient de fermer.
+      // Cette confirmation ferme le litige : la fiche entière change d'état, elle est relue.
       toast.success('Réception confirmée. Le litige est fermé.')
       await refetchBooking()
     } else {
@@ -1092,6 +1220,35 @@ async function handleConfirmReceipt(): Promise<void> {
   await refetchBooking()
   await nextTick()
   disputeCard.value?.focus()
+}
+
+async function handleConfirmVisit(payload: { photos: File[]; valueAnswer: PriceValueAnswer | null }): Promise<void> {
+  if (!booking.value?.shipment) return
+  visitFailure.value = null
+
+  const confirmed = payload.valueAnswer
+    ? await confirmVisit(booking.value.shipment.id, payload.photos, payload.valueAnswer)
+    : await confirmVisit(booking.value.shipment.id, payload.photos)
+
+  if (confirmed) {
+    showVisitDialog.value = false
+    // La 200 porte l'envoi à jour, avec l'échéance de la vidéo sur place.
+    applyConfirmation(confirmed)
+    toast.success(`Passage confirmé. Vous avez ${UGC_PRESTATION_ON_SITE_DAYS}\u00A0jours pour envoyer la vidéo sur place.`)
+    await nextTick()
+    trackingCard.value?.focus()
+    return
+  }
+
+  // Déjà confirmé (autre onglet) ou deal changé entre-temps : la page est périmée.
+  if (shipmentErrorCode.value === 'ALREADY_VISITED' || shipmentErrorCode.value === 'INVALID_STATUS') {
+    showVisitDialog.value = false
+    toast.info(shipmentError.value || 'Votre passage est déjà confirmé.')
+    await refetchBooking()
+    return
+  }
+  // Hors de la période ou envoi refusé : la fenêtre reste ouverte, les photos choisies aussi.
+  visitFailure.value = shipmentError.value || 'Le passage n\'a pas pu être confirmé. Réessayez.'
 }
 
 async function handleUploadDeliverable(file: File): Promise<void> {
@@ -1131,18 +1288,41 @@ const {
   reportErrors,
   reportFailure,
   report: reportNotReceived,
+  isReportingDamage,
+  damageErrors,
+  damageFailure,
+  reportDamage,
+  isReportingPrestation,
+  prestationErrors,
+  prestationFailure,
+  reportPrestation,
 } = useUgcDispute()
 const showReceptionContestDialog = ref(false)
+// Litiges d'une prestation (#321) : fausse confirmation (Producteur), prestation non assurée (Face).
+const showFalseVisitDialog = ref(false)
+const showNotProvidedDialog = ref(false)
 const showReportDialog = ref(false)
+const showDamageDialog = ref(false)
+/** Vidéo attendue et son échéance, pour dire à la Face le temps que son signalement mettra en pause. */
+const damageVideo = computed(() => {
+  const upload = activeUpload(booking.value?.shipment, booking.value?.deliverables ?? [])
+  return upload ? { kind: upload.kind === 'avis' ? 'Avis' : 'Unboxing', deadlineAt: upload.deadlineAt } : null
+})
 
 /** Applique la réponse : bloc à jour, ou raison du refus puis rechargement du booking. */
-async function applyDisputeResult(result: UgcDisputeResult): Promise<void> {
+/** `reloadShipment` : un signalement de produit abîmé arrête ou relance les délais du colis (#314). */
+async function applyDisputeResult(result: UgcDisputeResult, reloadShipment = false): Promise<void> {
   if (result.kind === 'retry') return // l'erreur est dans la fenêtre, la saisie est gardée
   showReceptionContestDialog.value = false
   showReportDialog.value = false
+  showDamageDialog.value = false
+  showFalseVisitDialog.value = false
+  showNotProvidedDialog.value = false
   if (booking.value && result.context) booking.value.ugc_dispute = result.context
   if (result.kind === 'saved') {
     toast.success(result.message)
+    // Face au compte supprimé : le retrait a clos le booking.
+    if (reloadShipment || ugcDispute.value?.face_gone_refund) await refetchBooking()
   } else {
     toast.error(result.message)
     await refetchBooking()
@@ -1162,9 +1342,20 @@ async function handleReportNotReceived(payload: UgcReportPayload): Promise<void>
   await applyDisputeResult(await reportNotReceived('booking', booking.value.id, payload))
 }
 
+async function handleReportDamage(payload: UgcDamagePayload): Promise<void> {
+  if (!booking.value) return
+  await applyDisputeResult(await reportDamage('booking', booking.value.id, payload), true)
+}
+
+async function handleReportPrestation(kind: UgcPrestationDisputeKind, payload: UgcPrestationDisputePayload): Promise<void> {
+  if (!booking.value) return
+  await applyDisputeResult(await reportPrestation(kind, booking.value.id, payload))
+}
+
 async function handleWithdrawDispute(): Promise<void> {
   if (!ugcDispute.value) return
-  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id))
+  const pausesDeadlines = ugcDispute.value.type === 'product_damaged'
+  await applyDisputeResult(await withdrawDispute(ugcDispute.value.id, role.value), pausesDeadlines)
 }
 
 // Lien d'une notification vers le litige : la carte n'existe qu'une fois le booking chargé, donc
@@ -1235,6 +1426,18 @@ onMounted(async () => {
   } else if (route.query.pay === '1' && canPayUgcCommission.value) {
     // Auto-open the commission tunnel when arriving from UGC booking creation (?pay=1).
     showUgcPaymentOverlay.value = true
+  }
+
+  // Action choisie depuis la liste sur une demande retenue par l'admin (#316), consommée une fois.
+  const priceReviewIntent = priceReviewIntentFrom(route.query[PRICE_REVIEW_INTENT_QUERY])
+  if (priceReviewIntent !== null) {
+    if (priceReview.value !== null) {
+      if (priceReviewIntent === 'cancel') showCancellationDialog.value = true
+      else openPriceReviewDialog(priceReviewIntent)
+    }
+    const query = { ...route.query }
+    delete query[PRICE_REVIEW_INTENT_QUERY]
+    void router.replace({ query })
   }
 
   // Consume ?pay (opened or not): a full-reload Back to this URL must not replay the tunnel.
@@ -1382,6 +1585,24 @@ onUnmounted(() => {
           </div>
         </header>
 
+        <!-- Demande sans preuve de prix retenue par l'admin (#316, maquette P2) -->
+        <div
+          v-if="priceReview"
+          class="mb-4 rounded-[10px] border border-gray-200 bg-white p-5"
+          data-testid="booking-price-review"
+        >
+          <UgcPriceReviewNotice
+            :status="priceReview"
+            :audience="`${otherKnownName(booking, 'producer') ?? 'La Face'} ne voit votre demande qu’après.`"
+            :note="booking.price_review_note ?? null"
+            :can-cancel="canCancelBooking"
+            hide-pill
+            @add-proof="openPriceReviewDialog('add-proof')"
+            @resubmit="openPriceReviewDialog('resubmit')"
+            @cancel="showCancellationDialog = true"
+          />
+        </div>
+
         <!-- Une seule barre de progression : en UGC actif, la frise détaillée du tunnel
              (ci-dessous) la remplace ; la barre générique ne sert qu'à montrer où un
              booking UGC arrêté (refusé, annulé, expiré) s'est interrompu. -->
@@ -1402,7 +1623,7 @@ onUnmounted(() => {
           data-testid="ugc-booking-timeline-card"
         >
           <h2 class="mb-4 text-sm font-semibold text-gray-700">Progression</h2>
-          <UgcBookingTimeline :current="ugcTimelineCurrent" variant="horizontal" />
+          <UgcBookingTimeline :current="ugcTimelineCurrent" variant="horizontal" :prestation="isPrestation" />
         </div>
 
         <!-- Réception à vérifier ou litige en cours : avant la progression sur téléphone -->
@@ -1477,6 +1698,7 @@ onUnmounted(() => {
           :hide-upload="isUploadInDisputeCard"
           :unpaid="booking.face_pay_returned === true"
           :report="booking.ugc_dispute?.report"
+          :damage="booking.ugc_dispute?.damage"
           :hide-receipt="isReportOpen"
           :shipment="booking.shipment"
           :current="ugcTimelineCurrent"
@@ -1484,8 +1706,15 @@ onUnmounted(() => {
           :is-uploading="isUploadingDeliverable"
           :upload-progress="uploadProgress"
           :deliverables="booking.deliverables ?? []"
+          :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
+          :prestation="isPrestation"
+          :not-provided="booking.ugc_dispute?.not_provided"
+          :visit-blocked="isVisitBlocked"
           @confirm-receipt="openReceiptModal"
+          @confirm-visit="showVisitDialog = true"
           @report-not-received="showReportDialog = true"
+          @report-damaged="showDamageDialog = true"
+          @report-not-provided="showNotProvidedDialog = true"
           @upload="handleUploadDeliverable"
         />
 
@@ -1580,7 +1809,31 @@ onUnmounted(() => {
             <!-- UGC dotation summary (replaces the cash finances card for UGC bookings) -->
             <div v-if="booking.type_contenu === 'UGC'" class="bg-white rounded-[10px] border border-gray-200 p-5">
               <h2 class="text-sm font-semibold text-gray-700 mb-3">Dotation UGC</h2>
-              <div class="space-y-3 mb-4">
+              <!-- Prestation (#319, maquette F1) : nom, lieu, période, valeur, formule et preuves -->
+              <UgcPrestationSummary
+                v-if="isPrestation"
+                class="mb-4"
+                :name="booking.nom_produit"
+                :counterpart-name="isFace ? (producerName === 'Producteur' ? null : producerName) : null"
+                :description="booking.prestation_description ?? null"
+                :location-label="booking.prestation_location_label ?? null"
+                :address="booking.prestation_address ?? null"
+                :starts-on="booking.validity_starts_on ?? null"
+                :ends-on="booking.validity_ends_on ?? null"
+                :value="booking.valeur_produit"
+                :compensation-type="booking.type_compensation ?? null"
+                :video-count="booking.nombre_videos ?? null"
+                :show-accept-notice="isFace && canAccept"
+              >
+                <template #proofs>
+                  <PriceProofList
+                    v-if="booking.price_proofs?.length"
+                    :proofs="booking.price_proofs"
+                    :owner-name="producerName === 'Producteur' ? null : producerName"
+                  />
+                </template>
+              </UgcPrestationSummary>
+              <div v-else class="space-y-3 mb-4">
                 <div v-if="booking.nom_produit" class="flex items-center gap-2.5">
                   <Package class="w-4 h-4 text-gray-400 shrink-0" />
                   <div>
@@ -1611,6 +1864,14 @@ onUnmounted(() => {
                 title="Photos du produit"
                 :photos="booking.product_photos"
               />
+              <!-- Preuve de prix (#315) : vue par la Face avant d'accepter, et par le Producteur ;
+                   rien pour un booking créé avant la preuve de prix -->
+              <PriceProofList
+                v-if="!isPrestation && booking.price_proofs?.length"
+                class="mb-4"
+                :proofs="booking.price_proofs"
+                :owner-name="producerName === 'Producteur' ? null : producerName"
+              />
               <!-- La Face ne paie rien : jamais de commission ni de « À payer » pour elle -->
               <UgcFaceRewardSummary
                 v-if="isFace"
@@ -1619,14 +1880,17 @@ onUnmounted(() => {
                 :type-compensation="booking.type_compensation"
                 :montant-face-recoit="booking.montant_face_recoit"
                 :unpaid="booking.face_pay_returned === true"
+                :prestation="isPrestation"
               />
               <CommissionBreakdown
                 v-else
+                :prestation="isPrestation"
                 :product-value="booking.valeur_produit ?? 0"
                 :pay-amount="booking.montant_remuneration ?? 0"
                 :on-platform="true"
                 :paid="ugcCommissionPaid"
                 :closed="isBookingClosed(booking)"
+                :after-review="priceReview !== null"
               />
             </div>
 
@@ -1645,15 +1909,27 @@ onUnmounted(() => {
 
             <!-- Tracking expédition UGC (Producteur post-confirmation — 3.2) -->
             <UgcShipmentTrackingCard
-              v-if="!isFace && isUgc && booking.shipment"
+              v-if="!isFace && isUgc && !isPrestation && booking.shipment"
               :shipment="booking.shipment"
               :hide-photos="canContestReception"
               :note="contestBlockedText(receptionContest)"
+              :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
             />
 
-            <!-- Cancellation reason (if refused/cancelled) -->
+            <!-- Passage confirmé (Producteur, prestation #320, maquette P3) : photos et échéances -->
+            <UgcVisitConfirmedCard
+              v-if="!isFace && isPrestation && booking.shipment?.recu_le"
+              :shipment="booking.shipment"
+              :face-name="otherKnownName(booking, 'producer')"
+              :prestation-name="booking.nom_produit ?? null"
+              :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
+              :false-visit="booking.ugc_dispute?.false_visit"
+              @report-false-visit="showFalseVisitDialog = true"
+            />
+
+            <!-- Cancellation reason (if refused/cancelled) ; un booking UGC clos sans les vidéos n'a pas été annulé -->
             <div
-              v-if="booking.cancellation_reason"
+              v-if="booking.cancellation_reason && !isClosedWithoutVideos(booking)"
               class="bg-red-50 rounded-[10px] border border-red-200 p-5"
             >
               <h2 class="text-sm font-semibold text-red-700 mb-2">
@@ -1932,7 +2208,7 @@ onUnmounted(() => {
     <!-- Contestation de la réception (Producteur) : reste montée, un rechargement temps réel ne perd
          pas le brouillon -->
     <UgcDisputeFormDialog
-      v-if="booking && !isFace && booking.shipment"
+      v-if="booking && !isFace && !isPrestation && booking.shipment"
       :is-open="showReceptionContestDialog"
       :subtitle="[booking.nom_produit, faceName].filter(Boolean).join(' · ')"
       :face-name="otherParty({ role: 'producer', otherName: otherKnownName(booking, role) }).inline"
@@ -1945,7 +2221,7 @@ onUnmounted(() => {
 
     <!-- Signalement d'un produit non reçu (Face) : reste monté pour la même raison -->
     <UgcDisputeFormDialog
-      v-if="booking && isFace && booking.shipment"
+      v-if="booking && isFace && !isPrestation && booking.shipment"
       :is-open="showReportDialog"
       :subtitle="[booking.nom_produit, producerName].filter(Boolean).join(' · ')"
       :not-received="{ shipment: booking.shipment, producerName: otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline }"
@@ -1956,12 +2232,79 @@ onUnmounted(() => {
       @submit-report="handleReportNotReceived"
     />
 
+    <!-- Fausse confirmation de passage (Producteur, prestation #321, maquette P4) : reste montée, un
+         rechargement temps réel ne perd pas le brouillon -->
+    <UgcDisputeFormDialog
+      v-if="booking && !isFace && isPrestation && booking.shipment"
+      :is-open="showFalseVisitDialog"
+      :subtitle="[booking.nom_produit, faceName].filter(Boolean).join(' · ')"
+      :face-name="otherParty({ role: 'producer', otherName: otherKnownName(booking, role) }).inline"
+      :prestation="{
+        kind: 'false_visit',
+        otherName: otherParty({ role: 'producer', otherName: otherKnownName(booking, role) }).inline,
+        deadlineAt: booking.ugc_dispute?.false_visit?.deadline_at ?? null,
+      }"
+      :is-submitting="isReportingPrestation"
+      :server-errors="prestationErrors"
+      :failure="prestationFailure"
+      @close="showFalseVisitDialog = false"
+      @submit-prestation="handleReportPrestation('false_visit', $event)"
+    />
+
+    <!-- Prestation non assurée (Face, prestation #321, maquette F6) -->
+    <UgcDisputeFormDialog
+      v-if="booking && isFace && isPrestation && booking.shipment"
+      :is-open="showNotProvidedDialog"
+      :subtitle="[booking.nom_produit, producerName === 'Producteur' ? null : producerName].filter(Boolean).join(' · ')"
+      :prestation="{
+        kind: 'not_provided',
+        otherName: otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline,
+        deadlineAt: booking.ugc_dispute?.not_provided?.deadline_at ?? null,
+      }"
+      :is-submitting="isReportingPrestation"
+      :server-errors="prestationErrors"
+      :failure="prestationFailure"
+      @close="showNotProvidedDialog = false"
+      @submit-prestation="handleReportPrestation('not_provided', $event)"
+    />
+
+    <!-- Confirmation de passage (Face, prestation #320, maquette F2) -->
+    <UgcVisitConfirmDialog
+      v-if="booking && isFace && isPrestation"
+      :is-open="showVisitDialog"
+      :subtitle="[booking.nom_produit, producerName === 'Producteur' ? null : producerName].filter(Boolean).join(' · ')"
+      :producer-name="producerName === 'Producteur' ? null : producerName"
+      :declared-value="booking.valeur_produit"
+      :asks-value="asksValue"
+      :is-submitting="isSubmittingShipment"
+      :failure="visitFailure"
+      @close="showVisitDialog = false; visitFailure = null"
+      @submit="handleConfirmVisit"
+    />
+
+    <!-- Signalement d'un produit abîmé ou différent (Face, #314) : reste monté pour la même raison -->
+    <UgcDamageReportDialog
+      v-if="booking && isFace && booking.shipment"
+      :is-open="showDamageDialog"
+      :subtitle="[booking.nom_produit, producerName].filter(Boolean).join(' · ')"
+      :producer-name="otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline"
+      :deadline-at="booking.ugc_dispute?.damage?.deadline_at ?? null"
+      :video="damageVideo"
+      :is-submitting="isReportingDamage"
+      :server-errors="damageErrors"
+      :failure="damageFailure"
+      @close="showDamageDialog = false"
+      @submit="handleReportDamage"
+    />
+
     <!-- UGC engagement modal (Face accept — 2.4) -->
     <UgcEngagementModal
       v-if="booking"
       :is-open="showEngagementModal"
       :nombre-videos="booking.nombre_videos ?? null"
       :nom-produit="booking.nom_produit"
+      :is-prestation="isPrestation"
+      :producer-name="otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline"
       :type-compensation="booking.type_compensation"
       :montant-face-recoit="booking.montant_face_recoit"
       :is-submitting="isAccepting"
@@ -2006,6 +2349,21 @@ onUnmounted(() => {
       @cancel="showDateChangeDialog = false"
     />
 
+    <UgcPriceReviewResubmitDialog
+      v-if="booking && priceReview"
+      :is-open="priceReviewDialogMode !== null"
+      :mode="priceReviewDialogMode ?? 'resubmit'"
+      :subtitle="booking.nom_produit ?? 'Demande UGC'"
+      :value="booking.valeur_produit ?? 0"
+      :description="isPrestation ? (booking.prestation_description ?? '') : null"
+      :commission-follows-value="booking.type_compensation !== 'hybrid'"
+      :existing-proofs="booking.price_proofs?.length ?? 0"
+      :is-submitting="isResubmittingPriceReview"
+      :failure="priceReviewFailure"
+      @close="priceReviewDialogMode = null"
+      @submit="handlePriceReviewResubmit"
+    />
+
     <CancellationDialog
       v-if="booking"
       :booking="booking"
@@ -2024,10 +2382,10 @@ onUnmounted(() => {
       :is-open="showReceiptModal"
       title="Confirmer la réception ?"
       :message="receiptModalMessage"
-      confirm-text="Oui, j'ai reçu le produit"
-      cancel-text="Pas encore"
+      :confirm-text="asksValue ? 'Confirmer la réception' : 'Oui, j\'ai reçu le produit'"
+      :cancel-text="asksValue ? 'Annuler' : 'Pas encore'"
       variant="warning"
-      :confirm-disabled="receiptPhotos.length === 0"
+      :confirm-disabled="!canConfirmReceipt"
       @confirm="handleConfirmReceipt"
       @cancel="closeReceiptModal"
     >
@@ -2037,6 +2395,14 @@ onUnmounted(() => {
         title="Photos du produit reçu"
         hint="(obligatoire, 1 à 2)"
       />
+      <UgcValueQuestion
+        v-if="asksValue && booking"
+        v-model="receiptValueAnswer"
+        class="mt-5"
+        :producer-name="producerName === 'Producteur' ? null : producerName"
+        :declared-value="booking.valeur_produit"
+      />
+      <UgcReceptionNextSteps class="mt-5" />
     </ConfirmModal>
 
     <!-- Récapitulatif avant d'accepter un booking cash (lot D9) -->

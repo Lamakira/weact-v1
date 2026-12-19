@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\BookingStatus;
 use App\Enums\DateChangeReason;
 use App\Enums\ErrorCodes;
+use App\Http\Controllers\Api\V1\Concerns\LoadsBookingDetail;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Booking\AcceptBookingRequest;
 use App\Http\Requests\Booking\CancelBookingRequest;
@@ -38,6 +39,8 @@ use Illuminate\Validation\ValidationException;
 
 class BookingController extends Controller
 {
+    use LoadsBookingDetail;
+
     /**
      * Status filter group mapping.
      *
@@ -72,37 +75,6 @@ class BookingController extends Controller
     ) {}
 
     /**
-     * Relations d'une réponse « un seul booking » : parties + autorisation d'image quand la
-     * fonctionnalité est active (jamais sur les listes, pas de requête en plus si désactivée).
-     *
-     * @return array<int|string, mixed>
-     */
-    private function detailRelations(): array
-    {
-        return [...Booking::partiesEagerLoad(), ...$this->imageContractRelations()];
-    }
-
-    /**
-     * Charge un booking pour une réponse « un seul booking » : relations de détail + was_paid
-     * (existence de l'escrow, un seul exists-check, jamais calculé sur les listes : pas de N+1).
-     * Le booking n'est pas sauvegardé ensuite : l'attribut dynamique ne part jamais en base.
-     */
-    private function withDetail(Booking $booking): Booking
-    {
-        $booking->loadExists('escrowTransaction');
-
-        return $booking->load($this->detailRelations());
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function imageContractRelations(): array
-    {
-        return config('image_contracts.enabled') ? ['imageContract'] : [];
-    }
-
-    /**
      * List authenticated user's bookings with optional status filter,
      * server-side sort (sort/direction) and page size (per_page).
      */
@@ -112,11 +84,14 @@ class BookingController extends Controller
 
         $user = $request->user();
 
-        $query = Booking::with([...Booking::partiesEagerLoad(), 'shipment.receptionPhotos', 'deliverables', 'ugcDisputes', 'escrowTransaction'])
+        // `owner` de l'envoi et des livrables : leur libellé et leurs délais dépendent de la nature du deal
+        // (prestation, #320), lue sans une requête par ligne.
+        $query = Booking::with([...Booking::partiesEagerLoad(), 'shipment.receptionPhotos', 'shipment.owner', 'deliverables.owner', 'ugcDisputes', 'escrowTransaction'])
             // can_rate (policy rate) reads this flag instead of one exists() per completed booking.
             ->withExists(['bookingRatings as viewer_has_rated' => fn ($q) => $q->where('rater_id', $user->id)])
             ->where(function ($q) use ($user) {
-                $q->where('face_id', $user->id)
+                // Une demande retenue par la vérification de prix (#316) n'existe pas encore pour la Face.
+                $q->where(fn ($face) => $face->where('face_id', $user->id)->notHeldForPriceReview())
                     ->orWhere('producer_id', $user->id);
             });
 
@@ -212,10 +187,11 @@ class BookingController extends Controller
             $request->validated(),
             $request->user(),
             $request->userAgent(),
+            $request->priceProofs(),
         );
 
         return response()->json([
-            'data' => new BookingResource($booking->load(['face', 'producer', 'productPhotos', ...$this->imageContractRelations()])),
+            'data' => new BookingResource($booking->load(['face', 'producer', 'productPhotos', 'priceProofs', ...$this->imageContractRelations()])),
             'message' => 'Demande de booking envoyee',
         ], 201);
     }
@@ -227,20 +203,7 @@ class BookingController extends Controller
     {
         Gate::authorize('view', $booking);
 
-        $this->withDetail($booking)->load([
-            'shipment.receptionPhotos',
-            'ugcDisputes',
-            'escrowTransaction',
-            'deliverables',
-            'productPhotos',
-            'raterBookingRating' => function ($query) {
-                $query
-                    ->where('rater_id', auth()->id())
-                    ->with(['rater.userable', 'rated.userable']);
-            },
-        ]);
-
-        $booking->setAttribute('date_change', DateChangePayload::forBooking($booking, $request->user()));
+        $this->withFullDetail($booking, $request->user());
 
         return response()->json([
             'data' => new BookingResource($booking),
@@ -335,7 +298,7 @@ class BookingController extends Controller
         }
 
         return response()->json([
-            'data' => new BookingResource($this->withDetail($booking)),
+            'data' => new BookingResource($this->withFullDetail($booking, $user)),
             'message' => 'Booking annulé',
         ]);
     }

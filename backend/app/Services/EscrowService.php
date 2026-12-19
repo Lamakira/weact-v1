@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
+use App\Enums\UgcRefundReason;
 use App\Enums\WalletCreditMotif;
 use App\Models\Booking;
 use App\Models\EscrowTransaction;
@@ -187,6 +188,37 @@ class EscrowService
     }
 
     /**
+     * Booking UGC payant clos parce que la Face est partie : part de la Face encore bloquée rendue au
+     * Producteur. Même contrat que la suspension : idempotent, dans la transaction de l'appelant.
+     *
+     * @return bool true si remboursé MAINTENANT, false si le séquestre n'est pas bloqué.
+     */
+    public function refundUgcFaceGoneToProducer(Booking $booking, WalletService $walletService, UgcRefundReason $reason): bool
+    {
+        return $this->refundFaceShareToProducer(
+            $booking,
+            $walletService,
+            WalletCreditMotif::UgcBookingClosedRefund,
+            ['kind' => 'ugc_face_gone', 'reason' => $reason->value],
+        );
+    }
+
+    /** Part de la Face encore bloquée, donc à rendre si le booking est clos sans elle. Lit la relation `escrowTransaction`. */
+    public function holdsFaceShare(Booking $booking): bool
+    {
+        return $booking->escrowTransaction !== null && $this->isRefundable($booking->escrowTransaction);
+    }
+
+    private function isRefundable(EscrowTransaction $escrow): bool
+    {
+        return ! in_array($escrow->status, [
+            EscrowStatus::Released->value,
+            EscrowStatus::Refunded->value,
+            EscrowStatus::Pending->value,
+        ], true);
+    }
+
+    /**
      * @param  array<string, mixed>  $auditMetadata
      */
     private function refundFaceShareToProducer(
@@ -202,11 +234,7 @@ class EscrowService
             return false; // produit-seul : rien de séquestré
         }
 
-        if (in_array($escrow->status, [
-            EscrowStatus::Released->value,
-            EscrowStatus::Refunded->value,
-            EscrowStatus::Pending->value,
-        ], true)) {
+        if (! $this->isRefundable($escrow)) {
             return false; // idempotent
         }
 

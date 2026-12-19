@@ -12,12 +12,15 @@ namespace App\Enums;
  * chrono Avis → clôture, + branche reject/retouche) ; Overdue / Suspended
  * réservés au moteur de deadlines (4.5/5.1) ; ClosedByDispute = état FINAL posé par
  * la décision de l'admin sur un litige UGC (plus aucune action, échéance ni rappel).
+ * AwaitingVisit = premier état d'un booking prestation (#319), posé à l'acceptation, sans
+ * aucune donnée d'expédition : ni retard, ni rappel, ni suspension tant que la Face n'est pas passée.
  * JAMAIS dans une Rule::in sur input
  * client (pas de values(), délibéré) ; pas de match exhaustif hors label()
  * (toujours un default).
  */
 enum UgcTunnelStatus: string
 {
+    case AwaitingVisit = 'awaiting_visit';
     case Shipped = 'shipped';
     case Received = 'received';
     case UnboxingInReview = 'unboxing_in_review';
@@ -31,6 +34,7 @@ enum UgcTunnelStatus: string
     public function label(): string
     {
         return match ($this) {
+            self::AwaitingVisit => 'En attente de passage',
             self::Shipped => 'Produit expédié',
             self::Received => 'Produit reçu',
             self::UnboxingInReview => 'Unboxing en validation',
@@ -40,6 +44,20 @@ enum UgcTunnelStatus: string
             self::Overdue => 'Délai dépassé',
             self::Suspended => 'Suspendu',
             self::ClosedByDispute => 'Clos par litige',
+        };
+    }
+
+    /** Libellé selon la nature du deal : une prestation (#320) a un passage, pas un produit reçu. */
+    public function labelFor(bool $prestation): string
+    {
+        if (! $prestation) {
+            return $this->label();
+        }
+
+        return match ($this) {
+            self::Received => 'Passage confirmé',
+            self::UnboxingInReview => 'Vidéo sur place en validation',
+            default => $this->label(),
         };
     }
 }

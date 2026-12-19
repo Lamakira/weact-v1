@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\UgcDisputeStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
@@ -13,14 +14,17 @@ use App\Models\User;
 use App\Services\FaceEntitlementService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Services\Ugc\UgcDisputeEligibility;
+use App\Services\Ugc\UgcRefundService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\MissingValue;
 
 /**
- * Bloc `ugc_dispute` d'un deal UGC expédié, pour l'une de ses deux parties : le droit de
- * contester (Producteur) ou de signaler un produit non reçu (Face), la suspension de la Face
- * (pour elle seule) et les litiges du deal, du plus récent au plus ancien.
+ * Bloc `ugc_dispute` d'un deal UGC expédié ou d'un booking prestation payé, pour l'une de ses deux
+ * parties : le droit de contester (Producteur) ou de signaler un produit non reçu ou abîmé (Face),
+ * sur une prestation (#321) celui de signaler une fausse confirmation de passage (Producteur) ou une
+ * prestation non assurée (Face), la suspension de la Face (pour elle seule) et les litiges du deal,
+ * du plus récent au plus ancien.
  *
  * Confidentialité : `message` n'est présent que pour l'auteur du litige. L'autre partie ne
  * reçoit pas la clé, même vide.
@@ -42,8 +46,8 @@ class UgcDisputeContextResource extends JsonResource
     }
 
     /**
-     * Le bloc, ou une clé absente : lecteur hors du deal, deal sans envoi, ou relations
-     * `shipment` et `ugcDisputes` non préchargées (jamais de chargement à la demande, une
+     * Le bloc, ou une clé absente : lecteur hors du deal, produit pas encore expédié, deal sans suivi, ou
+     * relations `shipment` et `ugcDisputes` non préchargées (jamais de chargement à la demande, une
      * liste ne coûte aucune requête par ligne).
      */
     public static function forViewer(Booking|Candidature $deal, mixed $viewer): self|MissingValue
@@ -51,7 +55,9 @@ class UgcDisputeContextResource extends JsonResource
         if (! $viewer instanceof User
             || ! $deal->relationLoaded('shipment')
             || ! $deal->relationLoaded('ugcDisputes')
-            || $deal->shipment === null) {
+            || $deal->shipment === null
+            // Une prestation n'est jamais expédiée : son suivi existe dès le paiement (#319, #321).
+            || ($deal->shipment->shipped_at === null && ! self::isPrestation($deal))) {
             return new MissingValue;
         }
 
@@ -68,6 +74,14 @@ class UgcDisputeContextResource extends JsonResource
         return [
             'contest' => $this->side === self::PRODUCER ? $this->contest() : null,
             'report' => $this->side === self::FACE ? $this->report() : null,
+            'damage' => $this->side === self::FACE ? $this->damage() : null,
+            // Booking prestation (#321) ; null sur un produit.
+            'false_visit' => $this->side === self::PRODUCER && self::isPrestation($this->resource)
+                ? $this->window(app(UgcDisputeEligibility::class)->falseVisit($this->resource))
+                : null,
+            'not_provided' => $this->side === self::FACE && self::isPrestation($this->resource)
+                ? $this->window(app(UgcDisputeEligibility::class)->notProvided($this->resource))
+                : null,
             'disputes' => $this->resource->ugcDisputes
                 ->map(fn (UgcDispute $dispute): array => $this->dispute($dispute))
                 ->values()
@@ -120,6 +134,40 @@ class UgcDisputeContextResource extends JsonResource
     }
 
     /**
+     * Droit de signaler un produit abîmé ou différent (#314), et jusqu'à quand.
+     *
+     * @return array{allowed: bool, deadline_at: string|null, blocked_reason: string|null}
+     */
+    private function damage(): array
+    {
+        $check = app(UgcDisputeEligibility::class)->damage($this->resource);
+
+        return [
+            'allowed' => $check['allowed'],
+            'deadline_at' => $check['deadline_at']?->toIso8601String(),
+            'blocked_reason' => $check['blocked_reason'],
+        ];
+    }
+
+    /**
+     * @param  array{allowed: bool, deadline_at: \Carbon\CarbonInterface|null, blocked_reason: string|null}  $check
+     * @return array{allowed: bool, deadline_at: string|null, blocked_reason: string|null}
+     */
+    private function window(array $check): array
+    {
+        return [
+            'allowed' => $check['allowed'],
+            'deadline_at' => $check['deadline_at']?->toIso8601String(),
+            'blocked_reason' => $check['blocked_reason'],
+        ];
+    }
+
+    private static function isPrestation(Booking|Candidature $deal): bool
+    {
+        return $deal instanceof Booking && $deal->isPrestation();
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function dispute(UgcDispute $dispute): array
@@ -147,7 +195,37 @@ class UgcDisputeContextResource extends JsonResource
                 ? app(UgcDisputeAmounts::class)->closingBalance($this->resource, $dispute)
                 : null,
             'place' => $this->place($dispute),
+            // Booking clos parce que la Face a supprimé son compte : ce que le Producteur a reçu, ou ce que son
+            // retrait rendrait. Clés absentes pour la Face.
+            ...($this->side === self::PRODUCER ? [
+                'face_gone_refund' => $dispute->goneFaceRefund($this->resource),
+                'withdrawal_refund' => $this->withdrawalRefund($dispute),
+            ] : []),
         ];
+    }
+
+    /**
+     * Montant que le retrait rendrait au Producteur : la Face a supprimé son compte, retirer clôt le booking
+     * (UgcDisputeService::withdraw). Null quand le retrait ne clôt rien ou n'est pas possible.
+     */
+    private function withdrawalRefund(UgcDispute $dispute): ?int
+    {
+        $deal = $this->resource;
+        if (! $deal instanceof Booking
+            || $dispute->status !== UgcDisputeStatus::Open
+            || ! $dispute->canBeWithdrawnBy($this->viewer)) {
+            return null;
+        }
+        // Une liste a déjà chargé la Face (Booking::partiesEagerLoad) : aucune requête par ligne.
+        $faceGone = $deal->relationLoaded('face')
+            ? $deal->face?->hasAnonymizedEmail() === true
+            : User::isDeletedAccount((int) $deal->face_id);
+        if (! $faceGone) {
+            return null;
+        }
+        $deal->loadMissing('escrowTransaction');
+
+        return app(UgcRefundService::class)->goneFaceRefundAmount($deal) ?: null;
     }
 
     /**

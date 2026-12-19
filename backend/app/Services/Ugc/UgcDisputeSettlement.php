@@ -5,27 +5,32 @@ declare(strict_types=1);
 namespace App\Services\Ugc;
 
 use App\Enums\BookingStatus;
+use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Exceptions\UgcDisputeSettlementRefused;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
 use App\Models\ImageContract;
 use App\Models\UgcDispute;
 use App\Services\EscrowService;
 use App\Services\MissionPaymentService;
 use App\Services\WalletService;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 
 /**
  * Clôture d'un deal par un litige : ce qui revient au Producteur (`plan`), la place de mission qui
  * se rouvre (`placeOpenUntil`), puis les effets eux-mêmes (`close`). L'écran de l'admin et la
  * décision lisent les mêmes fonctions : ce qui est annoncé et ce qui est fait ont une seule source.
  *
- * Deux litiges closent un deal : la réception contestée quand le Producteur a raison, le produit
- * non reçu quand la Face a raison. Même règlement, sauf la commission d'un booking produit seul :
- * rendue dans le premier cas, gardée dans le second.
+ * Cinq litiges closent un deal : la réception contestée et la fausse confirmation de passage (#321)
+ * quand le Producteur a raison, le produit non reçu ou abîmé (#314) et la prestation non assurée
+ * (#321) quand la Face a raison. Même règlement, sauf la commission d'un booking produit seul :
+ * rendue dans le premier cas, gardée dans le second (faute du Producteur). Voir
+ * UgcDisputeType::closesInFavorOfFace.
  *
  * @phpstan-type Plan array{case: self::*, refund: int}
  */
@@ -120,12 +125,40 @@ class UgcDisputeSettlement
         }
 
         $deal->shipment?->update(['tunnel_status' => UgcTunnelStatus::ClosedByDispute]);
+        $this->withdrawValidatedVideos($deal);
 
         return [
             'refunded_amount' => $credited,
             // Relue une fois la Face partie : la place telle qu'elle est, pas telle qu'annoncée.
             'place_reopened_until' => $deal instanceof Candidature ? $deal->mission?->freePlaceOpenUntil() : null,
         ];
+    }
+
+    /**
+     * Vidéos validées du deal qui seront retirées au Producteur si la décision le clôt, dans
+     * l'ordre du tunnel. Lit la relation `deliverables` du deal.
+     *
+     * @return Collection<int, Deliverable>
+     */
+    public function videosToWithdraw(Booking|Candidature $deal): Collection
+    {
+        return $deal->deliverables
+            ->filter(fn (Deliverable $video): bool => $video->validation_status === DeliverableValidationStatus::Validated
+                && $video->withdrawn_at === null)
+            ->values();
+    }
+
+    /**
+     * Décision 3 du 2026-12-17 : un litige qui clôt le deal retire au Producteur toute vidéo déjà
+     * validée. Une marque seulement : le fichier reste, l'admin le garde.
+     */
+    private function withdrawValidatedVideos(Booking|Candidature $deal): void
+    {
+        $deal->deliverables()
+            ->where('validation_status', DeliverableValidationStatus::Validated)
+            ->whereNull('withdrawn_at')
+            ->update(['withdrawn_at' => now()]);
+        $deal->unsetRelation('deliverables');
     }
 
     /**
@@ -144,10 +177,9 @@ class UgcDisputeSettlement
             default => 0,
         };
 
-        $deal->update(['status' => match ($dispute->type) {
-            UgcDisputeType::ReceptionContested => BookingStatus::CancelledByFace,
-            UgcDisputeType::ProductNotReceived => BookingStatus::CancelledByProducer,
-        }]);
+        $deal->update(['status' => $dispute->type->closesInFavorOfFace()
+            ? BookingStatus::CancelledByProducer
+            : BookingStatus::CancelledByFace]);
         // Le service d'argent écrit sur sa propre instance : ne pas laisser l'ancienne aux listeners.
         $deal->unsetRelation('escrowTransaction');
         ImageContract::voidForBooking($deal->id);
@@ -176,12 +208,12 @@ class UgcDisputeSettlement
 
     /**
      * Payant : part de la Face bloquée, au montant du booking. Produit seul : commission encaissée,
-     * ou 0 pour un produit non reçu. Null : introuvable.
+     * ou 0 quand la Face a raison (produit non reçu ou abîmé : WeAct la garde). Null : introuvable.
      */
     private function bookingRefund(Booking $deal, UgcDisputeType $type): ?int
     {
         if (! $this->amounts->isPaidFormula($deal)) {
-            if ($type === UgcDisputeType::ProductNotReceived) {
+            if ($type->closesInFavorOfFace()) {
                 return 0;
             }
 

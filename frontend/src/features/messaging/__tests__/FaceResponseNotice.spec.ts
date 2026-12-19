@@ -47,6 +47,13 @@ beforeEach(() => {
 })
 
 describe('FaceResponseNotice', () => {
+  it.each([false, true])('Face au compte supprimé (sans réponse : %s) : aucune ligne, plus personne ne lit', async (overdue) => {
+    api.getBookingFaceResponse.mockResolvedValue(makeNotice({ face_first_name: 'La Face', face_is_deleted: true, overdue }))
+    const wrapper = await mountNotice()
+
+    expect(wrapper.find(SELECTOR).exists()).toBe(false)
+  })
+
   it('état normal : e-mail après 1 heure et délai habituel', async () => {
     api.getBookingFaceResponse.mockResolvedValue(makeNotice())
     const wrapper = await mountNotice()

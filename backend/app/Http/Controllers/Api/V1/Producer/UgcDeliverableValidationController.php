@@ -15,6 +15,7 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
 use App\Models\Producer;
+use App\Services\Ugc\UgcDamagePauseBlock;
 use App\Services\Ugc\UgcDeliverableService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -135,6 +136,10 @@ class UgcDeliverableValidationController extends Controller
                     $result['block']['title'].'. '.$result['block']['message'],
                     ['blocked_reason' => $result['block']['reason']],
                 ),
+                422
+            ),
+            'deadlines_paused' => response()->json(
+                ErrorCodes::UgcDeadlinesPaused->envelope(UgcDamagePauseBlock::MESSAGE),
                 422
             ),
             'refund_in_progress' => response()->json(

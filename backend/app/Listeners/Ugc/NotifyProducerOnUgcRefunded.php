@@ -24,6 +24,11 @@ class NotifyProducerOnUgcRefunded
      */
     public function handle(UgcCommissionRefunded $event): void
     {
+        // Litige : son avis explique la décision et dit déjà ce montant.
+        if ($event->announcedByDispute) {
+            return;
+        }
+
         try {
             $owner = $event->owner;
 
@@ -41,14 +46,20 @@ class NotifyProducerOnUgcRefunded
             // cash + frais service en hybride ; = commission en produit-seul) — le crédit wallet
             // (UgcRefundService::settleLockedBooking) porte ce total, pas commission_ugc. La mission
             // reste sur commission_ugc (cash non encaissé — AC8 ugc-rh-2 / ugc-epic-rh-mission).
+            // Booking clos parce que la Face est partie : seul le montant crédité par ce règlement (le
+            // séquestre a pu être rendu avant, à la suspension).
             $isMission = $owner instanceof Mission;
-            $amountInt = $isMission ? (int) $owner->commission_ugc : (int) $owner->montant_total_producteur;
+            $amountInt = $isMission ? (int) $owner->commission_ugc : ($event->credited ?? (int) $owner->montant_total_producteur);
             $amount = \App\Support\Money::format($amountInt);
-            $message = $isMission
-                ? "Votre commission UGC de {$amount} a été créditée sur votre portefeuille WeAct."
-                : ($owner->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry
-                    ? "Commission réglée après l'expiration de votre demande : le montant de {$amount} a été crédité sur votre wallet WeAct."
-                    : "Votre règlement UGC de {$amount} a été remboursé sur votre portefeuille WeAct.");
+            $message = match (true) {
+                $isMission => "Votre commission UGC de {$amount} a été créditée sur votre portefeuille WeAct.",
+                $owner->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry => "Commission réglée après l'expiration de votre demande : le montant de {$amount} a été crédité sur votre wallet WeAct.",
+                // Neutre : le Producteur n'apprend jamais que la Face est suspendue (décision PO 2026-11-12).
+                $owner->commission_refund_reason === UgcRefundReason::FaceSuspendedWithoutResume => "Votre booking UGC « {$owner->nom_produit} » est clos\u{00A0}: la Face n'a pas livré ses vidéos. {$amount} ont été crédités sur votre portefeuille WeAct.",
+                $owner->commission_refund_reason === UgcRefundReason::FaceDidNotShowUp => "Votre booking UGC « {$owner->nom_produit} » est clos\u{00A0}: la Face n'a pas confirmé son passage pendant la période de validité. {$amount} ont été crédités sur votre portefeuille WeAct.",
+                $owner->commission_refund_reason === UgcRefundReason::FaceAccountDeletedDuringDeal => "Votre booking UGC « {$owner->nom_produit} » est clos\u{00A0}: la Face a quitté WeAct. {$amount} ont été crédités sur votre portefeuille WeAct.",
+                default => "Votre règlement UGC de {$amount} a été remboursé sur votre portefeuille WeAct.",
+            };
 
             Notification::create([
                 'user_id' => $producerUserId,

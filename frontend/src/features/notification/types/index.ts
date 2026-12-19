@@ -25,6 +25,9 @@ export const NotificationType = {
   SHOOTING_DAY_REMINDER: 'shooting_day_reminder',
   // UGC domain (4.5)
   UGC_DEADLINE_APPROACHING: 'ugc_deliverable_deadline_approaching',
+  // Vérification par l'admin d'une demande sans preuve de prix (#316)
+  UGC_PRICE_REVIEW_APPROVED: 'ugc_price_review_approved',
+  UGC_PRICE_REVIEW_REFUSED: 'ugc_price_review_refused',
 } as const
 
 // Notification data structure (varies by type — fields are optional to support both domains)

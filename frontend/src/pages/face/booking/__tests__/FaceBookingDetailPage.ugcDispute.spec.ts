@@ -411,6 +411,24 @@ describe('Producteur : retirer sa contestation', () => {
     expect(wrapper.find('[data-testid="booking-title"]').text()).toBe('Aïcha a confirmé la réception')
   })
 
+  it('Face au compte supprimé : le retrait clôt le booking, la page se recharge et dit le montant', async () => {
+    await mountPage(booking(context([dispute()])))
+    await press('Retirer ma contestation')
+    const closed = context([
+      dispute({ status: 'withdrawn', status_label: 'Litige retiré', withdrawn_at: '2026-12-15T11:00:00+00:00', face_gone_refund: 3000 }),
+    ])
+    api.post.mockResolvedValue({ data: { data: closed, message: 'Votre contestation est retirée.' } })
+    api.get.mockResolvedValue({
+      data: { data: { ...booking(closed), status: 'cancelled_by_face', cancellation_reason: 'Vidéos non livrées' } },
+    })
+    await press('Retirer définitivement')
+
+    expect(api.get).toHaveBeenCalledTimes(2)
+    const text = read(card().text())
+    expect(text).toContain('Le booking est clos : la Face a supprimé son compte. 3 000 F CFA ont été crédités sur votre portefeuille.')
+    expect(card().find('a').attributes('href')).toBe('/producer/wallet')
+  })
+
   it('déjà tranchée entre-temps : la décision et la raison s’affichent', async () => {
     await mountPage(booking(context([dispute()])))
     await press('Retirer ma contestation')
@@ -650,5 +668,30 @@ describe('Face : argent rendu au Producteur (face_pay_returned)', () => {
     const summary = read(wrapper.find('[data-testid="ugc-face-reward-summary"]').text())
     expect(summary).toContain('versée après validation de vos vidéos')
     expect(summary).not.toContain('Argent rendu au Producteur')
+  })
+})
+
+describe('Booking UGC clos sans les vidéos (Face partie, commission rendue)', () => {
+  const closedWithoutVideos = (): Json =>
+    booking({ disputes: [], is_suspended: false }, {
+      status: 'cancelled_by_face',
+      status_label: 'Annulée par la Face',
+      type_compensation: 'product',
+      montant_remuneration: null,
+      commission_ugc: 2500,
+      montant_total_producteur: 2500,
+      montant_face_recoit: 0,
+      cancellation_reason: 'Vidéos non livrées',
+      shipment: shipment({ tunnel_status: 'suspended', tunnel_status_label: 'Suspendu', unboxing_deadline_at: null }),
+    })
+
+  it.each(['Producer', 'Face'])('%s : booking clos, ni annulation ni motif d’annulation', async (type) => {
+    viewer.type = type
+    await mountPage(closedWithoutVideos())
+
+    expect(wrapper.find('[data-testid="booking-title"]').text()).toBe('Booking clos\u00A0: vidéos non livrées')
+    expect(pageText()).not.toContain("Raison de l'annulation")
+    expect(pageText()).not.toMatch(/annulé/i)
+    expect(pageText()).not.toMatch(/suspendu/i)
   })
 })

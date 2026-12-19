@@ -9,6 +9,7 @@ import {
   formatDeadlineLong,
   formatRemaining,
   nextCountdownLabel,
+  otherKnownName,
   type BookingRole,
 } from '../bookingPresentation'
 
@@ -32,6 +33,18 @@ function title(overrides: Record<string, unknown>, role: BookingRole): string {
   return buildBookingView(makeBooking(overrides), role, new Date('2026-10-20T10:00:00Z').getTime()).title
 }
 
+describe('compte supprimé de l’autre partie', () => {
+  const gone = { is_deleted: true, userable: { prenom: 'Utilisateur', nom: 'supprimé' } }
+
+  it('son nom de remplacement n’entre dans aucune phrase', () => {
+    expect(otherKnownName(makeBooking({ face: gone }), 'producer')).toBeNull()
+    expect(title({ status: 'cancelled_by_face', face: gone }, 'producer')).toBe('Cette Face a annulé le booking')
+    expect(title({ status: 'completed', producer: { is_deleted: true, userable: { display_name: 'Compte supprimé' } } }, 'face')).toBe(
+      'Booking terminé avec ce Producteur',
+    )
+  })
+})
+
 describe('buildBookingView — titres selon le statut et le rôle', () => {
   it.each([
     [{ status: 'pending' }, 'producer', 'Demande envoyée à Adjoua'],
@@ -46,19 +59,42 @@ describe('buildBookingView — titres selon le statut et le rôle', () => {
     [{ status: 'completed' }, 'face', 'Booking terminé avec Tropical Bénin'],
     [{ status: 'refused' }, 'producer', 'Adjoua a refusé la demande'],
     [{ status: 'refused' }, 'face', 'Demande refusée'],
-    [{ status: 'expired' }, 'producer', 'Demande expirée sans réponse de Adjoua'],
+    [{ status: 'expired' }, 'producer', "Demande expirée sans réponse d'Adjoua"],
     [{ status: 'expired', accepted_at: '2026-10-19T10:00:00Z' }, 'producer', 'Demande expirée : paiement non effectué'],
     [{ status: 'expired', accepted_at: '2026-10-19T10:00:00Z' }, 'face', 'Demande expirée : paiement non reçu'],
     [{ status: 'cancelled_by_producer' }, 'producer', 'Booking annulé'],
     [{ status: 'cancelled_by_producer' }, 'face', 'Booking annulé par Tropical Bénin'],
     [{ status: 'cancelled_by_face' }, 'producer', 'Adjoua a annulé le booking'],
     [{ status: 'cancelled_by_face' }, 'face', 'Vous avez annulé le booking'],
-    [{ status: 'no_show' }, 'producer', 'Absence de Adjoua signalée'],
+    [{ status: 'no_show' }, 'producer', "Absence d'Adjoua signalée"],
     [{ status: 'no_show' }, 'face', 'Votre absence a été signalée'],
-    [{ status: 'commission_paid', type_contenu: 'UGC' }, 'producer', 'Commission réglée : en attente de Adjoua'],
+    [{ status: 'commission_paid', type_contenu: 'UGC' }, 'producer', "Commission réglée : en attente d'Adjoua"],
     [{ status: 'commission_paid', type_contenu: 'UGC' }, 'face', 'Nouvelle demande de Tropical Bénin'],
   ] as const)('%j vu par %s → « %s »', (overrides, role, expected) => {
     expect(title(overrides as Record<string, unknown>, role)).toBe(expected)
+  })
+
+  it('élision devant une voyelle dans les titres et « Et ensuite ? »', () => {
+    const next = (overrides: Record<string, unknown>) =>
+      buildBookingView(makeBooking(overrides), 'producer', new Date('2026-10-20T10:00:00Z').getTime()).next.headline
+    const prestation = { type_contenu: 'UGC', ugc_nature: 'prestation', status: 'accepted', validity_ends_on: '2026-11-20', shipment: { tunnel_status: 'awaiting_visit' } }
+
+    expect(title({ status: 'pending', producer: { userable: { display_name: 'Institut Belle' } } }, 'face')).toBe("Nouvelle demande d'Institut Belle")
+    expect(next({ status: 'pending' })).toBe("En attente de la réponse d'Adjoua")
+    expect(next({ status: 'no_show' })).toBe("Vous avez signalé l'absence d'Adjoua")
+    expect(next(prestation)).toBe("Fixez le passage d'Adjoua")
+  })
+
+  it('période finie : annoncée sur la demande à accepter, pas tant que la commission reste à régler', () => {
+    const next = (status: string) =>
+      buildBookingView(
+        makeBooking({ status, type_contenu: 'UGC', ugc_nature: 'prestation', validity_ends_on: '2026-10-19' }),
+        'face',
+        new Date('2026-10-20T10:00:00Z').getTime(),
+      ).next.headline
+
+    expect(next('commission_paid')).toBe('La période de validité est terminée')
+    expect(next('pending')).toBe("Le Producteur doit d'abord régler la commission")
   })
 
   it('« payez avant » retombe sur une formule sans heure quand aucune échéance n’est fournie', () => {
@@ -605,5 +641,161 @@ describe('buildBookingView : deal UGC expédié', () => {
 
       expect(next.text).toBe(OLD_DONE)
     })
+  })
+})
+
+describe('booking UGC clos sans les vidéos (Face partie, commission rendue)', () => {
+  const closed = (): Record<string, unknown> => ({
+    status: 'cancelled_by_face',
+    type_contenu: 'UGC',
+    accepted_at: '2026-11-02T09:00:00+00:00',
+    cancellation_reason: 'Vidéos non livrées',
+    shipment: { tunnel_status: 'suspended', shipped_at: '2026-11-03T11:00:00+00:00', recu_le: '2026-11-04T16:00:00+00:00' },
+    ugc_dispute: { disputes: [], is_suspended: false },
+  })
+
+  it.each(['face', 'producer'] as const)('%s : booking clos, personne n’a annulé', (role) => {
+    const view = buildBookingView(makeBooking(closed()), role)
+
+    expect(view.title).toBe('Booking clos\u00A0: vidéos non livrées')
+    expect(view.pill).toEqual({ tone: 'mute', label: 'Clos' })
+    expect(view.next.who).toBe('Booking clos')
+    expect(`${view.title} ${view.pill.label} ${view.next.headline} ${view.next.text}`).not.toMatch(/annul|susp/i)
+    expect(bookingListSubtitle(makeBooking(closed()), role)).toBe('Booking clos')
+    expect(bookingListStatusLabel(makeBooking(closed()), role)).toBe('Clos, vidéos non livrées')
+    expect(bookingListAction(makeBooking(closed()), role)).toBeNull()
+  })
+
+  it('le Producteur lit que l’argent lui est rendu', () => {
+    expect(buildBookingView(makeBooking(closed()), 'producer').next.text).toBe(
+      'Les vidéos n’ont pas été livrées. L’argent payé pour ce booking vous a été rendu sur votre portefeuille WeAct.',
+    )
+  })
+
+  it('la Face lit qu’elle n’a plus rien à faire', () => {
+    expect(buildBookingView(makeBooking(closed()), 'face').next.text).toBe(
+      'Les vidéos n’ont pas été livrées à temps. Vous n’avez plus rien à faire sur ce booking.',
+    )
+  })
+
+  // #312 : clos par la suppression du compte de la Face, produit reçu ou pas encore envoyé.
+  it.each([
+    ['produit reçu', { tunnel_status: 'received', shipped_at: '2026-11-03T11:00:00+00:00', recu_le: '2026-11-04T16:00:00+00:00' }],
+    ['produit pas encore envoyé', null],
+  ])('Producteur, compte de la Face supprimé (%s) : booking clos, argent rendu', (_label, shipment) => {
+    const booking = makeBooking({ ...closed(), shipment })
+    const view = buildBookingView(booking, 'producer')
+
+    expect(view.title).toBe('Booking clos\u00A0: vidéos non livrées')
+    expect(view.pill).toEqual({ tone: 'mute', label: 'Clos' })
+    expect(view.next.text).toBe(
+      'Les vidéos n’ont pas été livrées. L’argent payé pour ce booking vous a été rendu sur votre portefeuille WeAct.',
+    )
+    expect(bookingListSubtitle(booking, 'producer')).toBe('Booking clos')
+    expect(bookingListStatusLabel(booking, 'producer')).toBe('Clos, vidéos non livrées')
+    expect(bookingListAction(booking, 'producer')).toBeNull()
+  })
+
+  // #322 : prestation sans passage, close 48 h après la période ; l'envoi reste en attente de passage.
+  it.each(['face', 'producer'] as const)('%s : prestation sans passage, booking clos sans action', (role) => {
+    const booking = makeBooking({
+      ...closed(),
+      ugc_nature: 'prestation',
+      shipment: { tunnel_status: 'awaiting_visit', shipped_at: null, recu_le: null },
+    })
+    const view = buildBookingView(booking, role)
+
+    expect(view.title).toBe('Booking clos\u00A0: vidéos non livrées')
+    expect(view.pill).toEqual({ tone: 'mute', label: 'Clos' })
+    expect(`${view.title} ${view.next.headline} ${view.next.text}`).not.toMatch(/passage|annul|susp/i)
+    expect(bookingListSubtitle(booking, role)).toBe('Booking clos')
+    expect(bookingListStatusLabel(booking, role)).toBe('Clos, vidéos non livrées')
+    expect(bookingListAction(booking, role)).toBeNull()
+  })
+
+  it('une autre annulation par la Face garde son texte', () => {
+    expect(title({ ...closed(), cancellation_reason: 'schedule_conflict' }, 'face')).toBe('Vous avez annulé le booking')
+  })
+})
+
+describe('buildBookingView — demande UGC retenue par l’admin (#316)', () => {
+  const view = (price_review_status: string) =>
+    buildBookingView(makeBooking({ type_contenu: 'UGC', price_review_status }), 'producer', new Date('2026-10-20T10:00:00Z').getTime())
+
+  it('en attente : rien à payer, l’administrateur vérifie', () => {
+    const current = view('pending')
+    expect(current.title).toBe('Demande à Adjoua : à vérifier par l’admin')
+    expect(current.pill).toEqual({ tone: 'warn', label: 'À vérifier par l’admin' })
+    expect(current.next.headline).toBe('Un administrateur vérifie votre demande')
+    expect(current.next.deadlineAt).toBeNull()
+  })
+
+  it('refusée : au Producteur de corriger', () => {
+    const current = view('refused')
+    expect(current.title).toBe('Demande à Adjoua : refusée par l’admin')
+    expect(current.pill).toEqual({ tone: 'danger', label: 'Refusée' })
+    expect(current.next.headline).toBe('Corrigez votre demande')
+  })
+
+  it('la Face ne voit jamais cet état', () => {
+    const current = buildBookingView(makeBooking({ type_contenu: 'UGC', price_review_status: 'pending' }), 'face')
+    expect(current.pill.label).not.toBe('À vérifier par l’admin')
+  })
+})
+
+describe('booking UGC prestation (#320) : passage et vidéo sur place', () => {
+  const prestation = (shipment: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    makeBooking({ status: 'accepted', type_contenu: 'UGC', ugc_nature: 'prestation', shipment, ...extra })
+  const at = new Date('2026-12-26T10:00:00Z').getTime()
+
+  it('titre : passage confirmé, puis la vidéo sur place, jamais Unboxing ni réception', () => {
+    const received = prestation({ tunnel_status: 'received', recu_le: '2026-12-23T10:20:00+00:00', unboxing_deadline_at: '2026-12-26T10:20:00+00:00' })
+    expect(buildBookingView(received, 'producer', at).title).toBe('Adjoua a confirmé son passage')
+    expect(buildBookingView(received, 'face', at).title).toBe('Passage confirmé')
+
+    const inReview = prestation({ tunnel_status: 'unboxing_in_review', recu_le: '2026-12-23T10:20:00+00:00' })
+    expect(buildBookingView(inReview, 'producer', at).title).toBe('Adjoua a envoyé sa vidéo sur place')
+    expect(buildBookingView(inReview, 'face', at).title).toBe('Vidéo sur place envoyée')
+
+    const avis = prestation({ tunnel_status: 'avis_pending', recu_le: '2026-12-23T10:20:00+00:00', avis_deadline_at: '2027-01-02T10:00:00+00:00' })
+    expect(buildBookingView(avis, 'face', at).title).toBe('Vidéo sur place validée')
+  })
+
+  it('le Producteur valide « la vidéo sur place »', () => {
+    const inReview = prestation({ tunnel_status: 'unboxing_in_review', recu_le: '2026-12-23T10:20:00+00:00' })
+    expect(buildBookingView(inReview, 'producer', at).next.headline).toBe('Validez la vidéo sur place')
+  })
+
+  it('liste : en attente de passage, puis passage confirmé ; la Face a « Confirmer mon passage » à faire', () => {
+    expect(bookingListSubtitle(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'face', at)).toBe('En attente de passage')
+    expect(bookingListSubtitle(prestation({ tunnel_status: 'received', recu_le: '2026-12-23T10:20:00+00:00' }), 'producer', at)).toBe('Passage confirmé')
+    expect(bookingListAction(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'face', at)?.label).toBe('Confirmer mon passage')
+    expect(bookingListAction(prestation({ tunnel_status: 'awaiting_visit', recu_le: null }), 'producer', at)).toBeNull()
+  })
+
+  it.each(['face', 'producer'] as const)('prestation non assurée signalée, vue par %s : décision en attente, plus rien à faire', (role) => {
+    const booking = prestation(
+      { tunnel_status: 'awaiting_visit', recu_le: null },
+      { ugc_dispute: { contest: null, disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'open' }] } },
+    )
+    const view = buildBookingView(booking, role, at)
+
+    expect(view.title).toBe('Prestation non assurée signalée')
+    expect(view.next).toEqual({ headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null })
+    expect(bookingListAction(booking, role, at)).toBeNull()
+  })
+
+  it('signalement retiré : le passage se confirme de nouveau', () => {
+    const booking = prestation(
+      { tunnel_status: 'awaiting_visit', recu_le: null },
+      { ugc_dispute: { contest: null, disputes: [{ id: 'd1', type: 'prestation_not_provided', status: 'withdrawn' }] } },
+    )
+    expect(buildBookingView(booking, 'face', at).next.headline).toBe('Fixez votre passage')
+    expect(bookingListAction(booking, 'face', at)?.label).toBe('Confirmer mon passage')
+  })
+
+  it('délais arrêtés par « produit abîmé » : aucune vidéo à envoyer depuis la liste', () => {
+    const booking = makeBooking({ status: 'accepted', type_contenu: 'UGC', shipment: { tunnel_status: 'received', deadlines_paused: true } })
+    expect(bookingListAction(booking, 'face', at)).toBeNull()
   })
 })

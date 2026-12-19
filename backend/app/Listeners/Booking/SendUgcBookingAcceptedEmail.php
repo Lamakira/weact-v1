@@ -41,6 +41,7 @@ final class SendUgcBookingAcceptedEmail
                 faceName: $this->faceNameFor($booking),
                 productName: $this->productNameFor($booking),
                 dealUrl: $this->producerDealUrlFor($booking),
+                prestation: $booking->isPrestation(),
             ));
         } catch (\Throwable $e) {
             Log::warning('UgcDealAcceptedMail (booking) queue failed', [

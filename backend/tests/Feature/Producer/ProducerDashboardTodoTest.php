@@ -360,6 +360,64 @@ class ProducerDashboardTodoTest extends TestCase
         $this->assertStringStartsWith('Mission test · ', (string) $items[0]['meta']);
     }
 
+    /** #316 : en attente de l'admin, rien à faire ; refusée, la mission se corrige et ne se paie pas. */
+    public function test_a_ugc_mission_held_by_the_price_review_is_never_to_pay(): void
+    {
+        foreach (['pending', 'refused'] as $review) {
+            $this->mission($this->ugcMission([
+                'status' => MissionStatus::PendingPayment,
+                'commission_paid_at' => null,
+                'price_review_status' => $review,
+            ]));
+        }
+        $refused = Mission::query()->where('price_review_status', 'refused')->sole();
+
+        $this->assertSame([], $this->ofType($this->todo(), 'ugc_mission_commission'));
+        $items = $this->ofType($this->todo(), 'ugc_mission_correction');
+        $this->assertCount(1, $items);
+        $this->assertSame('Corriger la mission refusée', $items[0]['title']);
+        $this->assertSame('Corriger', $items[0]['action_label']);
+        $this->assertSame("/producer/missions/{$refused->uuid}", $items[0]['url']);
+        $this->assertNull($items[0]['urgent_meta']);
+    }
+
+    /** Une mission payante retenue reste en brouillon jusqu'à la validation : refusée, elle se corrige aussi. */
+    public function test_a_refused_paid_ugc_mission_is_to_correct(): void
+    {
+        $this->mission($this->ugcMission([
+            'status' => MissionStatus::Draft,
+            'type_compensation' => 'hybrid',
+            'commission_paid_at' => null,
+            'price_review_status' => 'refused',
+        ]));
+
+        $this->assertCount(1, $this->ofType($this->todo(), 'ugc_mission_correction'));
+    }
+
+    public function test_a_ugc_booking_held_by_the_price_review_is_never_to_pay(): void
+    {
+        foreach (['pending', 'refused'] as $review) {
+            $this->booking([
+                'status' => BookingStatus::Pending,
+                'type_contenu' => 'UGC',
+                'type_compensation' => 'product',
+                'nom_produit' => 'Sac',
+                'date_debut' => null,
+                'date_fin' => null,
+                'price_review_status' => $review,
+            ]);
+        }
+        $refused = Booking::query()->where('price_review_status', 'refused')->sole();
+
+        $this->assertSame([], $this->ofType($this->todo(), 'ugc_booking_commission'));
+        $items = $this->ofType($this->todo(), 'ugc_booking_correction');
+        $this->assertCount(1, $items);
+        $this->assertSame("Corriger la demande UGC refusée pour {$this->face->display_name}", $items[0]['title']);
+        $this->assertSame('Sac', $items[0]['meta']);
+        $this->assertSame('Corriger', $items[0]['action_label']);
+        $this->assertSame("/producer/bookings/{$refused->uuid}", $items[0]['url']);
+    }
+
     // ---------------------------------------------------------------
     // 4-5. Bookings à payer
     // ---------------------------------------------------------------

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Listeners\Ugc;
 
 use App\Enums\EscrowStatus;
+use App\Enums\UgcSuspensionReason;
 use App\Events\FaceUgcSuspended;
 use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
@@ -25,6 +26,8 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
  * - Compte supprimé : rien, d'un côté comme de l'autre.
  * - Face : seulement à la PREMIÈRE suspension ($event->faceNewlySuspended) — un
  *   2ᵉ deal mort d'une Face déjà suspendue ne la re-notifie pas.
+ * - Prestation sans passage (#322) : texte propre pour la Face ; rien ici pour le Producteur, prévenu
+ *   par le crédit de la clôture. Une Face déjà suspendue ailleurs apprend seulement que le booking est clos.
  */
 #[AsEventListener(event: FaceUgcSuspended::class)]
 class NotifyPartiesOnFaceUgcSuspended
@@ -53,8 +56,12 @@ class NotifyPartiesOnFaceUgcSuspended
         $producerUser = $this->producerUserFor($owner);
         $faceUser = $this->faceUserFor($owner);
 
+        // Prestation sans passage (#322) : le booking est clos, le Producteur est prévenu par son crédit
+        // (UgcCommissionRefunded), pas par un avis de vidéo non livrée.
+        $visitMissed = $event->reason === UgcSuspensionReason::VisitNotConfirmed;
+
         // Producteur : toujours notifié (si résolu).
-        if ($producerUser !== null) {
+        if ($producerUser !== null && ! $visitMissed) {
             try {
                 Notification::create([
                     'user_id' => $producerUser->id,
@@ -81,14 +88,41 @@ class NotifyPartiesOnFaceUgcSuspended
                 Notification::create([
                     'user_id' => $faceUser->id,
                     'type' => 'ugc_account_suspended',
+                    'data' => $visitMissed
+                        ? [
+                            'message' => "Votre compte UGC est suspendu\u{00A0}: aucun passage n'a été confirmé pour « {$productName} » pendant la période de validité, et le booking est clos. Vous pouvez faire appel depuis votre page de suspension.",
+                            'shipment_id' => $shipment->uuid,
+                            'url' => '/face/ugc/suspension',
+                        ]
+                        : [
+                            'message' => 'Votre compte UGC est suspendu pour livrable manquant. Vous pouvez régulariser depuis votre page de suspension.',
+                            'shipment_id' => $shipment->uuid,
+                            'url' => $faceUrl,
+                        ],
+                ]);
+            } catch (\Throwable $e) {
+                Log::warning('FaceUgcSuspended notification for Face failed', [
+                    'shipment_id' => $shipment->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        // Prestation sans passage d'une Face déjà suspendue ailleurs : pas de nouvel avis de suspension,
+        // mais elle apprend que ce booking est clos.
+        if (! $event->faceNewlySuspended && $visitMissed && $faceUser !== null) {
+            try {
+                Notification::create([
+                    'user_id' => $faceUser->id,
+                    'type' => 'ugc_booking_closed_no_visit',
                     'data' => [
-                        'message' => 'Votre compte UGC est suspendu pour livrable manquant. Vous pouvez régulariser depuis votre page de suspension.',
+                        'message' => "Votre booking UGC « {$productName} » est clos\u{00A0}: aucun passage n'a été confirmé pendant la période de validité.",
                         'shipment_id' => $shipment->uuid,
                         'url' => $faceUrl,
                     ],
                 ]);
             } catch (\Throwable $e) {
-                Log::warning('FaceUgcSuspended notification for Face failed', [
+                Log::warning('FaceUgcSuspended closure notification for Face failed', [
                     'shipment_id' => $shipment->id,
                     'error' => $e->getMessage(),
                 ]);

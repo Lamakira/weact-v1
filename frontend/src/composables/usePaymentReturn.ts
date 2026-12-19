@@ -5,6 +5,7 @@ import { BookingStatus } from '@/features/booking/types'
 import { missionApi } from '@/features/mission/services/missionApi'
 import { MissionStatus } from '@/features/mission/types'
 import { candidatureApi } from '@/features/candidature/services/candidatureApi'
+import { ugcReliabilityApi } from '@/features/producer/services/ugcReliabilityApi'
 import { faceApi } from '@/features/face/services/faceApi'
 import { useSubscriptionStatus } from '@/features/face/composables/useSubscriptionStatus'
 import {
@@ -28,6 +29,7 @@ const RETURN_QUERY_KEYS = [
   'payment_return',
   'mission',
   'candidature',
+  'supplement',
   'fedapay_status',
   'fedapay_reason',
 ] as const
@@ -39,18 +41,27 @@ export const PAYMENT_RETURN_KINDS = [
   'candidature_escrow',
   'mission_selection',
   'subscription',
+  'commission_supplement',
 ] as const
 
 export type PaymentReturnKind = (typeof PAYMENT_RETURN_KINDS)[number]
 /** Failure reasons FedaPay can report (whitelisted by the backend). Display only. */
 export type PaymentReturnFailureReason = 'insufficient_funds'
-export type PaymentReturnState = 'idle' | 'verifying' | 'confirmed' | 'failed' | 'timeout'
-type CheckOutcome = 'settled' | 'failed' | 'pending'
+/** Nothing is due any more (cancelled supplement): nothing collected, or a payment to give back. */
+export type PaymentReturnCancelled = 'cancelled' | 'cancelled_to_refund'
+export type PaymentReturnState = 'idle' | 'verifying' | 'confirmed' | 'failed' | 'timeout' | PaymentReturnCancelled
+type CheckOutcome = 'settled' | 'failed' | 'pending' | PaymentReturnCancelled
+
+function isCancelledOutcome(outcome: CheckOutcome): outcome is PaymentReturnCancelled {
+  return outcome === 'cancelled' || outcome === 'cancelled_to_refund'
+}
 
 export interface PaymentReturnIds {
   bookingId?: string | null
   missionId?: string | null
   candidatureId?: string | null
+  /** Complément de commission (#318), lu dans `?supplement=`. */
+  supplementId?: string | null
 }
 
 export interface UsePaymentReturnOptions {
@@ -64,7 +75,7 @@ export interface UsePaymentReturnOptions {
    * Called once the check is over, whatever the outcome (after the URL cleanup): lets
    * the page re-enable its own pending-state evaluation (a late webhook still updates it).
    */
-  onFinished?: (kind: PaymentReturnKind, outcome: 'confirmed' | 'failed' | 'timeout') => void
+  onFinished?: (kind: PaymentReturnKind, outcome: 'confirmed' | 'failed' | 'timeout' | PaymentReturnCancelled) => void
   /** « Réessayer le paiement » — restarts the payment for this kind. */
   onRetry?: (kind: PaymentReturnKind, ids: PaymentReturnIds) => void
 }
@@ -89,6 +100,9 @@ export const PAYMENT_RETURN_MESSAGES = {
   failed: 'Paiement annulé ou refusé. Vous pouvez réessayer.',
   failedInsufficientFunds:
     'Paiement refusé : solde insuffisant sur votre compte Mobile Money. Rechargez-le, puis réessayez.',
+  cancelled: "Ce complément de commission est annulé\u00A0: vous n'avez rien à payer.",
+  cancelled_to_refund:
+    'Ce complément de commission est annulé. Votre paiement a été reçu\u00A0: il vous sera rendu.',
 } as const
 
 const SUCCESS_MESSAGES: Record<PaymentReturnKind, string> = {
@@ -98,6 +112,7 @@ const SUCCESS_MESSAGES: Record<PaymentReturnKind, string> = {
   candidature_escrow: 'Paiement confirmé. La candidature est acceptée.',
   mission_selection: 'Paiement confirmé. Votre sélection est validée.',
   subscription: 'Votre abonnement est activé.',
+  commission_supplement: 'Complément de commission payé.',
 }
 
 const ANALYTICS_PAYMENT_TYPES: Record<PaymentReturnKind, AnalyticsPaymentType> = {
@@ -107,6 +122,7 @@ const ANALYTICS_PAYMENT_TYPES: Record<PaymentReturnKind, AnalyticsPaymentType> =
   candidature_escrow: 'sequestre_candidature',
   mission_selection: 'selection_mission',
   subscription: 'abonnement',
+  commission_supplement: 'complement_commission',
 }
 
 const LATE_CREDIT_MESSAGE =
@@ -173,6 +189,7 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
       bookingId: base.bookingId ?? null,
       missionId: firstString(route.query.mission) ?? base.missionId ?? null,
       candidatureId: firstString(route.query.candidature) ?? base.candidatureId ?? null,
+      supplementId: firstString(route.query.supplement) ?? base.supplementId ?? null,
     }
   }
 
@@ -220,6 +237,13 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
         if (data.status === 'failed' || data.status === 'refunded') return 'failed'
         if (!data.has_payment || !data.is_trackable) return 'failed'
         return 'pending'
+      }
+      case 'commission_supplement': {
+        const { data, payment_status } = await ugcReliabilityApi.getSupplementStatus(ids.supplementId as string)
+        if (data.status === 'paid') return 'settled'
+        // Commission du deal rendue : le complément n'est plus dû, l'état est final.
+        if (payment_status === 'cancelled' || payment_status === 'cancelled_to_refund') return payment_status
+        return payment_status === 'failed' ? 'failed' : 'pending'
       }
       case 'subscription': {
         const verify = await faceApi.verifySubscriptionPayment()
@@ -288,7 +312,7 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
       }
     }
     await cleanUrl(startPath)
-    options.onFinished?.(k, outcome as 'confirmed' | 'failed' | 'timeout')
+    options.onFinished?.(k, outcome as 'confirmed' | 'failed' | 'timeout' | PaymentReturnCancelled)
   }
 
   async function runCheck(k: PaymentReturnKind, ids: PaymentReturnIds, attempt: number): Promise<void> {
@@ -302,7 +326,7 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
     if (cancelled) return
 
     if (outcome === 'settled') return finish(k, 'confirmed')
-    if (outcome === 'failed') return finish(k, 'failed')
+    if (outcome === 'failed' || isCancelledOutcome(outcome)) return finish(k, outcome)
     if (attempt >= MAX_CHECKS) return finish(k, 'timeout')
 
     timer = setTimeout(() => {
@@ -325,7 +349,7 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
     // Display hint only (never a state change): FedaPay says the user cancelled or was
     // declined. The server is still asked ONCE (a crafted link must not show a false
     // failure, and the self-heal endpoints also clean the server side up): settled →
-    // success, anything else → failure right away instead of polling to the timeout.
+    // success, nothing due any more → said so, anything else → failure right away instead of polling to the timeout.
     // `approved` / absent / unknown keep the normal polling.
     const hint = firstString(route.query.fedapay_status)
     state.value = 'verifying'
@@ -337,7 +361,7 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
         // Unreachable server: trust the hint for display only.
       }
       if (cancelled) return true
-      await finish(k, outcome === 'settled' ? 'confirmed' : 'failed')
+      await finish(k, outcome === 'settled' ? 'confirmed' : isCancelledOutcome(outcome) ? outcome : 'failed')
       return true
     }
     await runCheck(k, lastIds, 1)

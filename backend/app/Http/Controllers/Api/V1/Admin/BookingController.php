@@ -69,7 +69,7 @@ class BookingController extends Controller
      */
     public function show(Booking $booking): JsonResponse
     {
-        $booking->load(['face.userable', 'producer.userable', 'escrowTransaction', 'shipment']);
+        $booking->load(['face.userable', 'producer.userable', 'escrowTransaction', 'shipment', 'priceProofs']);
 
         return response()->json([
             'data' => new AdminBookingResource($booking),

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { CircleAlert, Loader2, X } from 'lucide-vue-next'
+import { CircleAlert, Loader2, Video, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { formatNumber } from '@/utils/money'
 import type { AdminUgcDisputeOption } from '../services/adminUgcDisputesApi'
@@ -111,6 +111,18 @@ function onKeydown(event: KeyboardEvent): void {
         </header>
 
         <div class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+          <div
+            v-if="option.confirm.warning"
+            class="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-100 px-3.5 py-3 text-dash text-amber-800"
+            data-testid="ugc-decision-video-warning"
+          >
+            <Video class="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
+            <div class="min-w-0">
+              <p class="font-semibold">{{ option.confirm.warning.title }}</p>
+              <p class="mt-0.5">{{ option.confirm.warning.text }}</p>
+            </div>
+          </div>
+
           <section v-if="option.confirm.consequences.length > 0">
             <h3 ref="consequencesRef" tabindex="-1" class="mb-2 text-dash font-semibold text-ink rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2">Ce qui va se passer</h3>
             <AdminUgcDisputeConsequences :lines="option.confirm.consequences" />
@@ -119,7 +131,7 @@ function onKeydown(event: KeyboardEvent): void {
           <div>
             <label for="ugc-decision-note" class="block text-dash font-semibold text-ink">Motif de la décision</label>
             <p id="ugc-decision-hint" class="mt-1 text-xs text-ink-2">
-              Envoyé aux deux parties. Entre {{ MIN_LENGTH }} et {{ formatNumber(MAX_LENGTH) }} caractères.
+              {{ option.confirm.note_audience ?? 'Envoyé aux deux parties.' }} Entre {{ MIN_LENGTH }} et {{ formatNumber(MAX_LENGTH) }} caractères.
             </p>
             <textarea
               id="ugc-decision-note"

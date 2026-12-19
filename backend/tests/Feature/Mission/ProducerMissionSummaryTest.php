@@ -10,6 +10,8 @@ use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
+use App\Enums\PriceReviewStatus;
+use App\Enums\UgcTunnelStatus;
 use App\Models\Candidature;
 use App\Models\Deliverable;
 use App\Models\Face;
@@ -251,6 +253,23 @@ class ProducerMissionSummaryTest extends TestCase
         );
     }
 
+    /** Signalement « produit abîmé » ouvert (#314) : la vidéo en attente ne peut pas être validée, elle n'est pas « à valider ». */
+    public function test_a_video_paused_by_a_damaged_product_report_is_not_to_review(): void
+    {
+        $mission = $this->ugcMission(MissionStatus::Closed);
+        $paused = $this->candidature($mission, CandidatureStatus::InProgress);
+        $paused->shipment()->create(['tunnel_status' => UgcTunnelStatus::UnboxingInReview, 'deadlines_paused_at' => now()]);
+        Deliverable::factory()->for($paused, 'owner')->create();
+        $running = $this->candidature($mission, CandidatureStatus::InProgress);
+        $running->shipment()->create(['tunnel_status' => UgcTunnelStatus::UnboxingInReview]);
+        Deliverable::factory()->for($running, 'owner')->create();
+
+        $this->assertSame(
+            ['to_review' => 1, 'validated' => 0, 'retouche_requested' => 0],
+            $this->summary($mission)['ugc_deliverables'],
+        );
+    }
+
     /** UGC payant : publiée sans commission ni MissionPayment, une entry sans parent par Face réglée. */
     private function paidUgcMission(MissionStatus $status = MissionStatus::Published): Mission
     {
@@ -462,6 +481,22 @@ class ProducerMissionSummaryTest extends TestCase
         $over->update(['date_limite_candidature' => now()->subDays(3)->toDateString()]);
         $this->candidature($over, CandidatureStatus::InProgress);
         $this->assertSame('tunnel', $this->summary($over)['step']);
+    }
+
+    /** Mission produit seul sans preuve de prix (#316) : la commission ne se paie pas avant la vérification. */
+    public function test_a_held_product_only_ugc_mission_is_at_the_price_review_step(): void
+    {
+        $pending = $this->ugcMission(MissionStatus::PendingPayment);
+        $pending->update(['type_compensation' => 'product', 'price_review_status' => PriceReviewStatus::Pending]);
+        $this->assertSame('price_review', $this->summary($pending)['step']);
+
+        $refused = $this->ugcMission(MissionStatus::PendingPayment);
+        $refused->update(['type_compensation' => 'product', 'price_review_status' => PriceReviewStatus::Refused]);
+        $this->assertSame('price_review', $this->summary($refused)['step']);
+
+        $approved = $this->ugcMission(MissionStatus::PendingPayment);
+        $approved->update(['type_compensation' => 'product', 'price_review_status' => PriceReviewStatus::Approved]);
+        $this->assertSame('commission', $this->summary($approved)['step']);
     }
 
     public function test_all_places_refunded_is_true_when_every_selected_face_failed(): void

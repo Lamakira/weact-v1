@@ -119,6 +119,12 @@ class DeletedNameInNotificationsTest extends TestCase
             'vidéos non terminées' => ['candidature_withdrawn_unavailable', 'candidature_id', "{nom} n'a pas terminé ses vidéos pour la mission « Pub ». Sa place est libérée et rouverte aux candidatures jusqu'au 3 janvier 2027."],
             'raison donnée' => ['ugc_dispute_resolved', 'ugc_dispute_id', 'Un administrateur a donné raison à {nom} sur « Coffret ». Le deal est clos.'],
             'réception enregistrée' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur a donné raison à {nom} et a enregistré la réception de « Coffret ». {nom} a jusqu'au 3 janvier 2027 à 10:00 pour envoyer sa vidéo Unboxing."],
+            'produit abîmé signalé' => ['ugc_dispute_opened', 'ugc_dispute_id', "{nom} signale un problème sur « Coffret ». Un administrateur compare ses photos et les vôtres, puis tranche. Ses délais sont arrêtés pendant ce temps. Motif\u{00A0}: « Le produit est abîmé »"],
+            'signalement retiré' => ['ugc_dispute_withdrawn', 'ugc_dispute_id', '{nom} a retiré son signalement sur « Coffret ». Le litige est fermé et le deal continue.'],
+            'deal repris' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur vous a donné raison sur « Coffret ». Le deal reprend\u{00A0}: {nom} a jusqu'au 26 décembre 2026 à 17:05 pour envoyer sa vidéo Unboxing."],
+            'vidéo retirée' => ['ugc_video_withdrawn', 'ugc_dispute_id', "Le litige sur « Coffret » a clos le deal. La vidéo Unboxing d'{nom} vous est retirée\u{00A0}: ne l'utilisez plus et supprimez toute copie que vous avez téléchargée."],
+            'prestation non assurée signalée' => ['ugc_dispute_opened', 'ugc_dispute_id', "{nom} signale une prestation non assurée pour « Soin ». Un administrateur vérifie avec vous deux, puis tranche. Motif\u{00A0}: « L’établissement était fermé »"],
+            'passage encore possible' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur vous a donné raison sur « Soin ». Le deal continue\u{00A0}: {nom} peut confirmer son passage jusqu'au 5 janvier 2027."],
         ];
     }
 
@@ -139,6 +145,8 @@ class DeletedNameInNotificationsTest extends TestCase
             'booking_response_reminder' => 'Rappel : {nom} attend votre réponse à sa demande de booking.',
             'mission_attendance_absent' => "Le Producer {nom} vous a déclarée absente pour la mission «\u{a0}Pub\u{a0}».",
             'ugc_dispute_resolved' => 'Un administrateur a donné raison à {nom} sur « Coffret ».',
+            'ugc_dispute_opened' => '{nom} conteste votre passage pour « Soin ». Un administrateur compare vos photos et va trancher.',
+            'ugc_video_withdrawn' => "Le litige sur « Coffret » a clos le deal. Votre vidéo Unboxing a été retirée à {nom}\u{00A0}: il ne peut plus la voir ni la télécharger.",
         ];
         $ids = array_map(fn (string $type): int => $this->notify($this->faceUser, $type, str_replace('{nom}', 'Nala Cosmétiques', $sentences[$type]), $keys), array_combine(array_keys($sentences), array_keys($sentences)));
 

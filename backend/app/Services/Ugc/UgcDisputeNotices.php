@@ -13,10 +13,13 @@ use App\Events\UgcDisputeWithdrawn;
 use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
+use App\Models\Mission;
 use App\Models\UgcDispute;
 use App\Support\Money;
 use App\ValueObjects\UgcDisputeNotice;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 
 /**
  * Qui prévenir d'un litige UGC, et avec quels mots. Source unique de la notification dans
@@ -42,7 +45,8 @@ class UgcDisputeNotices
     ) {}
 
     /**
-     * Ouverture et retrait : l'autre partie. Décision : les deux.
+     * Ouverture et retrait : l'autre partie. Décision : les deux. Retrait qui a clos le booking d'une Face
+     * au compte supprimé : le Producteur, à qui cet avis est le seul à dire le montant rendu.
      *
      * @return list<string>
      */
@@ -50,6 +54,10 @@ class UgcDisputeNotices
     {
         if ($event instanceof UgcDisputeResolved) {
             return [self::PRODUCER, self::FACE];
+        }
+        // Un retrait ne rend d'argent que dans ce cas (UgcDisputeService::withdraw).
+        if ($event instanceof UgcDisputeWithdrawn && (int) $event->dispute->refunded_amount > 0) {
+            return [self::PRODUCER];
         }
 
         return [$event->dispute->type->openedBy() === self::PRODUCER ? self::FACE : self::PRODUCER];
@@ -81,7 +89,8 @@ class UgcDisputeNotices
         };
         [$reasonTitle, $reason] = match (true) {
             $event instanceof UgcDisputeResolved => ['Motif de l\'administrateur', (string) $dispute->admin_note],
-            // Un produit non reçu n'a pas de motif : la première phrase le dit déjà.
+            // Un produit non reçu n'a pas de motif : la première phrase le dit déjà. Celui d'un produit
+            // abîmé est montré au Producteur, jamais le message (#314).
             $event instanceof UgcDisputeOpened && $dispute->reason !== null => ['Motif', $dispute->reasonLabel()],
             default => ['', ''],
         };
@@ -99,11 +108,87 @@ class UgcDisputeNotices
     }
 
     /**
+     * Vidéo validée retirée au Producteur par la décision qui a clos le deal (#313) : un avis à part
+     * de la décision, aux deux parties. Null sans vidéo retirée, ou dans les cas de `for()`.
+     */
+    public function videoWithdrawn(UgcDisputeResolved $event, string $recipient): ?UgcDisputeNotice
+    {
+        $deal = $event->dispute->owner()->first();
+        if (! $deal instanceof Booking && ! $deal instanceof Candidature) {
+            return null;
+        }
+        if (($deal instanceof Candidature && $deal->mission === null) || ! $deal->shipment?->isClosedByDispute()) {
+            return null;
+        }
+        // Un deal n'est clos qu'une fois par litige : ses vidéos retirées le sont par cette décision.
+        $videos = $deal->deliverables()->whereNotNull('withdrawn_at')->get();
+        if ($videos->isEmpty()) {
+            return null;
+        }
+
+        $toFace = $recipient === self::FACE;
+        $user = $toFace ? $this->faceUserFor($deal) : $this->producerUserFor($deal);
+        if ($user === null) {
+            return null;
+        }
+
+        [$subject, $text] = $this->withdrawal($deal, $videos, $toFace);
+
+        return new UgcDisputeNotice(
+            userId: $user->id,
+            email: trim((string) $user->email),
+            recipientName: $toFace ? $this->faceNameFor($deal) : $this->producerNameFor($deal),
+            subject: $subject,
+            text: $text,
+            reasonTitle: '',
+            reason: '',
+            url: $this->pathFor($deal, $toFace),
+        );
+    }
+
+    /**
+     * Titre et texte de l'avis de vidéo retirée, repris tels quels par la bibliothèque du Producteur.
+     *
+     * @param  Collection<int, Deliverable>  $videos  Les vidéos retirées du deal
+     * @return array{0: string, 1: string}
+     */
+    public function withdrawal(Booking|Candidature $deal, Collection $videos, bool $toFace): array
+    {
+        $one = $videos->count() === 1;
+        $kinds = $videos->map(fn (Deliverable $video): string => $video->kind->label())->join(', ', ' et ');
+        $closed = "Le litige sur {$this->product($deal)} a clos le deal.";
+
+        return $toFace
+            ? [
+                $one ? 'Votre vidéo a été retirée au Producteur' : 'Vos vidéos ont été retirées au Producteur',
+                $one
+                    ? "{$closed} Votre vidéo {$kinds} a été retirée {$this->toOther($deal, true)}\u{00A0}: il ne peut plus la voir ni la télécharger."
+                    : "{$closed} Vos vidéos {$kinds} ont été retirées {$this->toOther($deal, true)}\u{00A0}: il ne peut plus les voir ni les télécharger.",
+            ]
+            : [
+                $one ? 'Vidéo retirée' : 'Vidéos retirées',
+                $one
+                    ? "{$closed} La vidéo {$kinds} {$this->faceOf($deal)} vous est retirée\u{00A0}: ne l'utilisez plus et supprimez toute copie que vous avez téléchargée."
+                    : "{$closed} Les vidéos {$kinds} {$this->faceOf($deal)} vous sont retirées\u{00A0}: ne les utilisez plus et supprimez toute copie que vous avez téléchargée.",
+            ];
+
+    }
+
+    /**
      * @return array{0: string, 1: string}
      */
     private function opened(UgcDispute $dispute, Booking|Candidature $deal): array
     {
         $product = $this->product($deal);
+        if ($dispute->type === UgcDisputeType::FalseVisitConfirmation) {
+            $producer = $this->producerSubjectFor($deal);
+
+            return [
+                "{$producer} signale une fausse confirmation de passage",
+                "{$producer} conteste votre passage pour {$product}. Un administrateur compare vos photos et va trancher."
+                    .$this->whileDeadlineRuns($deal, " Vos délais continuent\u{00A0}: envoyez votre vidéo à temps."),
+            ];
+        }
         if ($dispute->type === UgcDisputeType::ReceptionContested) {
             $producer = $this->producerSubjectFor($deal);
 
@@ -115,6 +200,19 @@ class UgcDisputeNotices
         }
 
         $face = $this->faceSubjectFor($deal);
+        if ($dispute->type === UgcDisputeType::PrestationNotProvided) {
+            return [
+                "{$face} signale une prestation non assurée",
+                "{$face} signale une prestation non assurée pour {$product}. Un administrateur vérifie avec vous deux, puis tranche.",
+            ];
+        }
+        if ($dispute->type === UgcDisputeType::ProductDamaged) {
+            return [
+                "{$face} signale un produit abîmé ou différent",
+                "{$face} signale un problème sur {$product}. Un administrateur compare ses photos et les vôtres, puis tranche. "
+                    .'Ses délais sont arrêtés pendant ce temps.',
+            ];
+        }
 
         return [
             "{$face} signale ne pas avoir reçu le produit",
@@ -129,6 +227,23 @@ class UgcDisputeNotices
     private function withdrawn(UgcDispute $dispute, Booking|Candidature $deal): array
     {
         $product = $this->product($deal);
+        $goneFaceRefund = $dispute->goneFaceRefund($deal);
+        if ($goneFaceRefund !== null) {
+            $subject = $dispute->type === UgcDisputeType::ReceptionContested
+                ? 'Vous avez retiré votre contestation'
+                : 'Vous avez retiré votre signalement';
+
+            return [$subject, "{$subject} sur {$product}. ".self::closedWithoutFace($goneFaceRefund)];
+        }
+        if ($dispute->type === UgcDisputeType::FalseVisitConfirmation) {
+            $producer = $this->producerSubjectFor($deal);
+
+            return [
+                "{$producer} a retiré son signalement",
+                "{$producer} a retiré son signalement sur {$product}. Le litige est fermé et votre passage reste confirmé."
+                    .$this->whileDeadlineRuns($deal, ' Vos délais restent les mêmes.'),
+            ];
+        }
         if ($dispute->type === UgcDisputeType::ReceptionContested) {
             $producer = $this->producerSubjectFor($deal);
 
@@ -140,6 +255,12 @@ class UgcDisputeNotices
         }
 
         $face = $this->faceSubjectFor($deal);
+        if (in_array($dispute->type, [UgcDisputeType::ProductDamaged, UgcDisputeType::PrestationNotProvided], true)) {
+            return [
+                "{$face} a retiré son signalement",
+                "{$face} a retiré son signalement sur {$product}. Le litige est fermé et le deal continue.",
+            ];
+        }
         $contest = $this->eligibility->contest($deal);
         $until = $contest['allowed'] ? $this->dateTime($contest['deadline_at']) : null;
 
@@ -177,12 +298,30 @@ class UgcDisputeNotices
             ]))];
         }
 
+        // Face au compte supprimé : elle ne reçoit rien (for()), seul le Producteur lit ces mots.
+        $goneFaceRefund = $dispute->goneFaceRefund($deal);
+        if (! $toFace && $goneFaceRefund !== null) {
+            return [$subject, "{$verdict} ".self::closedWithoutFace($goneFaceRefund)];
+        }
+
         if ($this->eligibility->dealEnded($deal)) {
             return [$subject, "{$verdict} Le deal était déjà terminé\u{00A0}: rien ne change."];
         }
 
         if ($deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended) {
-            return [$subject, "{$verdict} La réception est confirmée. Le deal reste suspendu."];
+            return [$subject, $dispute->type === UgcDisputeType::FalseVisitConfirmation
+                ? "{$verdict} Le passage reste confirmé. Le deal reste suspendu."
+                : "{$verdict} La réception est confirmée. Le deal reste suspendu."];
+        }
+
+        if ($dispute->type === UgcDisputeType::FalseVisitConfirmation) {
+            return [$subject, "{$verdict} Le passage reste confirmé et le deal continue.".($toFace
+                ? $this->whileDeadlineRuns($deal, ' Vos délais restent les mêmes.')
+                : ' Vous pouvez de nouveau valider la vidéo Avis.')];
+        }
+
+        if ($dispute->type === UgcDisputeType::PrestationNotProvided) {
+            return [$subject, "{$verdict} ".$this->visitStillPossible($deal, $toFace)];
         }
 
         if ($dispute->type === UgcDisputeType::ReceptionContested) {
@@ -191,7 +330,52 @@ class UgcDisputeNotices
                 : ' Vous pouvez de nouveau valider la vidéo Avis.')];
         }
 
+        if ($dispute->type === UgcDisputeType::ProductDamaged) {
+            return [$subject, "{$verdict} ".$this->dealResumed($deal, $toFace)];
+        }
+
         return $this->receptionRecorded($subject, $deal, $toFace);
+    }
+
+    /** Booking clos par la décision ou le retrait parce que la Face a supprimé son compte, lu par le Producteur. */
+    public static function closedWithoutFace(int $credited): string
+    {
+        return "Le booking est clos\u{00A0}: la Face a supprimé son compte. ".Money::format($credited).' ont été crédités sur votre portefeuille.';
+    }
+
+    /**
+     * Produit abîmé, raison au Producteur : le deal reprend avec le temps qui restait à la Face (#314).
+     */
+    private function dealResumed(Booking|Candidature $deal, bool $toFace): string
+    {
+        $window = $deal->shipment === null ? null : $this->deadlines->chronoWindowFor($deal->shipment);
+        if ($window === null) {
+            return 'Le deal reprend.';
+        }
+        $deadline = $this->dateTime($window['deadline']);
+        $kind = $window['kind']->label();
+
+        return $toFace
+            ? "Le deal reprend avec le temps qui vous restait\u{00A0}: envoyez votre vidéo {$kind} avant le {$deadline}."
+            : "Le deal reprend\u{00A0}: {$this->faceSubjectFor($deal)} a jusqu'au {$deadline} pour envoyer sa vidéo {$kind}.";
+    }
+
+    /**
+     * Prestation non assurée, raison au Producteur (#321) : le deal continue, et la Face peut encore
+     * confirmer son passage si la période de validité court toujours.
+     */
+    private function visitStillPossible(Booking|Candidature $deal, bool $toFace): string
+    {
+        $lastDay = $deal instanceof Booking ? $deal->validity_ends_on : null;
+        // Même règle que la confirmation de passage : jusqu'au dernier jour, heure du Bénin.
+        if ($lastDay === null || Mission::businessToday() > $lastDay->toDateString()) {
+            return 'Le deal continue.';
+        }
+        $until = $lastDay->copy()->locale('fr')->translatedFormat('j F Y');
+
+        return $toFace
+            ? "Le deal continue\u{00A0}: confirmez votre passage au plus tard le {$until}, dernier jour de la période de validité."
+            : "Le deal continue\u{00A0}: {$this->faceSubjectFor($deal)} peut confirmer son passage jusqu'au {$until}.";
     }
 
     /** La phrase sur les délais de la Face, seulement tant qu'elle a une vidéo à envoyer à temps. */
@@ -290,6 +474,17 @@ class UgcDisputeNotices
             $toFace => 'au Producteur',
             default => 'à la Face',
         };
+    }
+
+    /** « d'Aïcha Dossou », « de Kofi » ; sans nom connu, « de la Face ». */
+    private function faceOf(Booking|Candidature $deal): string
+    {
+        $name = $this->faceNameFor($deal);
+        if ($name === '') {
+            return 'de la Face';
+        }
+
+        return (preg_match('/^[aàâäeéèêëiîïoôöuùûüœæ]/iu', $name) === 1 ? "d'" : 'de ').$name;
     }
 
     private function pathFor(Booking|Candidature $deal, bool $toFace): string

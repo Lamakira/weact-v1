@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Ugc;
 
+use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
+use App\Enums\UgcRefundReason;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -263,16 +265,17 @@ class AbandonedUgcPlaceReleaseTest extends TestCase
         $this->assertSame($money, $this->money());
     }
 
-    public function test_a_suspended_booking_does_not_change(): void
+    /** Un booking suit sa propre règle (#311, AbandonedUgcBookingClosureTest) : clos, jamais libéré comme une place. */
+    public function test_a_suspended_booking_follows_its_own_rule(): void
     {
         $booking = $this->makeReceivedDeal('paid_booking', ['recu_le' => now()->subDays(30)]);
         $this->assertInstanceOf(Booking::class, $booking);
         $this->artisan('ugc:process-deadlines')->assertSuccessful();
-        $before = $booking->fresh()->status;
 
         $this->passWindow();
 
-        $this->assertSame($before, $booking->fresh()->status);
+        $this->assertSame(BookingStatus::CancelledByFace, $booking->fresh()->status);
+        $this->assertSame(UgcRefundReason::FaceSuspendedWithoutResume, $booking->fresh()->commission_refund_reason);
     }
 
     // ---------------------------------------------------------------- Fin de la mission

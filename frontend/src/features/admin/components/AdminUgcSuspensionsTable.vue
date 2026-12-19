@@ -199,7 +199,7 @@ function confirm(): void {
             <div class="space-y-4 px-6 py-5">
               <div class="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                 Face : <strong>{{ faceName(target) }}</strong> ·
-                Produit : <strong>{{ target.deal?.product_name || '—' }}</strong> ·
+                {{ target.deal?.nature === 'prestation' ? 'Prestation' : 'Produit' }}&nbsp;: <strong>{{ target.deal?.product_name || '—' }}</strong> ·
                 Raison : <strong>{{ target.reason_label }}</strong>
               </div>
             </div>

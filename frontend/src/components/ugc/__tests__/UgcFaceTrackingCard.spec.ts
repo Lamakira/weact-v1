@@ -4,6 +4,7 @@ import UgcFaceTrackingCard from '../UgcFaceTrackingCard.vue'
 import UgcFaceUploadPanel from '../UgcFaceUploadPanel.vue'
 import StatusPill from '../StatusPill.vue'
 import ChronoRing from '../ChronoRing.vue'
+import type { UgcDisputeReport } from '../ugcDispute'
 import { PAY_RETURNED_UPLOAD_TEXT, type Deliverable, type Shipment, type UgcUploadProgress } from '../ugc'
 
 function makeShipment(overrides: Partial<Shipment> = {}): Shipment {
@@ -223,12 +224,25 @@ describe('UgcFaceTrackingCard', () => {
     expect(overlay.text()).toContain('42%')
   })
 
+  it('« produit abîmé » : une seule espace, insécable, avant les deux-points', () => {
+    const wrapper = mount(UgcFaceTrackingCard, {
+      props: {
+        shipment: receivedShipment(),
+        current: 4,
+        damage: { allowed: true, blocked_reason: null, deadline_at: '2026-06-15T12:00:00+00:00' },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="ugc-damage-zone"] p').element.textContent).toMatch(/\S\u00A0: vos délais s'arrêteront\./)
+  })
+
   it('shows the awaiting-validation block once the deliverable is in review', () => {
     const wrapper = mountCard(inReviewShipment(), { current: 5 })
     const section = wrapper.find('[data-testid="ugc-deliverable-review-section"]')
     expect(section.exists()).toBe(true)
     expect(section.text()).toContain('Vidéo Unboxing déposée')
     expect(section.text()).toContain('En attente de validation du Producteur')
+    expect(section.text()).toContain('Vous recevrez une notification dès sa décision.')
     // Ni dropzone, ni ChronoRing : le chrono Unboxing est honoré (D-4.2.e).
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(false)
@@ -286,6 +300,7 @@ describe('UgcFaceTrackingCard', () => {
     expect(section.exists()).toBe(true)
     expect(section.text()).toContain('Vidéo Avis déposée')
     expect(section.text()).toContain('En attente de validation du Producteur')
+    expect(section.text()).toContain('Vous recevrez une notification dès sa décision.')
     // Ni dropzone, ni ChronoRing : le chrono Avis est honoré (calque D-4.2.e).
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(false)
     expect(wrapper.findComponent(ChronoRing).exists()).toBe(false)
@@ -359,5 +374,170 @@ describe('UgcFaceTrackingCard', () => {
     expect(compact(true).get('[data-testid="ugc-upload-unpaid"]').text()).toBe(PAY_RETURNED_UPLOAD_TEXT)
     expect(compact(false).find('[data-testid="ugc-upload-unpaid"]').exists()).toBe(false)
     expect(compact(false).text()).not.toContain('automatiquement suspendu')
+  })
+
+  describe('signalement « produit non reçu » et litige déjà ouvert', () => {
+    const OPEN_TEXT =
+      "Un litige est déjà ouvert sur ce deal. Vous pourrez en ouvrir un autre une fois qu'il sera tranché ou retiré."
+    const mountReport = (report: UgcDisputeReport) =>
+      mount(UgcFaceTrackingCard, { props: { shipment: makeShipment(), current: 3, report } })
+
+    it('autre litige ouvert : le bouton reste visible mais désactivé, avec la phrase dessous', () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'ugc_dispute_already_open' })
+      const button = wrapper.get('[data-testid="ugc-report-btn"]')
+
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(wrapper.get('[data-testid="ugc-report-blocked"]').text()).toBe(OPEN_TEXT)
+      expect(button.attributes('aria-describedby')).toBe('ugc-report-blocked')
+    })
+
+    it('un clic sur le bouton désactivé n\'émet rien', async () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'ugc_dispute_already_open' })
+      await wrapper.get('[data-testid="ugc-report-btn"]').trigger('click')
+
+      expect(wrapper.emitted('report-not-received')).toBeUndefined()
+    })
+
+    it('signalement permis : bouton actif, aucune phrase de blocage', async () => {
+      const wrapper = mountReport({ allowed: true, available_at: null, blocked_reason: null })
+      const button = wrapper.get('[data-testid="ugc-report-btn"]')
+
+      expect(button.attributes('disabled')).toBeUndefined()
+      expect(wrapper.find('[data-testid="ugc-report-blocked"]').exists()).toBe(false)
+      await button.trigger('click')
+      expect(wrapper.emitted('report-not-received')).toHaveLength(1)
+    })
+
+    it('autre raison de blocage : pas de bouton', () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'already_used' })
+
+      expect(wrapper.find('[data-testid="ugc-report-btn"]').exists()).toBe(false)
+    })
+  })
+
+  describe('prestation (#320)', () => {
+    const awaitingVisit = () =>
+      makeShipment({
+        transporteur: null,
+        numero_suivi: null,
+        shipped_at: null,
+        destinataire: null,
+        tunnel_status: 'awaiting_visit',
+        tunnel_status_label: 'En attente de passage',
+      })
+
+    it('offers to confirm the visit, without any parcel information', async () => {
+      const wrapper = mount(UgcFaceTrackingCard, { props: { shipment: awaitingVisit(), current: 3, prestation: true } })
+      const text = wrapper.text()
+
+      expect(text).toContain('Suivi de la prestation')
+      expect(text).not.toContain('Suivi du colis')
+      expect(text).not.toContain('Transporteur')
+      expect(text).not.toContain('Numéro de suivi')
+      expect(text).toContain('3 jours pour envoyer la vidéo sur place')
+      expect(wrapper.find('[data-testid="confirm-receipt-btn"]').exists()).toBe(false)
+
+      await wrapper.get('[data-testid="confirm-visit-btn"]').trigger('click')
+      expect(wrapper.emitted('confirm-visit')).toHaveLength(1)
+    })
+
+    it('offers no visit to confirm on a closed deal', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: { shipment: awaitingVisit(), current: 3, prestation: true, closedLabel: 'Clos' },
+      })
+
+      expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+    })
+
+    describe('prestation non assurée (#321, maquette F6)', () => {
+      const right = (allowed: boolean, blockedReason: string | null) => ({
+        allowed,
+        deadline_at: '2027-01-05T22:59:59+00:00',
+        blocked_reason: blockedReason,
+      })
+      const mountWith = (notProvided: ReturnType<typeof right>, closedLabel: string | null = null) =>
+        mount(UgcFaceTrackingCard, { props: { shipment: awaitingVisit(), current: 3, prestation: true, notProvided, closedLabel } })
+
+      it('offers to report it next to the visit confirmation', async () => {
+        const wrapper = mountWith(right(true, null))
+        const button = wrapper.get('[data-testid="ugc-not-provided-btn"]')
+
+        expect(button.text()).toBe('Signaler une prestation non assurée')
+        expect(button.attributes('disabled')).toBeUndefined()
+        await button.trigger('click')
+        expect(wrapper.emitted('report-not-provided')).toHaveLength(1)
+      })
+
+      it('keeps the button disabled with its reason while another dispute is open', () => {
+        const wrapper = mountWith(right(false, 'ugc_dispute_already_open'))
+
+        expect(wrapper.get('[data-testid="ugc-not-provided-btn"]').attributes('disabled')).toBeDefined()
+        expect(wrapper.get('[data-testid="ugc-not-provided-blocked"]').text()).toContain('Un litige est déjà ouvert sur ce deal.')
+      })
+
+      it('greys the visit confirmation, with its reason, while her own report is open', async () => {
+        const wrapper = mount(UgcFaceTrackingCard, {
+          props: { shipment: awaitingVisit(), current: 3, prestation: true, notProvided: right(false, 'already_used'), visitBlocked: true },
+        })
+        const button = wrapper.get('[data-testid="confirm-visit-btn"]')
+
+        expect(button.attributes('disabled')).toBeDefined()
+        expect(button.attributes('aria-describedby')).toBe('ugc-visit-blocked')
+        expect(wrapper.get('#ugc-visit-blocked').text().replace(/\s+/g, ' ')).toBe(
+          'Votre signalement est ouvert : retirez-le pour confirmer votre passage, ou attendez la décision.',
+        )
+        expect(wrapper.text()).not.toContain('Confirmez une fois la prestation reçue')
+      })
+
+      it('offers nothing once the period is over, or on a closed deal', () => {
+        expect(mountWith(right(false, 'window_expired')).find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(false)
+        expect(mountWith(right(true, null), 'Clos').find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(false)
+      })
+    })
+
+    it('after the visit, asks for the on-site video with its server deadline', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: {
+          shipment: makeShipment({
+            transporteur: null,
+            numero_suivi: null,
+            shipped_at: null,
+            destinataire: null,
+            tunnel_status: 'received',
+            tunnel_status_label: 'Passage confirmé',
+            recu_le: '2026-12-23T10:20:00+00:00',
+            unboxing_deadline_at: '2026-12-26T10:20:00+00:00',
+          }),
+          current: 5,
+          prestation: true,
+        },
+      })
+      const text = wrapper.text()
+
+      expect(text).toContain('Passage confirmé le')
+      expect(text).toContain('Envoyez votre vidéo sur place')
+      expect(text).not.toContain('Unboxing')
+      expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+    })
+
+    it('names the on-site video while the Producer reviews it', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: {
+          shipment: makeShipment({
+            transporteur: null,
+            numero_suivi: null,
+            shipped_at: null,
+            destinataire: null,
+            tunnel_status: 'unboxing_in_review',
+            tunnel_status_label: 'Vidéo sur place en validation',
+            recu_le: '2026-12-23T10:20:00+00:00',
+          }),
+          current: 5,
+          prestation: true,
+        },
+      })
+
+      expect(wrapper.get('[data-testid="ugc-deliverable-review-section"]').text()).toContain('Vidéo sur place déposée')
+    })
   })
 })

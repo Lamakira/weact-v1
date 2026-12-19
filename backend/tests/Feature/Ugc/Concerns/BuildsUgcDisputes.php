@@ -8,9 +8,11 @@ use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
+use App\Enums\PrestationLocation;
 use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Enums\UgcNature;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -21,6 +23,7 @@ use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Testing\TestResponse;
 
 /**
@@ -128,15 +131,23 @@ trait BuildsUgcDisputes
         UgcDisputeType $type = UgcDisputeType::ReceptionContested,
         array $attributes = [],
     ): UgcDispute {
-        $contested = $type === UgcDisputeType::ReceptionContested;
-
         return $deal->ugcDisputes()->create([
             'type' => $type,
-            'opened_by_user_id' => $contested ? $this->producerUser->id : $this->faceUser->id,
-            'reason' => $contested ? UgcDisputeReason::DifferentProduct : null,
-            'message' => $contested
-                ? 'Les photos montrent un tube en plastique d’une autre marque.'
-                : 'Le transporteur ne répond plus depuis trois jours.',
+            'opened_by_user_id' => $type->openedBy() === 'producer' ? $this->producerUser->id : $this->faceUser->id,
+            'reason' => match ($type) {
+                UgcDisputeType::ReceptionContested => UgcDisputeReason::DifferentProduct,
+                UgcDisputeType::ProductDamaged => UgcDisputeReason::DamagedProduct,
+                UgcDisputeType::FalseVisitConfirmation => UgcDisputeReason::FaceDidNotCome,
+                UgcDisputeType::PrestationNotProvided => UgcDisputeReason::ProducerUnreachable,
+                default => null,
+            },
+            'message' => match ($type) {
+                UgcDisputeType::ReceptionContested => 'Les photos montrent un tube en plastique d’une autre marque.',
+                UgcDisputeType::ProductDamaged => 'Un des deux pots est arrivé fendu.',
+                UgcDisputeType::FalseVisitConfirmation => 'Aucun rendez-vous à son nom le 26 décembre.',
+                UgcDisputeType::PrestationNotProvided => 'Trois créneaux proposés depuis le 24 décembre, sans réponse.',
+                default => 'Le transporteur ne répond plus depuis trois jours.',
+            },
             'status' => UgcDisputeStatus::Open,
             'opened_at' => now(),
             ...$attributes,
@@ -150,6 +161,73 @@ trait BuildsUgcDisputes
 
         return $this->actingAs($as ?? $this->faceUser)
             ->postJson("/api/v1/face/{$segment}/{$deal->uuid}/disputes", ['message' => $message]);
+    }
+
+    /** La Face signale un produit abîmé ou différent, par l'API, avec `$photos` photos. */
+    protected function reportDamagedProduct(
+        Booking|Candidature $deal,
+        mixed $reason = 'damaged_product',
+        mixed $message = 'Un des deux pots est arrivé fendu.',
+        int $photos = 1,
+        ?User $as = null,
+    ): TestResponse {
+        $segment = $deal instanceof Booking ? 'bookings' : 'candidatures';
+        $payload = array_filter(['reason' => $reason, 'message' => $message], fn (mixed $value): bool => $value !== null);
+        if ($photos > 0) {
+            $payload['damage_photos'] = array_map(
+                fn (int $i): UploadedFile => UploadedFile::fake()->image("abime-{$i}.jpg", 800, 600),
+                range(1, $photos),
+            );
+        }
+
+        return $this->actingAs($as ?? $this->faceUser)
+            ->post("/api/v1/face/{$segment}/{$deal->uuid}/disputes/damaged", $payload, ['Accept' => 'application/json']);
+    }
+
+    /**
+     * Booking prestation payé et accepté (#319), en attente de passage : aucune donnée d'expédition.
+     * Période de validité du 24 décembre 2026 au 5 janvier 2027 (heure du Bénin, UTC+1). Mêmes montants
+     * qu'un booking produit : `prestation_only` (commission 3 000) ou `paid_prestation` (44 000 payés,
+     * 36 000 de séquestre).
+     *
+     * @param  array<string, mixed>  $shipment  Colonnes de l'envoi à remplacer (recu_le, tunnel_status…)
+     */
+    protected function makePrestationDeal(string $form, array $shipment = []): Booking
+    {
+        $booking = match ($form) {
+            'prestation_only' => $this->makeUgcBookingDeal(paid: false),
+            'paid_prestation' => $this->makeUgcBookingDeal(paid: true),
+            default => throw new \InvalidArgumentException("Forme de prestation inconnue : {$form}"),
+        };
+        $booking->update([
+            'ugc_nature' => UgcNature::Prestation,
+            'nom_produit' => 'Soin visage éclat 60 min',
+            'prestation_description' => 'Nettoyage, gommage, masque et massage du visage.',
+            'prestation_location' => PrestationLocation::OnSite,
+            'prestation_address' => 'Rue 12.104, Haie Vive, Cotonou',
+            'validity_starts_on' => '2026-12-24',
+            'validity_ends_on' => '2027-01-05',
+        ]);
+        $booking->shipment()->create([
+            'tunnel_status' => UgcTunnelStatus::AwaitingVisit,
+            ...$shipment,
+        ]);
+
+        return $booking->refresh();
+    }
+
+    /**
+     * Booking prestation dont la Face a confirmé son passage (par défaut le 26 décembre 2026 à 09:20 UTC).
+     *
+     * @param  array<string, mixed>  $shipment
+     */
+    protected function makeVisitedPrestation(string $form, array $shipment = []): Booking
+    {
+        return $this->makePrestationDeal($form, [
+            'tunnel_status' => UgcTunnelStatus::Received,
+            'recu_le' => '2026-12-26 09:20:00',
+            ...$shipment,
+        ]);
     }
 
     private function makeUgcBookingDeal(bool $paid): Booking

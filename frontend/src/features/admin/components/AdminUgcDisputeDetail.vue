@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import ProductPhotoGallery from '@/components/ugc/ProductPhotoGallery.vue'
-import { formatBusinessDateTime } from '@/lib/dates'
+import PriceProofList from '@/components/ugc/PriceProofList.vue'
+import { formatBusinessDateTime, formatBusinessDay } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import type { AdminUgcDispute, AdminUgcDisputeOption, AdminUgcDisputeParty } from '../services/adminUgcDisputesApi'
 import AdminUgcDisputeDecisionPanel from './AdminUgcDisputeDecisionPanel.vue'
@@ -38,6 +39,9 @@ const money = (amount: number | null | undefined, otherwise: string): string =>
   amount === null || amount === undefined ? otherwise : formatMoney(amount)
 const date = (iso: string | null): string => (iso ? formatBusinessDateTime(iso) : 'Pas encore')
 
+/** Booking prestation (#321) : une période de validité et un passage, pas de colis. */
+const isPrestation = computed(() => props.dispute.deal?.nature === 'prestation')
+
 const dealFacts = computed((): Fact[] => {
   const { deal, amounts, face, producer } = props.dispute
   return [
@@ -46,7 +50,13 @@ const dealFacts = computed((): Fact[] => {
     ...(deal
       ? [
           { label: 'Type', value: `${deal.formula_label}, ${deal.kind_label.toLowerCase()}` },
-          { label: 'Valeur du produit', value: money(deal.product_value, 'Non précisée') },
+          { label: isPrestation.value ? 'Valeur déclarée' : 'Valeur du produit', value: money(deal.product_value, 'Non précisée') },
+          ...(deal.validity_starts_on && deal.validity_ends_on
+            ? [{
+                label: 'Période de validité',
+                value: `Du ${formatBusinessDay(deal.validity_starts_on)} au ${formatBusinessDay(deal.validity_ends_on)}`,
+              }]
+            : []),
         ]
       : []),
     ...(amounts
@@ -62,18 +72,31 @@ const shipmentFacts = computed((): Fact[] => {
   const shipment = props.dispute.shipment
   if (!shipment) return []
   return [
-    { label: 'Transporteur', value: shipment.transporteur },
-    { label: 'Numéro de suivi', value: shipment.numero_suivi ?? 'Aucun' },
-    { label: 'Expédié le', value: date(shipment.shipped_at) },
-    { label: 'Reçu le', value: date(shipment.recu_le) },
+    ...(isPrestation.value
+      ? [{ label: 'Passage confirmé le', value: date(shipment.recu_le) }]
+      : [
+          { label: 'Transporteur', value: shipment.transporteur ?? 'Aucun' },
+          { label: 'Numéro de suivi', value: shipment.numero_suivi ?? 'Aucun' },
+          { label: 'Expédié le', value: date(shipment.shipped_at) },
+          { label: 'Reçu le', value: date(shipment.recu_le) },
+        ]),
     { label: 'Étape', value: shipment.step_label },
-    { label: 'Délai de la Face', value: shipment.face_deadline_at ? date(shipment.face_deadline_at) : 'Aucun en cours' },
+    {
+      label: 'Délai de la Face',
+      // Produit abîmé signalé (#314) : les délais de la Face sont arrêtés jusqu'à la décision.
+      value: props.dispute.type === 'product_damaged' && props.dispute.status === 'open'
+        ? 'Arrêté jusqu’à la décision'
+        : shipment.face_deadline_at ? date(shipment.face_deadline_at) : 'Aucun en cours',
+    },
     ...(shipment.note_envoi ? [{ label: 'Note d\'envoi', value: shipment.note_envoi }] : []),
   ]
 })
 
-// Un produit non reçu n'a pas de photos à comparer, sauf si la Face vient de confirmer la réception.
-const showsReception = computed(() => props.dispute.type !== 'product_not_received' || props.dispute.reception_photos.length > 0)
+// Un produit non reçu ou une prestation non assurée (#321) n'a pas de photos à comparer, sauf si la Face
+// vient de confirmer la réception.
+const showsReception = computed(
+  () => !['product_not_received', 'prestation_not_provided'].includes(props.dispute.type) || props.dispute.reception_photos.length > 0,
+)
 
 const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:text-weact-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600'
 </script>
@@ -103,14 +126,27 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
       <section class="@container rounded-xl border border-line bg-white p-4 sm:p-5 xl:rounded-b-none xl:border-b-0">
         <div class="grid gap-5 @md:grid-cols-2">
           <div>
-            <h3 class="mb-2 text-dash font-semibold text-ink">Produit envoyé</h3>
-            <ProductPhotoGallery v-if="dispute.product_photos.length > 0" :photos="dispute.product_photos" photo-label="Produit envoyé" large />
+            <h3 class="mb-2 text-dash font-semibold text-ink">{{ isPrestation ? 'Prestation' : 'Produit envoyé' }}</h3>
+            <p v-if="isPrestation && dispute.deal?.product_name" class="mb-2 break-words text-dash text-ink-2">{{ dispute.deal.product_name }}</p>
+            <ProductPhotoGallery v-if="dispute.product_photos.length > 0" :photos="dispute.product_photos" :photo-label="isPrestation ? 'Prestation' : 'Produit envoyé'" large />
             <p v-else class="text-dash text-ink-2">Aucune photo</p>
+            <!-- Preuve de prix (#315) jointe à la création du deal -->
+            <PriceProofList v-if="dispute.price_proofs?.length" class="mt-3" :proofs="dispute.price_proofs" />
           </div>
           <div v-if="showsReception">
-            <h3 class="mb-2 text-dash font-semibold text-ink">Photos de réception</h3>
-            <ProductPhotoGallery v-if="dispute.reception_photos.length > 0" :photos="dispute.reception_photos" photo-label="Photo de réception" large />
+            <h3 class="mb-2 text-dash font-semibold text-ink">{{ isPrestation ? 'Photos du passage' : 'Photos de réception' }}</h3>
+            <ProductPhotoGallery
+              v-if="dispute.reception_photos.length > 0"
+              :photos="dispute.reception_photos"
+              :photo-label="isPrestation ? 'Photo du passage' : 'Photo de réception'"
+              large
+            />
             <p v-else class="text-dash text-ink-2">Aucune photo</p>
+          </div>
+          <!-- Produit abîmé ou différent (#314) : la photo de la Face, à comparer aux deux autres. -->
+          <div v-if="dispute.damage_photos?.length" class="min-w-0" data-testid="ugc-dispute-damage-photos">
+            <h3 class="mb-2 text-dash font-semibold text-ink">Photos du problème</h3>
+            <ProductPhotoGallery :photos="dispute.damage_photos" photo-label="Photo du problème" large />
           </div>
           <!-- Sans photos de réception, le message prend leur colonne. -->
           <div class="min-w-0 self-start rounded-lg bg-gray-50 p-3.5 text-dash" :class="showsReception && '@md:col-span-2'">
@@ -118,6 +154,24 @@ const linkClass = 'rounded-sm text-weact-700 underline underline-offset-2 hover:
             <p class="mt-1.5 font-semibold text-ink">{{ dispute.reason_label }}</p>
             <p v-if="dispute.message" class="mt-1 whitespace-pre-line break-words text-ink-2">{{ dispute.message }}</p>
             <p v-else-if="dispute.message_erased" class="mt-1 text-ink-2">Message effacé&nbsp;: son auteur a supprimé son compte.</p>
+          </div>
+          <!-- Vidéos du deal, retirées au Producteur comprises : l'admin garde la preuve (#313). -->
+          <div v-if="dispute.videos?.length" class="min-w-0 @md:col-span-2" data-testid="ugc-dispute-videos">
+            <h3 class="mb-2 text-dash font-semibold text-ink">Vidéos du deal</h3>
+            <ul class="grid gap-3 @md:grid-cols-2">
+              <li v-for="video in dispute.videos" :key="video.id" class="min-w-0" data-testid="ugc-dispute-video">
+                <video
+                  :src="video.video_url"
+                  :poster="video.thumbnail_url ?? undefined"
+                  controls
+                  preload="none"
+                  class="aspect-video w-full rounded-lg bg-black object-contain"
+                  :aria-label="`Vidéo ${video.kind_label}`"
+                />
+                <p class="mt-1.5 text-dash font-medium text-ink">{{ video.kind_label }} · {{ video.validation_status_label }}</p>
+                <p v-if="video.withdrawn_at" class="text-xs text-ink-2">Retirée au Producteur le {{ formatBusinessDateTime(video.withdrawn_at) }}</p>
+              </li>
+            </ul>
           </div>
         </div>
       </section>

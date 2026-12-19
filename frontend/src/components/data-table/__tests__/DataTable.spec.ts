@@ -162,6 +162,13 @@ describe('DataTable', () => {
     expect(items[0]!.find('[data-testid="card-a"]').exists()).toBe(true)
   })
 
+  // Sans colonne de base, la grille prend la largeur du contenu : 432 px sur un écran de 375.
+  it('keeps the cards inside a phone screen', () => {
+    const list = mountTable({ view: 'cards' }).get('ul')
+    expect(list.classes()).toContain('grid-cols-1')
+    for (const item of list.findAll('li')) expect(item.classes()).toContain('min-w-0')
+  })
+
   it('accepts a per-row rowClickable predicate', () => {
     const wrapper = mountTable({ rowClickable: (r: Row) => r.id === 'a' })
     const rowsEl = wrapper.findAll('tbody tr')

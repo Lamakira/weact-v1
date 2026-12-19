@@ -4,7 +4,7 @@
 
 import type { Component } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import type { Deliverable, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { Deliverable, PriceProof, PriceReviewStatus, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { ImageContract, ImageSignature, ImageTerms } from '@/features/imageContract/types'
 import type { MessageLocation } from '@/features/messaging/types'
 import type { BookingDateChange } from '@/features/dateChange/types'
@@ -98,6 +98,19 @@ export function getCancellationReasonLabel(reason: string | null | undefined): s
   return match?.label ?? LEGACY_CANCELLATION_REASON_LABELS[reason] ?? reason
 }
 
+/** Motif d'un booking UGC clos parce que la Face est partie sans livrer ses vidéos (miroir de Booking::FACE_GONE_CLOSURE_REASON). */
+export const FACE_GONE_CLOSURE_REASON = 'Vidéos non livrées'
+
+/** Libellé de statut d'un tel booking : personne n'a annulé. */
+export const CLOSED_WITHOUT_VIDEOS_LABEL = 'Clos, vidéos non livrées'
+
+/** Booking UGC clos sans les vidéos, commission rendue au Producteur : le statut dit « annulé par la Face », à tort. */
+export function isClosedWithoutVideos(booking: Pick<Booking, 'status' | 'type_contenu' | 'cancellation_reason'>): boolean {
+  return booking.type_contenu === 'UGC'
+    && booking.status === BookingStatus.CANCELLED_BY_FACE
+    && booking.cancellation_reason === FACE_GONE_CLOSURE_REASON
+}
+
 export interface BookingRating {
   id: number
   booking_id: number
@@ -141,10 +154,18 @@ export interface BookingUser {
   email: string
   userable_type: string
   userable_id: number
+  /** Compte supprimé : son nom de remplacement n'entre dans aucune phrase. */
+  is_deleted?: boolean
   userable?: BookingFaceUserable | BookingProducerUserable
 }
 
 export type DisputeOutcome = 'favor_face' | 'favor_producer'
+
+/** Contrepartie d'un booking UGC (#319) : un produit expédié ou une prestation. Miroir de UgcNature. */
+export type UgcNature = 'product' | 'prestation'
+
+/** Où se passe une prestation (#319). Miroir de PrestationLocation. */
+export type PrestationLocation = 'on_site' | 'at_face_home'
 
 // Booking data from API
 export interface Booking {
@@ -172,6 +193,16 @@ export interface Booking {
   // UGC fields (null for non-UGC bookings) — mirrors BookingResource (story 1.1)
   type_compensation: string | null
   type_compensation_label: string | null
+  /** Booking UGC : `product` pour tout booking d'avant la prestation ; null hors UGC (#319). */
+  ugc_nature?: UgcNature | null
+  // Prestation (#319) : nuls pour un produit. Son nom et sa valeur sont nom_produit et valeur_produit.
+  prestation_description?: string | null
+  prestation_location?: PrestationLocation | null
+  prestation_location_label?: string | null
+  prestation_address?: string | null
+  /** Période de validité, dates calendaires `AAAA-MM-JJ`. */
+  validity_starts_on?: string | null
+  validity_ends_on?: string | null
   nom_produit: string | null
   valeur_produit: number | null
   nombre_videos: number | null
@@ -220,6 +251,12 @@ export interface Booking {
   // Photos produit UGC (spec photos produit, `whenLoaded`) — clé OMISE sur les
   // listes, chargée sur show/store. URLs signées (disque privé, deux parties).
   product_photos?: ProductPhoto[]
+  // Preuve de prix (#315) : deal du nouveau régime, et preuves au détail seulement (clé omise sur les listes).
+  price_proof_required?: boolean
+  price_proofs?: PriceProof[]
+  // Vérification par l'admin d'une demande sans preuve (#316) : null = aucune ; le motif n'est lu que par le Producteur.
+  price_review_status?: PriceReviewStatus | null
+  price_review_note?: string | null
   // Autorisation d'utilisation de l'image : fournie au détail seulement, null/absente sans contrat.
   image_contract?: ImageContract | null
   // Changement de date (détail et réponses des actions seulement) ; absent des listes
@@ -256,12 +293,22 @@ export interface CreateBookingData {
   message?: string
   // UGC fields (sent only when type_contenu === 'UGC')
   type_compensation?: 'product' | 'hybrid'
+  // Prestation (#319) : envoyés seulement pour une prestation ; nom et valeur dans nom_produit / valeur_produit
+  ugc_nature?: UgcNature
+  prestation_description?: string
+  prestation_location?: PrestationLocation
+  prestation_address?: string
+  validity_starts_on?: string
+  validity_ends_on?: string
   nom_produit?: string
   valeur_produit?: number
   nombre_videos?: number
   montant_remuneration?: number
   // Photos produit (0-2, facultatives) — leur présence bascule l'envoi en FormData
   product_photos?: File[]
+  // Preuve de prix (#315) : facultative ; des fichiers basculent l'envoi en FormData
+  price_proof_files?: File[]
+  price_proof_links?: string[]
   // Autorisation d'image (flag serveur actif) : conditions + signature du Producteur
   image_terms?: ImageTerms
   signature?: ImageSignature

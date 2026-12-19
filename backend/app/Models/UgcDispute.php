@@ -9,9 +9,11 @@ use App\Enums\DisputeResolutionOutcome;
 use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Enums\UgcRefundReason;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
@@ -43,6 +45,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property-read Booking|Candidature|null $owner
  * @property-read User|null $openedBy
  * @property-read Admin|null $resolvedBy
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, ProductPhoto> $damagePhotos
  */
 class UgcDispute extends Model
 {
@@ -109,6 +112,25 @@ class UgcDispute extends Model
     }
 
     /**
+     * Relation générique de ProductPhotoService::attach() ($owner->productPhotos()->create()).
+     */
+    public function productPhotos(): MorphMany
+    {
+        return $this->morphMany(ProductPhoto::class, 'owner')->orderBy('position');
+    }
+
+    /**
+     * Photos d'un produit abîmé ou différent, jointes par la Face à son signalement (#314), sur le
+     * disque privé. Réservées à l'admin : jamais dans une réponse destinée au Producteur.
+     */
+    public function damagePhotos(): MorphMany
+    {
+        return $this->morphMany(ProductPhoto::class, 'owner')
+            ->where('kind', ProductPhoto::KIND_DAMAGE)
+            ->orderBy('position');
+    }
+
+    /**
      * @param  Builder<self>  $query
      */
     public function scopeOpen(Builder $query): void
@@ -139,13 +161,10 @@ class UgcDispute extends Model
         });
     }
 
-    /**
-     * Seul l'auteur d'une contestation la retire. Un « produit non reçu » n'a pas de retrait
-     * manuel : la Face confirme la réception.
-     */
+    /** Seul l'auteur le retire, et seulement pour un type qui le permet (UgcDisputeType::canBeWithdrawnByItsAuthor). */
     public function canBeWithdrawnBy(User $user): bool
     {
-        return $this->type === UgcDisputeType::ReceptionContested
+        return $this->type->canBeWithdrawnByItsAuthor()
             && $this->opened_by_user_id === $user->id;
     }
 
@@ -156,7 +175,20 @@ class UgcDispute extends Model
             && $deal->shipment?->isClosedByDispute() === true;
     }
 
-    /** Motif affiché : celui du Producteur, ou le libellé du type pour un produit non reçu. */
+    /**
+     * Montant crédité au Producteur quand la décision ou le retrait a clos le booking parce que la Face a
+     * supprimé son compte pendant le litige. Null dans tous les autres cas, clôture par litige comprise.
+     */
+    public function goneFaceRefund(Booking|Candidature $deal): ?int
+    {
+        $closed = $deal instanceof Booking
+            && $deal->commission_refund_reason === UgcRefundReason::FaceAccountDeletedDuringDeal
+            && ! $this->hasClosed($deal);
+
+        return $closed && (int) $this->refunded_amount > 0 ? (int) $this->refunded_amount : null;
+    }
+
+    /** Motif affiché : celui de l'auteur, ou le libellé du type pour un produit non reçu. */
     public function reasonLabel(): string
     {
         return $this->reason?->label() ?? $this->type->label();
@@ -166,7 +198,10 @@ class UgcDispute extends Model
     public function formulaLabel(): string
     {
         $source = $this->owner instanceof Candidature ? $this->owner->mission : $this->owner;
+        if ($source?->montant_remuneration !== null) {
+            return 'UGC payant';
+        }
 
-        return $source?->montant_remuneration === null ? 'UGC produit seul' : 'UGC payant';
+        return $source instanceof Booking && $source->isPrestation() ? 'UGC prestation seule' : 'UGC produit seul';
     }
 }

@@ -1,22 +1,27 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Check, CircleAlert, Gavel, Info, Loader2, Lock, PackageCheck, X } from 'lucide-vue-next'
+import { CalendarClock, Check, CircleAlert, Gavel, Info, Loader2, Lock, PackageCheck, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import type { UgcContestErrors } from '@/composables/useUgcDispute'
-import { formatBusinessDateTime } from '@/lib/dates'
+import { formatBusinessDateTime, formatBusinessDay } from '@/lib/dates'
 import { formatNumber } from '@/utils/money'
 import type { Shipment } from './ugc'
 import {
   UGC_DISPUTE_REASONS,
+  UGC_FALSE_VISIT_REASONS,
+  UGC_NOT_PROVIDED_REASONS,
   type UgcContestPayload,
   type UgcDisputeReasonCode,
+  type UgcPrestationDisputeKind,
+  type UgcPrestationDisputePayload,
   type UgcReportPayload,
 } from './ugcDispute'
 
 /**
  * Ouverture d'un litige UGC : contestation de la réception par le Producteur ou, avec
- * `notReceived`, signalement d'un produit non reçu par la Face (un message, pas de motif).
+ * `notReceived`, signalement d'un produit non reçu par la Face (un message, pas de motif), ou avec
+ * `prestation`, litige d'un booking prestation (#321, maquettes P4 et F6 : un motif et un message).
  * Plein écran au téléphone, fenêtre sur ordinateur. Reste monté : fermer la fenêtre garde le
  * brouillon jusqu'à l'envoi.
  */
@@ -30,6 +35,11 @@ const props = defineProps<{
   faceName?: string
   /** Fait du formulaire un signalement : l'envoi rappelé, et le Producteur à nommer. */
   notReceived?: { shipment: Shipment; producerName: string } | null
+  /**
+   * Litige d'une prestation : `otherName`, l'autre partie dans une phrase (« Aïcha », « Spa Lumière ») ;
+   * `deadlineAt`, fin de la période de validité (prestation non assurée).
+   */
+  prestation?: { kind: UgcPrestationDisputeKind; otherName: string; deadlineAt: string | null } | null
   isSubmitting: boolean
   /** Saisie refusée par le serveur, champ par champ. */
   serverErrors: UgcContestErrors
@@ -41,12 +51,29 @@ const emit = defineEmits<{
   close: []
   submit: [payload: UgcContestPayload]
   'submit-report': [payload: UgcReportPayload]
+  'submit-prestation': [payload: UgcPrestationDisputePayload]
 }>()
 
-/** Préfixe des identifiants : les deux formulaires peuvent vivre sur la même page. */
-const uid = computed(() => (props.notReceived ? 'ugc-report' : 'ugc-contest'))
+/** Préfixe des identifiants : les formulaires peuvent vivre sur la même page. */
+const uid = computed(() => {
+  if (props.prestation) return props.prestation.kind === 'false_visit' ? 'ugc-false-visit' : 'ugc-not-provided'
+  return props.notReceived ? 'ugc-report' : 'ugc-contest'
+})
 
-const reason = ref<UgcDisputeReasonCode | null>(null)
+const isFalseVisit = computed(() => props.prestation?.kind === 'false_visit')
+const title = computed(() => {
+  if (props.prestation) return isFalseVisit.value ? 'Signaler une fausse confirmation' : 'Signaler une prestation non assurée'
+  return props.notReceived ? 'Signaler un produit non reçu' : 'Contester la réception'
+})
+/** Motifs offerts ; celui de la Face qui n'est pas venue porte son prénom (maquette P4). */
+const reasons = computed(() => {
+  if (!props.prestation) return UGC_DISPUTE_REASONS.map(({ value, label }) => ({ value, label }))
+  const name = props.prestation.otherName.replace(/^./u, (letter) => letter.toUpperCase())
+  const list = isFalseVisit.value ? UGC_FALSE_VISIT_REASONS : UGC_NOT_PROVIDED_REASONS
+  return list.map((option) => ({ value: option.value, label: option.named ? option.named(name) : option.label }))
+})
+
+const reason = ref<UgcDisputeReasonCode | string | null>(null)
 const message = ref('')
 const errors = reactive<UgcContestErrors>({ reason: null, message: null })
 
@@ -113,7 +140,11 @@ function submit(): void {
     void focusFirstError()
     return
   }
-  emit('submit', { reason: reason.value, message: message.value.trim() })
+  if (props.prestation) {
+    emit('submit-prestation', { reason: reason.value, message: message.value.trim() })
+    return
+  }
+  emit('submit', { reason: reason.value as UgcDisputeReasonCode, message: message.value.trim() })
 }
 
 function requestClose(): void {
@@ -147,7 +178,7 @@ function onKeydown(event: KeyboardEvent): void {
       >
         <header class="flex items-center gap-3 border-b border-gray-200 px-4 py-3 sm:items-start sm:justify-between sm:border-b-0 sm:px-6 sm:pt-5 sm:pb-0">
           <h2 :id="`${uid}-form-title`" class="min-w-0 text-lg font-bold leading-6 text-gray-900">
-            {{ notReceived ? 'Signaler un produit non reçu' : 'Contester la réception' }}
+            {{ title }}
           </h2>
           <button
             type="button"
@@ -178,7 +209,7 @@ function onKeydown(event: KeyboardEvent): void {
               <dt class="shrink-0 text-gray-500">Numéro de suivi</dt>
               <dd class="min-w-0 text-right font-medium break-words text-gray-900">{{ notReceived.shipment.numero_suivi }}</dd>
             </div>
-            <div class="flex justify-between gap-4">
+            <div v-if="notReceived.shipment.shipped_at" class="flex justify-between gap-4">
               <dt class="shrink-0 text-gray-500">Expédié le</dt>
               <dd class="text-right font-medium text-gray-900">{{ formatBusinessDateTime(notReceived.shipment.shipped_at, 'long') }}</dd>
             </div>
@@ -192,10 +223,12 @@ function onKeydown(event: KeyboardEvent): void {
             :aria-invalid="errors.reason ? 'true' : undefined"
             :aria-describedby="errors.reason ? 'ugc-contest-reason-error' : undefined"
           >
-            <legend id="ugc-contest-reason-legend" class="mb-2 text-sm font-bold leading-5 text-gray-900">Quel est le problème&nbsp;?</legend>
+            <legend id="ugc-contest-reason-legend" class="mb-2 text-sm font-bold leading-5 text-gray-900">
+              {{ prestation && !isFalseVisit ? 'Que s’est-il passé' : 'Quel est le problème' }}&nbsp;?
+            </legend>
             <div class="space-y-2">
               <label
-                v-for="option in UGC_DISPUTE_REASONS"
+                v-for="option in reasons"
                 :key="option.value"
                 class="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm leading-5 text-gray-900 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-weact-600 has-[:focus-visible]:ring-offset-2"
                 :class="reason === option.value ? 'border-weact-600 bg-weact-50' : 'border-gray-300 bg-white hover:bg-gray-50'"
@@ -226,6 +259,9 @@ function onKeydown(event: KeyboardEvent): void {
             <p :id="`${uid}-hint`" class="mt-1 text-[13px] leading-[18px] text-pretty text-gray-500">
               <template v-if="notReceived">
                 Dites si le transporteur vous a contacté et où le colis devait arriver. Seul l'administrateur lit ce message.
+              </template>
+              <template v-else-if="prestation">
+                Seul l'administrateur lit ce message&nbsp;; {{ prestation.otherName }} verra le motif.
               </template>
               <template v-else>
                 Décrivez ce que vous avez envoyé et ce que montrent les photos. Seul l'administrateur lit ce message&nbsp;;
@@ -274,6 +310,16 @@ function onKeydown(event: KeyboardEvent): void {
                 <span class="min-w-0">Vous ne pouvez faire ce signalement qu'une seule fois pour ce deal.</span>
               </li>
             </ul>
+            <ul v-else-if="prestation && !isFalseVisit" class="flex flex-col gap-2 text-sm leading-5 text-gray-700" data-testid="ugc-not-provided-after">
+              <li class="flex items-start gap-2.5">
+                <Gavel class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+                <span class="min-w-0">Un administrateur vérifie avec vous et {{ prestation.otherName }}, puis tranche.</span>
+              </li>
+              <li v-if="prestation.deadlineAt" class="flex items-start gap-2.5">
+                <CalendarClock class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
+                <span class="min-w-0">Possible jusqu'au {{ formatBusinessDay(prestation.deadlineAt) }}, fin de la période de validité.</span>
+              </li>
+            </ul>
             <ul v-else class="flex flex-col gap-2 text-sm leading-5 text-gray-700">
               <li class="flex items-start gap-2.5">
                 <Gavel class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
@@ -289,7 +335,9 @@ function onKeydown(event: KeyboardEvent): void {
               </li>
               <li class="flex items-start gap-2.5">
                 <Info class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
-                <span class="min-w-0">Vous ne pouvez contester cette réception qu'une seule fois.</span>
+                <span class="min-w-0">
+                  {{ prestation ? 'Vous ne pouvez faire ce signalement qu’une seule fois pour ce deal.' : 'Vous ne pouvez contester cette réception qu\'une seule fois.' }}
+                </span>
               </li>
             </ul>
           </section>
@@ -318,7 +366,7 @@ function onKeydown(event: KeyboardEvent): void {
               @click="submit"
             >
               <Loader2 v-if="isSubmitting" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              {{ notReceived ? 'Envoyer le signalement' : 'Envoyer la contestation' }}
+              {{ notReceived || prestation ? 'Envoyer le signalement' : 'Envoyer la contestation' }}
             </button>
           </div>
         </footer>

@@ -17,12 +17,13 @@ export interface AdminUgcSuspensionFace {
 export interface AdminUgcSuspensionDeal {
   owner_kind: 'booking' | 'candidature'
   product_name: string
+  nature?: 'product' | 'prestation'
   closed_by_dispute: boolean
 }
 
 export interface AdminUgcSuspension {
   uuid: string
-  reason: 'unboxing_deadline_missed' | 'avis_deadline_missed'
+  reason: 'unboxing_deadline_missed' | 'avis_deadline_missed' | 'visit_not_confirmed'
   reason_label: string
   suspended_at: string
   reactivated_at: string | null

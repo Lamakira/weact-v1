@@ -9,6 +9,7 @@ use App\Enums\UgcTunnelStatus;
 use App\Http\Resources\Concerns\DescribesUgcDealParties;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\Deliverable;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Services\Ugc\UgcDeadlineService;
@@ -17,6 +18,7 @@ use App\Services\Ugc\UgcDisputeOptions;
 use App\Support\Money;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Litige UGC vu par l'admin : preuves, deal, montants, choix possibles et décision prise.
@@ -58,11 +60,19 @@ class AdminUgcDisputeResource extends JsonResource
             'producer' => $producer,
             'deal' => $deal === null ? null : $this->deal($deal),
             'amounts' => $deal === null ? null : $this->amounts($deal),
-            'shipment' => $deal?->shipment === null ? null : $this->shipment($deal->shipment),
+            'shipment' => $deal?->shipment === null ? null : $this->shipment($deal->shipment, $this->isPrestation($deal)),
             'product_photos' => ProductPhotoResource::collection(
                 ($deal instanceof Candidature ? $deal->mission?->productPhotos : $deal?->productPhotos) ?? []
             ),
             'reception_photos' => ProductPhotoResource::collection($deal?->shipment->receptionPhotos ?? []),
+            // Photos jointes par la Face à un signalement de produit abîmé (#314) : l'admin seul les voit.
+            'damage_photos' => ProductPhotoResource::collection($dispute->damagePhotos),
+            // Preuve de prix (#315) : celle du booking, ou celle de la mission pour une place.
+            'price_proofs' => PriceProofResource::collection(
+                ($deal instanceof Candidature ? $deal->mission?->priceProofs : $deal?->priceProofs) ?? []
+            ),
+            // Toutes les vidéos du deal, retirées au Producteur comprises : l'admin garde la preuve (#313).
+            'videos' => $deal === null ? [] : $deal->deliverables->map(fn (Deliverable $video): array => $this->video($video))->values()->all(),
             'options' => app(UgcDisputeOptions::class)->for($dispute),
             'outcome' => $dispute->outcome?->value,
             'outcome_label' => $dispute->outcome?->label(),
@@ -90,7 +100,16 @@ class AdminUgcDisputeResource extends JsonResource
             'id' => $source?->uuid,
             'product_name' => $source?->nom_produit,
             'product_value' => $source?->valeur_produit,
+            // Booking prestation (#321) : nature et période de validité, à la place d'un colis.
+            'nature' => $this->isPrestation($deal) ? 'prestation' : 'product',
+            'validity_starts_on' => $deal instanceof Booking ? $deal->validity_starts_on?->toDateString() : null,
+            'validity_ends_on' => $deal instanceof Booking ? $deal->validity_ends_on?->toDateString() : null,
         ];
+    }
+
+    private function isPrestation(Booking|Candidature|null $deal): bool
+    {
+        return $deal instanceof Booking && $deal->isPrestation();
     }
 
     /**
@@ -126,18 +145,40 @@ class AdminUgcDisputeResource extends JsonResource
     /**
      * @return array<string, mixed>
      */
-    private function shipment(Shipment $shipment): array
+    private function video(Deliverable $video): array
+    {
+        $ttl = (int) config('ugc.video_url_ttl_minutes', 30);
+
+        return [
+            'id' => $video->uuid,
+            'kind_label' => $video->kind->label(),
+            'validation_status_label' => $video->validation_status->label(),
+            'validated_at' => $video->validated_at?->toIso8601String(),
+            'withdrawn_at' => $video->withdrawn_at?->toIso8601String(),
+            'video_url' => URL::temporarySignedRoute('admin.ugc-deliverables.video', now()->addMinutes($ttl), ['deliverable' => $video->uuid]),
+            'thumbnail_url' => $video->thumbnail_path === null ? null
+                : URL::temporarySignedRoute('admin.ugc-deliverables.thumbnail', now()->addMinutes($ttl), ['deliverable' => $video->uuid]),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function shipment(Shipment $shipment, bool $prestation): array
     {
         return [
             'transporteur' => $shipment->transporteur,
             'numero_suivi' => $shipment->numero_suivi,
             'note_envoi' => $shipment->note_envoi,
-            'shipped_at' => $shipment->shipped_at->toIso8601String(),
+            'shipped_at' => $shipment->shipped_at?->toIso8601String(),
             'recu_le' => $shipment->recu_le?->toIso8601String(),
             'step_label' => $shipment->tunnel_status === UgcTunnelStatus::Received
-                ? 'Unboxing attendu'
+                ? ($prestation ? 'Vidéo sur place attendue' : 'Unboxing attendu')
                 : $shipment->tunnel_status->label(),
-            'face_deadline_at' => (app(UgcDeadlineService::class)->chronoWindowFor($shipment)['deadline'] ?? null)?->toIso8601String(),
+            // Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court.
+            'face_deadline_at' => $shipment->deadlinesArePaused()
+                ? null
+                : (app(UgcDeadlineService::class)->chronoWindowFor($shipment)['deadline'] ?? null)?->toIso8601String(),
         ];
     }
 }

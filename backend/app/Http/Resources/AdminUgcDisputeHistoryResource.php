@@ -48,19 +48,25 @@ class AdminUgcDisputeHistoryResource extends JsonResource
             'status_label' => $dispute->status->label(),
             'decision_label' => $isWithdrawn ? $this->withdrawalLabel($dispute->type) : ($dispute->outcome?->shortLabel() ?? 'Tranché'),
             'admin_note' => $isWithdrawn ? null : $dispute->admin_note,
-            // Rendu PAR la décision, 0 compris ; un retrait ne rend rien.
+            // Rendu PAR la décision, 0 compris ; un retrait ne rend rien, sauf s'il clôt le booking d'une Face au compte supprimé.
             'refunded_amount' => (int) $dispute->refunded_amount,
             'closed_at' => ($dispute->resolved_at ?? $dispute->withdrawn_at)?->toIso8601String(),
             'closed_by' => $this->closedBy($dispute, $face, $producer),
         ];
     }
 
-    /** Le retrait d'une contestation est le fait du Producteur ; un signalement se ferme quand la Face confirme la réception. */
+    /**
+     * Le retrait d'une contestation est le fait du Producteur ; un signalement de produit non reçu se
+     * ferme quand la Face confirme la réception ; celui d'un produit abîmé, quand elle le retire.
+     */
     private function withdrawalLabel(UgcDisputeType $type): string
     {
         return match ($type) {
             UgcDisputeType::ReceptionContested => "Retiré\u{00A0}: contestation abandonnée",
             UgcDisputeType::ProductNotReceived => "Retiré\u{00A0}: réception confirmée",
+            UgcDisputeType::ProductDamaged,
+            UgcDisputeType::FalseVisitConfirmation,
+            UgcDisputeType::PrestationNotProvided => "Retiré\u{00A0}: signalement abandonné",
         };
     }
 

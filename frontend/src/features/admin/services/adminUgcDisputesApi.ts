@@ -1,5 +1,5 @@
 import adminApiClient, { getCsrfCookie } from './adminApiClient'
-import type { ProductPhoto } from '@/components/ugc/ugc'
+import type { PriceProof, ProductPhoto } from '@/components/ugc/ugc'
 import type { PaginationMeta } from './adminFinanceApi'
 
 export interface AdminUgcDisputeParty {
@@ -35,7 +35,23 @@ export interface AdminUgcDisputeOption {
     title: string
     consequences: AdminUgcDisputeConsequence[]
     submit_label: string
+    /** Présent quand une partie a supprimé son compte : « Envoyé à Nala Cosmétiques. » */
+    note_audience?: string
+    /** Présent quand la décision clôt un deal dont une vidéo est validée : elle sera retirée au Producteur. */
+    warning?: { title: string; text: string }
   }
+}
+
+/** Vidéo du deal, lue par les routes de l'admin : une vidéo retirée au Producteur y reste lisible. */
+export interface AdminUgcDisputeVideo {
+  id: string
+  kind_label: string
+  validation_status_label: string
+  validated_at: string | null
+  /** Retirée au Producteur par un litige qui a clos le deal. */
+  withdrawn_at: string | null
+  video_url: string
+  thumbnail_url: string | null
 }
 
 export interface AdminUgcDispute {
@@ -61,6 +77,10 @@ export interface AdminUgcDispute {
     id: string | null
     product_name: string | null
     product_value: number | null
+    /** Booking prestation (#321) : pas de colis, une période de validité. Absent des réponses d'avant #321. */
+    nature?: 'product' | 'prestation'
+    validity_starts_on?: string | null
+    validity_ends_on?: string | null
   } | null
   amounts: {
     paid: number | null
@@ -69,16 +89,23 @@ export interface AdminUgcDispute {
     held_note: string | null
   } | null
   shipment: {
-    transporteur: string
+    /** Null sur une prestation (#321) : rien n'est expédié. */
+    transporteur: string | null
     numero_suivi: string | null
     note_envoi: string | null
-    shipped_at: string
+    shipped_at: string | null
     recu_le: string | null
     step_label: string
     face_deadline_at: string | null
   } | null
   product_photos: ProductPhoto[]
   reception_photos: ProductPhoto[]
+  /** Photos d'un produit abîmé ou différent jointes par la Face (#314). Absent des réponses d'avant #314. */
+  damage_photos?: ProductPhoto[]
+  /** Preuve de prix (#315) du booking, ou de la mission pour une place. */
+  price_proofs: PriceProof[]
+  /** Absent des réponses d'avant #313. */
+  videos?: AdminUgcDisputeVideo[]
   /** Vide dès que le litige n'est plus ouvert. */
   options: AdminUgcDisputeOption[]
   outcome: string | null

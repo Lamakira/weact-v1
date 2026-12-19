@@ -9,14 +9,17 @@ use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
 use App\Enums\DeliverableValidationStatus;
+use App\Enums\ErrorCodes;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionDisplayStatus;
 use App\Enums\MissionGender;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PriceReviewStatus;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcTunnelStatus;
+use App\Exceptions\CodedValidationException;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
@@ -74,6 +77,12 @@ use Illuminate\Support\Str;
  * @property-read \App\Models\MissionPayment|null $payment
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Candidature> $candidatures
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ProductPhoto> $productPhotos
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PriceProof> $priceProofs
+ * @property bool $price_proof_required
+ * @property \App\Enums\PriceReviewStatus|null $price_review_status
+ * @property \Illuminate\Support\Carbon|null $price_reviewed_at
+ * @property int|null $price_reviewed_by
+ * @property string|null $price_review_note
  */
 class Mission extends Model
 {
@@ -174,6 +183,11 @@ class Mission extends Model
         'commission_refunded_at',
         'closed_by_producer_at',
         'commission_refund_reason',
+        'price_proof_required',
+        'price_review_status',
+        'price_reviewed_at',
+        'price_reviewed_by',
+        'price_review_note',
     ];
 
     /**
@@ -206,6 +220,9 @@ class Mission extends Model
             'commission_refunded_at' => 'datetime',
             'closed_by_producer_at' => 'datetime',
             'commission_refund_reason' => UgcRefundReason::class,
+            'price_proof_required' => 'boolean',
+            'price_review_status' => PriceReviewStatus::class,
+            'price_reviewed_at' => 'datetime',
         ];
     }
 
@@ -263,6 +280,17 @@ class Mission extends Model
     public function productPhotos(): MorphMany
     {
         return $this->morphMany(ProductPhoto::class, 'owner')->orderBy('position');
+    }
+
+    /**
+     * Preuves de prix jointes à la création (#315) : fichiers sur le disque UGC privé, servis
+     * par URL signée (PriceProofResource), ou liens publics.
+     *
+     * @return MorphMany<PriceProof, $this>
+     */
+    public function priceProofs(): MorphMany
+    {
+        return $this->morphMany(PriceProof::class, 'owner')->orderBy('id');
     }
 
     /**
@@ -395,9 +423,18 @@ class Mission extends Model
                     ->whereHas('payment', fn (Builder $p) => $p
                         ->where('status', MissionPaymentStatus::Pending->value)
                         ->where('created_at', '>', $now->copy()->subHours(MissionPaymentService::SELECTION_PAYMENT_WINDOW_HOURS))))
+                // Commission UGC à payer ; une mission en attente de l'admin ne se paie pas encore (#316).
                 ->orWhere(fn (Builder $b) => $b
                     ->where('status', MissionStatus::PendingPayment->value)
-                    ->where('type_mission', $ugc))
+                    ->where('type_mission', $ugc)
+                    ->where(fn (Builder $r) => $r
+                        ->whereNull('price_review_status')
+                        ->orWhere('price_review_status', '!=', PriceReviewStatus::Pending->value)))
+                // Mission UGC hybride refusée par l'admin, retenue en brouillon : à corriger et renvoyer.
+                ->orWhere(fn (Builder $b) => $b
+                    ->where('status', MissionStatus::Draft->value)
+                    ->where('type_mission', $ugc)
+                    ->where('price_review_status', PriceReviewStatus::Refused->value))
                 ->orWhere(fn (Builder $b) => $b
                     ->whereIn('status', [MissionStatus::Closed->value, MissionStatus::PendingAttendanceValidation->value])
                     ->where('type_mission', '!=', $ugc)
@@ -554,6 +591,21 @@ class Mission extends Model
     }
 
     /**
+     * Refus d'une action sur une mission dont la date limite de candidature est passée, avec la suite de
+     * la phrase.
+     *
+     * @throws CodedValidationException
+     */
+    public function assertCandidatureDeadlineNotPassed(string $consequence): void
+    {
+        if ($this->candidatureDeadlinePassed()) {
+            throw CodedValidationException::withCode(ErrorCodes::MissionDeadlinePassed, [
+                'status' => ["La date limite de candidature de cette mission est passée\u{00A0}: {$consequence}"],
+            ]);
+        }
+    }
+
+    /**
      * Peut-on ajouter des places ? UGC publiée ou fermée (pleine), jamais remboursée.
      */
     public function canAddPlaces(): bool
@@ -635,6 +687,15 @@ class Mission extends Model
     }
 
     /**
+     * Mission UGC sans preuve de prix, en attente de l'admin ou refusée (#316) : jamais publiée, sa
+     * commission ne se paie pas.
+     */
+    public function isHeldForPriceReview(): bool
+    {
+        return $this->price_review_status?->holdsRequest() ?? false;
+    }
+
+    /**
      * Check if this mission has a pending (unpaid) payment record.
      */
     public function hasPendingPayment(): bool
@@ -693,7 +754,10 @@ class Mission extends Model
     public function deletionBlocker(): ?string
     {
         return match (true) {
-            in_array($this->status, [MissionStatus::Closed, MissionStatus::PendingPayment, MissionStatus::Completed], true) => 'Une mission clôturée, en attente de paiement ou terminée ne peut pas être supprimée',
+            // Une mission UGC retenue par la vérification de prix n'a encore rien pu payer (#316) :
+            // « Annuler la demande » la supprime, sous les autres règles ci-dessous.
+            in_array($this->status, [MissionStatus::Closed, MissionStatus::PendingPayment, MissionStatus::Completed], true)
+                && ! ($this->status === MissionStatus::PendingPayment && $this->isHeldForPriceReview()) => 'Une mission clôturée, en attente de paiement ou terminée ne peut pas être supprimée',
             $this->status === MissionStatus::PendingAttendanceValidation => 'Une mission en attente de validation des présences ne peut pas être supprimée',
             // Whatever its status, a mission holding cash escrow (paid or settled) is never deletable.
             $this->producerFact('has_cash_payment') => 'Une mission dont le paiement a été effectué ne peut pas être supprimée.',

@@ -6,7 +6,9 @@ namespace App\Http\Resources;
 
 use App\Enums\ImageContractSupport;
 use App\Enums\ImageContractTerritoire;
+use App\Models\Admin;
 use App\Models\Face;
+use App\Models\Producer;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -69,6 +71,17 @@ class MissionResource extends JsonResource
             // sur les listes qui ne chargent pas la relation, présente sur les détails
             // et sur la découverte UGC (vitrine des cartes, écran 6A).
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
+            // Preuve de prix (#315) : nouveau régime (C1), et preuves sur les détails seulement
+            // (whenLoaded) : jamais sur la découverte ni les listes.
+            'price_proof_required' => (bool) $this->price_proof_required,
+            'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            // Vérification par l'admin d'une mission sans preuve (#316) : jamais publiée avant validation ;
+            // le motif d'un refus est pour son Producteur et l'admin.
+            'price_review_status' => $this->price_review_status?->value,
+            'price_review_note' => $request->user() instanceof Admin
+                || ($request->user()?->userable instanceof Producer && $request->user()->userable->id === $this->producer_id)
+                ? $this->price_review_note
+                : null,
             // Autorisation d'image : conditions signées à la publication. Null si la fonctionnalité est
             // éteinte, si la relation n'est pas chargée (listes : pas de N+1) ou si la mission n'en porte pas.
             'image_terms' => $this->imageTermsPayload($request, $requesterIsFace),

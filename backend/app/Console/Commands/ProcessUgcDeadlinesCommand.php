@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\BookingStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Events\UgcDeadlineApproaching;
+use App\Models\Booking;
 use App\Models\Shipment;
 use App\Services\Ugc\UgcDeadlineService;
 use App\Services\Ugc\UgcSuspensionService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 
 class ProcessUgcDeadlinesCommand extends Command
 {
@@ -33,6 +36,10 @@ class ProcessUgcDeadlinesCommand extends Command
                 UgcTunnelStatus::Received->value,
                 UgcTunnelStatus::AvisPending->value,
             ])
+            // Booking clos (Face partie, litige, annulation) : plus de rappel, de retard ni de suspension (#312).
+            ->where(fn ($owner) => $owner
+                ->where('owner_type', '!=', (new Booking)->getMorphClass())
+                ->orWhereHasMorph('owner', [Booking::class], fn ($booking) => $booking->where('status', BookingStatus::Accepted->value)))
             ->with('owner')
             ->get();
 
@@ -70,7 +77,21 @@ class ProcessUgcDeadlinesCommand extends Command
             }
         }
 
-        $this->info("Done. Deadline escalation notifications dispatched: {$dispatched}.");
+        // Booking prestation sans passage 48 h après sa période de validité (#322) : Face suspendue, booking clos.
+        $noShows = 0;
+
+        foreach ($this->suspensions->noShowPrestationShipments() as $shipment) {
+            try {
+                $noShows += (int) $this->suspensions->closeNoShowPrestation($shipment);
+            } catch (\Throwable $e) {
+                Log::critical('Clôture d\'un booking prestation sans passage échouée', [
+                    'shipment_id' => $shipment->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $this->info("Done. Deadline escalation notifications dispatched: {$dispatched}. Prestations closed without a visit: {$noShows}.");
 
         return self::SUCCESS;
     }

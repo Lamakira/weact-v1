@@ -7,13 +7,16 @@ use App\Http\Controllers\Api\V1\Admin\AdminAttendanceDisputeController;
 use App\Http\Controllers\Api\V1\Admin\AdminBookingDisputeController;
 use App\Http\Controllers\Api\V1\Admin\AdminController;
 use App\Http\Controllers\Api\V1\Admin\AdminDashboardController;
+use App\Http\Controllers\Api\V1\Admin\AdminDeliverableMediaController;
 use App\Http\Controllers\Api\V1\Admin\AdminEngagementController;
 use App\Http\Controllers\Api\V1\Admin\AdminFaceSubscriptionController;
 use App\Http\Controllers\Api\V1\Admin\AdminFinanceController;
 use App\Http\Controllers\Api\V1\Admin\AdminForgotPasswordController;
+use App\Http\Controllers\Api\V1\Admin\AdminReliabilityReportController;
 use App\Http\Controllers\Api\V1\Admin\AdminResetPasswordController;
 use App\Http\Controllers\Api\V1\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Api\V1\Admin\AdminUgcDisputeController;
+use App\Http\Controllers\Api\V1\Admin\AdminUgcPriceReviewController;
 use App\Http\Controllers\Api\V1\Admin\AdminUgcSuspensionController;
 use App\Http\Controllers\Api\V1\Admin\ArticleController;
 use App\Http\Controllers\Api\V1\Admin\AuthController;
@@ -213,6 +216,37 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
             ->middleware('throttle:30,1')
             ->name('admin.ugc-disputes.resolve');
 
+        // Demandes UGC envoyées sans preuve de prix, à vérifier (#316).
+        Route::get('/ugc/price-reviews', [AdminUgcPriceReviewController::class, 'index'])
+            ->middleware('throttle:60,1,ugc-price-reviews')
+            ->name('admin.ugc-price-reviews.index');
+        Route::get('/ugc/price-reviews/bookings/{booking}', [AdminUgcPriceReviewController::class, 'showBooking'])
+            ->middleware('throttle:60,1,ugc-price-reviews')
+            ->name('admin.ugc-price-reviews.bookings.show');
+        Route::get('/ugc/price-reviews/missions/{mission}', [AdminUgcPriceReviewController::class, 'showMission'])
+            ->middleware('throttle:60,1,ugc-price-reviews')
+            ->name('admin.ugc-price-reviews.missions.show');
+        Route::post('/ugc/price-reviews/bookings/{booking}/approve', [AdminUgcPriceReviewController::class, 'approveBooking'])
+            ->middleware('throttle:30,1,ugc-price-review-decisions')
+            ->name('admin.ugc-price-reviews.bookings.approve');
+        Route::post('/ugc/price-reviews/bookings/{booking}/refuse', [AdminUgcPriceReviewController::class, 'refuseBooking'])
+            ->middleware('throttle:30,1,ugc-price-review-decisions')
+            ->name('admin.ugc-price-reviews.bookings.refuse');
+        Route::post('/ugc/price-reviews/missions/{mission}/approve', [AdminUgcPriceReviewController::class, 'approveMission'])
+            ->middleware('throttle:30,1,ugc-price-review-decisions')
+            ->name('admin.ugc-price-reviews.missions.approve');
+        Route::post('/ugc/price-reviews/missions/{mission}/refuse', [AdminUgcPriceReviewController::class, 'refuseMission'])
+            ->middleware('throttle:30,1,ugc-price-review-decisions')
+            ->name('admin.ugc-price-reviews.missions.refuse');
+
+        // Signalements de fiabilité (#317) : « Non » à la question de valeur, classés par l'admin.
+        Route::get('/ugc/reliability-reports', [AdminReliabilityReportController::class, 'index'])
+            ->middleware('throttle:60,1,reliability-reports')
+            ->name('admin.reliability-reports.index');
+        Route::post('/ugc/reliability-reports/{reliabilityReport}/decide', [AdminReliabilityReportController::class, 'decide'])
+            ->middleware('throttle:30,1,reliability-reports-decide')
+            ->name('admin.reliability-reports.decide');
+
         // UGC soft-suspension appeals review + reactivation (épic 5, story 5.3)
         Route::get('/ugc/suspensions', [AdminUgcSuspensionController::class, 'index'])
             ->middleware('throttle:30,1')
@@ -284,4 +318,15 @@ Route::prefix('v1/admin')->middleware(['auth:sanctum', 'api.token:admin', 'admin
             ->middleware('throttle:30,1')
             ->name('admin.admins.two-factor.reset');
     });
+});
+
+// Vidéos UGC d'un deal en litige, pour la fiche admin (#313). HORS du groupe auth:sanctum+api.token :
+// un <video src> ne peut pas porter le header api.token, la signature EST la garde (calque des photos
+// produit de la même fiche). URLs émises seulement par AdminUgcDisputeResource. Ne regarde pas
+// `withdrawn_at` : l'admin garde la preuve d'une vidéo retirée au Producteur.
+Route::prefix('v1/admin/ugc')->middleware(['signed', 'throttle:120,1,admin-ugc-media'])->group(function (): void {
+    Route::get('/deliverables/{deliverable}/video', [AdminDeliverableMediaController::class, 'video'])
+        ->name('admin.ugc-deliverables.video');
+    Route::get('/deliverables/{deliverable}/thumbnail', [AdminDeliverableMediaController::class, 'thumbnail'])
+        ->name('admin.ugc-deliverables.thumbnail');
 });

@@ -8,6 +8,7 @@ use App\Enums\DisputeResolutionOutcome;
 use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
+use App\Enums\UgcRefundReason;
 use App\Events\UgcDisputeOpened;
 use App\Events\UgcDisputeResolved;
 use App\Events\UgcDisputeWithdrawn;
@@ -16,11 +17,14 @@ use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\ImageContract;
+use App\Models\ProductPhoto;
 use App\Models\Shipment;
 use App\Models\UgcDispute;
 use App\Models\User;
+use App\Services\ProductPhotoService;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -38,12 +42,18 @@ class UgcDisputeService
         private readonly UgcDisputeEligibility $eligibility,
         private readonly UgcDisputeOptions $options,
         private readonly UgcDisputeSettlement $settlement,
+        private readonly ProductPhotoService $photos,
+        private readonly UgcRefundService $refunds,
     ) {}
 
     /**
      * Ouvre un litige. L'issue vaut `opened`, ou le motif de blocage d'UgcDisputeEligibility.
      * L'appelant a déjà vérifié que l'auteur est la bonne partie du deal (policy).
      *
+     * Produit abîmé (#314) : les photos sont jointes au litige et les délais de la Face s'arrêtent,
+     * dans la même transaction.
+     *
+     * @param  list<UploadedFile>  $photos  Photos jointes au litige (produit abîmé seulement)
      * @return array{outcome: string, dispute: UgcDispute|null}
      */
     public function open(
@@ -52,9 +62,10 @@ class UgcDisputeService
         User $author,
         ?UgcDisputeReason $reason,
         string $message,
+        array $photos = [],
     ): array {
         try {
-            $result = DB::transaction(function () use ($owner, $type, $author, $reason, $message): array {
+            $result = DB::transaction(function () use ($owner, $type, $author, $reason, $message, $photos): array {
                 $shipment = $this->lockShipment($owner::class, (int) $owner->id);
                 /** @var Booking|Candidature $deal */
                 $deal = $owner->newQuery()->lockForUpdate()->findOrFail($owner->id);
@@ -63,6 +74,9 @@ class UgcDisputeService
                 $check = match ($type) {
                     UgcDisputeType::ReceptionContested => $this->eligibility->contest($deal),
                     UgcDisputeType::ProductNotReceived => $this->eligibility->report($deal),
+                    UgcDisputeType::ProductDamaged => $this->eligibility->damage($deal),
+                    UgcDisputeType::FalseVisitConfirmation => $this->eligibility->falseVisit($deal),
+                    UgcDisputeType::PrestationNotProvided => $this->eligibility->notProvided($deal),
                 };
                 if ($check['blocked_reason'] !== null) {
                     return ['outcome' => $check['blocked_reason'], 'dispute' => null];
@@ -76,6 +90,13 @@ class UgcDisputeService
                     'status' => UgcDisputeStatus::Open,
                     'opened_at' => now(),
                 ]);
+
+                if ($type === UgcDisputeType::ProductDamaged) {
+                    $this->photos->attach($dispute, $photos, (string) config('ugc.storage_disk', 'local'), ProductPhoto::KIND_DAMAGE);
+                }
+                if ($type->pausesDeadlines()) {
+                    $shipment?->pauseDeadlines();
+                }
 
                 return ['outcome' => 'opened', 'dispute' => $dispute];
             });
@@ -92,16 +113,19 @@ class UgcDisputeService
     }
 
     /**
-     * Retire définitivement une contestation de la réception. Issues : `withdrawn` ;
+     * Retire définitivement une contestation de la réception, un signalement de produit abîmé ou un
+     * litige de prestation (#321) ; les délais arrêtés par un produit abîmé repartent du temps qui restait. Issues : `withdrawn` ;
      * `already_closed` (tranchée ou retirée entre-temps : le litige renvoyé porte son état) ;
      * `unavailable` (pas l'auteur, ou type sans retrait manuel).
+     *
+     * Booking d'une Face au compte supprimé : le retrait le clôt, comme une décision qui laisse continuer.
      *
      * @return array{outcome: string, dispute: UgcDispute}
      */
     public function withdraw(UgcDispute $dispute, User $author): array
     {
         $result = DB::transaction(function () use ($dispute, $author): array {
-            $this->lockShipment($dispute->owner_type, $dispute->owner_id);
+            $shipment = $this->lockShipment($dispute->owner_type, $dispute->owner_id);
             $locked = UgcDispute::query()->lockForUpdate()->findOrFail($dispute->id);
 
             if (! $locked->canBeWithdrawnBy($author)) {
@@ -111,10 +135,20 @@ class UgcDisputeService
                 return ['outcome' => 'already_closed', 'dispute' => $locked];
             }
 
+            // Une place de mission continue sans Face : seul un booking est lu et verrouillé ici.
+            $deal = $locked->owner_type === Booking::class ? $this->lockDeal($locked, $shipment) : null;
+
             $this->markWithdrawn($locked);
+            if ($locked->type->pausesDeadlines()) {
+                $shipment?->resumeDeadlines();
+            }
+            $credited = $this->closeBookingWithoutFace($deal);
+            if ($credited > 0) {
+                $locked->update(['refunded_amount' => $credited]);
+            }
 
             return ['outcome' => 'withdrawn', 'dispute' => $locked];
-        });
+        }, 3);
 
         if ($result['outcome'] === 'withdrawn') {
             $this->announce(new UgcDisputeWithdrawn($result['dispute']));
@@ -189,11 +223,23 @@ class UgcDisputeService
             }
 
             $decidedAt = now();
-            $effects = $option['closes_deal'] ? $this->settlement->close($deal, $locked) : ['refunded_amount' => 0];
+            // Face au compte supprimé : le choix clôt le booking à sa place, pas par le litige.
+            $faceGone = $option['face_gone'] ?? false;
+            $closesByDispute = $option['closes_deal'] && ! $faceGone;
+            $effects = $closesByDispute ? $this->settlement->close($deal, $locked) : ['refunded_amount' => 0];
             if ($locked->type === UgcDisputeType::ProductNotReceived
                 && $outcome === DisputeResolutionOutcome::FavorProducer
                 && ! $this->eligibility->dealEnded($deal)) {
                 $this->recordReception($deal, $decidedAt);
+            }
+            // Produit abîmé : un deal qui continue repart du temps restant ; un deal clos n'a plus de
+            // délai, la pause est quand même levée (C8).
+            if ($locked->type->pausesDeadlines()) {
+                $closesByDispute ? $shipment?->update(['deadlines_paused_at' => null]) : $shipment?->resumeDeadlines();
+            }
+
+            if ($faceGone) {
+                $effects['refunded_amount'] = $this->closeBookingWithoutFace($deal);
             }
 
             $locked->update([
@@ -241,6 +287,20 @@ class UgcDisputeService
         }
 
         return $result;
+    }
+
+    /**
+     * Compte de la Face supprimé pendant le litige (#312) : la suppression a laissé le booking au litige.
+     * Un deal que la décision ou le retrait laisse continuer est clos maintenant, sous les mêmes verrous,
+     * comme à la suppression. Sans effet sur une place de mission ou une Face toujours là.
+     *
+     * @return int Montant crédité au Producteur ; 0 si rien n'est clos
+     */
+    private function closeBookingWithoutFace(Booking|Candidature|null $deal): int
+    {
+        return $deal instanceof Booking && User::isDeletedAccount((int) $deal->face_id)
+            ? $this->refunds->closeBookingOfGoneFace($deal, UgcRefundReason::FaceAccountDeletedDuringDeal, announcedByDispute: true)
+            : 0;
     }
 
     /**

@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Services\Ugc\UgcAvisValidationBlock;
+use App\Services\Ugc\UgcDamagePauseBlock;
 use App\Services\Ugc\UgcFacePay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -42,19 +43,22 @@ class DeliverableReviewResource extends JsonResource
             : ($owner instanceof Candidature ? $owner->mission?->nom_produit : null);
 
         $ttl = (int) config('ugc.video_url_ttl_minutes', 30);
+        $paused = ($owner instanceof Booking || $owner instanceof Candidature) && $owner->shipment?->deadlinesArePaused() === true;
 
         return [
             'id' => $this->uuid,
             'kind' => $this->kind->value,
-            'kind_label' => $this->kind->label(),
+            'kind_label' => $this->kind->labelFor(Booking::ownsPrestation($this->resource)),
             'validation_status' => $this->validation_status->value,
             'validation_status_label' => $this->validation_status->label(),
             'review_note' => $this->review_note,
             'submitted_at' => $this->submitted_at?->toIso8601String(),
             'chrono_started_at' => $this->chrono_started_at->toIso8601String(),
             'deadline_at' => $this->deadline_at->toIso8601String(),
-            'review_due_at' => $this->submitted_at?->copy()
-                ->addHours((int) config('ugc.deliverable_review_sla_hours', 48))->toIso8601String(),
+            // Délais arrêtés par un signalement « produit abîmé » (#314) : aucune échéance ne court.
+            'review_due_at' => $paused ? null : $this->resource->reviewDueAt()?->toIso8601String(),
+            // Vrai : aucune décision possible (valider, refuser, retouche) avant celle de l'administrateur.
+            'review_paused' => $paused,
             'duree_seconds' => $this->duree_seconds,
             'owner_type' => $owner instanceof Booking ? 'booking'
                 : ($owner instanceof Candidature ? 'candidature' : null),
@@ -62,11 +66,14 @@ class DeliverableReviewResource extends JsonResource
             // Page du deal d'une candidature : la mission, pas la candidature.
             'mission_id' => $owner instanceof Candidature ? $owner->mission?->uuid : null,
             // Null quand la vidéo peut être validée ; rejet et retouche restent toujours possibles.
-            'validation_block' => app(UgcAvisValidationBlock::class)->for($this->resource),
+            'validation_block' => $paused
+                ? UgcDamagePauseBlock::block()
+                : app(UgcAvisValidationBlock::class)->for($this->resource),
             // Argent déjà rendu au Producteur : valider ne verse rien à la Face.
             'face_pay_returned' => ($owner instanceof Booking || $owner instanceof Candidature) && UgcFacePay::wasReturned($owner),
             'face_name' => $faceName !== '' ? $faceName : null,
             'product_name' => $productName,
+            'nature' => Booking::ownsPrestation($this->resource) ? 'prestation' : 'product',
             'video_url' => URL::temporarySignedRoute(
                 'producer.deliverables.video',
                 now()->addMinutes($ttl),

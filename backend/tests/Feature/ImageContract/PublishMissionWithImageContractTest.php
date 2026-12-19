@@ -150,7 +150,8 @@ class PublishMissionWithImageContractTest extends TestCase
         Event::fake([MissionPublished::class]);
         $this->makeChallenge($this->producerUser, $this->purpose(), '123456');
 
-        $this->postMission($this->ugcPayload('hybrid'))
+        // Avec une preuve de prix : la mission hybride est publiée sans attendre l'admin (#316).
+        $this->postMission($this->ugcPayload('hybrid', ['price_proof_links' => ['https://boutique.example.com/coffret']]))
             ->assertCreated()
             ->assertJsonPath('data.status', 'published')
             ->assertJsonPath('data.image_terms.territoire.value', 'benin');

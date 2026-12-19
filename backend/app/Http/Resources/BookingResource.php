@@ -53,7 +53,16 @@ class BookingResource extends JsonResource
             'duree_heures' => $this->duree_heures,
             'type_contenu' => $this->type_contenu,
             'type_compensation' => $this->type_compensation?->value,
-            'type_compensation_label' => $this->type_compensation?->label(),
+            'type_compensation_label' => $this->type_compensation?->label($this->resource->isPrestation()),
+            // Nature (#319) : `product` pour tout booking d'avant la prestation. Les champs de la
+            // prestation sont nuls pour un produit ; son nom et sa valeur sont nom_produit et valeur_produit.
+            'ugc_nature' => $this->type_contenu === 'UGC' ? $this->ugc_nature->value : null,
+            'prestation_description' => $this->prestation_description,
+            'prestation_location' => $this->prestation_location?->value,
+            'prestation_location_label' => $this->prestation_location?->label(),
+            'prestation_address' => $this->prestation_address,
+            'validity_starts_on' => $this->validity_starts_on?->toDateString(),
+            'validity_ends_on' => $this->validity_ends_on?->toDateString(),
             'nom_produit' => $this->nom_produit,
             'valeur_produit' => $this->valeur_produit,
             'nombre_videos' => $this->nombre_videos,
@@ -99,6 +108,13 @@ class BookingResource extends JsonResource
             // Photos produit UGC (spec photos produit) — whenLoaded : la clé est OMISE
             // sur les listes (pas de photo sur les teasers), chargée sur show/store.
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
+            // Preuve de prix (#315) : nouveau régime (C1), et preuves sur le détail seulement (whenLoaded).
+            'price_proof_required' => (bool) $this->price_proof_required,
+            'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            // Vérification par l'admin d'une demande sans preuve (#316) : la Face ne voit jamais une
+            // demande retenue ; le motif d'un refus est pour le Producteur seul.
+            'price_review_status' => $this->price_review_status?->value,
+            'price_review_note' => $user && $user->id === $this->producer_id ? $this->price_review_note : null,
             // Autorisation d'image : null si la fonctionnalité est désactivée, si le booking n'en
             // porte pas, ou sur les listes (relation non chargée : pas de N+1).
             'image_contract' => $this->imageContractPayload($user),

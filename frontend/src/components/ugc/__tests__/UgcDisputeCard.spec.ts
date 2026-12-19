@@ -83,13 +83,89 @@ describe('UgcDisputeCard', () => {
     expect(text({}, { dealState: 'ended' })).toContain('Le deal était déjà terminé : rien ne change.')
   })
 
+  /** Compte de la Face supprimé pendant le litige : la décision ou le retrait a clos le booking. */
+  it.each<[string, Partial<UgcDispute>, string]>([
+    ['contestation, raison à la Face', { outcome: 'favor_face' }, 'Un administrateur a donné raison à la Face'],
+    ['produit non reçu', { type: 'product_not_received', outcome: 'favor_producer' }, 'Un administrateur vous a donné raison'],
+    ['produit abîmé', { type: 'product_damaged', outcome: 'favor_producer' }, 'Un administrateur vous a donné raison'],
+    ['fausse confirmation', { type: 'false_visit_confirmation', outcome: 'favor_face' }, 'Un administrateur a donné raison à la Face'],
+    ['prestation non assurée', { type: 'prestation_not_provided', outcome: 'favor_producer' }, 'Un administrateur vous a donné raison'],
+    ['contestation retirée', { status: 'withdrawn', outcome: null }, 'Vous avez retiré votre contestation'],
+    ['signalement retiré', { type: 'false_visit_confirmation', status: 'withdrawn', outcome: null }, 'Vous avez retiré votre signalement'],
+  ])('Face au compte supprimé, %s : le booking est clos, avec le montant', (_name, dispute, title) => {
+    const shown = text(
+      { ...dispute, face_gone_refund: 3000 },
+      {
+        otherName: null,
+        dealState: 'ended',
+        dealNoun: 'booking',
+        reception: { at: '2026-12-16T09:00:00+00:00', unboxingDeadlineAt: '2026-12-23T09:00:00+00:00' },
+      },
+    )
+
+    expect(shown).toContain(title)
+    expect(shown).toContain('Le booking est clos : la Face a supprimé son compte. 3 000 F CFA ont été crédités sur votre portefeuille.')
+    expect(shown).toContain('Voir mon portefeuille')
+    expect(shown).not.toContain('rien ne change')
+    expect(shown).not.toContain('Unboxing')
+  })
+
+  /** Compte de la Face supprimé, litige encore ouvert : plus aucune vidéo n'est attendue. */
+  it.each<[string, Partial<UgcDispute>]>([
+    ['contestation', {}],
+    ['fausse confirmation', { type: 'false_visit_confirmation' }],
+    ['produit non reçu', { type: 'product_not_received', is_author: false }],
+    ['produit abîmé', { type: 'product_damaged', is_author: false }],
+  ])('Face au compte supprimé, %s ouvert : elle ne livrera plus de vidéo', (_name, dispute) => {
+    const shown = text(
+      { ...dispute, status: 'open', outcome: null, resolved_at: null },
+      { otherName: null, isOtherDeleted: true, dealState: 'active', dealNoun: 'booking' },
+    )
+
+    expect(shown).toContain('La Face a supprimé son compte : elle ne livrera plus de vidéo.')
+    expect(shown).not.toContain('peut continuer')
+    expect(shown).not.toContain('vidéo Avis')
+    expect(shown).not.toContain('confirmera la réception')
+  })
+
+  it('Face toujours là, contestation ouverte : elle peut continuer à livrer', () => {
+    const shown = text({ status: 'open', outcome: null, resolved_at: null }, { dealState: 'active' })
+
+    expect(shown).toContain('Mariam peut continuer à livrer ses vidéos.')
+    expect(shown).toContain('Vous ne pouvez pas valider sa vidéo Avis avant la décision.')
+    expect(shown).not.toContain('supprimé son compte')
+  })
+
+  /** Compte de la Face supprimé : retirer clôt le booking, la fenêtre le dit avec le montant de l'API. */
+  it.each<[string, Partial<UgcDispute>, string]>([
+    ['contestation', {}, 'La Face a supprimé son compte\u00A0: retirer votre contestation clôt le booking.'],
+    ['signalement', { type: 'false_visit_confirmation' }, 'La Face a supprimé son compte\u00A0: retirer votre signalement clôt le booking.'],
+  ])('retrait, Face au compte supprimé, %s : la fenêtre annonce la clôture et le montant', async (_name, dispute, closure) => {
+    text({ ...dispute, status: 'open', outcome: null, resolved_at: null, withdrawal_refund: 44000 }, { otherName: null, dealState: 'active', dealNoun: 'booking' })
+    await wrapper.get('[data-testid="ugc-withdraw-btn"]').trigger('click')
+
+    const shown = document.querySelector('#ugc-withdraw-text')?.textContent ?? ''
+    expect(shown).toContain(`${closure} 44\u202F000\u00A0F\u00A0CFA seront crédités sur votre portefeuille.`)
+    expect(shown).toContain('Ce retrait est définitif')
+    expect(shown).not.toContain('vidéo Avis')
+  })
+
+  it('retrait, Face toujours là : la fenêtre promet la validation, sans montant', async () => {
+    text({ status: 'open', outcome: null, resolved_at: null, withdrawal_refund: null }, { dealState: 'active' })
+    await wrapper.get('[data-testid="ugc-withdraw-btn"]').trigger('click')
+
+    const shown = document.querySelector('#ugc-withdraw-text')?.textContent ?? ''
+    expect(shown).toContain('vous pourrez valider la vidéo Avis de Mariam.')
+    expect(shown).not.toContain('crédités')
+  })
+
   it('type inconnu : libellés du serveur, sans texte de contestation', () => {
     const shown = text(
-      { type: 'product_damaged', type_label: 'Produit abîmé', status: 'open', status_label: 'Litige ouvert', is_author: false },
+      { type: 'type_a_venir', type_label: 'Litige à venir', status: 'open', status_label: 'Litige ouvert', is_author: false },
       { dealState: 'active' },
     )
 
-    expect(shown).toContain('Produit abîmé')
+    expect(shown).toContain('Litige à venir')
     expect(shown).not.toContain('contest')
     expect(wrapper.find('[data-testid="ugc-withdraw-btn"]').exists()).toBe(false)
   })

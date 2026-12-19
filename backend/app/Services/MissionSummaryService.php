@@ -39,6 +39,7 @@ use Illuminate\Support\Facades\DB;
  *   - completed      : terminée
  *  Mission UGC
  *   - draft          : brouillon
+ *   - price_review   : pending_payment retenue par la vérification de prix (#316), commission pas encore payable
  *   - commission     : pending_payment (commission à régler)
  *   - recruiting     : publiée, recrutement encore ouvert ou aucune Face engagée
  *   - tunnel         : clôturée, ou recrutement fini avec des Faces engagées dans le tunnel
@@ -204,10 +205,11 @@ class MissionSummaryService
         $rows = Deliverable::query()
             ->where('owner_type', (new Candidature)->getMorphClass())
             ->whereIn('owner_id', DB::table('candidatures')->where('mission_id', $mission->id)->select('id'))
-            // Deal clos par litige : sa vidéo n'est plus à valider, mais ses vidéos déjà validées restent comptées.
+            // Deal clos par litige, ou délais arrêtés par un signalement « produit abîmé » (#314) : sa vidéo
+            // n'est pas à valider, mais ses vidéos déjà validées restent comptées.
             ->where(fn (Builder $q) => $q
                 ->where('validation_status', '!=', DeliverableValidationStatus::InReview->value)
-                ->orWhere(fn (Builder $inReview) => $inReview->notClosedByDispute()))
+                ->orWhere(fn (Builder $inReview) => $inReview->notClosedByDispute()->notPausedByDispute()))
             ->toBase()
             ->selectRaw('validation_status, COUNT(*) as total')
             ->groupBy('validation_status')
@@ -277,6 +279,12 @@ class MissionSummaryService
         }
 
         if ($isUgc) {
+            // Produit seul sans preuve de prix (#316) : en attente de l'admin ou refusée, la commission
+            // ne se paie pas encore. L'écran dit « à vérifier » ou « à corriger ».
+            if ($status === MissionStatus::PendingPayment && $mission->isHeldForPriceReview()) {
+                return 'price_review';
+            }
+
             if ($status === MissionStatus::PendingPayment) {
                 return 'commission';
             }

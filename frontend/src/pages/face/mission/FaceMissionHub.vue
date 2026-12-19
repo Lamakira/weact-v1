@@ -13,6 +13,7 @@ import { formatMoney } from '@/utils/money'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star, Loader2, UploadCloud } from 'lucide-vue-next'
 import {
+  PriceProofList,
   ProductPhotoGallery,
   UgcDisputeCard,
   UgcFaceTrackingCard,
@@ -55,12 +56,17 @@ const props = defineProps<{
   uploadProgress: UgcUploadProgress | null
   /** La Face doit signer le contrat d'image pour confirmer : l'action devient « Lire, signer et confirmer ». */
   mustSign?: boolean
+  /** Retrait de son signalement de produit abîmé (#314) : envoi en cours, puis échec éventuel. */
+  isWithdrawingDispute?: boolean
+  disputeWithdrawFailure?: string | null
 }>()
 
 const emit = defineEmits<{
   action: [key: HubActionKey]
   'confirm-receipt': []
   'report-not-received': []
+  'report-damaged': []
+  'withdraw-dispute': []
   upload: [file: File]
   contested: []
   /** La Face vient de noter le producteur : la page peut relire la mission en silence. */
@@ -383,6 +389,9 @@ const chatTarget = computed(() =>
           :anchor-id="disputeAnchor"
           :dispute="dispute"
           :reader="disputeReader"
+          :is-withdrawing="isWithdrawingDispute"
+          :withdraw-failure="disputeWithdrawFailure"
+          @withdraw="emit('withdraw-dispute')"
         >
           <template v-if="isUploadInDisputeCard && candidatureShipment" #action>
             <UgcFaceUploadPanel
@@ -424,6 +433,7 @@ const chatTarget = computed(() =>
           :unpaid="isPayReturned"
           :hide-receipt="isReportOpen"
           :report="candidature.ugc_dispute?.report"
+          :damage="candidature.ugc_dispute?.damage"
           :shipment="candidatureShipment"
           :current="ugcTrackingStep"
           :is-submitting="isSubmittingReceipt"
@@ -432,6 +442,7 @@ const chatTarget = computed(() =>
           :deliverables="candidature.deliverables ?? []"
           @confirm-receipt="emit('confirm-receipt')"
           @report-not-received="emit('report-not-received')"
+          @report-damaged="emit('report-damaged')"
           @upload="(file: File) => emit('upload', file)"
         />
 
@@ -446,6 +457,12 @@ const chatTarget = computed(() =>
             :nombre-videos="mission.nombre_videos"
           />
           <ProductPhotoGallery v-if="isUgc && mission.product_photos?.length" :photos="mission.product_photos" />
+          <!-- Preuve de prix (#315) : la Face retenue la retrouve ; rien pour une mission créée avant -->
+          <PriceProofList
+            v-if="isUgc && mission.price_proofs?.length"
+            :proofs="mission.price_proofs"
+            :owner-name="pushProducerName"
+          />
           <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" />
 
           <dl class="mt-1 grid gap-2 text-[13px]" data-testid="hub-details">
