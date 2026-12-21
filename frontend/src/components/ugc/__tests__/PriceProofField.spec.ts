@@ -22,7 +22,8 @@ describe('PriceProofField', () => {
 
     expect(wrapper.text()).toContain('Preuve de prix')
     expect(wrapper.text()).toContain('Photo ou PDF de votre carte, d’un devis ou d’une facture, ou un lien vers votre site.')
-    expect(wrapper.text()).toContain('La Face et l’administrateur la voient.')
+    expect(wrapper.text()).toContain('L’administrateur la voit, et la Face aussi dès que la conversation s’ouvre.')
+    expect(wrapper.text()).not.toContain('La Face et l’administrateur la voient.')
     expect(wrapper.find('[data-testid="price-proof-add-file"]').text()).toBe('Ajouter un fichier')
     expect(wrapper.find('[data-testid="price-proof-add-link"]').text()).toBe('Ajouter un lien')
     // #316 : une demande sans preuve passe d'abord par l'administrateur.

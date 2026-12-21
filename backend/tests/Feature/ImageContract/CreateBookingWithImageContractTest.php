@@ -129,7 +129,9 @@ class CreateBookingWithImageContractTest extends TestCase
             'validity_starts_on' => now()->addDays(3)->toDateString(),
             'validity_ends_on' => now()->addDays(15)->toDateString(),
             'price_proof_links' => ['https://spa-lumiere.example.com/carte'],
-        ]))->assertCreated();
+        ]))->assertCreated()
+            // Les écrans lisent la nature dans le contrat signé, comme le PDF.
+            ->assertJsonPath('data.image_contract.prestation', true);
 
         $contract = ImageContract::firstOrFail();
         $this->assertTrue($contract->snapshot['contrepartie']['prestation']);
@@ -143,7 +145,9 @@ class CreateBookingWithImageContractTest extends TestCase
     {
         Event::fake([BookingCreated::class]);
         $this->makeChallenge($this->producerUser, 'booking_request', '123456');
-        $this->postBooking($this->ugcPayload('product'))->assertCreated();
+        $this->postBooking($this->ugcPayload('product'))
+            ->assertCreated()
+            ->assertJsonPath('data.image_contract.prestation', false);
 
         $this->assertArrayNotHasKey('prestation', ImageContract::firstOrFail()->snapshot['contrepartie']);
     }

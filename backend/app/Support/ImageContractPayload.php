@@ -39,6 +39,9 @@ final class ImageContractPayload
             'guardian_name' => $contract->guardian_name,
             'effective_at' => $contract->effective_at?->toIso8601String(),
             'pdf_ready' => $contract->pdf_path !== null,
+            // Contrepartie signée : une prestation (« Prestation offerte », effet au passage) ou non.
+            // Lue dans le contrat, comme le PDF : un contrat signé avant la clé reste un produit.
+            'prestation' => ! empty($contract->snapshot['contrepartie']['prestation']),
         ];
     }
 }
