@@ -159,16 +159,24 @@ class BookingResource extends JsonResource
     }
 
     /**
-     * La Face du booking attend l'ouverture du chat ; tout autre lecteur garde le comportement d'origine.
-     * Un admin n'est jamais la Face, même si son identifiant (autre table) tombe sur le sien.
+     * Lecteurs nommés seulement, tout autre lecteur n'a rien : l'admin, le Producteur du booking, et la
+     * Face une fois le chat ouvert. Un admin n'est jamais la Face, même si son identifiant (autre table)
+     * tombe sur le sien.
      */
     private function priceProofsVisibleTo(?object $user): bool
     {
-        if (! $user instanceof User || $user->id !== $this->face_id) {
+        if ($user instanceof Admin) {
+            return true;
+        }
+        if (! $user instanceof User) {
+            return false;
+        }
+        if ($user->id === $this->producer_id) {
             return true;
         }
 
-        return in_array($this->status, BookingPolicy::chatReadableStatuses($this->type_contenu === 'UGC'), true);
+        return $user->id === $this->face_id
+            && in_array($this->status, BookingPolicy::chatReadableStatuses($this->type_contenu === 'UGC'), true);
     }
 
     /**

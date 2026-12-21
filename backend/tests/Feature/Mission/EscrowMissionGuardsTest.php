@@ -198,6 +198,28 @@ class EscrowMissionGuardsTest extends TestCase
         $this->assertSame(CandidatureStatus::Accepted, $candidature->fresh()->status);
     }
 
+    /**
+     * Revue de #325 : la suspension dit au Producteur si son argent a été rendu d'après ce booléen.
+     * Sans compte Producteur à créditer, rien n'est rendu : false, séquestre toujours bloqué.
+     */
+    public function test_refund_ugc_candidature_escrow_says_whether_the_money_was_returned(): void
+    {
+        $mission = $this->hybridMission();
+        $candidature = $this->hybridCandidature($mission, CandidatureStatus::Accepted);
+        $entry = $this->hybridEntry($candidature, EscrowStatus::Locked);
+        $service = app(MissionPaymentService::class);
+
+        $this->producerUser->update(['userable_id' => 999999]);
+        $this->assertFalse(DB::transaction(fn () => $service->refundUgcCandidatureEscrow($candidature->fresh()->load('mission'), 'ugc_suspension')));
+        $this->assertSame(EscrowStatus::Locked, $entry->fresh()->escrow_status);
+        $this->assertSame(0, WalletTransaction::count());
+
+        $this->producerUser->update(['userable_id' => $mission->producer_id]);
+        $this->assertTrue(DB::transaction(fn () => $service->refundUgcCandidatureEscrow($candidature->fresh()->load('mission'), 'ugc_suspension')));
+        $this->assertSame(EscrowStatus::Refunded, $entry->fresh()->escrow_status);
+        $this->assertFalse(DB::transaction(fn () => $service->refundUgcCandidatureEscrow($candidature->fresh()->load('mission'), 'ugc_suspension')));
+    }
+
     public function test_legit_release_on_ugc_hybrid_candidature_still_unwinds(): void
     {
         $mission = $this->hybridMission();

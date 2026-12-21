@@ -49,11 +49,11 @@ Plage de dates fixée par le Producteur pendant laquelle la Face peut recevoir l
 _Avoid_ : fenêtre, date de tournage
 
 **Confirmation de passage** :
-Déclaration de la Face, avec 1 ou 2 photos, qu'elle a reçu la prestation pendant la période de validité ; elle joue pour une prestation le rôle de la réception pour un produit et lance le délai de la vidéo sur place.
+Déclaration de la Face, avec 1 ou 2 photos, qu'elle a reçu la prestation pendant la période de validité ; elle joue pour une prestation le rôle de la réception pour un produit, lance le délai de la vidéo sur place et fait prendre effet le contrat d'image d'une prestation seule.
 _Avoid_ : check-in, réception (réservée au produit)
 
 **Preuve de prix** :
-Photo, lien public, devis ou facture fourni par le Producteur, qui montre le prix réel du produit ou de la prestation dont il déclare la valeur.
+Photo, lien public, devis ou facture fourni par le Producteur, qui montre le prix réel du produit ou de la prestation dont il déclare la valeur. L'admin et le Producteur la voient toujours ; la Face seulement une fois la conversation du deal ouverte.
 _Avoid_ : justificatif
 
 **Signalement de fiabilité** :

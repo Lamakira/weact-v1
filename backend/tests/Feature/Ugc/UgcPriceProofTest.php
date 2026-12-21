@@ -6,6 +6,7 @@ namespace Tests\Feature\Ugc;
 
 use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
+use App\Http\Resources\BookingResource;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -439,6 +440,30 @@ class UgcPriceProofTest extends TestCase
             ->getJson('/api/v1/bookings/'.$booking->uuid)
             ->assertOk()
             ->assertJsonCount(1, 'data.price_proofs');
+    }
+
+    /** Revue de #325 : la fiche ne montre les preuves qu'aux lecteurs nommés ; tout autre lecteur n'a rien. */
+    public function test_the_booking_proofs_are_hidden_from_any_reader_who_is_not_named(): void
+    {
+        $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings', $this->bookingData(['price_proof_links' => ['https://wa.me/22990000000']]), ['Accept' => 'application/json'])
+            ->assertCreated();
+        $booking = Booking::firstOrFail();
+        $booking->update(['status' => BookingStatus::Accepted]);
+        $booking->load('priceProofs');
+        $render = fn (): array => (new BookingResource($booking))->resolve(HttpRequest::create('/'));
+
+        $this->app->instance('request', HttpRequest::create('/'));
+        auth()->forgetGuards();
+        $this->assertArrayNotHasKey('price_proofs', $render(), 'personne de connecté');
+
+        $this->actingAs(User::factory()->create());
+        $this->assertArrayNotHasKey('price_proofs', $render(), 'un autre utilisateur');
+
+        $this->actingAs($this->producerUser);
+        $this->assertCount(1, $render()['price_proofs']);
+        $this->actingAs($this->faceUser);
+        $this->assertCount(1, $render()['price_proofs']);
     }
 
     public function test_the_face_gets_the_mission_proofs_only_with_a_candidature_that_opens_the_chat(): void
