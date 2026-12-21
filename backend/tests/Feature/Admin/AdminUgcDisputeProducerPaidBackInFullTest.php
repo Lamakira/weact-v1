@@ -419,8 +419,8 @@ class AdminUgcDisputeProducerPaidBackInFullTest extends TestCase
         $this->assertSame(['refunded', now()->toIso8601String()], [$fresh->status->value, $fresh->refunded_at?->toIso8601String()]);
         $this->assertSame([3500], $this->amounts(WalletTransaction::query()->where('user_id', $this->producerUser->id)->whereNull('booking_id')));
         $event = FinancialEvent::query()->where('idempotency_key', 'commission_supplement_refund:'.$supplement->id)->sole();
-        $this->assertSame(['refund', null, 3500, 'commission_supplement_refund', $supplement->id], [
-            $event->type->value, $event->booking_id, (int) $event->amount, $event->metadata['kind'], $event->metadata['commission_supplement_id'],
+        $this->assertSame(['refund', null, 3500, null, 'commission_supplement_refund', $supplement->id], [
+            $event->type->value, $event->booking_id, (int) $event->amount, $event->fedapay_ref, $event->metadata['kind'], $event->metadata['commission_supplement_id'],
         ]);
         $this->assertSame(1, Notification::query()->where('user_id', $this->producerUser->id)->where('type', 'ugc_commission_supplement_refunded')->count());
     }

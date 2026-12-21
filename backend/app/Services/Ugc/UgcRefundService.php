@@ -512,7 +512,8 @@ class UgcRefundService
                 'type' => FinancialEventType::Refund,
                 'booking_id' => null,
                 'amount' => $supplement->amount,
-                'fedapay_ref' => $supplement->fedapay_transaction_id,
+                // Rien chez FedaPay : la transaction d'origine reste dans les métadonnées, jamais dans la colonne lue par les rapprochements.
+                'fedapay_ref' => null,
                 'status' => 'refunded',
                 'metadata' => [
                     'kind' => 'commission_supplement_refund',
@@ -521,6 +522,7 @@ class UgcRefundService
                     'producer_user_id' => $supplement->producer_user_id,
                     'deal_type' => $report->owner_type,
                     'deal_id' => $report->owner_id,
+                    'fedapay_transaction_id' => $supplement->fedapay_transaction_id,
                     'settlement' => 'wallet',
                 ],
             ],
