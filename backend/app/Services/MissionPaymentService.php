@@ -1958,8 +1958,10 @@ class MissionPaymentService
      * et l'audit du litige au lieu de ceux de l'absence.
      *
      * MUST be called inside an existing DB::transaction().
+     *
+     * @return bool true ssi le séquestre vient d'être rendu au Producteur
      */
-    public function refundUgcCandidatureEscrow(Candidature $candidature, string $reason, ?int $ugcDisputeId = null): void
+    public function refundUgcCandidatureEscrow(Candidature $candidature, string $reason, ?int $ugcDisputeId = null): bool
     {
         /** @var MissionPaymentCandidature|null $entry */
         $entry = MissionPaymentCandidature::query()
@@ -1968,13 +1970,13 @@ class MissionPaymentService
             ->first();
 
         if ($entry === null || $entry->escrow_status !== EscrowStatus::Locked) {
-            return; // pas d'entry (produit-seul) OU déjà settled (idempotent)
+            return false; // pas d'entry (produit-seul) OU déjà settled (idempotent)
         }
 
         $mission = $candidature->mission;
 
         if (! $mission instanceof Mission) {
-            return;
+            return false;
         }
 
         // Garde : ce chemin ne dénoue QUE les entries hybrides UGC orphelines. Une entry cash
@@ -1987,7 +1989,7 @@ class MissionPaymentService
                 'reason' => $reason,
             ]);
 
-            return;
+            return false;
         }
 
         if ($ugcDisputeId === null) {
@@ -1998,7 +2000,7 @@ class MissionPaymentService
                 walletLabel: $reason === 'ugc_suspension' ? WalletCreditMotif::UgcSuspensionRefund->label() : null,
             );
 
-            return;
+            return true;
         }
 
         $this->refundToProducer(
@@ -2008,6 +2010,8 @@ class MissionPaymentService
             ['refund_channel' => 'wallet', 'kind' => 'ugc_dispute', 'ugc_dispute_id' => $ugcDisputeId],
             WalletCreditMotif::UgcDisputeRefund->label(),
         );
+
+        return true;
     }
 
     /**

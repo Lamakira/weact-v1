@@ -208,6 +208,11 @@ class AbandonedUgcBookingClosureTest extends TestCase
         $this->artisan('ugc:process-deadlines')->assertSuccessful();
         $this->assertSame(UgcTunnelStatus::Suspended, $booking->shipment()->first()->tunnel_status);
         $this->assertSame($escrow, (int) $this->producerUser->fresh()->balance);
+        // Rien n'est crédité cette fois : ni e-mail de crédit, ni « argent rendu » dans l'avis (revue du 2026-12-21).
+        $this->assertSame($escrow > 0 ? 1 : 0, Mail::queued(WalletCreditedMail::class, fn (WalletCreditedMail $mail) => $mail->motif === WalletCreditMotif::UgcSuspensionRefund)->count());
+        $notices = Notification::query()->where('user_id', $this->producerUser->id)->where('type', 'ugc_face_suspended')->orderBy('id')->pluck('data')->pluck('message')->all();
+        $this->assertCount(2, $notices);
+        $this->assertStringNotContainsString('argent dû', $notices[1]);
 
         // Fin de la nouvelle fenêtre : booking clos, commission rendue une fois.
         $this->travel(8)->days();

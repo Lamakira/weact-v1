@@ -74,6 +74,7 @@ class UgcSuspensionService
                     $dispatch['shipment'],
                     $dispatch['reason'],
                     $dispatch['faceNewlySuspended'],
+                    $dispatch['moneyReturned'],
                 );
 
                 // Après commit, hors transaction : le retrait des candidatures en attente n'est pas
@@ -151,7 +152,7 @@ class UgcSuspensionService
      * cron et le lock). NE catch PAS : une erreur transitoire (crédit wallet) remonte
      * pour que la transaction de l'appelant rollback — le tick suivant réessaiera.
      *
-     * @return array{shipment: Shipment, reason: UgcSuspensionReason, faceNewlySuspended: bool, faceId: int}|null
+     * @return array{shipment: Shipment, reason: UgcSuspensionReason, faceNewlySuspended: bool, faceId: int, moneyReturned: bool}|null
      */
     private function suspendLocked(Shipment $shipment): ?array
     {
@@ -229,11 +230,9 @@ class UgcSuspensionService
         // 5. Refund escrow (idempotent). Booking → EscrowService ; Candidature hybride →
         //    mission_payment_candidatures (ugc-8-4, D-8.4.i ; couvre aussi la deadline ratée via
         //    le cron ProcessUgcDeadlines → suspendForOverdueShipment). No-op produit-seul (pas d'entry).
-        if ($owner instanceof Booking) {
-            $this->escrow->refundUgcSuspensionToProducer($owner, $this->wallet);
-        } elseif ($owner instanceof Candidature) {
-            $this->missionPaymentService->refundUgcCandidatureEscrow($owner, 'ugc_suspension');
-        }
+        $moneyReturned = $owner instanceof Booking
+            ? $this->escrow->refundUgcSuspensionToProducer($owner, $this->wallet)
+            : $this->missionPaymentService->refundUgcCandidatureEscrow($owner, 'ugc_suspension');
 
         // 6. Sort le shipment du filtre cron [Received, AvisPending] → idempotence (AC8).
         $locked->update(['tunnel_status' => UgcTunnelStatus::Suspended]);
@@ -243,6 +242,7 @@ class UgcSuspensionService
             'reason' => $reason,
             'faceNewlySuspended' => $faceNewlySuspended,
             'faceId' => $faceId,
+            'moneyReturned' => $moneyReturned,
         ];
     }
 
