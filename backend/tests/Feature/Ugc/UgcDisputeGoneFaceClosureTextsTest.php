@@ -121,7 +121,6 @@ class UgcDisputeGoneFaceClosureTextsTest extends TestCase
             ->assertJsonPath('data.0.refunded_amount', $amount);
     }
 
-    /** Séquestre déjà rendu à la suspension : seule la commission reste à rendre. */
     /** Décision du PO du 2026-12-21 : la clôture rend aussi le complément payé, l'admin le lit avant de confirmer. */
     public function test_the_admin_reads_that_the_paid_supplement_follows_a_gone_face_closure(): void
     {
@@ -151,6 +150,7 @@ class UgcDisputeGoneFaceClosureTextsTest extends TestCase
         $this->assertSame('refunded', $supplement->fresh()->status->value);
     }
 
+    /** Séquestre déjà rendu à la suspension : seule la commission reste à rendre. */
     public function test_an_escrow_already_returned_is_not_announced_again(): void
     {
         $booking = $this->bookingFor(UgcDisputeType::ReceptionContested, paid: true);

@@ -384,7 +384,7 @@ class AdminUgcDisputeProducerPaidBackInFullTest extends TestCase
             ['check', null, 'Le deal reste suspendu : la suspension en cours n\'est pas levée.'],
             ['wallet', null, 'Aucun mouvement d\'argent avec cette décision.'],
             ['clock', null, 'Si Aïcha Dossou ne reprend pas le deal avant la fin de sa fenêtre de reprise, le booking sera clos et la commission de 3 000 F CFA sera rendue à Nala Cosmétiques.'],
-            ['wallet', null, 'Le complément de commission payé (3 500 F CFA) lui est aussi rendu.'],
+            ['wallet', null, 'Le complément de commission payé (3 500 F CFA) lui sera aussi rendu.'],
         ], $option['confirm']['consequences']);
     }
 
