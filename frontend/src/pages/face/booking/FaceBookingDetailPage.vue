@@ -2187,6 +2187,8 @@ onUnmounted(() => {
               v-if="booking.image_contract"
               :contract="booking.image_contract"
               :booking-id="booking.id"
+              :product-only="booking.type_contenu === 'UGC' && booking.type_compensation === 'product'"
+              :prestation="booking.ugc_nature === 'prestation'"
               :role="role"
             />
           </aside>

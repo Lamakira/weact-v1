@@ -138,6 +138,18 @@ describe('ImageContractCard', () => {
     )
   })
 
+  it('booking produit seul : prise d\'effet à la réception du produit, ou au passage pour une prestation', () => {
+    const booking = (role: 'face' | 'producer', prestation?: boolean) =>
+      mount(ImageContractCard, {
+        props: { contract: makeContract({ status: 'signed' }), bookingId: 'b-1', role, productOnly: true, prestation },
+      }).find('[data-testid="contract-usage-hint"]').text()
+
+    expect(booking('face')).toBe('Elle devient possible à la réception du produit.')
+    expect(booking('producer')).toBe('Elle devient possible à la réception du produit.')
+    expect(booking('face', true)).toBe('Elle devient possible à la confirmation de votre passage.')
+    expect(booking('producer', true)).toBe('Elle devient possible à la confirmation du passage de la Face.')
+  })
+
   it('candidature de mission : télécharge via la route candidature', async () => {
     downloadCandidaturePdfMock.mockResolvedValue(new Blob(['%PDF']))
     globalThis.URL.createObjectURL = vi.fn(() => 'blob:pdf')
