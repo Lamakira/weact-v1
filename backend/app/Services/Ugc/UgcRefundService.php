@@ -17,6 +17,7 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\CommissionSupplement;
 use App\Models\Face;
+use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\Producer;
 use App\Models\ReliabilityReport;
@@ -161,7 +162,7 @@ class UgcRefundService
             ? (int) $locked->montant_face_recoit
             : 0;
         $locked->update($this->refundStampColumns($locked, UgcRefundReason::DisputeForProducer));
-        $this->cancelDueSupplement($locked);
+        $this->settleSupplements($locked);
 
         return $faceShare + $this->creditCommission(
             $locked,
@@ -287,7 +288,7 @@ class UgcRefundService
             'status' => BookingStatus::CancelledByFace,
             'cancellation_reason' => Booking::FACE_GONE_CLOSURE_REASON,
         ]);
-        $this->cancelDueSupplement($locked);
+        $this->settleSupplements($locked);
         // Le service d'argent écrit sur sa propre instance : ne pas laisser l'ancienne aux listeners.
         $locked->unsetRelation('escrowTransaction');
 
@@ -326,7 +327,7 @@ class UgcRefundService
         }
 
         $locked->update($this->refundStampColumns($locked, $reason));
-        $this->cancelDueSupplement($locked);
+        $this->settleSupplements($locked);
 
         // RH.2 : dénoue l'escrow du net Face de l'hybride (no-op produit-seul : aucun escrow).
         // Ne déplace pas d'argent ni n'enregistre de FinancialEvent (le crédit complet + l'audit
@@ -462,23 +463,95 @@ class UgcRefundService
     }
 
     /**
-     * Commission rendue : le complément encore dû sur ce booking (#318) n'a plus d'objet, il est annulé dans
-     * la même transaction. Un complément payé n'est pas touché. Une mission n'en porte jamais
-     * (ReliabilityReportService::supplementApplies). Sous le verrou du booking, que
-     * ReliabilityReportService::decide() prend aussi avant d'en créer un.
+     * Commission rendue : les compléments de ce booking (#318) la suivent, dans la même transaction. Encore dû,
+     * il n'a plus d'objet : annulé. Déjà payé, il est rendu au Producteur sur son portefeuille, une fois
+     * (décision du PO du 2026-12-21). Une mission n'en porte jamais (ReliabilityReportService::supplementApplies).
+     * Sous le verrou du booking, que ReliabilityReportService::decide() prend aussi avant d'en créer un.
+     *
+     * Le crédit ne porte pas de booking : les revenus retirent déjà tout crédit d'un booking arrêté
+     * (PlatformRevenueService::keptOnUnfinishedBookings), et le complément rendu sort seul des compléments
+     * payés. Les montants rendus par les appelants n'en tiennent pas compte : le complément a son propre avis.
      */
-    private function cancelDueSupplement(Booking $locked): void
+    private function settleSupplements(Booking $locked): void
     {
         // Deux requêtes : une sous-requête dans l'UPDATE verrouillerait le signalement, que decide() tient.
-        $reportIds = ReliabilityReport::query()
-            ->where('owner_type', $locked->getMorphClass())
-            ->where('owner_id', $locked->getKey())
-            ->pluck('id');
+        $reportIds = $this->reportIdsOf($locked);
 
         CommissionSupplement::query()
             ->pending()
             ->whereIn('reliability_report_id', $reportIds)
             ->update(['status' => CommissionSupplementStatus::Cancelled, 'cancelled_at' => now()]);
+
+        // Sans filtre de statut : un paiement réglé juste avant le verrou est relu sous verrou, pas manqué.
+        $supplementIds = CommissionSupplement::query()->whereIn('reliability_report_id', $reportIds)->pluck('id');
+        foreach ($supplementIds as $supplementId) {
+            /** @var CommissionSupplement|null $supplement */
+            $supplement = CommissionSupplement::query()->lockForUpdate()->find($supplementId);
+            if ($supplement === null || $supplement->status !== CommissionSupplementStatus::Paid) {
+                continue;
+            }
+
+            $this->refundPaidSupplement($supplement);
+        }
+    }
+
+    /** Complément payé rendu sous son verrou : statut, crédit sans booking, audit, avis après le commit. */
+    private function refundPaidSupplement(CommissionSupplement $supplement): void
+    {
+        $supplement->update(['status' => CommissionSupplementStatus::Refunded, 'refunded_at' => now()]);
+        $this->wallet->creditDirect(
+            $supplement->producer_user_id,
+            $supplement->amount,
+            WalletCreditMotif::CommissionSupplementRefund->label(),
+        );
+
+        $report = $supplement->reliabilityReport;
+        FinancialEvent::firstOrCreate(
+            ['idempotency_key' => CommissionSupplementPaymentService::REFUNDED_EVENT_KEY.$supplement->id],
+            [
+                'type' => FinancialEventType::Refund,
+                'booking_id' => null,
+                'amount' => $supplement->amount,
+                'fedapay_ref' => $supplement->fedapay_transaction_id,
+                'status' => 'refunded',
+                'metadata' => [
+                    'kind' => 'commission_supplement_refund',
+                    'commission_supplement_id' => $supplement->id,
+                    'reliability_report_id' => $supplement->reliability_report_id,
+                    'producer_user_id' => $supplement->producer_user_id,
+                    'deal_type' => $report->owner_type,
+                    'deal_id' => $report->owner_id,
+                    'settlement' => 'wallet',
+                ],
+            ],
+        );
+
+        DB::afterCommit(fn () => app(ReliabilitySanctionNotices::class)->supplementRefunded($supplement));
+    }
+
+    /**
+     * Signalements de fiabilité d'un booking.
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    private function reportIdsOf(Booking $booking): \Illuminate\Support\Collection
+    {
+        return ReliabilityReport::query()
+            ->where('owner_type', $booking->getMorphClass())
+            ->where('owner_id', $booking->getKey())
+            ->pluck('id');
+    }
+
+    /**
+     * Compléments payés que rendrait une remise de la commission de ce booking (settleSupplements). Lu par
+     * l'écran de décision d'un litige. N'écrit rien.
+     */
+    public function paidSupplementsAmount(Booking $booking): int
+    {
+        return (int) CommissionSupplement::query()
+            ->where('status', CommissionSupplementStatus::Paid)
+            ->whereIn('reliability_report_id', $this->reportIdsOf($booking))
+            ->sum('amount');
     }
 
     public function expireBookingPastAcceptanceWindow(Booking $booking): bool

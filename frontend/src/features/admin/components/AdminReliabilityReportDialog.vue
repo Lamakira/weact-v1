@@ -90,7 +90,7 @@ const sanction = computed(() => {
   const rank = gaps === 2 ? 'Deuxième' : `${gaps}e`
   return `${rank} écart prouvé ${ofName(producerName.value)} en 12\u00A0mois\u00A0: il ne peut plus proposer d'UGC.${unpaid}`
 })
-const SUPPLEMENT_STATUS_LABELS = { pending: 'à payer', paid: 'payé', cancelled: 'annulé' } as const
+const SUPPLEMENT_STATUS_LABELS = { pending: 'à payer', paid: 'payé', cancelled: 'annulé', refunded: 'rendu' } as const
 const supplementLabel = computed(() => {
   const due = props.report.supplement
   if (due === null) return null
@@ -101,6 +101,11 @@ const cancelledText = computed(() => {
   if (!due?.cancelled_at) return null
   const reason = due.cancelled_by_admin ? 'par un administrateur' : 'commission du deal rendue'
   return `${formatBusinessDateTime(due.cancelled_at, 'long')}, ${reason}`
+})
+const refundedText = computed(() => {
+  const due = props.report.supplement
+  if (!due?.refunded_at) return null
+  return `${formatBusinessDateTime(due.refunded_at, 'long')}, avec la commission du deal`
 })
 // Le bouton « Annuler le complément » disparaît avec l'annulation : le focus reste dans la fiche.
 watch(
@@ -358,6 +363,10 @@ function onKeydown(event: KeyboardEvent): void {
             <div v-if="cancelledText" class="flex justify-between gap-4">
               <dt class="flex-none text-ink-2">Annulé le</dt>
               <dd class="min-w-0 text-right text-ink">{{ cancelledText }}</dd>
+            </div>
+            <div v-if="refundedText" class="flex justify-between gap-4">
+              <dt class="flex-none text-ink-2">Rendu le</dt>
+              <dd class="min-w-0 text-right text-ink">{{ refundedText }}</dd>
             </div>
             <div v-if="report.supplement?.cancel_note" class="pt-1">
               <dt class="text-ink-2">Motif de l'annulation</dt>

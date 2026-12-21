@@ -119,6 +119,7 @@ class AdminReliabilityReportController extends Controller
                     match ($report->commissionSupplement?->status) {
                         CommissionSupplementStatus::Paid => 'Ce complément est déjà payé. Il n\'a pas été annulé.',
                         CommissionSupplementStatus::Cancelled => 'Ce complément est déjà annulé. Votre note n\'a pas été enregistrée.',
+                        CommissionSupplementStatus::Refunded => 'Ce complément a été rendu au Producteur avec la commission du deal. Il n\'a pas été annulé.',
                         default => 'Ce signalement n\'a pas de complément de commission à annuler.',
                     },
                     ['report' => (new AdminReliabilityReportResource($report))->resolve($request)],

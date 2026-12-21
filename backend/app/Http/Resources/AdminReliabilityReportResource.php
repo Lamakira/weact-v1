@@ -61,6 +61,7 @@ class AdminReliabilityReportResource extends JsonResource
                 'status' => $report->commissionSupplement->status->value,
                 'paid_at' => $report->commissionSupplement->paid_at?->toIso8601String(),
                 'cancelled_at' => $report->commissionSupplement->cancelled_at?->toIso8601String(),
+                'refunded_at' => $report->commissionSupplement->refunded_at?->toIso8601String(),
                 'cancelled_by_admin' => $report->commissionSupplement->cancelledByAdmin(),
                 'cancel_note' => $report->commissionSupplement->cancel_note,
                 'can_cancel' => $report->commissionSupplement->canBeCancelled(),

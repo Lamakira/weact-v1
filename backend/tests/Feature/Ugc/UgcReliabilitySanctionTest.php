@@ -437,18 +437,79 @@ class UgcReliabilitySanctionTest extends TestCase
             ->assertJsonPath('errors.status.0', "Ce complément est annulé\u{00A0}: la commission de ce deal vous a été rendue. Vous n'avez rien à payer.");
     }
 
+    /** Décision du PO du 2026-12-21 : un complément payé est rendu avec la commission, sur le portefeuille, une fois. */
     #[DataProvider('commissionRefunds')]
-    public function test_a_paid_supplement_stays_paid_when_the_commission_is_given_back(string $refund): void
+    public function test_a_paid_supplement_is_refunded_when_the_commission_is_given_back(string $refund): void
     {
         $supplement = $this->supplementDue(transactionId: 8821);
         $this->dispatchWebhook('transaction.approved', 8821, 'ref_paid');
-        $before = $supplement->fresh()->getAttributes();
+        $balance = (int) $this->producerUser->fresh()->balance;
+        Mail::fake();
 
         $this->refundCommission($supplement, $refund);
 
-        $this->assertSame('paid', $supplement->fresh()->status->value);
-        $this->assertSame($before, $supplement->fresh()->getAttributes());
+        $fresh = $supplement->fresh();
+        $this->assertSame('refunded', $fresh->status->value);
+        $this->assertSame(now()->toIso8601String(), $fresh->refunded_at?->toIso8601String());
+        $this->assertNotNull($fresh->paid_at);
+        $this->assertNull($fresh->cancelled_at);
+        // Commission (2 500) et complément (3 500) : le complément sans booking, hors du calcul par booking des revenus.
+        $this->assertSame($balance + 2500 + 3500, (int) $this->producerUser->fresh()->balance);
+        $credit = WalletTransaction::query()->where('user_id', $this->producerUser->id)->whereNull('booking_id')->sole();
+        $this->assertSame([3500, 'credit', 'Remboursement du complément de commission : commission du deal rendue'], [(int) $credit->amount, $credit->type, $credit->description]);
         $this->assertSame(1, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
+        $event = FinancialEvent::query()->where('idempotency_key', 'commission_supplement_refund:'.$supplement->id)->sole();
+        $this->assertSame([FinancialEventType::Refund, null, 3500], [$event->type, $event->booking_id, (int) $event->amount]);
+        $this->assertSame(['commission_supplement_refund', $supplement->id], [$event->metadata['kind'], $event->metadata['commission_supplement_id']]);
+
+        $text = "Le complément de commission de 3\u{202F}500\u{00A0}F\u{00A0}CFA pour votre «\u{00A0}Coffret karité\u{00A0}» vous est rendu sur votre portefeuille\u{00A0}: la commission de ce deal vous a été rendue.";
+        $this->assertSame($text, $this->notice('ugc_commission_supplement_refunded')->data['message']);
+        Mail::assertQueued(UgcReliabilityMail::class, fn (UgcReliabilityMail $mail): bool => $mail->hasTo($this->producerUser->email)
+            && $mail->text === $text && $mail->action === 'Voir mon tableau de bord');
+
+        // Un second règlement et un webhook rejoué ne bougent rien.
+        $revenue = $this->platformRevenue();
+        $booking = Booking::query()->findOrFail($supplement->reliabilityReport->owner_id);
+        app(UgcRefundService::class)->settleRefundForBooking($booking, UgcRefundReason::AcceptanceWindowExpired);
+        $this->dispatchWebhook('transaction.transferred', 8821, 'ref_paid');
+        $this->assertSame('refunded', $supplement->fresh()->status->value);
+        $this->assertSame($balance + 2500 + 3500, (int) $this->producerUser->fresh()->balance);
+        $this->assertSame(1, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_refund:'.$supplement->id)->count());
+        $this->assertSame(1, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_paid:'.$supplement->id)->count());
+        $this->assertSame($revenue, $this->platformRevenue());
+        $this->assertSame(1, Notification::query()->where('type', 'ugc_commission_supplement_refunded')->count());
+
+        // Ne se paie plus.
+        $this->mock(FedapayService::class, function ($mock): void {
+            $mock->shouldNotReceive('initiatePaymentForCommissionSupplement');
+            $mock->shouldNotReceive('retrieveTransaction');
+        });
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/pay")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.status.0', 'Ce complément vous a été rendu.');
+        $this->getJson("/api/v1/producer/ugc/commission-supplements/{$supplement->uuid}/status")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'refunded')
+            ->assertJsonPath('payment_status', 'paid');
+        $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/reliability-reports')
+            ->assertOk()
+            ->assertJsonPath('data.0.supplement.status', 'refunded')
+            ->assertJsonPath('data.0.supplement.refunded_at', now()->toIso8601String())
+            ->assertJsonPath('data.0.supplement.can_cancel', false);
+    }
+
+    /** Complément payé, commission rendue sur un autre deal : rien ne bouge sur celui-ci. */
+    public function test_a_paid_supplement_of_another_deal_stays_paid(): void
+    {
+        $other = $this->supplementDue(transactionId: 8823);
+        $this->dispatchWebhook('transaction.approved', 8823, 'ref_other');
+        $supplement = $this->supplementDue();
+
+        $this->refundCommission($supplement, 'full_settlement');
+
+        $this->assertSame('paid', $other->fresh()->status->value);
+        $this->assertSame(0, FinancialEvent::query()->where('idempotency_key', 'commission_supplement_refund:'.$other->id)->count());
     }
 
     /** Un autre deal du même Producteur : son complément reste dû. */
@@ -667,6 +728,7 @@ class UgcReliabilitySanctionTest extends TestCase
                 'status' => 'cancelled',
                 'paid_at' => null,
                 'cancelled_at' => '2026-12-18T10:00:00+00:00',
+                'refunded_at' => null,
                 'cancelled_by_admin' => true,
                 'cancel_note' => 'Facture reçue après coup.',
                 'can_cancel' => false,
@@ -716,6 +778,7 @@ class UgcReliabilitySanctionTest extends TestCase
             'aucun complément' => ['none', 'Ce signalement n\'a pas de complément de commission à annuler.'],
             'déjà payé' => ['paid', 'Ce complément est déjà payé. Il n\'a pas été annulé.'],
             'déjà annulé' => ['cancelled', 'Ce complément est déjà annulé. Votre note n\'a pas été enregistrée.'],
+            'déjà rendu' => ['refunded', 'Ce complément a été rendu au Producteur avec la commission du deal. Il n\'a pas été annulé.'],
         ];
     }
 

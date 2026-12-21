@@ -119,6 +119,7 @@ final class WhatsappAllowlist
         'ugc_creation_blocked' => self::NOT_IN_SCOPE,
         'ugc_commission_supplement_due' => self::NOT_IN_SCOPE,
         'ugc_commission_supplement_cancelled' => self::NOT_IN_SCOPE,
+        'ugc_commission_supplement_refunded' => self::NOT_IN_SCOPE,
         'face_subscription_activated' => self::NOT_IN_SCOPE,
         'face_subscription_expired' => self::NOT_IN_SCOPE,
         'face_subscription_cancelled' => self::NOT_IN_SCOPE,

@@ -8,9 +8,11 @@ export const SUPPLEMENT_NOTE_MAX = 1000
 export interface AdminCommissionSupplement {
   id: string
   amount: number
-  status: 'pending' | 'paid' | 'cancelled'
+  /** `refunded` : payé, puis rendu au Producteur avec la commission du deal. */
+  status: 'pending' | 'paid' | 'cancelled' | 'refunded'
   paid_at: string | null
   cancelled_at: string | null
+  refunded_at: string | null
   /** Faux : annulé parce que la commission du deal a été rendue. */
   cancelled_by_admin: boolean
   /** Motif de l'administrateur, jamais montré au Producteur. */

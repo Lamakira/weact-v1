@@ -4,8 +4,8 @@ import apiClient, { getCsrfCookie } from '@/services/apiClient'
 export interface CommissionSupplement {
   id: string
   amount: number
-  /** `cancelled` : plus rien à payer (jamais dans `supplements`). */
-  status: 'pending' | 'paid' | 'cancelled'
+  /** `cancelled` : plus rien à payer ; `refunded` : payé, puis rendu avec la commission du deal (jamais dans `supplements`). */
+  status: 'pending' | 'paid' | 'cancelled' | 'refunded'
   paid_at: string | null
   product_name: string | null
   declared_value: number | null
