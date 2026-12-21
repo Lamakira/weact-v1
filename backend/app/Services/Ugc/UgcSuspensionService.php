@@ -350,15 +350,16 @@ class UgcSuspensionService
             // cette réactivation. On clôture ce deal — financièrement mort (escrow déjà remboursé
             // à la suspension) — en le repassant Suspended. Le chemin complétion est intact : le
             // shipment y est déjà Completed (hors de cette condition).
-            // Exception (PO 2026-12-17) : place de mission reprise dont la vidéo suivante est encore
-            // dans les temps → le deal continue, sinon sa place serait libérée avant son délai.
+            // Exception (PO 2026-12-17 pour une place de mission, 2026-12-21 pour un booking) : deal repris
+            // dont la vidéo suivante est encore dans les temps → il continue, sinon il serait clos avant
+            // son délai. S'il le rate ensuite, une nouvelle suspension suit la règle habituelle.
             if ($locked->shipment_id !== null) {
                 /** @var Shipment|null $shipment */
                 $shipment = Shipment::query()->lockForUpdate()->find($locked->shipment_id);
                 if ($shipment !== null
                     && in_array($shipment->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)
                     && ! $shipment->deadlinesArePaused()
-                    && ! ($shipment->owner instanceof Candidature && ($this->deadlines->progressFor($shipment) ?? 1.0) < 1.0)) {
+                    && ($this->deadlines->progressFor($shipment) ?? 1.0) >= 1.0) {
                     $shipment->update(['tunnel_status' => UgcTunnelStatus::Suspended]);
                 }
             }
