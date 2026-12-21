@@ -21,5 +21,18 @@
         "name": "ugc produit seul",
         "contrepartie": {"kind": "ugc_product", "nom_produit": "Tenue Shade Fit", "valeur_produit": 20000},
         "lines": ["Produit remis : Tenue Shade Fit (valeur 20 000 F CFA)"]
+    },
+    {
+        "name": "ugc prestation seule",
+        "contrepartie": {"kind": "ugc_product", "prestation": true, "nom_produit": "Soin visage éclat 60 min", "valeur_produit": 60000},
+        "lines": ["Prestation offerte : Soin visage éclat 60 min (valeur 60 000 F CFA)"]
+    },
+    {
+        "name": "ugc prestation payante",
+        "contrepartie": {"kind": "ugc_hybrid", "prestation": true, "nom_produit": "Soin visage éclat 60 min", "valeur_produit": 60000, "cachet": 15000},
+        "lines": [
+            "Prestation offerte : Soin visage éclat 60 min (valeur 60 000 F CFA)",
+            "Cachet : 15 000 F CFA, avant commission WeAct"
+        ]
     }
 ]

@@ -952,6 +952,7 @@ const signSummary = computed<ContractSummary>(() => {
       nom_produit: b?.nom_produit,
       valeur_produit: b?.valeur_produit ?? 0,
       cachet: hybrid ? b?.montant_remuneration : null,
+      prestation: b?.ugc_nature === 'prestation',
     })
     // Produit seul : pas de net en argent.
     if (hybrid) net = netLine(b?.montant_face_recoit)

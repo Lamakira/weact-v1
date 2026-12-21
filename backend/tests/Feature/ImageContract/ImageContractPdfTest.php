@@ -207,6 +207,20 @@ class ImageContractPdfTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/', $html);
     }
 
+    public function test_the_pdf_view_of_a_prestation_says_prestation_offerte_and_the_visit(): void
+    {
+        $contract = $this->signedContract();
+        $snapshot = $contract->snapshot;
+        $snapshot['contrepartie'] = ['kind' => 'ugc_product', 'prestation' => true, 'nom_produit' => 'Soin visage', 'valeur_produit' => 60000];
+        $contract->update(['snapshot' => $snapshot]);
+
+        $html = view('contracts.image-authorization', (new GenerateImageContractPdf($contract->id))->viewData($contract->fresh()))->render();
+
+        $this->assertStringContainsString('Prestation offerte : Soin visage', $html);
+        $this->assertStringContainsString('à la confirmation du passage de la Face', $html);
+        $this->assertStringNotContainsString('Produit remis', $html);
+    }
+
     public function test_the_pdf_view_shows_the_gross_cachet_and_never_the_net(): void
     {
         $cases = [
