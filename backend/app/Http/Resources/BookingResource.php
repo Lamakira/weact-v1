@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Enums\BookingStatus;
 use App\Models\Admin;
 use App\Models\Face;
+use App\Policies\BookingPolicy;
 use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcFacePay;
 use App\Support\ImageContractPayload;
@@ -114,7 +115,12 @@ class BookingResource extends JsonResource
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
             // Preuve de prix (#315) : nouveau régime (C1), et preuves sur le détail seulement (whenLoaded).
             'price_proof_required' => (bool) $this->price_proof_required,
-            'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            // Chat fermé jusqu'au début du deal : la Face ne reçoit les preuves (liens, fichiers) qu'à son ouverture,
+            // pour qu'un contact qu'elles portent ne contourne pas ce verrou. Producteur et admin : toujours.
+            'price_proofs' => $this->when(
+                $this->priceProofsVisibleTo($user),
+                fn () => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            ),
             // Vérification par l'admin d'une demande sans preuve (#316) : la Face ne voit jamais une
             // demande retenue ; le motif d'un refus est pour le Producteur seul.
             'price_review_status' => $this->price_review_status?->value,
@@ -156,6 +162,16 @@ class BookingResource extends JsonResource
      *
      * @return array<string, mixed>|null
      */
+    /** La Face du booking attend l'ouverture du chat ; tout autre lecteur garde le comportement d'origine. */
+    private function priceProofsVisibleTo(?object $user): bool
+    {
+        if (! $user || $user->id !== $this->face_id) {
+            return true;
+        }
+
+        return in_array($this->status, BookingPolicy::chatReadableStatuses($this->type_contenu === 'UGC'), true);
+    }
+
     private function imageContractPayload(?object $user): ?array
     {
         if (! config('image_contracts.enabled') || ! $this->resource->relationLoaded('imageContract')) {

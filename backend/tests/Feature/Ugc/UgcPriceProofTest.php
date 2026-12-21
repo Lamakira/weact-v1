@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Ugc;
 
+use App\Enums\BookingStatus;
+use App\Enums\CandidatureStatus;
 use App\Models\Admin;
 use App\Models\Booking;
+use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\FaceSubscription;
 use App\Models\Mission;
@@ -76,6 +79,13 @@ class UgcPriceProofTest extends TestCase
         ];
     }
 
+    /** Le chat s'ouvre à l'acceptation : c'est là que la Face reçoit les preuves de prix. */
+    private function faceAcceptsToOpenChat(Booking $booking): void
+    {
+        $booking->update(['status' => BookingStatus::CommissionPaid]);
+        $this->actingAs($this->faceUser)->postJson('/api/v1/bookings/'.$booking->uuid.'/accept')->assertOk();
+    }
+
     private function pdf(string $name = 'carte-des-prix.pdf'): UploadedFile
     {
         return UploadedFile::fake()->createWithContent($name, self::PDF_BYTES);
@@ -92,6 +102,7 @@ class UgcPriceProofTest extends TestCase
             ->assertJsonCount(1, 'data.price_proofs');
 
         $booking = Booking::firstOrFail();
+        $this->faceAcceptsToOpenChat($booking);
         $proofs = $this->actingAs($this->faceUser)
             ->getJson('/api/v1/bookings/'.$booking->uuid)
             ->assertOk()
@@ -118,6 +129,7 @@ class UgcPriceProofTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.price_proofs.0.name', 'Carte des prix été 2026.pdf');
 
+        $this->faceAcceptsToOpenChat(Booking::firstOrFail());
         $url = (string) $this->actingAs($this->faceUser)
             ->getJson('/api/v1/bookings/'.Booking::firstOrFail()->uuid)
             ->json('data.price_proofs.0.url');
@@ -289,6 +301,7 @@ class UgcPriceProofTest extends TestCase
             ->post('/api/v1/bookings', $this->bookingData(['price_proof_files' => [$this->pdf()]]), ['Accept' => 'application/json'])
             ->assertCreated();
 
+        $this->faceAcceptsToOpenChat(Booking::firstOrFail());
         $url = (string) $this->actingAs($this->faceUser)
             ->getJson('/api/v1/bookings/'.Booking::firstOrFail()->uuid)
             ->json('data.price_proofs.0.url');
@@ -318,13 +331,17 @@ class UgcPriceProofTest extends TestCase
             'lieu' => null,
         ]);
 
-        foreach ([$this->faceUser, $this->producerUser] as $party) {
-            $this->actingAs($party)
-                ->getJson('/api/v1/bookings/'.$booking->uuid)
-                ->assertOk()
-                ->assertJsonPath('data.price_proof_required', false)
-                ->assertJsonCount(0, 'data.price_proofs');
-        }
+        // La Face n'a pas la clé tant que le chat est fermé ; le Producteur voit une liste vide.
+        $this->actingAs($this->faceUser)
+            ->getJson('/api/v1/bookings/'.$booking->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.price_proof_required', false)
+            ->assertJsonMissingPath('data.price_proofs');
+        $this->actingAs($this->producerUser)
+            ->getJson('/api/v1/bookings/'.$booking->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.price_proof_required', false)
+            ->assertJsonCount(0, 'data.price_proofs');
 
         // La Face peut toujours refuser la demande.
         $this->actingAs($this->faceUser)
@@ -379,12 +396,90 @@ class UgcPriceProofTest extends TestCase
             ->json('data.price_proofs');
         $this->assertSame(['tarifs.pdf', 'https://boutique.example.com/karite'], array_column($producerProofs, 'name'));
 
+        Candidature::factory()->create([
+            'face_id' => $this->face->id,
+            'mission_id' => Mission::where('uuid', $missionId)->firstOrFail()->id,
+            'status' => CandidatureStatus::Confirmed,
+        ]);
         $faceProofs = $this->actingAs($this->faceUser)
             ->getJson('/api/v1/face/missions/'.$missionId)
             ->assertOk()
             ->json('data.price_proofs');
         $this->assertSame(['file', 'link'], array_column($faceProofs, 'kind'));
         $this->get((string) $faceProofs[0]['url'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    // --- Chat fermé avant le deal : la Face ne reçoit pas les preuves (#315, décision PO 2026-12-21) ---
+
+    public function test_the_face_gets_the_booking_proofs_only_once_the_chat_opens(): void
+    {
+        $this->actingAs($this->producerUser)
+            ->post('/api/v1/bookings', $this->bookingData(['price_proof_links' => ['https://wa.me/22990000000']]), ['Accept' => 'application/json'])
+            ->assertCreated();
+        $booking = Booking::firstOrFail();
+        $booking->update(['status' => BookingStatus::CommissionPaid]);
+
+        // Avant l'acceptation : le Producteur propriétaire les voit, la Face non.
+        $this->actingAs($this->producerUser)
+            ->getJson('/api/v1/bookings/'.$booking->uuid)
+            ->assertOk()
+            ->assertJsonCount(1, 'data.price_proofs');
+        $this->actingAs($this->faceUser)
+            ->getJson('/api/v1/bookings/'.$booking->uuid)
+            ->assertOk()
+            ->assertJsonPath('data.price_proof_required', true)
+            ->assertJsonMissingPath('data.price_proofs');
+
+        // À l'acceptation, le chat s'ouvre : la réponse et la fiche portent les preuves.
+        $this->actingAs($this->faceUser)
+            ->postJson('/api/v1/bookings/'.$booking->uuid.'/accept')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.price_proofs');
+        $this->actingAs($this->faceUser)
+            ->getJson('/api/v1/bookings/'.$booking->uuid)
+            ->assertOk()
+            ->assertJsonCount(1, 'data.price_proofs');
+    }
+
+    public function test_the_face_gets_the_mission_proofs_only_with_a_candidature_that_opens_the_chat(): void
+    {
+        $missionId = (string) $this->actingAs($this->producerUser)
+            ->post('/api/v1/producer/missions', $this->missionData(['price_proof_links' => ['https://wa.me/22990000000']]), ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->json('data.id');
+        $mission = Mission::where('uuid', $missionId)->firstOrFail();
+
+        // Sans candidature.
+        $this->actingAs($this->faceUser)
+            ->getJson('/api/v1/face/missions/'.$missionId)
+            ->assertOk()
+            ->assertJsonMissingPath('data.price_proofs');
+
+        // Candidature en attente : le chat est encore fermé.
+        $candidature = Candidature::factory()->create([
+            'face_id' => $this->face->id,
+            'mission_id' => $mission->id,
+            'status' => CandidatureStatus::Pending,
+        ]);
+        $this->actingAs($this->faceUser)
+            ->getJson('/api/v1/face/missions/'.$missionId)
+            ->assertOk()
+            ->assertJsonMissingPath('data.price_proofs');
+
+        // Acceptée puis confirmée : le chat est ouvert.
+        foreach ([CandidatureStatus::Accepted, CandidatureStatus::Confirmed] as $status) {
+            $candidature->update(['status' => $status]);
+            $this->actingAs($this->faceUser)
+                ->getJson('/api/v1/face/missions/'.$missionId)
+                ->assertOk()
+                ->assertJsonCount(1, 'data.price_proofs');
+        }
+
+        // Le Producteur propriétaire les voit toujours.
+        $this->actingAs($this->producerUser)
+            ->getJson('/api/v1/producer/missions/'.$missionId)
+            ->assertOk()
+            ->assertJsonCount(1, 'data.price_proofs');
     }
 
     public function test_a_face_without_ugc_access_gets_no_mission_proof(): void
@@ -457,7 +552,7 @@ class UgcPriceProofTest extends TestCase
             ->getJson('/api/v1/face/missions/'.$mission->uuid)
             ->assertOk()
             ->assertJsonPath('data.price_proof_required', false)
-            ->assertJsonCount(0, 'data.price_proofs');
+            ->assertJsonMissingPath('data.price_proofs');
     }
 
     // --- Admin ---

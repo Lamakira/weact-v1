@@ -423,7 +423,8 @@ class UgcPrestationBookingTest extends TestCase
             ->assertJsonPath('data.validity_ends_on', '2027-01-20')
             ->assertJsonPath('data.valeur_produit', 60000)
             ->assertJsonPath('data.type_compensation', 'product')
-            ->assertJsonPath('data.price_proofs.0.kind', 'link');
+            // Chat fermé avant l'acceptation : la preuve de prix n'est pas encore remise à la Face.
+            ->assertJsonMissingPath('data.price_proofs');
     }
 
     public function test_after_payment_and_acceptance_the_deal_awaits_the_visit_without_any_shipping_data(): void
