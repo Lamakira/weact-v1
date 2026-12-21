@@ -37,6 +37,9 @@ class CommissionSupplementPaymentService
     /** Clé d'idempotence du FinancialEvent d'un complément payé ; l'id du complément suit. */
     public const PAID_EVENT_KEY = 'commission_supplement_paid:';
 
+    /** Clé d'idempotence du FinancialEvent d'un complément payé puis rendu avec la commission (UgcRefundService). */
+    public const REFUNDED_EVENT_KEY = 'commission_supplement_refund:';
+
     /** Complément annulé, rien d'encaissé : état final. */
     public const STATUS_CANCELLED = 'cancelled';
 
@@ -113,6 +116,7 @@ class CommissionSupplementPaymentService
             CommissionSupplementStatus::Cancelled => $supplement->cancelledByAdmin()
                 ? 'Ce complément a été annulé par un administrateur. Vous n\'avez rien à payer.'
                 : "Ce complément est annulé\u{00A0}: la commission de ce deal vous a été rendue. Vous n'avez rien à payer.",
+            CommissionSupplementStatus::Refunded => 'Ce complément vous a été rendu.',
         };
 
         if ($refusal !== null) {
@@ -122,7 +126,7 @@ class CommissionSupplementPaymentService
 
     /**
      * Règle un paiement approuvé (ou `transferred`). Idempotent sous verrou ; ne lève jamais
-     * d'exception sur un complément déjà payé ou annulé.
+     * d'exception sur un complément déjà payé, rendu ou annulé.
      */
     public function markPaid(CommissionSupplement $supplement, string $fedapayRef): CommissionSupplement
     {
@@ -139,8 +143,9 @@ class CommissionSupplementPaymentService
                 return $supplement;
             }
 
-            if ($locked->status === CommissionSupplementStatus::Paid) {
-                return $locked; // idempotent : `transferred` après `approved`, webhook rejoué, polling
+            if (in_array($locked->status, [CommissionSupplementStatus::Paid, CommissionSupplementStatus::Refunded], true)) {
+                // idempotent : `transferred` après `approved`, webhook rejoué, polling ; rendu, il ne redevient pas payé
+                return $locked;
             }
 
             if ($locked->status === CommissionSupplementStatus::Cancelled) {
@@ -205,7 +210,8 @@ class CommissionSupplementPaymentService
      */
     public function checkAndProcess(CommissionSupplement $supplement): CommissionSupplement
     {
-        if ($supplement->status === CommissionSupplementStatus::Paid) {
+        // Rendu avec la commission du deal : il a été payé, plus rien à lire chez FedaPay.
+        if (in_array($supplement->status, [CommissionSupplementStatus::Paid, CommissionSupplementStatus::Refunded], true)) {
             $this->lastPaymentStatus = 'paid';
 
             return $supplement;

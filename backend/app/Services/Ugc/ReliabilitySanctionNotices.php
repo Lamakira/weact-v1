@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Mail;
  * NotificationObserver) et par e-mail. Premier écart des 12 mois : avertissement ; deuxième et
  * suivants : blocage des nouveaux UGC (l'avertissement ne repart pas). En plus, s'il y a un
  * complément de commission, l'avis du montant à payer ; si l'admin l'annule, l'avis qu'il n'y a plus rien à
- * payer. Après le commit ; un échec est journalisé et
+ * payer ; payé puis rendu avec la commission du deal, l'avis du crédit. Après le commit ; un échec est journalisé et
  * ne remet jamais en cause le classement.
  */
 final class ReliabilitySanctionNotices
@@ -52,6 +52,27 @@ final class ReliabilitySanctionNotices
                 'data' => ['message' => $text, 'url' => self::URL, 'commission_supplement_id' => $supplement->uuid],
             ]);
             $this->mail($producer, 'Complément de commission annulé', $text, 'Voir mon tableau de bord');
+        });
+    }
+
+    /** Complément payé, rendu sur le portefeuille avec la commission du deal (UgcRefundService). */
+    public function supplementRefunded(CommissionSupplement $supplement): void
+    {
+        $report = $supplement->reliabilityReport;
+        $this->attempt($report, function () use ($report, $supplement): void {
+            $producer = User::query()->find($supplement->producer_user_id);
+            if (! $producer instanceof User) {
+                return;
+            }
+
+            $text = 'Le complément de commission de '.Money::format($supplement->amount)." pour votre {$this->dealName($report)} vous est rendu sur votre portefeuille"
+                ."\u{00A0}: la commission de ce deal vous a été rendue.";
+            Notification::create([
+                'user_id' => $producer->id,
+                'type' => 'ugc_commission_supplement_refunded',
+                'data' => ['message' => $text, 'url' => self::URL, 'commission_supplement_id' => $supplement->uuid],
+            ]);
+            $this->mail($producer, 'Complément de commission rendu', $text, 'Voir mon tableau de bord');
         });
     }
 

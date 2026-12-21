@@ -219,6 +219,27 @@ describe('UgcReliabilityPanel', () => {
     expect(wrapper.find('[data-testid="ugc-reliability-supplement"]').exists()).toBe(false)
   })
 
+  /** Payé puis rendu avec la commission du deal avant la vérification : le paiement est réglé, la vérification s'arrête. */
+  it('retour de FedaPay sur un complément déjà rendu : réglé, vérifié une seule fois', async () => {
+    vi.useFakeTimers()
+    try {
+      routeState.query = { payment_return: 'commission_supplement', supplement: 'sup-1' }
+      getStandingMock
+        .mockResolvedValueOnce(standing({ can_create: false, supplements: [supplement] }))
+        .mockResolvedValue(standing())
+      statusMock.mockResolvedValue({ data: { ...supplement, status: 'refunded' }, payment_status: 'paid' })
+      const wrapper = mount(UgcReliabilityPanel)
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(130000)
+
+      expect(statusMock).toHaveBeenCalledTimes(1)
+      expect(toastSuccess).toHaveBeenCalledWith('Complément de commission payé.')
+      expect(wrapper.find('[data-testid="payment-return-verifying"]').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   /** Complément annulé (commission du deal rendue) : état final, dit une fois, sans rien proposer à payer. */
   it.each<[string, string, string | undefined, string]>([
     ['encaissé, par un administrateur', 'cancelled_to_refund', 'approved', 'Ce complément a été annulé par un administrateur. Votre paiement a été reçu\u00A0: il vous sera rendu.'],

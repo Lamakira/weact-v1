@@ -56,6 +56,7 @@ const supplement = (overrides: Json = {}): Json => ({
   status: 'pending',
   paid_at: null,
   cancelled_at: null,
+  refunded_at: null,
   cancelled_by_admin: false,
   cancel_note: null,
   can_cancel: true,
@@ -384,6 +385,15 @@ describe('sanctions annoncées avant d’enregistrer (#318, maquette A4)', () =>
 
     expect(facts()).toContain('Complément 3 500 F CFA, annulé')
     expect(facts()).not.toContain('à payer')
+  })
+
+  it('un complément payé est rendu avec la commission du deal', async () => {
+    listReturns([decided({ actual_value: 120000, supplement: supplement({ status: 'refunded', paid_at: '2026-12-12T08:00:00+00:00', refunded_at: '2026-12-13T09:00:00+00:00', can_cancel: false }) })])
+    await openPage({ signalement: 'signalement-1' })
+
+    expect(facts()).toContain('Complément 3 500 F CFA, rendu')
+    expect(facts()).toContain('Rendu le 13 décembre 2026 à 10:00, avec la commission du deal')
+    expect(facts().some((fact) => fact.startsWith('Annulé le'))).toBe(false)
   })
 })
 
