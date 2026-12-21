@@ -1018,7 +1018,7 @@ onMounted(() => {
             <ProductPhotoGallery :photos="mission.product_photos" />
           </section>
 
-          <!-- Preuve de prix (#315) : vue avant de candidater ; rien pour une mission créée avant -->
+          <!-- Preuve de prix (#315) : vue une fois la conversation ouverte ; rien pour une mission créée avant -->
           <section
             v-if="isUgc && mission.price_proofs?.length"
             class="rounded-2xl border border-gray-100 bg-white p-4 min-[376px]:p-6 shadow-sm"

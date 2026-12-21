@@ -248,7 +248,8 @@ export function usePaymentReturn(options: UsePaymentReturnOptions): UsePaymentRe
       }
       case 'commission_supplement': {
         const { data, payment_status } = await ugcReliabilityApi.getSupplementStatus(ids.supplementId as string)
-        if (data.status === 'paid') return 'settled'
+        // Rendu avec la commission du deal : il a été payé avant, le paiement est réglé.
+        if (data.status === 'paid' || data.status === 'refunded') return 'settled'
         cancelledByAdmin.value = data.cancelled_by_admin
         // Commission du deal rendue ou annulation par un administrateur : le complément n'est plus dû, l'état est final.
         if (payment_status === 'cancelled' || payment_status === 'cancelled_to_refund') return payment_status

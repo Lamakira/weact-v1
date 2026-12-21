@@ -147,6 +147,7 @@ class UgcDisputeOptions
                 'consequences' => [
                     $this->line('closed', 'Le booking est clos'.self::NBSP.': la Face a supprimé son compte et ne livrera pas ses vidéos.'),
                     $this->line('wallet', "{$commission}sont crédités sur le portefeuille {$producer['of']}.", $amount),
+                    ...$this->paidSupplementLine($deal),
                 ],
                 'submit_label' => "Clore et rendre {$amount}",
             ],
@@ -399,6 +400,8 @@ class UgcDisputeOptions
         $paidBackInFull = $paid && ! $keeps;
         // Ce que la suspension de la Face avait déjà rendu : la décision ne rend plus que la commission.
         $earlier = $this->amounts->returned($deal);
+        // La commission du booking revient au Producteur (UgcDisputeSettlement::closeBooking), son complément payé aussi.
+        $commissionBack = $deal instanceof Booking && (! $paid || ! $forFace);
 
         $closed = $this->line('closed', 'Le deal est clos. '.$face['subject'].match (true) {
             ! $forFace => ' ne livre plus de vidéo.',
@@ -419,6 +422,7 @@ class UgcDisputeOptions
                     $closed,
                     $this->line('wallet', ($paid && $earlier === 0 ? '' : 'de commission ').'sont crédités sur le portefeuille '.$producer['of']
                         .($paidBackInFull && $earlier === 0 ? self::NBSP.': tout ce qu\'il a payé, commission comprise.' : '.'), $refund),
+                    ...($commissionBack ? $this->paidSupplementLine($deal) : []),
                     ...($earlier > 0 ? [$this->line('wallet', ucfirst($this->alreadyReturned($deal)))] : []),
                     ...($keeps ? [$this->line('fee', $this->keptDetail($deal, $plan['refund']))] : []),
                 ],
@@ -707,8 +711,25 @@ class UgcDisputeOptions
 
         $refund = $this->refunds->goneFaceRefundAmount($deal);
 
-        return $refund === 0 ? [] : [$this->line('clock', $unless.'le booking sera clos et la commission de '
-            .Money::format($refund)." sera rendue {$this->producerWords($deal)['to']}.")];
+        return $refund === 0 ? [] : [
+            $this->line('clock', $unless.'le booking sera clos et la commission de '
+                .Money::format($refund)." sera rendue {$this->producerWords($deal)['to']}."),
+            ...$this->paidSupplementLine($deal, later: true),
+        ];
+    }
+
+    /**
+     * Complément de commission payé, rendu avec la commission du booking (UgcRefundService::settleSupplements).
+     * Vide sans complément payé. `$later` : la commission ne sera rendue qu'à la fin de la fenêtre de reprise.
+     *
+     * @return list<Consequence>
+     */
+    private function paidSupplementLine(Booking|Candidature $deal, bool $later = false): array
+    {
+        $amount = $deal instanceof Booking ? $this->refunds->paidSupplementsAmount($deal) : 0;
+
+        return $amount === 0 ? [] : [$this->line('wallet', 'Le complément de commission payé ('.Money::format($amount).') lui '
+            .($later ? 'sera' : 'est').' aussi rendu.')];
     }
 
     /**

@@ -19,6 +19,10 @@ use Illuminate\Queue\SerializesModels;
  * envoyer) d'un 2ᵉ deal mort de la même Face déjà suspendue (Producteur notifié,
  * Face non re-notifiée).
  *
+ * `moneyReturned` : la suspension vient de rendre un séquestre au Producteur. Null quand l'appelant ne le
+ * sait pas : les listeners lisent alors l'état du séquestre. Un deal repris qui rate de nouveau son délai
+ * n'a plus rien à rendre (séquestre déjà rendu) : false, et aucun avis n'annonce un crédit.
+ *
  * NON ShouldBroadcast : le temps réel passe par la CRÉATION de la Notification
  * (NotificationObserver → infra realtime, D-4.5.f). Aucun nouvel event broadcast.
  */
@@ -31,5 +35,6 @@ class FaceUgcSuspended
         public readonly Shipment $shipment,
         public readonly UgcSuspensionReason $reason,
         public readonly bool $faceNewlySuspended,
+        public readonly ?bool $moneyReturned = null,
     ) {}
 }

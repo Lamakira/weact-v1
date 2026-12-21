@@ -68,7 +68,7 @@ class NotifyPartiesOnFaceUgcSuspended
                     'type' => 'ugc_face_suspended',
                     'data' => [
                         'message' => "La vidéo pour « {$productName} » n'a pas été livrée dans les délais."
-                            .($this->moneyWasReturned($owner) ? " L'argent dû a été rendu sur votre portefeuille." : '')
+                            .(($event->moneyReturned ?? $this->moneyWasReturned($owner)) ? " L'argent dû a été rendu sur votre portefeuille." : '')
                             .' Vous pouvez proposer un remplacement.',
                         'shipment_id' => $shipment->uuid,
                         'url' => $producerUrl,

@@ -11,8 +11,10 @@ use App\Mail\AdminUgcGoneFaceClosedMail;
 use App\Mail\UgcDisputeMail;
 use App\Mail\WalletCreditedMail;
 use App\Models\Booking;
+use App\Models\CommissionSupplement;
 use App\Models\FinancialEvent;
 use App\Models\Notification;
+use App\Models\ReliabilityReport;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -117,6 +119,35 @@ class UgcDisputeGoneFaceClosureTextsTest extends TestCase
         $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes/history')
             ->assertOk()
             ->assertJsonPath('data.0.refunded_amount', $amount);
+    }
+
+    /** Décision du PO du 2026-12-21 : la clôture rend aussi le complément payé, l'admin le lit avant de confirmer. */
+    public function test_the_admin_reads_that_the_paid_supplement_follows_a_gone_face_closure(): void
+    {
+        $booking = $this->bookingFor(UgcDisputeType::ReceptionContested, false);
+        $dispute = $this->makeDispute($booking, UgcDisputeType::ReceptionContested);
+        $report = new ReliabilityReport(['producer_user_id' => $this->producerUser->id, 'status' => 'proven', 'decided_at' => now()]);
+        $report->owner()->associate($booking);
+        $report->save();
+        $supplement = CommissionSupplement::query()->create([
+            'reliability_report_id' => $report->id, 'producer_user_id' => $this->producerUser->id, 'amount' => 3500,
+            'status' => 'paid', 'paid_at' => now(), 'fedapay_transaction_id' => '9901',
+        ]);
+        $this->deleteFaceAccount();
+
+        $option = $this->readable($this->option('favor_face', $dispute));
+        $this->assertSame([
+            ['closed', null, 'Le booking est clos : la Face a supprimé son compte et ne livrera pas ses vidéos.'],
+            ['wallet', '3 000 F CFA', 'de commission sont crédités sur le portefeuille de Nala Cosmétiques.'],
+            ['wallet', null, 'Le complément de commission payé (3 500 F CFA) lui est aussi rendu.'],
+        ], $option['confirm']['consequences']);
+        $this->assertSame(3000, $option['refund_amount']);
+
+        $this->resolve($dispute, 3000, 'favor_face')->assertOk();
+
+        $this->assertBalances(3000 + 3500, 0);
+        $this->assertSame(3000, $this->credited($booking));
+        $this->assertSame('refunded', $supplement->fresh()->status->value);
     }
 
     /** Séquestre déjà rendu à la suspension : seule la commission reste à rendre. */

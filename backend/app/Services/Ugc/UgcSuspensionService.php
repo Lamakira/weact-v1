@@ -74,6 +74,7 @@ class UgcSuspensionService
                     $dispatch['shipment'],
                     $dispatch['reason'],
                     $dispatch['faceNewlySuspended'],
+                    $dispatch['moneyReturned'],
                 );
 
                 // Après commit, hors transaction : le retrait des candidatures en attente n'est pas
@@ -151,7 +152,7 @@ class UgcSuspensionService
      * cron et le lock). NE catch PAS : une erreur transitoire (crédit wallet) remonte
      * pour que la transaction de l'appelant rollback — le tick suivant réessaiera.
      *
-     * @return array{shipment: Shipment, reason: UgcSuspensionReason, faceNewlySuspended: bool, faceId: int}|null
+     * @return array{shipment: Shipment, reason: UgcSuspensionReason, faceNewlySuspended: bool, faceId: int, moneyReturned: bool}|null
      */
     private function suspendLocked(Shipment $shipment): ?array
     {
@@ -229,11 +230,9 @@ class UgcSuspensionService
         // 5. Refund escrow (idempotent). Booking → EscrowService ; Candidature hybride →
         //    mission_payment_candidatures (ugc-8-4, D-8.4.i ; couvre aussi la deadline ratée via
         //    le cron ProcessUgcDeadlines → suspendForOverdueShipment). No-op produit-seul (pas d'entry).
-        if ($owner instanceof Booking) {
-            $this->escrow->refundUgcSuspensionToProducer($owner, $this->wallet);
-        } elseif ($owner instanceof Candidature) {
-            $this->missionPaymentService->refundUgcCandidatureEscrow($owner, 'ugc_suspension');
-        }
+        $moneyReturned = $owner instanceof Booking
+            ? $this->escrow->refundUgcSuspensionToProducer($owner, $this->wallet)
+            : $this->missionPaymentService->refundUgcCandidatureEscrow($owner, 'ugc_suspension');
 
         // 6. Sort le shipment du filtre cron [Received, AvisPending] → idempotence (AC8).
         $locked->update(['tunnel_status' => UgcTunnelStatus::Suspended]);
@@ -243,6 +242,7 @@ class UgcSuspensionService
             'reason' => $reason,
             'faceNewlySuspended' => $faceNewlySuspended,
             'faceId' => $faceId,
+            'moneyReturned' => $moneyReturned,
         ];
     }
 
@@ -350,15 +350,16 @@ class UgcSuspensionService
             // cette réactivation. On clôture ce deal — financièrement mort (escrow déjà remboursé
             // à la suspension) — en le repassant Suspended. Le chemin complétion est intact : le
             // shipment y est déjà Completed (hors de cette condition).
-            // Exception (PO 2026-12-17) : place de mission reprise dont la vidéo suivante est encore
-            // dans les temps → le deal continue, sinon sa place serait libérée avant son délai.
+            // Exception (PO 2026-12-17 pour une place de mission, 2026-12-21 pour un booking) : deal repris
+            // dont la vidéo suivante est encore dans les temps → il continue, sinon il serait clos avant
+            // son délai. S'il le rate ensuite, une nouvelle suspension suit la règle habituelle.
             if ($locked->shipment_id !== null) {
                 /** @var Shipment|null $shipment */
                 $shipment = Shipment::query()->lockForUpdate()->find($locked->shipment_id);
                 if ($shipment !== null
                     && in_array($shipment->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)
                     && ! $shipment->deadlinesArePaused()
-                    && ! ($shipment->owner instanceof Candidature && ($this->deadlines->progressFor($shipment) ?? 1.0) < 1.0)) {
+                    && ($this->deadlines->progressFor($shipment) ?? 1.0) >= 1.0) {
                     $shipment->update(['tunnel_status' => UgcTunnelStatus::Suspended]);
                 }
             }

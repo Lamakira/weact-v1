@@ -952,6 +952,7 @@ const signSummary = computed<ContractSummary>(() => {
       nom_produit: b?.nom_produit,
       valeur_produit: b?.valeur_produit ?? 0,
       cachet: hybrid ? b?.montant_remuneration : null,
+      prestation: b?.image_contract?.prestation === true,
     })
     // Produit seul : pas de net en argent.
     if (hybrid) net = netLine(b?.montant_face_recoit)
@@ -1895,7 +1896,7 @@ onUnmounted(() => {
                 title="Photos du produit"
                 :photos="booking.product_photos"
               />
-              <!-- Preuve de prix (#315) : vue par la Face avant d'accepter, et par le Producteur ;
+              <!-- Preuve de prix (#315) : vue par la Face une fois la conversation ouverte, et par le Producteur ;
                    rien pour un booking créé avant la preuve de prix -->
               <PriceProofList
                 v-if="!isPrestation && booking.price_proofs?.length"
@@ -2186,6 +2187,8 @@ onUnmounted(() => {
               v-if="booking.image_contract"
               :contract="booking.image_contract"
               :booking-id="booking.id"
+              :product-only="booking.type_contenu === 'UGC' && booking.type_compensation === 'product'"
+              :prestation="booking.image_contract.prestation === true"
               :role="role"
             />
           </aside>
@@ -2351,6 +2354,8 @@ onUnmounted(() => {
       :summary="signSummary"
       :default-name="faceSignerName"
       :booking-id="booking.id"
+      :product-only="booking.type_contenu === 'UGC' && booking.type_compensation === 'product'"
+      :prestation="imageContract?.prestation === true"
       :requires-guardian="imageContract?.requires_guardian === true"
       :account-email="authStore.user?.email ?? ''"
       :submit="submitAcceptSignature"

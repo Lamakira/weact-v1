@@ -66,15 +66,20 @@ class UgcSuspension extends Model
     }
 
     /**
-     * Fenêtre de « Terminer en retard » dépassée pour ce deal, que la suspension soit levée ou non. Le
-     * deuxième deal d'une Face déjà suspendue n'a pas de suspension à lui : la dernière de la Face compte.
+     * Fenêtre de « Terminer en retard » dépassée pour ce deal, que la suspension soit levée ou non. La plus
+     * récente compte, entre celles du deal et celles de la Face : le deuxième deal d'une Face déjà suspendue
+     * n'a pas de suspension à lui, et un deal qui a continué après la levée de la sienne suit la suspension
+     * en cours de la Face (revue de #325).
      *
      * @param  int  $faceId  faces.id
      */
     public static function resumeWindowPassed(Shipment $shipment, int $faceId): bool
     {
-        $suspension = self::query()->where('shipment_id', $shipment->id)->latest('suspended_at')->first()
-            ?? self::query()->where('face_id', $faceId)->latest('suspended_at')->first();
+        $suspension = self::query()
+            ->where(fn ($query) => $query->where('shipment_id', $shipment->id)->orWhere('face_id', $faceId))
+            ->latest('suspended_at')
+            ->latest('id')
+            ->first();
 
         return $suspension !== null && now()->greaterThan($suspension->resumeDeadline());
     }

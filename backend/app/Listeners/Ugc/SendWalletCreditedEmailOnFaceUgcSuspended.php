@@ -43,7 +43,9 @@ final class SendWalletCreditedEmailOnFaceUgcSuspended
             // Garde « refund réellement eu lieu » (D-7.5.c) : refundUgcSuspensionToProducer
             // a posé l'escrow à Refunded + crédité montant_face_recoit. Produit-seul (pas
             // d'escrow) ou pas de net Face ⇒ pas d'email "0 XOF remboursés".
-            $escrowRefunded = $owner->escrowTransaction()
+            // Le service dit si cette suspension a rendu le séquestre : un deal repris qui rate de
+            // nouveau son délai n'a plus rien à rendre. À défaut, l'état du séquestre.
+            $escrowRefunded = $event->moneyReturned ?? $owner->escrowTransaction()
                 ->where('status', EscrowStatus::Refunded->value)
                 ->exists();
             if (! $escrowRefunded || (int) ($owner->montant_face_recoit ?? 0) <= 0) {

@@ -73,6 +73,20 @@ describe('contrepartieLines', () => {
   })
 })
 
+describe('contrepartieLines : prestation', () => {
+  it('prestation seule : « Prestation offerte »', () => {
+    expect(contrepartieLines({ kind: 'ugc_product', prestation: true, nom_produit: 'Soin', valeur_produit: 60000 })).toEqual([
+      `Prestation offerte : Soin (valeur ${formatMoney(60000)})`,
+    ])
+  })
+
+  it('nom vide : « Prestation »', () => {
+    expect(contrepartieLines({ kind: 'ugc_product', prestation: true, nom_produit: '', valeur_produit: 8000 })).toEqual([
+      `Prestation offerte : Prestation (valeur ${formatMoney(8000)})`,
+    ])
+  })
+})
+
 describe('netLine', () => {
   it('affiche le net de la Face', () => {
     expect(netLine(135000)).toBe(`Vous recevez ${formatMoney(135000)}`)

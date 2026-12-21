@@ -70,4 +70,28 @@ class ImageContractContrepartieTest extends TestCase
         $this->assertNull(ImageContractService::netLine(['kind' => 'cash', 'montant_face_recoit' => 90000]));
         $this->assertNull(ImageContractService::netLine(['kind' => 'cash', 'cachet' => 100000, 'montant_face_recoit' => 0]));
     }
+
+    public function test_the_effect_moment_of_a_product_only_prestation_is_the_visit(): void
+    {
+        $this->assertSame(
+            'à la confirmation du passage de la Face',
+            ImageContractService::effectiveMoment(['kind' => 'ugc_product', 'prestation' => true]),
+        );
+        $this->assertSame(
+            'à la réception du produit par la Face',
+            ImageContractService::effectiveMoment(['kind' => 'ugc_product']),
+        );
+        $this->assertSame(
+            'après le paiement de la Face',
+            ImageContractService::effectiveMoment(['kind' => 'ugc_hybrid', 'prestation' => true]),
+        );
+    }
+
+    public function test_an_old_snapshot_without_the_prestation_key_keeps_produit_remis(): void
+    {
+        $this->assertSame(
+            ['Produit remis : Soin (valeur '.Money::format(60000).')'],
+            ImageContractService::contrepartieLines(['kind' => 'ugc_product', 'nom_produit' => 'Soin', 'valeur_produit' => 60000]),
+        );
+    }
 }

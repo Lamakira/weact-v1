@@ -149,7 +149,7 @@ function removeLink(index: number): void {
       Preuve de prix <span class="font-normal text-gray-400">(facultative)</span>
     </p>
     <p class="mt-0.5 text-[13px] leading-[18px] text-gray-500 text-pretty">
-      Photo ou PDF de votre carte, d’un devis ou d’une facture, ou un lien vers votre site. La Face et l’administrateur la voient.
+      Photo ou PDF de votre carte, d’un devis ou d’une facture, ou un lien vers votre site. L’administrateur la voit, et la Face aussi dès que la conversation s’ouvre.
       Sans preuve, un administrateur vérifie votre demande avant de l’envoyer.
     </p>
 

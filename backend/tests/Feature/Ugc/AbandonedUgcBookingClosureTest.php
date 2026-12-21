@@ -175,15 +175,16 @@ class AbandonedUgcBookingClosureTest extends TestCase
     }
 
     /**
-     * Reprise, Unboxing validé, vidéo Avis encore dans les temps à la levée de la suspension. Pour un
-     * booking, la levée remet le deal en « suspendu » (UgcSuspensionService::reactivate : l'exception du
-     * PO du 2026-12-17 ne vise que les places de mission) ; le même passage clôt alors le booking et rend
-     * la commission. Comportement constaté, signalé à l'orchestrateur.
+     * Décision du PO du 2026-12-21, comme pour une place de mission (PO 2026-12-17) : un booking repris,
+     * dont la vidéo suivante est encore dans les temps à la levée de la suspension, continue. Rien ne
+     * bouge à la levée. S'il rate ensuite ce délai, une nouvelle suspension ne rend pas deux fois le
+     * séquestre, et la fin de la nouvelle fenêtre clôt le booking et rend la commission.
      */
-    public function test_a_resumed_booking_with_its_next_video_still_in_time_is_closed_at_the_lift(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('resumedForms')]
+    public function test_a_resumed_booking_with_its_next_video_still_in_time_continues_after_the_lift(string $form, int $escrow, int $commission): void
     {
         $this->freezeSecond();
-        $booking = $this->suspendedBooking('product_booking');
+        $booking = $this->suspendedBooking($form);
         $this->travel(6)->days();
         $this->resume()->assertOk();
         Deliverable::factory()->create([
@@ -191,12 +192,91 @@ class AbandonedUgcBookingClosureTest extends TestCase
             'kind' => DeliverableKind::Unboxing, 'validation_status' => DeliverableValidationStatus::Validated, 'validated_at' => now(),
         ]);
         $booking->shipment()->update(['tunnel_status' => UgcTunnelStatus::AvisPending]);
+        $money = $this->money();
 
         $this->travel(2)->days();
         $this->enforce();
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
 
+        $this->assertNotNull(UgcSuspension::query()->where('shipment_id', $booking->shipment()->first()->id)->sole()->reactivated_at);
+        $this->assertSame(UgcTunnelStatus::AvisPending, $booking->shipment()->first()->tunnel_status);
+        $this->assertSame(BookingStatus::Accepted, $booking->fresh()->status);
+        $this->assertSame($money, $this->money());
+
+        // Avis jamais envoyé dans ses 14 jours : nouvelle suspension, sans rendre une seconde fois le séquestre.
+        $this->travel(13)->days();
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        $this->assertSame(UgcTunnelStatus::Suspended, $booking->shipment()->first()->tunnel_status);
+        $this->assertSame($escrow, (int) $this->producerUser->fresh()->balance);
+        // Rien n'est crédité cette fois : ni e-mail de crédit, ni « argent rendu » dans l'avis (revue du 2026-12-21).
+        $this->assertSame($escrow > 0 ? 1 : 0, Mail::queued(WalletCreditedMail::class, fn (WalletCreditedMail $mail) => $mail->motif === WalletCreditMotif::UgcSuspensionRefund)->count());
+        $notices = Notification::query()->where('user_id', $this->producerUser->id)->where('type', 'ugc_face_suspended')->orderBy('id')->pluck('data')->pluck('message')->all();
+        $this->assertCount(2, $notices);
+        $this->assertStringNotContainsString('argent dû', $notices[1]);
+
+        // Fin de la nouvelle fenêtre : booking clos, commission rendue une fois.
+        $this->travel(8)->days();
+        $this->enforce();
         $this->assertSame(BookingStatus::CancelledByFace, $booking->fresh()->status);
-        $this->assertSame(3000, (int) $this->producerUser->fresh()->balance);
+        $this->assertSame($escrow + $commission, (int) $this->producerUser->fresh()->balance);
+        $this->assertSame(0, app(PlatformRevenueService::class)->fromBookings());
+    }
+
+    /**
+     * Revue Fable de #325 : le booking qui a continué après sa levée rate de nouveau son délai alors que
+     * la Face est déjà suspendue pour un autre deal. Il n'a pas de suspension à lui : sa fenêtre est celle
+     * de la suspension en cours de la Face, pas celle de son ancienne suspension levée.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('resumedForms')]
+    public function test_a_continued_booking_waits_for_the_window_of_the_face_s_current_suspension(string $form, int $escrow, int $commission): void
+    {
+        $this->freezeSecond();
+        $booking = $this->suspendedBooking($form);
+        $this->travel(6)->days();
+        $this->resume()->assertOk();
+        Deliverable::factory()->create([
+            'owner_type' => $booking->getMorphClass(), 'owner_id' => $booking->id,
+            'kind' => DeliverableKind::Unboxing, 'validation_status' => DeliverableValidationStatus::Validated, 'validated_at' => now(),
+        ]);
+        $booking->shipment()->update(['tunnel_status' => UgcTunnelStatus::AvisPending]);
+        $this->travel(2)->days();
+        $this->enforce();
+        $this->assertSame(BookingStatus::Accepted, $booking->fresh()->status);
+
+        // La Face est suspendue pour une prestation non assurée, puis l'Avis de ce booking dépasse ses 14 jours.
+        $this->travel(10)->days();
+        UgcSuspension::create([
+            'face_id' => $this->face->id,
+            'shipment_id' => null,
+            'reason' => UgcSuspensionReason::VisitNotConfirmed,
+            'appeal_status' => UgcSuspensionAppealStatus::None,
+            'suspended_at' => now(),
+        ]);
+        $this->travel(4)->days();
+        $this->artisan('ugc:process-deadlines')->assertSuccessful();
+        $this->assertSame(UgcTunnelStatus::Suspended, $booking->shipment()->first()->tunnel_status);
+
+        // Encore dans la fenêtre de la suspension en cours : rien n'est clos ni rendu.
+        $this->enforce();
+        $this->assertSame(BookingStatus::Accepted, $booking->fresh()->status);
+        $this->assertSame($escrow, (int) $this->producerUser->fresh()->balance);
+
+        // Fin de cette fenêtre : booking clos, commission rendue.
+        $this->travel(4)->days();
+        $this->enforce();
+        $this->assertSame(BookingStatus::CancelledByFace, $booking->fresh()->status);
+        $this->assertSame($escrow + $commission, (int) $this->producerUser->fresh()->balance);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: int, 2: int}>
+     */
+    public static function resumedForms(): array
+    {
+        return [
+            'produit seul' => ['product_booking', 0, 3000],
+            'payant' => ['paid_booking', 36000, 8000],
+        ];
     }
 
     /** Reprise dans la fenêtre et vidéo envoyée à temps : le deal continue, rien n'est rendu. */

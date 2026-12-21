@@ -34,10 +34,6 @@ class MissionController extends Controller
     public function show(Request $request, Mission $mission): JsonResponse
     {
         $mission->load(['producer', 'productPhotos']);
-        // Preuve de prix (#315) : UGC seulement, aucune requête de plus pour une mission standard.
-        if ($mission->type_mission === MissionType::Ugc) {
-            $mission->load('priceProofs');
-        }
         // Autorisation d'image : les conditions sont visibles avant de candidater.
         if (config('image_contracts.enabled')) {
             $mission->load('imageTerms');
@@ -47,6 +43,12 @@ class MissionController extends Controller
         $candidature = Candidature::where('face_id', $face->id)
             ->where('mission_id', $mission->id)
             ->first();
+
+        // Preuve de prix (#315) : UGC seulement, et seulement quand le chat de la Face est ouvert (une
+        // preuve peut porter un contact). Aucune requête de plus pour une mission standard.
+        if ($mission->type_mission === MissionType::Ugc && $candidature?->canAccessChat()) {
+            $mission->load('priceProofs');
+        }
 
         // Allow viewing if mission is published OR if the face has a candidature on it
         if ($mission->status !== MissionStatus::Published && ! $candidature) {

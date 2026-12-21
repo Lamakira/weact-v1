@@ -7,6 +7,8 @@ namespace App\Http\Resources;
 use App\Enums\BookingStatus;
 use App\Models\Admin;
 use App\Models\Face;
+use App\Models\User;
+use App\Policies\BookingPolicy;
 use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcFacePay;
 use App\Support\ImageContractPayload;
@@ -114,7 +116,12 @@ class BookingResource extends JsonResource
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
             // Preuve de prix (#315) : nouveau régime (C1), et preuves sur le détail seulement (whenLoaded).
             'price_proof_required' => (bool) $this->price_proof_required,
-            'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            // Chat fermé jusqu'au début du deal : la Face ne reçoit les preuves (liens, fichiers) qu'à son ouverture,
+            // pour qu'un contact qu'elles portent ne contourne pas ce verrou. Producteur et admin : toujours.
+            'price_proofs' => $this->when(
+                $this->priceProofsVisibleTo($user),
+                fn () => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            ),
             // Vérification par l'admin d'une demande sans preuve (#316) : la Face ne voit jamais une
             // demande retenue ; le motif d'un refus est pour le Producteur seul.
             'price_review_status' => $this->price_review_status?->value,
@@ -149,6 +156,27 @@ class BookingResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Lecteurs nommés seulement, tout autre lecteur n'a rien : l'admin, le Producteur du booking, et la
+     * Face une fois le chat ouvert. Un admin n'est jamais la Face, même si son identifiant (autre table)
+     * tombe sur le sien.
+     */
+    private function priceProofsVisibleTo(?object $user): bool
+    {
+        if ($user instanceof Admin) {
+            return true;
+        }
+        if (! $user instanceof User) {
+            return false;
+        }
+        if ($user->id === $this->producer_id) {
+            return true;
+        }
+
+        return $user->id === $this->face_id
+            && in_array($this->status, BookingPolicy::chatReadableStatuses($this->type_contenu === 'UGC'), true);
     }
 
     /**

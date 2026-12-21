@@ -643,6 +643,7 @@ const signCompensation = computed(() => {
       nom_produit: nom_produit.value,
       valeur_produit: Number(valeur_produit.value) || 0,
       cachet: type_compensation.value === 'hybrid' ? Number(montant_remuneration.value) || 0 : null,
+      prestation: isPrestation.value,
     })
   }
   return contrepartieLines({ kind: 'cash', cachet: pricingPreview.value?.tarifBase })
