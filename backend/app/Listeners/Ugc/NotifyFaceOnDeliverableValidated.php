@@ -6,17 +6,18 @@ namespace App\Listeners\Ugc;
 
 use App\Enums\DeliverableKind;
 use App\Events\DeliverableValidated;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
-use App\Models\Face;
 use App\Models\Notification;
-use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 #[AsEventListener(event: DeliverableValidated::class)]
 class NotifyFaceOnDeliverableValidated
 {
+    use ResolvesUgcOwnerRecipients;
+
     /**
      * Notifie la Face que son livrable est validé. Message kind-aware : Unboxing
      * validé → « déposez votre Avis (14 j) » ; Avis validé → « deal terminé ».
@@ -29,7 +30,6 @@ class NotifyFaceOnDeliverableValidated
             $owner = $deliverable->owner;
 
             if ($owner instanceof Booking) {
-                $faceUserId = $owner->face_id; // users.id (piège FK 2.4)
                 $productName = (string) $owner->nom_produit;
                 $url = "/face/bookings/{$owner->uuid}";
             } elseif ($owner instanceof Candidature) {
@@ -40,25 +40,27 @@ class NotifyFaceOnDeliverableValidated
                     return;
                 }
 
-                $faceUserId = User::where('userable_type', Face::class)
-                    ->where('userable_id', $owner->face_id) // faces.id (piège FK 2.4)
-                    ->value('id');
                 $productName = (string) $mission->nom_produit;
                 $url = "/face/missions/{$mission->uuid}";
             } else {
                 return;
             }
 
-            if (! $faceUserId) {
+            $faceUser = $this->faceUserFor($owner);
+            if ($faceUser === null) {
                 return;
             }
 
-            $message = $deliverable->kind === DeliverableKind::Unboxing
-                ? "Votre Unboxing « {$productName} » est validé — vous pouvez maintenant déposer votre Avis (14 jours)."
-                : "Votre deal UGC « {$productName} » est terminé — bravo, votre Avis est validé !";
+            $message = match (true) {
+                // Prestation (#320) : la vidéo sur place, et le délai de l'avis d'une prestation.
+                $deliverable->kind === DeliverableKind::Unboxing && $owner instanceof Booking && $owner->isPrestation() => "Votre vidéo sur place « {$productName} » est validée\u{00A0}: vous pouvez maintenant déposer votre Avis ("
+                    .(int) config('ugc.deliverable_days.prestation_avis', 7)."\u{00A0}jours).",
+                $deliverable->kind === DeliverableKind::Unboxing => "Votre Unboxing « {$productName} » est validé\u{00A0}: vous pouvez maintenant déposer votre Avis (14\u{00A0}jours).",
+                default => "Votre deal UGC « {$productName} » est terminé\u{00A0}: bravo, votre Avis est validé\u{00A0}!",
+            };
 
             Notification::create([
-                'user_id' => $faceUserId,
+                'user_id' => $faceUser->id,
                 'type' => 'ugc_deliverable_validated',
                 'data' => [
                     'message' => $message,

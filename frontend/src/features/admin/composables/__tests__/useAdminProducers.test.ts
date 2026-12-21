@@ -209,7 +209,7 @@ describe('useAdminProducers', () => {
   describe('deleteProducer', () => {
     it('deletes producer and returns success', async () => {
       vi.mocked(adminProducersApi.deleteProducer).mockResolvedValue({
-        message: 'Profil Producteur supprimé avec succès',
+        message: 'Compte supprimé',
       })
 
       const { deleteProducer } = useAdminProducers()
@@ -217,7 +217,7 @@ describe('useAdminProducers', () => {
 
       expect(adminProducersApi.deleteProducer).toHaveBeenCalledWith(10)
       expect(result.success).toBe(true)
-      expect(result.message).toBe('Profil Producteur supprimé avec succès')
+      expect(result.message).toBe('Compte supprimé')
     })
 
     it('returns error when deletion is blocked', async () => {

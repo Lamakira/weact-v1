@@ -19,6 +19,13 @@ const { isSuspended, suspension, isLoading, error, fetchStatus, isActing, action
 onMounted(fetchStatus)
 
 const deal = computed(() => suspension.value?.deal ?? null)
+// Deal clos par litige : plus de reprise en retard possible (le serveur la refuserait).
+const isClosedByDispute = computed(() => deal.value?.closed_by_dispute === true)
+// Prestation sans passage (#322) : le booking est clos avec la suspension, rien à terminer.
+const isVisitMissed = computed(() => suspension.value?.reason === 'visit_not_confirmed')
+const isDealClosed = computed(() => isClosedByDispute.value || isVisitMissed.value)
+const canFinishLate = computed(() => !!deal.value?.owner_uuid && !isDealClosed.value)
+const isPayReturned = computed(() => deal.value?.face_pay_returned === true)
 const appealStatus = computed(() => suspension.value?.appeal_status ?? 'none')
 
 function formatDateTime(iso: string | null): string {
@@ -27,6 +34,17 @@ function formatDateTime(iso: string | null): string {
     new Date(iso),
   )
 }
+
+const reactivationSteps = computed<string[]>(() => {
+  const deadline = formatDateTime(suspension.value?.reactivation_deadline ?? null)
+  return [
+    ...(isDealClosed.value
+      ? []
+      : [`Terminez la mission en retard (envoyez votre vidéo), possible jusqu'au ${deadline}`]),
+    'Faites appel auprès de WeAct si vous avez une raison valable',
+    `Sans action de votre part, la suspension est levée automatiquement le ${deadline}.`,
+  ]
+})
 
 /**
  * [5.4] « Terminer la mission » = resume (5.3) PUIS navigation (D-5.4.a). On
@@ -104,7 +122,7 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
           <div class="flex-1 min-w-0">
             <h2 class="text-sm font-semibold text-red-800">Compte suspendu</h2>
             <p class="mt-1 text-sm text-red-700">
-              Vous avez dépassé une deadline UGC. Vos missions sont en pause.
+              {{ isVisitMissed ? "Vous n'avez pas confirmé votre passage à temps." : 'Vous avez dépassé une deadline UGC.' }} Vos missions sont en pause.
             </p>
           </div>
         </div>
@@ -120,7 +138,10 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
             <XCircle class="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
             <div class="min-w-0">
               <p class="text-sm font-semibold text-slate-900">{{ suspension.reason_label }}</p>
-              <p v-if="deal && deal.missed_deadline_at" class="text-xs text-slate-500">
+              <p v-if="deal && isVisitMissed" class="text-xs text-slate-500">
+                {{ deal.product_name }} · Aucun passage confirmé pendant la période de validité.
+              </p>
+              <p v-else-if="deal && deal.missed_deadline_at" class="text-xs text-slate-500">
                 {{ deal.product_name }} · Deadline dépassée le
                 {{ formatDateTime(deal.missed_deadline_at) }}
               </p>
@@ -148,25 +169,18 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
           Comment réactiver
         </h2>
         <div class="rounded-xl border border-[#198496]/25 bg-[#198496]/[0.03] p-4 space-y-3">
-          <div class="flex items-start gap-3">
-            <span class="w-5 h-5 rounded-full bg-[#198496] text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0">1</span>
-            <p class="text-sm text-slate-700 leading-snug">
-              Terminez la mission en retard (envoyez votre vidéo), possible jusqu'au
-              {{ formatDateTime(suspension.reactivation_deadline) }}
-            </p>
-          </div>
-          <div class="flex items-start gap-3">
-            <span class="w-5 h-5 rounded-full bg-[#198496] text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0">2</span>
-            <p class="text-sm text-slate-700 leading-snug">
-              Faites appel auprès de WeAct si vous avez une raison valable
-            </p>
-          </div>
-          <div class="flex items-start gap-3">
-            <span class="w-5 h-5 rounded-full bg-[#198496] text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0">3</span>
-            <p class="text-sm text-slate-700 leading-snug">
-              Sans action de votre part, la suspension est levée automatiquement le
-              {{ formatDateTime(suspension.reactivation_deadline) }}.
-            </p>
+          <p v-if="isClosedByDispute" class="text-sm text-slate-700 leading-snug">
+            Un administrateur a clos ce deal après un litige&nbsp;: vous ne pouvez plus envoyer votre vidéo.
+          </p>
+          <p v-else-if="isVisitMissed" class="text-sm text-slate-700 leading-snug">
+            Ce booking est clos&nbsp;: vous n’avez plus rien à faire dessus.
+          </p>
+          <div v-for="(step, index) in reactivationSteps" :key="step" class="flex items-start gap-3">
+            <span
+              class="w-5 h-5 rounded-full bg-[#198496] text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0"
+              data-testid="ugc-suspension-step-number"
+            >{{ index + 1 }}</span>
+            <p class="text-sm text-slate-700 leading-snug">{{ step }}</p>
           </div>
         </div>
       </section>
@@ -181,8 +195,17 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
         <p class="text-sm text-red-700">{{ actionError }}</p>
       </div>
 
+      <p
+        v-if="canFinishLate && isPayReturned"
+        id="ugc-suspension-unpaid"
+        class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
+        data-testid="ugc-suspension-unpaid"
+      >
+        Ce deal ne sera plus payé&nbsp;: l'argent a été rendu au Producteur. Si vous le terminez, votre suspension est levée dès qu'il valide votre vidéo Avis.
+      </p>
+
       <!-- CTAs -->
-      <div class="grid grid-cols-1 min-[376px]:grid-cols-2 gap-3 pt-1">
+      <div class="grid grid-cols-1 gap-3 pt-1" :class="{ 'min-[376px]:grid-cols-2': canFinishLate }">
         <a
           :href="supportMailto"
           class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg border border-[#198496] text-[#198496] hover:bg-[#198496]/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#198496] focus-visible:ring-offset-2"
@@ -191,9 +214,10 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
           Contacter le support
         </a>
         <button
-          v-if="deal && deal.owner_uuid"
+          v-if="canFinishLate"
           type="button"
           :disabled="isActing"
+          :aria-describedby="canFinishLate && isPayReturned ? 'ugc-suspension-unpaid' : undefined"
           class="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-[#198496] text-white hover:bg-[#146c7a] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#198496] focus-visible:ring-offset-2 disabled:opacity-50"
           data-testid="ugc-suspension-terminer"
           @click="resumeAndGoToDeal"
@@ -226,7 +250,13 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
           class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600"
           data-testid="ugc-suspension-appeal-rejected"
         >
-          Appel rejeté. Vous pouvez encore terminer la mission en retard si la fenêtre n'est pas dépassée.
+          <template v-if="isDealClosed">
+            Appel rejeté. Votre compte reste suspendu jusqu'au
+            {{ formatDateTime(suspension.reactivation_deadline) }}.
+          </template>
+          <template v-else>
+            Appel rejeté. Vous pouvez encore terminer la mission en retard si la fenêtre n'est pas dépassée.
+          </template>
         </p>
       </div>
     </div>

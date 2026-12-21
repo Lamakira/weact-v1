@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
+use App\Enums\UgcRefundReason;
 use App\Enums\WalletCreditMotif;
 use App\Models\Booking;
 use App\Models\EscrowTransaction;
@@ -161,6 +162,71 @@ class EscrowService
      */
     public function refundUgcSuspensionToProducer(Booking $booking, WalletService $walletService): bool
     {
+        return $this->refundFaceShareToProducer(
+            $booking,
+            $walletService,
+            WalletCreditMotif::UgcSuspensionRefund,
+            ['kind' => 'ugc_suspension'],
+        );
+    }
+
+    /**
+     * Litige UGC tranché sur un booking payant : même mouvement que la suspension (part de la
+     * Face seulement ; la commission, rendue quand le Producteur a raison, passe par
+     * UgcRefundService::settleDisputeOnPaidBooking), avec le libellé et l'audit du litige. Même contrat : idempotent, dans la transaction de l'appelant.
+     *
+     * @return bool true si remboursé MAINTENANT, false si le séquestre n'est pas bloqué.
+     */
+    public function refundUgcDisputeToProducer(Booking $booking, WalletService $walletService, int $disputeId): bool
+    {
+        return $this->refundFaceShareToProducer(
+            $booking,
+            $walletService,
+            WalletCreditMotif::UgcDisputeRefund,
+            ['kind' => 'ugc_dispute', 'ugc_dispute_id' => $disputeId],
+        );
+    }
+
+    /**
+     * Booking UGC payant clos parce que la Face est partie : part de la Face encore bloquée rendue au
+     * Producteur. Même contrat que la suspension : idempotent, dans la transaction de l'appelant.
+     *
+     * @return bool true si remboursé MAINTENANT, false si le séquestre n'est pas bloqué.
+     */
+    public function refundUgcFaceGoneToProducer(Booking $booking, WalletService $walletService, UgcRefundReason $reason): bool
+    {
+        return $this->refundFaceShareToProducer(
+            $booking,
+            $walletService,
+            WalletCreditMotif::UgcBookingClosedRefund,
+            ['kind' => 'ugc_face_gone', 'reason' => $reason->value],
+        );
+    }
+
+    /** Part de la Face encore bloquée, donc à rendre si le booking est clos sans elle. Lit la relation `escrowTransaction`. */
+    public function holdsFaceShare(Booking $booking): bool
+    {
+        return $booking->escrowTransaction !== null && $this->isRefundable($booking->escrowTransaction);
+    }
+
+    private function isRefundable(EscrowTransaction $escrow): bool
+    {
+        return ! in_array($escrow->status, [
+            EscrowStatus::Released->value,
+            EscrowStatus::Refunded->value,
+            EscrowStatus::Pending->value,
+        ], true);
+    }
+
+    /**
+     * @param  array<string, mixed>  $auditMetadata
+     */
+    private function refundFaceShareToProducer(
+        Booking $booking,
+        WalletService $walletService,
+        WalletCreditMotif $motif,
+        array $auditMetadata,
+    ): bool {
         /** @var EscrowTransaction|null $escrow */
         $escrow = $booking->escrowTransaction()->lockForUpdate()->first();
 
@@ -168,11 +234,7 @@ class EscrowService
             return false; // produit-seul : rien de séquestré
         }
 
-        if (in_array($escrow->status, [
-            EscrowStatus::Released->value,
-            EscrowStatus::Refunded->value,
-            EscrowStatus::Pending->value,
-        ], true)) {
+        if (! $this->isRefundable($escrow)) {
             return false; // idempotent
         }
 
@@ -185,14 +247,14 @@ class EscrowService
             userId: $booking->producer_id,
             amount: $booking->montant_face_recoit,
             booking: $booking,
-            description: WalletCreditMotif::UgcSuspensionRefund->label(),
+            description: $motif->label(),
         );
 
         $this->recordFinancialEvent(
             FinancialEventType::Refund,
             $booking,
             $booking->montant_face_recoit,
-            ['status' => 'completed', 'metadata' => ['refund_channel' => 'wallet', 'kind' => 'ugc_suspension']],
+            ['status' => 'completed', 'metadata' => ['refund_channel' => 'wallet', ...$auditMetadata]],
         );
 
         return true;

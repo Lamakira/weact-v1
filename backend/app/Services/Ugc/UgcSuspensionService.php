@@ -8,22 +8,29 @@ use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcNature;
+use App\Enums\UgcRefundReason;
 use App\Enums\UgcSuspensionAppealStatus;
 use App\Enums\UgcSuspensionReason;
 use App\Enums\UgcTunnelStatus;
 use App\Events\FaceUgcReactivated;
 use App\Events\FaceUgcSuspended;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
+use App\Models\Mission;
 use App\Models\Notification;
-use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\UgcSuspension;
 use App\Models\User;
+use App\Services\CandidatureWithdrawal;
 use App\Services\EscrowService;
 use App\Services\MissionPaymentService;
 use App\Services\WalletService;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -41,10 +48,15 @@ use Illuminate\Support\Facades\Log;
  */
 class UgcSuspensionService
 {
+    use ResolvesUgcOwnerRecipients;
+
     public function __construct(
         private readonly EscrowService $escrow,
         private readonly WalletService $wallet,
         private readonly MissionPaymentService $missionPaymentService,
+        private readonly CandidatureWithdrawal $withdrawal,
+        private readonly UgcDeadlineService $deadlines,
+        private readonly UgcRefundService $refunds,
     ) {}
 
     public function suspendForOverdueShipment(Shipment $shipment): void
@@ -62,6 +74,7 @@ class UgcSuspensionService
                     $dispatch['shipment'],
                     $dispatch['reason'],
                     $dispatch['faceNewlySuspended'],
+                    $dispatch['moneyReturned'],
                 );
 
                 // Après commit, hors transaction : le retrait des candidatures en attente n'est pas
@@ -110,37 +123,8 @@ class UgcSuspensionService
                     continue;
                 }
 
-                $cancelled = DB::transaction(function () use ($candidature): bool {
-                    /** @var Candidature $locked */
-                    $locked = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
-                    if ($locked->status !== CandidatureStatus::Pending) {
-                        return false;
-                    }
-
-                    $locked->update(['status' => CandidatureStatus::Cancelled]);
-
-                    return true;
-                });
-
-                if (! $cancelled) {
-                    continue;
-                }
-                $withdrawn++;
-
-                $mission = $candidature->mission;
-                $producerUserId = User::where('userable_type', Producer::class)
-                    ->where('userable_id', $mission->producer_id)
-                    ->value('id');
-                if ($producerUserId) {
-                    Notification::create([
-                        'user_id' => $producerUserId,
-                        'type' => 'candidature_withdrawn_unavailable',
-                        'data' => [
-                            'message' => "Une candidature à votre mission « {$mission->titre} » n'est plus disponible.",
-                            'mission_id' => $mission->id,
-                            'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
-                        ],
-                    ]);
+                if ($this->withdrawal->withdraw($candidature)) {
+                    $withdrawn++;
                 }
             } catch (\Throwable $e) {
                 Log::warning('UGC suspension: retrait de candidature en attente échoué', [
@@ -168,13 +152,13 @@ class UgcSuspensionService
      * cron et le lock). NE catch PAS : une erreur transitoire (crédit wallet) remonte
      * pour que la transaction de l'appelant rollback — le tick suivant réessaiera.
      *
-     * @return array{shipment: Shipment, reason: UgcSuspensionReason, faceNewlySuspended: bool, faceId: int}|null
+     * @return array{shipment: Shipment, reason: UgcSuspensionReason, faceNewlySuspended: bool, faceId: int, moneyReturned: bool}|null
      */
     private function suspendLocked(Shipment $shipment): ?array
     {
         $owner = $shipment->owner;
 
-        // 1. Résoudre faces.id selon l'owner (piège 2.4, calque NotifyFaceOnDeadlineApproaching).
+        // 1. Résoudre faces.id selon l'owner (piège 2.4).
         if ($owner instanceof Booking) {
             $faceId = (int) User::whereKey($owner->face_id)
                 ->where('userable_type', Face::class)
@@ -194,6 +178,17 @@ class UgcSuspensionService
         /** @var Shipment $locked */
         $locked = Shipment::query()->lockForUpdate()->findOrFail($shipment->id);
         if (! in_array($locked->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)) {
+            return null;
+        }
+        // Signalement « produit abîmé » ouvert entre le SELECT du cron et ce lock : délais arrêtés (#314).
+        if ($locked->deadlinesArePaused()) {
+            return null;
+        }
+
+        // Booking clos entre la sélection du cron et ce verrou (suppression du compte de la Face…) : le
+        // deal est fini, rien à suspendre (#312). Relu sous verrou, après l'envoi : même ordre que la clôture.
+        if ($owner instanceof Booking
+            && Booking::query()->whereKey($owner->getKey())->lockForUpdate()->first(['id', 'status'])?->status !== BookingStatus::Accepted) {
             return null;
         }
 
@@ -235,11 +230,9 @@ class UgcSuspensionService
         // 5. Refund escrow (idempotent). Booking → EscrowService ; Candidature hybride →
         //    mission_payment_candidatures (ugc-8-4, D-8.4.i ; couvre aussi la deadline ratée via
         //    le cron ProcessUgcDeadlines → suspendForOverdueShipment). No-op produit-seul (pas d'entry).
-        if ($owner instanceof Booking) {
-            $this->escrow->refundUgcSuspensionToProducer($owner, $this->wallet);
-        } elseif ($owner instanceof Candidature) {
-            $this->missionPaymentService->refundUgcCandidatureEscrow($owner, 'ugc_suspension');
-        }
+        $moneyReturned = $owner instanceof Booking
+            ? $this->escrow->refundUgcSuspensionToProducer($owner, $this->wallet)
+            : $this->missionPaymentService->refundUgcCandidatureEscrow($owner, 'ugc_suspension');
 
         // 6. Sort le shipment du filtre cron [Received, AvisPending] → idempotence (AC8).
         $locked->update(['tunnel_status' => UgcTunnelStatus::Suspended]);
@@ -249,6 +242,7 @@ class UgcSuspensionService
             'reason' => $reason,
             'faceNewlySuspended' => $faceNewlySuspended,
             'faceId' => $faceId,
+            'moneyReturned' => $moneyReturned,
         ];
     }
 
@@ -256,6 +250,8 @@ class UgcSuspensionService
      * « Terminer en retard » (PO Q1) : rouvre le tunnel du deal suspendu
      * (Suspended → Received|AvisPending selon reason) pour ré-autoriser l'upload,
      * SANS dégeler (le dégel vient de la complétion — ReactivateFaceOnLateUgcCompletion).
+     * Aucun argent ne bouge : sur un deal payant, la part de la Face est déjà rendue au Producteur
+     * par la suspension, la Face finit sans être payée (booking et mission, même règle).
      * Refuse si la fenêtre J+7 est dépassée (config source unique 5.2) ou si le deal
      * n'est plus en état Suspended / introuvable.
      *
@@ -270,20 +266,22 @@ class UgcSuspensionService
                 return 'no_active_suspension';
             }
 
-            $deadline = $locked->suspended_at
-                ->copy()
-                ->addDays((int) config('ugc.suspension_days', 7));
-            if (now()->greaterThan($deadline)) {
+            if (now()->greaterThan($locked->resumeDeadline())) {
                 return 'window_closed';
             }
 
-            if ($locked->shipment_id === null) {
+            // Prestation sans passage (#322) : le booking est clos avec la suspension, rien à terminer.
+            if ($locked->shipment_id === null || $locked->reason === UgcSuspensionReason::VisitNotConfirmed) {
                 return 'deal_unavailable';
             }
 
             /** @var Shipment|null $shipment */
             $shipment = Shipment::query()->lockForUpdate()->find($locked->shipment_id);
             if ($shipment === null) {
+                return 'deal_unavailable';
+            }
+            // Deal clos par litige : état final, plus rien à terminer (et non « déjà repris »).
+            if ($shipment->isClosedByDispute()) {
                 return 'deal_unavailable';
             }
             if ($shipment->tunnel_status !== UgcTunnelStatus::Suspended) {
@@ -303,7 +301,7 @@ class UgcSuspensionService
                 $mission = $owner->mission;
                 if ($owner->status !== CandidatureStatus::Confirmed || $mission === null
                     || $mission->type_mission !== MissionType::Ugc
-                    || $mission->commission_paid_at === null
+                    || ! $owner->ugcPaymentAllowsVideos()
                     || $mission->commission_refund_requested_at !== null
                     || $mission->commission_refunded_at !== null) {
                     return 'deal_unavailable';
@@ -330,10 +328,7 @@ class UgcSuspensionService
      */
     public function reactivate(UgcSuspension $suspension): void
     {
-        /** @var UgcSuspension|null $reactivated */
-        $reactivated = null;
-
-        DB::transaction(function () use ($suspension, &$reactivated): void {
+        DB::transaction(function () use ($suspension): void {
             /** @var UgcSuspension|null $locked */
             $locked = UgcSuspension::query()->lockForUpdate()->find($suspension->getKey());
             if ($locked === null || $locked->reactivated_at !== null) {
@@ -355,21 +350,269 @@ class UgcSuspensionService
             // cette réactivation. On clôture ce deal — financièrement mort (escrow déjà remboursé
             // à la suspension) — en le repassant Suspended. Le chemin complétion est intact : le
             // shipment y est déjà Completed (hors de cette condition).
+            // Exception (PO 2026-12-17 pour une place de mission, 2026-12-21 pour un booking) : deal repris
+            // dont la vidéo suivante est encore dans les temps → il continue, sinon il serait clos avant
+            // son délai. S'il le rate ensuite, une nouvelle suspension suit la règle habituelle.
             if ($locked->shipment_id !== null) {
                 /** @var Shipment|null $shipment */
                 $shipment = Shipment::query()->lockForUpdate()->find($locked->shipment_id);
                 if ($shipment !== null
-                    && in_array($shipment->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)) {
+                    && in_array($shipment->tunnel_status, [UgcTunnelStatus::Received, UgcTunnelStatus::AvisPending], true)
+                    && ! $shipment->deadlinesArePaused()
+                    && ($this->deadlines->progressFor($shipment) ?? 1.0) >= 1.0) {
                     $shipment->update(['tunnel_status' => UgcTunnelStatus::Suspended]);
                 }
             }
 
-            $reactivated = $locked;
+            // Après le commit, y compris celui de l'appelant (AdminAccountWrite) : un essai annulé ne doit
+            // pas avoir notifié.
+            DB::afterCommit(fn () => FaceUgcReactivated::dispatch($locked));
         });
+    }
 
-        // Après commit : un rollback tardif ne doit pas avoir notifié (calque suspendForOverdueShipment).
-        if ($reactivated !== null) {
-            FaceUgcReactivated::dispatch($reactivated);
+    /**
+     * Places de mission UGC dont le deal est resté suspendu, sans litige ouvert. La fenêtre de reprise
+     * se lit place par place, dans releaseAbandonedPlace.
+     *
+     * @return Collection<int, Shipment>
+     */
+    public function suspendedPlaceShipments(): Collection
+    {
+        return Shipment::query()
+            ->where('tunnel_status', UgcTunnelStatus::Suspended->value)
+            ->whereHasMorph('owner', [Candidature::class], fn ($place) => $place
+                ->whereIn('status', Mission::UGC_ACTIVE_CANDIDATURE_STATUSES)
+                ->whereHas('mission', fn ($mission) => $mission->where('type_mission', MissionType::Ugc->value))
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value)))
+            ->get();
+    }
+
+    /**
+     * Libère la place d'une Face suspendue qui n'a pas repris son deal dans sa fenêtre (décision PO
+     * 2026-12-17). Aucun argent ne bouge : la suspension a déjà rendu le séquestre, et la commission de
+     * publication reste acquise. Règle relue sous les verrous envoi, litige, puis candidature et mission :
+     * une reprise ou un litige arrivés entre-temps gagnent.
+     *
+     * @return bool la place vient d'être libérée
+     */
+    public function releaseAbandonedPlace(Shipment $shipment): bool
+    {
+        $released = DB::transaction(function () use ($shipment): ?Candidature {
+            /** @var Shipment|null $locked */
+            $locked = Shipment::query()->lockForUpdate()->find($shipment->getKey());
+            $place = $locked?->owner;
+            if ($locked === null || $locked->tunnel_status !== UgcTunnelStatus::Suspended || ! $place instanceof Candidature) {
+                return null;
+            }
+            if ($place->ugcDisputes()->open()->lockForUpdate()->exists() || ! UgcSuspension::resumeWindowPassed($locked, (int) $place->face_id)) {
+                return null;
+            }
+
+            $escrow = $place->paymentEntry?->escrow_status;
+            if ($escrow !== null && $escrow !== EscrowStatus::Refunded) {
+                Log::warning('UGC suspension: place abandonnée non libérée, son argent n\'est pas rendu', [
+                    'candidature_id' => $place->id,
+                    'escrow_status' => $escrow->value,
+                ]);
+
+                return null;
+            }
+
+            return $this->missionPaymentService->unwindUgcCandidatureSlot($place, 'late_completion_window_passed') ? $place : null;
+        }, 3);
+
+        if ($released === null) {
+            return false;
+        }
+
+        $this->tellProducerPlaceIsFree($released);
+
+        return true;
+    }
+
+    /**
+     * Bookings UGC dont le deal est resté suspendu, commission payée et pas encore rendue, sans litige
+     * ouvert. La sélection part de l'envoi, pas des suspensions actives : celle du deal peut être levée
+     * depuis longtemps. La fenêtre de reprise se lit booking par booking, dans closeAbandonedBooking.
+     *
+     * @return Collection<int, Shipment>
+     */
+    public function suspendedBookingShipments(): Collection
+    {
+        return Shipment::query()
+            ->where('tunnel_status', UgcTunnelStatus::Suspended->value)
+            ->whereHasMorph('owner', [Booking::class], fn ($booking) => $booking
+                ->whereRaw("BINARY type_contenu = 'UGC'")
+                ->where('status', BookingStatus::Accepted->value)
+                ->whereNotNull('commission_paid_at')
+                ->whereNull('commission_refunded_at')
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value)))
+            ->get();
+    }
+
+    /**
+     * Clôt le booking d'une Face suspendue qui n'a pas repris son deal dans sa fenêtre (décision PO
+     * 2026-12-17, fenêtre confirmée le 2026-12-18) : la commission est rendue au Producteur, même
+     * produit déjà envoyé (UgcRefundService::closeBookingOfGoneFace). Règle relue sous les verrous envoi,
+     * litige, puis booking : une reprise ou un litige arrivés entre-temps gagnent.
+     *
+     * @return bool le booking vient d'être clos
+     */
+    public function closeAbandonedBooking(Shipment $shipment): bool
+    {
+        return DB::transaction(function () use ($shipment): bool {
+            $booking = $shipment->owner;
+            if (! $booking instanceof Booking) {
+                return false;
+            }
+
+            $locked = $this->refunds->lockBookingOfGoneFace(
+                $booking,
+                fn (?Shipment $s): bool => $s?->tunnel_status === UgcTunnelStatus::Suspended,
+            );
+            if ($locked === null || $locked['shipment'] === null || ! UgcSuspension::resumeWindowPassed($locked['shipment'], $locked['face_id'])) {
+                return false;
+            }
+
+            return $this->refunds->closeBookingOfGoneFace($locked['booking'], UgcRefundReason::FaceSuspendedWithoutResume) > 0;
+        }, 3);
+    }
+
+    /**
+     * Bookings prestation en attente de passage dont la période de validité est finie depuis 48 h, commission
+     * payée et pas rendue, sans litige ouvert (#322). La période finit à minuit au Bénin au soir de son dernier
+     * jour : 48 h plus tard, c'est minuit trois jours après ce jour, d'où la comparaison au jour métier. L'instant
+     * exact se relit sous verrou dans closeNoShowPrestation.
+     *
+     * @return Collection<int, Shipment>
+     */
+    public function noShowPrestationShipments(): Collection
+    {
+        $lastDayClosedBy = Carbon::createFromFormat('!Y-m-d', Mission::businessToday())
+            ?->subDays(1 + intdiv(Booking::PRESTATION_NO_SHOW_GRACE_HOURS, 24))
+            ->toDateString();
+
+        return Shipment::query()
+            ->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value)
+            ->whereNull('recu_le')
+            ->whereHasMorph('owner', [Booking::class], fn ($booking) => $booking
+                ->whereRaw("BINARY type_contenu = 'UGC'")
+                ->where('ugc_nature', UgcNature::Prestation->value)
+                ->where('status', BookingStatus::Accepted->value)
+                ->whereNotNull('commission_paid_at')
+                ->whereNull('commission_refunded_at')
+                ->whereDate('validity_ends_on', '<=', (string) $lastDayClosedBy)
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value)))
+            ->get();
+    }
+
+    /**
+     * La Face d'un booking prestation n'est pas venue (#322) : 48 h après la fin de la période de validité,
+     * sans confirmation de passage ni litige ouvert, elle est suspendue (même durée, même levée automatique
+     * que les autres suspensions), puis le booking est clos et l'argent rendu au Producteur
+     * (UgcRefundService::closeBookingOfGoneFace : séquestre encore bloqué et commission). Règle relue sous les
+     * verrous envoi, litige, puis booking : une confirmation de passage ou un litige arrivés entre-temps
+     * gagnent. La suspension est posée avant la clôture, dans la même transaction : une fois le booking clos,
+     * plus rien ne le désigne comme un deal en cours.
+     *
+     * @return bool le booking vient d'être clos
+     */
+    public function closeNoShowPrestation(Shipment $shipment): bool
+    {
+        $done = DB::transaction(function () use ($shipment): ?array {
+            $booking = $shipment->owner;
+            if (! $booking instanceof Booking) {
+                return null;
+            }
+
+            $lockedDeal = $this->refunds->lockBookingOfGoneFace(
+                $booking,
+                fn (?Shipment $s): bool => $s?->tunnel_status === UgcTunnelStatus::AwaitingVisit && $s->recu_le === null,
+            );
+            $locked = $lockedDeal['shipment'] ?? null;
+            $lockedBooking = $lockedDeal['booking'] ?? null;
+            $closesAt = $lockedBooking?->noShowClosesAt();
+            // Gardes de closeBookingOfGoneFace lues avant de suspendre : jamais de suspension sans clôture.
+            if ($locked === null || $lockedBooking === null || ! $lockedBooking->isPrestation()
+                || ! $this->refunds->goneFaceClosureApplies($lockedBooking)
+                || $closesAt === null || now()->lessThan($closesAt)) {
+                return null;
+            }
+
+            $faceId = $lockedDeal['face_id'];
+
+            // Une seule suspension active par Face : une Face déjà suspendue ailleurs ne l'est pas deux fois.
+            $faceNewlySuspended = $faceId > 0
+                && UgcSuspension::query()->where('face_id', $faceId)->whereNull('reactivated_at')->lockForUpdate()->doesntExist();
+
+            if ($faceNewlySuspended) {
+                UgcSuspension::create([
+                    'face_id' => $faceId,
+                    'shipment_id' => $locked->id,
+                    'reason' => UgcSuspensionReason::VisitNotConfirmed,
+                    'appeal_status' => UgcSuspensionAppealStatus::None,
+                    'suspended_at' => now(),
+                ]);
+            }
+
+            if ($this->refunds->closeBookingOfGoneFace($lockedBooking, UgcRefundReason::FaceDidNotShowUp) <= 0) {
+                // Inatteignable (gardes relues ci-dessus) : annule la suspension plutôt que de la laisser seule.
+                throw new \RuntimeException("Booking prestation {$lockedBooking->id} non clos : suspension annulée.");
+            }
+
+            return ['shipment' => $locked, 'faceNewlySuspended' => $faceNewlySuspended, 'faceId' => $faceId];
+        }, 3);
+
+        if ($done === null) {
+            return false;
+        }
+
+        // Après commit : la Face apprend pourquoi elle est suspendue ; le Producteur l'est par le crédit.
+        FaceUgcSuspended::dispatch($done['shipment'], UgcSuspensionReason::VisitNotConfirmed, $done['faceNewlySuspended']);
+        if ($done['faceNewlySuspended']) {
+            $this->withdrawPendingCandidatures($done['faceId']);
+        }
+
+        return true;
+    }
+
+    /** La dernière suspension de la Face s'est finie par la libération de sa place de mission. */
+    public function lostItsPlace(Face $face): bool
+    {
+        $shipment = UgcSuspension::query()->where('face_id', $face->id)->latest('suspended_at')->first()?->shipment;
+
+        return $shipment?->tunnel_status === UgcTunnelStatus::Suspended
+            && $shipment->owner instanceof Candidature
+            && $shipment->owner->status === CandidatureStatus::Cancelled;
+    }
+
+    /** Message NEUTRE : le Producteur n'apprend jamais que la Face est suspendue (décision PO 2026-11-12). */
+    private function tellProducerPlaceIsFree(Candidature $place): void
+    {
+        try {
+            $mission = Mission::query()->find($place->mission_id); // relue : la libération a pu la rouvrir
+            $producerUser = $this->producerUserFor($place);
+            if ($mission === null || $producerUser === null) {
+                return;
+            }
+
+            $until = $mission->freePlaceOpenUntil()?->locale('fr')->translatedFormat('j F Y');
+            Notification::create([
+                'user_id' => $producerUser->id,
+                'type' => 'candidature_withdrawn_unavailable',
+                'data' => [
+                    'message' => "{$this->faceSubjectFor($place)} n'a pas terminé ses vidéos pour la mission « {$mission->titre} ». Sa place est libérée"
+                        .($until === null ? '.' : " et rouverte aux candidatures jusqu'au {$until}."),
+                    'mission_id' => $mission->id,
+                    'candidature_id' => $place->id,
+                    'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('UGC suspension: Producteur non prévenu de la place libérée', [
+                'candidature_id' => $place->id,
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 

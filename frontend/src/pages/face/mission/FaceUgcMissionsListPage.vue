@@ -84,7 +84,7 @@ function handleCardClick(id: string): void {
     <!-- Loading State -->
     <div
       v-if="isLoading && !items.length"
-      class="grid gap-4 min-[376px]:gap-6 sm:grid-cols-2 xl:grid-cols-3"
+      class="grid grid-cols-1 gap-4 min-[376px]:gap-6 sm:grid-cols-2 xl:grid-cols-3"
     >
       <div
         v-for="i in 6"
@@ -174,7 +174,7 @@ function handleCardClick(id: string): void {
         </button>
       </div>
 
-      <div class="grid gap-4 min-[376px]:gap-6 sm:grid-cols-2 xl:grid-cols-3">
+      <div class="grid grid-cols-1 gap-4 min-[376px]:gap-6 sm:grid-cols-2 xl:grid-cols-3">
         <UgcMissionCard
           v-for="item in items"
           :key="item.id"

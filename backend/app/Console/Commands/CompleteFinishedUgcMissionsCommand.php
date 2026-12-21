@@ -19,14 +19,16 @@ use Illuminate\Support\Facades\Log;
  *  1. candidature produit seul dont l'Avis a été validé (tunnel completed) mais restée
  *     confirmed / in_progress (ancien comportement) → completed ;
  *  2. mission UGC dont le recrutement est fini et dont toutes les candidatures engagées
- *     sont terminales (au moins une livraison terminée) → completed (Mission::completionBlocker).
+ *     sont terminales (au moins une livraison terminée) → completed (Mission::completionBlocker) ;
+ *  3. mission UGC dont la date limite est passée et dont toutes les places engagées ont fini en
+ *     litige, ou libérées après une suspension jamais reprise → closed (Mission::scopeUgcEndedInDispute). La commission de publication reste consommée.
  * Aucun argent ne bouge : chaque candidature est déjà réglée.
  */
 class CompleteFinishedUgcMissionsCommand extends Command
 {
     protected $signature = 'missions:complete-finished-ugc';
 
-    protected $description = 'Complete product-only UGC candidatures whose Avis was validated, then UGC missions whose engaged candidatures are all terminal';
+    protected $description = 'Complete product-only UGC candidatures whose Avis was validated, then UGC missions whose engaged candidatures are all terminal, and close those whose places all ended in dispute';
 
     public function __construct(
         private readonly MissionService $missionService,
@@ -70,6 +72,24 @@ class CompleteFinishedUgcMissionsCommand extends Command
             }
         }
 
+        $closed = 0;
+
+        foreach (Mission::query()->ugcEndedInDispute()->get() as $mission) {
+            try {
+                if ($this->missionService->closeUgcMissionEndedInDispute($mission)) {
+                    $this->info("Closed UGC mission #{$mission->id} (every place ended in dispute)");
+                    $closed++;
+                }
+            } catch (\Throwable $e) {
+                $failures++;
+                Log::critical('Clôture de mission UGC finie en litige échouée', [
+                    'mission_id' => $mission->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $this->info("UGC mission(s) closed after disputes: {$closed}.");
         $this->info("UGC mission(s) completed: {$completed}.".($failures > 0 ? " Failures: {$failures}." : ''));
 
         return $failures > 0 ? self::FAILURE : self::SUCCESS;

@@ -5,15 +5,16 @@ declare(strict_types=1);
 namespace App\Listeners\Mission;
 
 use App\Events\UgcMissionDealAccepted;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Notification;
-use App\Models\Producer;
-use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 #[AsEventListener(event: UgcMissionDealAccepted::class)]
 class NotifyProducerOnUgcDealAccepted
 {
+    use ResolvesUgcOwnerRecipients;
+
     /**
      * Notifie le Producteur que la Face s'est engagée sur le deal UGC.
      * Non-fatal : la candidature est déjà persistée.
@@ -25,11 +26,8 @@ class NotifyProducerOnUgcDealAccepted
             $candidature->loadMissing(['mission', 'face']);
             $mission = $candidature->mission;
 
-            $producerUser = User::where('userable_type', Producer::class)
-                ->where('userable_id', $mission->producer_id)
-                ->first();
-
-            if (! $producerUser) {
+            $producerUser = $this->producerUserFor($candidature);
+            if ($producerUser === null) {
                 return;
             }
 
@@ -39,6 +37,7 @@ class NotifyProducerOnUgcDealAccepted
                 'data' => [
                     'message' => $candidature->face->prenom.' a accepté votre mission UGC "'.$mission->titre.'" — préparez l\'expédition du produit.',
                     'mission_id' => $mission->id,
+                    'candidature_id' => $candidature->id,
                     'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
                 ],
             ]);

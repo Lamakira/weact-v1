@@ -18,14 +18,20 @@ use App\Mail\CandidatureAcceptedMail;
 use App\Mail\CandidatureRefusedMail;
 use App\Models\Candidature;
 use App\Models\Conversation;
+use App\Models\Face;
 use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\UgcSuspension;
+use App\Models\User;
 use App\Services\FaceEntitlementService;
 use App\Services\FreedPlaceService;
 use App\Services\MissionPaymentService;
 use App\Services\Ugc\UgcCommissionPaymentService;
+use App\Services\Ugc\UgcDisputeAmounts;
+use App\Support\Money;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -45,7 +51,8 @@ class CandidatureController extends Controller
      *
      * Returns paginated candidatures with face details.
      * Only the mission owner (Producer) can access this endpoint.
-     * Supports optional status filter via query parameter.
+     * Supports optional status filter via query parameter, and `candidature` to get the page that
+     * contains this one.
      */
     public function index(IndexMissionCandidaturesRequest $request, Mission $mission, FreedPlaceService $freedPlaces): AnonymousResourceCollection
     {
@@ -63,11 +70,19 @@ class CandidatureController extends Controller
                 'face.activeSubscription',
                 'conversation',
                 'shipment.receptionPhotos',
+                'ugcDisputes',
                 'deliverables',
                 // Lot C8 : seulement la note de ce Producteur (jamais celle de la Face sur le Producteur).
                 'ratings' => fn ($q) => $q->where('rater_id', $user->id),
             ])
-            ->latest();
+            ->latest()
+            // Départage les candidatures de la même seconde : sans lui, une page peut en répéter une.
+            ->orderByDesc('id');
+
+        // Bilan d'un deal clos par litige : le séquestre de chaque place (1 requête pour toute la page).
+        if ($mission->type_mission === MissionType::Ugc) {
+            $query->with('paymentEntry');
+        }
 
         // Autorisation d'image : le contrat signé par chaque Face (1 requête pour toute la page).
         if (config('image_contracts.enabled')) {
@@ -76,11 +91,21 @@ class CandidatureController extends Controller
 
         // Apply status filter if provided
         $statusFilter = $request->getStatusFilter();
-        if ($statusFilter) {
-            $query->where('status', $statusFilter);
+        if ($statusFilter !== []) {
+            $query->whereIn('status', $statusFilter);
         }
 
-        $candidatures = $query->paginate(15);
+        $perPage = 15;
+        $designated = $request->validated('page') === null ? $request->validated('candidature') : null;
+        $candidatures = $query->paginate(
+            $perPage,
+            page: $designated === null ? null : $this->pageOfCandidature($query, $designated, $perPage),
+        );
+
+        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        $candidatures->getCollection()->each(
+            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+        );
 
         // Lot B4 : seules les candidatures que le serveur accepterait pour reprendre une place libérée.
         $replaceableIds = $freedPlaces->replaceableCandidatureIds($mission);
@@ -104,9 +129,38 @@ class CandidatureController extends Controller
                         && ! in_array($candidature->face_id, $suspendedFaceIds, true),
                 ),
             );
+
+            // Libérer une place rouvre-t-il la mission ? Même règle que la réouverture elle-même.
+            $reopens = $mission->status === MissionStatus::Closed && $mission->freePlaceOpenUntil(leaving: 1) !== null;
+            $candidatures->getCollection()->each(
+                fn (Candidature $candidature) => $candidature->setAttribute('release_reopens_mission', $reopens),
+            );
         }
 
         return ProducerCandidatureResource::collection($candidatures);
+    }
+
+    /**
+     * Page de la liste (déjà filtrée) où se trouve cette candidature ; la première si elle n'y est pas.
+     *
+     * @param  Builder<Candidature>  $list
+     */
+    private function pageOfCandidature(Builder $list, string $uuid, int $perPage): int
+    {
+        $rows = $list->toBase()->cloneWithout(['orders']);
+        $designated = (clone $rows)->where('uuid', $uuid)->first(['id', 'created_at']);
+        if ($designated === null) {
+            return 1;
+        }
+
+        $before = $rows->where(fn (QueryBuilder $q) => $q
+            ->where('created_at', '>', $designated->created_at)
+            ->orWhere(fn (QueryBuilder $same) => $same
+                ->where('created_at', $designated->created_at)
+                ->where('id', '>', $designated->id)))
+            ->count();
+
+        return intdiv($before, $perPage) + 1;
     }
 
     /**
@@ -159,8 +213,8 @@ class CandidatureController extends Controller
         $candidature->loadMissing('face');
         $face = $candidature->face;
 
-        if (! $this->entitlement->canAccessUgc($face)) {
-            // Message neutre : ne révèle ni la suspension ni l'abonnement de la Face.
+        if (User::isDeletedProfile(Face::class, $face->id) || ! $this->entitlement->canAccessUgc($face)) {
+            // Message neutre : ne révèle ni la suspension, ni l'abonnement, ni la suppression du compte.
             return response()->json(ErrorCodes::FaceUgcUnavailable->envelope(
                 'Cette Face ne peut pas recevoir de mission UGC pour le moment.'
             ), 422);
@@ -197,6 +251,9 @@ class CandidatureController extends Controller
                 'already' => response()->json(ErrorCodes::AlreadyAccepted->envelope(
                     'Cette candidature a déjà été traitée.'
                 ), 422),
+                'commission_given_back' => response()->json(ErrorCodes::InvalidStatus->envelope(
+                    Mission::COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE
+                ), 422),
             };
         }
 
@@ -205,6 +262,10 @@ class CandidatureController extends Controller
         $result = DB::transaction(function () use ($mission, $candidature): array {
             /** @var Mission $lockedMission */
             $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
+
+            if ($lockedMission->commissionGivenBack()) {
+                return ['outcome' => 'commission_given_back'];
+            }
 
             if ($lockedMission->status !== MissionStatus::Published) {
                 return ['outcome' => 'full']; // auto-fermée à capacité (Closed) ou état non engageable
@@ -293,18 +354,22 @@ class CandidatureController extends Controller
             'already' => response()->json(ErrorCodes::AlreadyAccepted->envelope(
                 'Cette candidature a déjà été traitée.'
             ), 422),
+            'commission_given_back' => response()->json(ErrorCodes::InvalidStatus->envelope(
+                Mission::COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE
+            ), 422),
         };
     }
 
     /**
-     * Release (unwind) an accepted UGC candidature's slot at the Producer's initiative (ugc-9-1, D-9.1.h).
+     * Release (unwind) an accepted or confirmed UGC candidature's slot at the Producer's initiative
+     * (ugc-9-1, D-9.1.h), until the product is shipped (re-checked under the shipment's lock).
      *
-     * Frees a slot blocked by a Face who ghosted after acceptance: refunds the hybrid escrow
-     * to the Producer (net), cancels the candidature, reopens the mission if a slot is freed.
+     * Refunds the hybrid escrow to the Producer (net), cancels the candidature, reopens the
+     * mission if a slot is freed.
      * The deadline sweep (ugc:expire-unreconfirmed-candidatures) does this automatically after
      * 48h; this endpoint is the manual lever. Reuses MissionPaymentService::unwindUgcCandidatureSlot.
      * Ownership-guarded (producer → mission → candidature, calque accept:87-99) and status-guarded
-     * (only `accepted`, 400 INVALID_STATUS — calque reject:321-327).
+     * (Candidature::canBeReleasedByProducer, 400 INVALID_STATUS).
      *
      * POST /api/v1/producer/candidatures/{candidature}/release
      */
@@ -332,26 +397,54 @@ class CandidatureController extends Controller
             ), 422);
         }
 
-        // Seule une candidature acceptée peut être libérée (escrow intact sinon).
-        if ($candidature->status !== CandidatureStatus::Accepted) {
-            return response()->json([
-                'error' => [
-                    'code' => 'INVALID_STATUS',
-                    'message' => 'Seule une candidature acceptée peut être libérée.',
-                ],
-            ], 400);
+        if (! $candidature->canBeReleasedByProducer()) {
+            return $this->releaseRefused($candidature);
         }
 
-        $this->missionPayments->unwindUgcCandidatureSlot($candidature, 'producer_released');
+        $released = $this->missionPayments->unwindUgcCandidatureSlot($candidature, 'producer_released', onlyBeforeShipment: true);
 
         $fresh = $candidature->fresh() ?? $candidature;
+
+        // Produit envoyé entre-temps. Une place déjà libérée (double clic) reste un succès.
+        if (! $released && $fresh->status !== CandidatureStatus::Cancelled) {
+            return $this->releaseRefused($fresh);
+        }
 
         return response()->json([
             'data' => [
                 'candidature_status' => $fresh->status->value,
-                'message' => 'La place a été libérée et le règlement remboursé.',
+                'message' => $this->releasedMessage($fresh),
             ],
         ]);
+    }
+
+    /** Place payée : ce qui est rendu et ce que WeAct garde. Produit seul : aucun argent ne bouge, rien n'en est dit. */
+    private function releasedMessage(Candidature $candidature): string
+    {
+        $amounts = app(UgcDisputeAmounts::class);
+        $returned = $amounts->returned($candidature);
+        if ($returned === 0) {
+            return 'La place a été libérée.';
+        }
+
+        $message = 'La place a été libérée. '.Money::format($returned).' ont été crédités sur votre portefeuille.';
+        $kept = (int) $amounts->kept($candidature);
+
+        return $kept > 0
+            ? $message.' WeAct garde '.Money::format($kept).' sur les '.Money::format($amounts->paid($candidature)).' payés.'
+            : $message;
+    }
+
+    private function releaseRefused(Candidature $candidature): JsonResponse
+    {
+        return response()->json([
+            'error' => [
+                'code' => 'INVALID_STATUS',
+                'message' => $candidature->shipment !== null
+                    ? "Le produit a déjà été envoyé à cette Face\u{00A0}: sa place ne peut plus être libérée."
+                    : 'Seule une place acceptée ou confirmée peut être libérée.',
+            ],
+        ], 400);
     }
 
     /**

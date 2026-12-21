@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Enums\UgcSuspensionReason;
 use App\Models\Booking;
 use App\Services\Ugc\UgcDeadlineService;
+use App\Services\Ugc\UgcFacePay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -51,9 +52,15 @@ class UgcSuspensionStatusResource extends JsonResource
             return null;
         }
 
-        $deadline = $this->reason === UgcSuspensionReason::UnboxingDeadlineMissed
-            ? app(UgcDeadlineService::class)->unboxingDeadlineFor($shipment)
-            : app(UgcDeadlineService::class)->avisDeadlineFor($shipment);
+        // Prestation sans passage (#322) : l'échéance manquée est la fin de la période de validité.
+        $deadline = match ($this->reason) {
+            UgcSuspensionReason::UnboxingDeadlineMissed => app(UgcDeadlineService::class)->unboxingDeadlineFor($shipment),
+            UgcSuspensionReason::AvisDeadlineMissed => app(UgcDeadlineService::class)->avisDeadlineFor($shipment),
+            UgcSuspensionReason::VisitNotConfirmed => $owner instanceof Booking ? $owner->validityEndsAt() : null,
+        };
+
+        // Deal clos par litige : la page ne doit plus proposer de le terminer en retard.
+        $closedByDispute = $shipment->isClosedByDispute();
 
         if ($owner instanceof Booking) {
             return [
@@ -61,6 +68,8 @@ class UgcSuspensionStatusResource extends JsonResource
                 'owner_uuid' => $owner->uuid,
                 'product_name' => (string) $owner->nom_produit,
                 'missed_deadline_at' => $deadline?->toIso8601String(),
+                'closed_by_dispute' => $closedByDispute,
+                'face_pay_returned' => UgcFacePay::wasReturned($owner),
             ];
         }
 
@@ -73,6 +82,8 @@ class UgcSuspensionStatusResource extends JsonResource
             'owner_uuid' => $mission?->uuid,
             'product_name' => $mission !== null ? (string) $mission->nom_produit : '',
             'missed_deadline_at' => $deadline?->toIso8601String(),
+            'closed_by_dispute' => $closedByDispute,
+            'face_pay_returned' => UgcFacePay::wasReturned($owner),
         ];
     }
 }

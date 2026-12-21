@@ -146,7 +146,7 @@ class EscrowMissionGuardsTest extends TestCase
         $this->assertDatabaseMissing('missions', ['id' => $mission->id]);
     }
 
-    public function test_legit_ugc_hybrid_mission_deletion_still_refunds_locked_escrow(): void
+    public function test_a_paid_ugc_hybrid_mission_is_not_deletable_and_keeps_its_escrow(): void
     {
         $mission = $this->hybridMission();
         $candidature = $this->hybridCandidature($mission, CandidatureStatus::Accepted);
@@ -154,10 +154,12 @@ class EscrowMissionGuardsTest extends TestCase
 
         $this->actingAs($this->producerUser)
             ->deleteJson("/api/v1/producer/missions/{$mission->uuid}")
-            ->assertOk();
+            ->assertUnprocessable()
+            ->assertJsonPath('error.details.mission.0', Mission::ALREADY_PAID_MESSAGE);
 
-        $this->assertDatabaseMissing('missions', ['id' => $mission->id]);
-        $this->assertSame(14250, (int) $this->producerUser->fresh()->balance);
+        $this->assertModelExists($mission);
+        $this->assertSame(EscrowStatus::Locked, $candidature->fresh()->paymentEntry?->escrow_status);
+        $this->assertSame(0, (int) $this->producerUser->fresh()->balance);
     }
 
     // =====================================================================
@@ -194,6 +196,28 @@ class EscrowMissionGuardsTest extends TestCase
         $this->assertSame(MissionStatus::Closed, $mission->fresh()->status);
         $this->assertSame(EscrowStatus::Locked, $faces[0]['entry']->fresh()->escrow_status);
         $this->assertSame(CandidatureStatus::Accepted, $candidature->fresh()->status);
+    }
+
+    /**
+     * Revue de #325 : la suspension dit au Producteur si son argent a été rendu d'après ce booléen.
+     * Sans compte Producteur à créditer, rien n'est rendu : false, séquestre toujours bloqué.
+     */
+    public function test_refund_ugc_candidature_escrow_says_whether_the_money_was_returned(): void
+    {
+        $mission = $this->hybridMission();
+        $candidature = $this->hybridCandidature($mission, CandidatureStatus::Accepted);
+        $entry = $this->hybridEntry($candidature, EscrowStatus::Locked);
+        $service = app(MissionPaymentService::class);
+
+        $this->producerUser->update(['userable_id' => 999999]);
+        $this->assertFalse(DB::transaction(fn () => $service->refundUgcCandidatureEscrow($candidature->fresh()->load('mission'), 'ugc_suspension')));
+        $this->assertSame(EscrowStatus::Locked, $entry->fresh()->escrow_status);
+        $this->assertSame(0, WalletTransaction::count());
+
+        $this->producerUser->update(['userable_id' => $mission->producer_id]);
+        $this->assertTrue(DB::transaction(fn () => $service->refundUgcCandidatureEscrow($candidature->fresh()->load('mission'), 'ugc_suspension')));
+        $this->assertSame(EscrowStatus::Refunded, $entry->fresh()->escrow_status);
+        $this->assertFalse(DB::transaction(fn () => $service->refundUgcCandidatureEscrow($candidature->fresh()->load('mission'), 'ugc_suspension')));
     }
 
     public function test_legit_release_on_ugc_hybrid_candidature_still_unwinds(): void
@@ -844,6 +868,7 @@ class EscrowMissionGuardsTest extends TestCase
             app(\App\Services\FedapayService::class),
             app(\App\Services\WalletService::class),
             app(\App\Services\FaceEntitlementService::class),
+            app(\App\Services\Account\ManualRefundLedger::class),
         ])->makePartial();
         $racing->shouldReceive('markAsPaid')->andThrow(new \Illuminate\Database\Eloquent\ModelNotFoundException);
         $this->instance(MissionPaymentService::class, $racing);

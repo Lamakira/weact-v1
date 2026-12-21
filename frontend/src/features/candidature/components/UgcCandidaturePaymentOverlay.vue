@@ -3,6 +3,7 @@ import { formatMoney } from '@/utils/money'
 import { computed, watch } from 'vue'
 import { useUgcCandidaturePayment } from '../composables/useUgcCandidaturePayment'
 import { Button } from '@/components/ui/button'
+import { ofName } from '@/components/ugc/ugcDisputeText'
 import {
   X,
   Loader2,
@@ -112,7 +113,7 @@ watch(
                 <CreditCard :size="24" class="text-emerald-600" />
               </div>
               <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-                Règlement de {{ faceName }}
+                Règlement {{ ofName(faceName) }}
               </h2>
               <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 Réglez le cash de cette Face (séquestré) pour valider son acceptation.

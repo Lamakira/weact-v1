@@ -63,7 +63,7 @@ const typicalLabel = computed(() =>
 
 <template>
   <div
-    v-if="notice"
+    v-if="notice && !notice.face_is_deleted"
     role="status"
     class="flex shrink-0 items-start gap-2.5 border-b border-line px-4 py-2.5 text-[13px] leading-snug text-ink lg:px-5"
     :class="state === 'overdue' ? 'bg-amber-50' : 'bg-weact-50'"

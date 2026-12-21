@@ -13,8 +13,10 @@ const props = defineProps<{
   bookingId?: string
   /** Candidature de mission porteuse du contrat (PDF via la route candidature). */
   candidatureId?: string
-  /** Mission UGC produit seul : l'image devient utilisable à la réception du produit, sinon au paiement de la Face. */
+  /** UGC produit seul (mission ou booking) : l'image devient utilisable à la réception du produit, sinon au paiement de la Face. */
   productOnly?: boolean
+  /** Booking prestation produit seul : à la confirmation du passage de la Face, comme le contrat. */
+  prestation?: boolean
   role: 'face' | 'producer'
 }>()
 
@@ -39,11 +41,15 @@ const usage = computed(() => {
     default:
       return {
         label: 'Pas encore autorisée',
-        hint: props.candidatureId
-          ? props.productOnly
+        hint: props.productOnly && props.prestation
+          ? props.role === 'face'
+            ? 'Elle devient possible à la confirmation de votre passage.'
+            : 'Elle devient possible à la confirmation du passage de la Face.'
+          : props.productOnly
             ? 'Elle devient possible à la réception du produit.'
-            : 'Elle devient possible après votre paiement.'
-          : props.role === 'face'
+            : props.candidatureId
+              ? 'Elle devient possible après votre paiement.'
+              : props.role === 'face'
             ? 'Elle devient possible après votre paiement.'
             : 'Elle devient possible une fois la Face payée.',
         tone: 'text-amber-700',

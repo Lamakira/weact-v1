@@ -1,6 +1,14 @@
 import { z } from 'zod'
 import { CONTACT_DETAILS_MESSAGE, containsContactDetails } from '@/lib/contactDetails'
 import { businessTodayIso } from '@/lib/dates'
+import { formatMoney } from '@/utils/money'
+import { prestationPeriodError } from '@/components/ugc/prestationPeriod'
+
+const filled = (v: unknown): boolean => typeof v === 'string' && v.trim().length > 0
+
+/** Booking UGC prestation (#319) : seuls ses champs sont exigés, jamais ceux d'un produit en plus. */
+const isPrestation = (d: { type_contenu?: string; ugc_nature?: string }): boolean =>
+  d.type_contenu === 'UGC' && d.ugc_nature === 'prestation'
 
 /** True only when the value is a real, finite number (not '', NaN or undefined). */
 const isFilledNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -53,6 +61,14 @@ export const bookingSchema = z
     valeur_produit: z.union([z.number(), z.nan(), z.literal(''), z.undefined()]),
     nombre_videos: z.union([z.number(), z.nan(), z.literal(''), z.undefined()]),
     montant_remuneration: z.union([z.number(), z.nan(), z.literal(''), z.undefined()]),
+
+    // --- Prestation (#319) : requis seulement si ugc_nature === 'prestation' (refines plus bas) ---
+    ugc_nature: z.string().optional(),
+    prestation_description: z.string().optional().or(z.literal('')),
+    prestation_location: z.string().optional().or(z.literal('')),
+    prestation_address: z.string().optional().or(z.literal('')),
+    validity_starts_on: z.string().optional().or(z.literal('')),
+    validity_ends_on: z.string().optional().or(z.literal('')),
   })
   .refine(
     (data) => {
@@ -100,12 +116,61 @@ export const bookingSchema = z
     },
   )
   .refine(
-    (d) => d.type_contenu !== 'UGC' || (typeof d.nom_produit === 'string' && d.nom_produit.trim().length > 0),
+    (d) => d.type_contenu !== 'UGC' || isPrestation(d) || (typeof d.nom_produit === 'string' && d.nom_produit.trim().length > 0),
     {
       message: 'Le nom du produit est obligatoire',
       path: ['nom_produit'],
     },
   )
+  // --- Refines prestation (#319), textes du serveur ---
+  .refine((d) => !isPrestation(d) || filled(d.nom_produit), {
+    message: 'Le nom de la prestation est obligatoire.',
+    path: ['nom_produit'],
+  })
+  .refine((d) => !isPrestation(d) || filled(d.prestation_description), {
+    message: 'La description de la prestation est obligatoire.',
+    path: ['prestation_description'],
+  })
+  .refine((d) => !isPrestation(d) || (d.prestation_description ?? '').length <= 1000, {
+    message: 'La description ne peut pas dépasser 1000 caractères.',
+    path: ['prestation_description'],
+  })
+  .refine((d) => !isPrestation(d) || !containsContactDetails(d.prestation_description ?? ''), {
+    message: CONTACT_DETAILS_MESSAGE,
+    path: ['prestation_description'],
+  })
+  .refine((d) => !isPrestation(d) || d.prestation_location === 'on_site' || d.prestation_location === 'at_face_home', {
+    message: 'Indiquez où se passe la prestation.',
+    path: ['prestation_location'],
+  })
+  .refine((d) => !isPrestation(d) || filled(d.prestation_address), {
+    message: 'L\'adresse de la prestation est obligatoire.',
+    path: ['prestation_address'],
+  })
+  .refine((d) => !isPrestation(d) || filled(d.validity_starts_on), {
+    message: 'La date de début de la période de validité est obligatoire.',
+    path: ['validity_starts_on'],
+  })
+  .refine((d) => !isPrestation(d) || !d.validity_starts_on || d.validity_starts_on >= businessTodayIso(), {
+    message: 'La période de validité ne peut pas commencer avant aujourd’hui.',
+    path: ['validity_starts_on'],
+  })
+  .refine((d) => !isPrestation(d) || filled(d.validity_ends_on), {
+    message: 'La date de fin de la période de validité est obligatoire.',
+    path: ['validity_ends_on'],
+  })
+  .refine(
+    (d) => !isPrestation(d) || !d.validity_starts_on || !d.validity_ends_on || d.validity_ends_on >= d.validity_starts_on,
+    {
+      message: 'La fin de la période de validité doit venir après son début.',
+      path: ['validity_ends_on'],
+    },
+  )
+  .superRefine((d, ctx) => {
+    if (!isPrestation(d)) return
+    const error = prestationPeriodError(d.validity_starts_on, d.validity_ends_on)
+    if (error) ctx.addIssue({ code: 'custom', message: error, path: ['validity_ends_on'] })
+  })
   .refine(
     (d) => d.type_contenu !== 'UGC' || typeof d.nom_produit !== 'string' || d.nom_produit.length <= 255,
     {
@@ -116,9 +181,19 @@ export const bookingSchema = z
   .refine(
     (d) =>
       d.type_contenu !== 'UGC' ||
+      isPrestation(d) ||
       (isFilledNumber(d.valeur_produit) && Number.isInteger(d.valeur_produit) && d.valeur_produit >= 1),
     {
       message: 'La valeur du produit doit être un entier supérieur ou égal à 1',
+      path: ['valeur_produit'],
+    },
+  )
+  .refine(
+    (d) =>
+      !isPrestation(d) ||
+      (isFilledNumber(d.valeur_produit) && Number.isInteger(d.valeur_produit) && d.valeur_produit >= 1),
+    {
+      message: 'La valeur déclarée doit être un entier supérieur ou égal à 1',
       path: ['valeur_produit'],
     },
   )
@@ -169,3 +244,30 @@ export const bookingSchema = z
       path: ['lieu'],
     },
   )
+
+/** Message du minimum « UGC payants uniquement », identique à celui du serveur (CreateBookingRequest). */
+export function paidOnlyMinMessage(minAmount: number): string {
+  return `Le montant minimum pour cette Face est de ${formatMoney(minAmount)}.`
+}
+
+/**
+ * Schéma du formulaire pour une Face donnée. Pour une Face en « UGC payants uniquement », le minimum
+ * de rémunération est une règle du schéma : vee-validate en reste maître. Une erreur posée à la main
+ * après la validation pouvait être effacée par la validation du champ encore en cours (montant tapé
+ * puis envoi immédiat) : le formulaire ne partait pas et n'affichait rien.
+ */
+export function bookingSchemaFor(paidOnlyMinAmount: number | null) {
+  if (paidOnlyMinAmount == null) return bookingSchema
+
+  return bookingSchema.refine(
+    (d) =>
+      d.type_contenu !== 'UGC' ||
+      d.type_compensation !== 'hybrid' ||
+      !isFilledNumber(d.montant_remuneration) ||
+      d.montant_remuneration >= paidOnlyMinAmount,
+    {
+      message: paidOnlyMinMessage(paidOnlyMinAmount),
+      path: ['montant_remuneration'],
+    },
+  )
+}

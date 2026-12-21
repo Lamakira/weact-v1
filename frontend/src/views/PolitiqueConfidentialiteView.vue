@@ -81,7 +81,7 @@ const lastUpdate = '25 novembre 2026'
             <p class="font-medium text-gray-900 text-xs mb-2">Données professionnelles (Faces)</p>
             <ul class="text-xs text-gray-600 space-y-0.5">
               <li>Photos et vidéos de profil / portfolio</li>
-              <li>Caractéristiques physiques (taille, poids)</li>
+              <li>Caractéristiques physiques (stature, poids, tailles de vêtement et pointure)</li>
               <li>Catégories, niches, langues</li>
               <li>Tarifs horaire et journalier</li>
               <li>Expériences professionnelles</li>

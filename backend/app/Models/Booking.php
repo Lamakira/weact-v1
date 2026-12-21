@@ -8,7 +8,13 @@ use App\Concerns\HasRouteUuid;
 use App\Concerns\ScopesBookingsToProcess;
 use App\Enums\BookingStatus;
 use App\Enums\CompensationType;
+use App\Enums\ErrorCodes;
+use App\Enums\PrestationLocation;
+use App\Enums\PriceReviewStatus;
+use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
+use App\Exceptions\CodedValidationException;
 use App\Exceptions\MoneyColumnImmutableException;
 use App\Policies\BookingPolicy;
 use Carbon\CarbonInterface;
@@ -75,7 +81,20 @@ use Illuminate\Support\Facades\Auth;
  * @property-read \App\Models\BookingRating|null $raterBookingRating
  * @property-read \App\Models\Shipment|null $shipment
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Deliverable> $deliverables
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\UgcDispute> $ugcDisputes
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ProductPhoto> $productPhotos
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PriceProof> $priceProofs
+ * @property bool $price_proof_required
+ * @property \App\Enums\UgcNature $ugc_nature
+ * @property string|null $prestation_description
+ * @property \App\Enums\PrestationLocation|null $prestation_location
+ * @property string|null $prestation_address
+ * @property \Illuminate\Support\Carbon|null $validity_starts_on
+ * @property \Illuminate\Support\Carbon|null $validity_ends_on
+ * @property \App\Enums\PriceReviewStatus|null $price_review_status
+ * @property \Illuminate\Support\Carbon|null $price_reviewed_at
+ * @property int|null $price_reviewed_by
+ * @property string|null $price_review_note
  */
 class Booking extends Model
 {
@@ -101,6 +120,15 @@ class Booking extends Model
     /** Délai de règlement de la commission d'une demande UGC, compté depuis sa création (lot B10). */
     public const UGC_COMMISSION_PAYMENT_WINDOW_HOURS = 48;
 
+    /** Motif (`cancellation_reason`) d'un booking annulé par la suppression du compte d'une partie. */
+    public const ACCOUNT_DELETED_REASON = 'Compte supprimé';
+
+    /**
+     * Motif (`cancellation_reason`) d'un booking UGC clos parce que la Face est partie sans livrer ses
+     * vidéos (UgcRefundService::closeBookingOfGoneFace). Lu par les deux parties : jamais la cause.
+     */
+    public const FACE_GONE_CLOSURE_REASON = 'Vidéos non livrées';
+
     /**
      * The model's default values for attributes.
      *
@@ -108,6 +136,7 @@ class Booking extends Model
      */
     protected $attributes = [
         'status' => 'pending',
+        'ugc_nature' => 'product',
     ];
 
     /**
@@ -156,6 +185,17 @@ class Booking extends Model
         'dispute_admin_notes',
         'completion_reminder_sent_at',
         'face_confirmed_at',
+        'price_proof_required',
+        'ugc_nature',
+        'prestation_description',
+        'prestation_location',
+        'prestation_address',
+        'validity_starts_on',
+        'validity_ends_on',
+        'price_review_status',
+        'price_reviewed_at',
+        'price_reviewed_by',
+        'price_review_note',
     ];
 
     /**
@@ -173,21 +213,56 @@ class Booking extends Model
     ];
 
     /**
+     * Seules colonnes de montant que le renvoi d'une demande retenue peut changer (#316) : la valeur
+     * déclarée et la commission qui en découle. Ce que reçoit la Face ne bouge jamais.
+     *
+     * @var list<string>
+     */
+    private const PRICE_CORRECTION_COLUMNS = [
+        'valeur_produit',
+        'commission_ugc',
+        'montant_total_producteur',
+    ];
+
+    /** Posé seulement pendant correctDeclaredValueBeforeReview(), jamais lu ailleurs. */
+    private bool $priceCorrectionAllowed = false;
+
+    /**
      * Empêche toute mutation d'une colonne de montant après création.
      */
     protected static function booted(): void
     {
         static::updating(function (Booking $model): void {
-            if ($model->isDirty(self::IMMUTABLE_MONEY_COLUMNS)) {
+            $dirty = array_keys(array_intersect_key($model->getDirty(), array_flip(self::IMMUTABLE_MONEY_COLUMNS)));
+            $allowed = $model->priceCorrectionAllowed && $model->moneyCorrectableBeforeReview()
+                ? self::PRICE_CORRECTION_COLUMNS
+                : [];
+            $refused = array_values(array_diff($dirty, $allowed));
+
+            if ($refused !== []) {
                 throw new MoneyColumnImmutableException(
-                    $model::class.' : colonnes de montant immuables après création ('
-                    .implode(', ', array_keys(array_intersect_key(
-                        $model->getDirty(),
-                        array_flip(self::IMMUTABLE_MONEY_COLUMNS)
-                    ))).')'
+                    $model::class.' : colonnes de montant immuables après création ('.implode(', ', $refused).')'
                 );
             }
         });
+    }
+
+    /**
+     * Renvoi d'une demande retenue par la vérification de prix (#316), appelé par PriceReviewService
+     * seulement : la nouvelle valeur déclarée recalcule la commission tant que rien n'est payé. Toute
+     * autre colonne de montant reste refusée.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function correctDeclaredValueBeforeReview(array $attributes): void
+    {
+        $this->priceCorrectionAllowed = true;
+
+        try {
+            $this->update($attributes);
+        } finally {
+            $this->priceCorrectionAllowed = false;
+        }
     }
 
     /**
@@ -223,6 +298,13 @@ class Booking extends Model
             'dispute_resolved_at' => 'datetime',
             'completion_reminder_sent_at' => 'datetime',
             'face_confirmed_at' => 'datetime',
+            'price_proof_required' => 'boolean',
+            'ugc_nature' => UgcNature::class,
+            'prestation_location' => PrestationLocation::class,
+            'validity_starts_on' => 'date',
+            'validity_ends_on' => 'date',
+            'price_review_status' => PriceReviewStatus::class,
+            'price_reviewed_at' => 'datetime',
         ];
     }
 
@@ -384,7 +466,7 @@ class Booking extends Model
     /**
      * Eager-load map for the two parties rendered by BookingResource (UserResource
      * -> FaceResource / ProducerResource): everything those resources read
-     * (subscription tier, rating aggregates, acting-video flag) comes in bulk,
+     * (subscription tier, UGC suspension, rating aggregates, acting-video flag) comes in bulk,
      * so rendering a booking costs no per-row query.
      *
      * @return array<string, \Closure(MorphTo<\Illuminate\Database\Eloquent\Model, User>): mixed>
@@ -392,7 +474,7 @@ class Booking extends Model
     public static function partiesEagerLoad(): array
     {
         $constrain = fn (MorphTo $morph) => $morph->constrain([
-            Face::class => fn ($q) => $q->with('activeSubscription')->withRatingAggregates()->withActingVideoFlag(),
+            Face::class => fn ($q) => $q->with(['activeSubscription', 'activeUgcSuspension'])->withRatingAggregates()->withActingVideoFlag(),
             Producer::class => fn ($q) => $q->withRatingAggregates(),
         ]);
 
@@ -423,6 +505,12 @@ class Booking extends Model
     public function dateChangeRequests(): HasMany
     {
         return $this->hasMany(DateChangeRequest::class);
+    }
+
+    /** Une des deux parties a supprimé son compte : le booking ne peut plus être accepté ni payé. */
+    public function hasDeletedParty(): bool
+    {
+        return User::isDeletedAccount($this->face_id) || User::isDeletedAccount($this->producer_id);
     }
 
     /**
@@ -565,16 +653,56 @@ class Booking extends Model
     }
 
     /**
-     * Échéance de règlement de la commission d'une demande UGC (lot B10) : création + 48 h.
-     * Null hors UGC.
+     * Échéance de règlement de la commission d'une demande UGC (lot B10) : création + 48 h, ou fin de
+     * la vérification de prix + 48 h quand la demande a été vérifiée (#316). Null hors UGC, et tant que
+     * la demande attend l'admin ou a été refusée : la commission ne s'attend pas pendant la vérification
+     * (son expiration propre : PriceReviewService::expiry).
+     * Même règle en SQL : ExpireUnpaidUgcBookingsCommand.
      */
     public function ugcCommissionPaymentDeadline(): ?CarbonInterface
     {
-        if ($this->type_contenu !== 'UGC' || $this->created_at === null) {
+        if ($this->type_contenu !== 'UGC' || $this->created_at === null || $this->isHeldForPriceReview()) {
             return null;
         }
 
-        return $this->created_at->copy()->utc()->addHours(self::UGC_COMMISSION_PAYMENT_WINDOW_HOURS);
+        $anchor = $this->price_reviewed_at ?? $this->created_at;
+
+        return $anchor->copy()->utc()->addHours(self::UGC_COMMISSION_PAYMENT_WINDOW_HOURS);
+    }
+
+    /**
+     * Demande UGC sans preuve de prix, en attente de l'admin ou refusée (#316) : la Face ne la voit
+     * pas, la commission ne se paie pas.
+     */
+    public function isHeldForPriceReview(): bool
+    {
+        return $this->price_review_status?->holdsRequest() ?? false;
+    }
+
+    /**
+     * Bookings qu'une Face peut voir : tous, sauf une demande retenue par la vérification de prix (#316).
+     *
+     * @param  Builder<static>  $query
+     */
+    public function scopeNotHeldForPriceReview(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->whereNull('bookings.price_review_status')
+            ->orWhere('bookings.price_review_status', PriceReviewStatus::Approved->value));
+    }
+
+    /**
+     * Demande retenue par la vérification de prix (#316) et encore impayée : le renvoi peut en corriger la
+     * valeur déclarée. Lu sur l'état d'avant la modification.
+     */
+    private function moneyCorrectableBeforeReview(): bool
+    {
+        $review = PriceReviewStatus::tryFrom((string) $this->getRawOriginal('price_review_status'));
+
+        return $review !== null
+            && $review->holdsRequest()
+            && $this->getRawOriginal('commission_paid_at') === null
+            && $this->getRawOriginal('fedapay_transaction_id') === null;
     }
 
     /**
@@ -661,6 +789,90 @@ class Booking extends Model
         return $this->morphOne(Shipment::class, 'owner');
     }
 
+    /** Booking UGC dont la contrepartie est une prestation (#319) : rien n'est jamais expédié. */
+    public function isPrestation(): bool
+    {
+        return $this->type_contenu === 'UGC' && $this->ugc_nature === UgcNature::Prestation;
+    }
+
+    /** Heures laissées à la Face après la période de validité pour signaler une prestation non assurée (#322). */
+    public const PRESTATION_NO_SHOW_GRACE_HOURS = 48;
+
+    /**
+     * Fin de la période de validité d'une prestation : minuit au Bénin, au soir de son dernier jour.
+     * Null sans période.
+     */
+    public function validityEndsAt(): ?CarbonInterface
+    {
+        if ($this->validity_ends_on === null) {
+            return null;
+        }
+
+        return Carbon::createFromFormat('!Y-m-d', $this->validity_ends_on->toDateString(), (string) config('app.business_timezone'))
+            ?->addDay()
+            ->utc();
+    }
+
+    /**
+     * Période de validité d'une prestation finie : le jour métier du Bénin est après son dernier jour.
+     * Plus d'acceptation, de paiement de la commission, de validation ni de renvoi de la demande.
+     */
+    public function prestationPeriodIsOver(): bool
+    {
+        return $this->isPrestation()
+            && $this->validity_ends_on !== null
+            && Mission::businessToday() > $this->validity_ends_on->toDateString();
+    }
+
+    /**
+     * Refus d'une action sur une prestation dont la période est finie, avec la suite de la phrase.
+     *
+     * @throws CodedValidationException
+     */
+    public function assertPrestationPeriodNotOver(string $consequence): void
+    {
+        if ($this->prestationPeriodIsOver()) {
+            throw CodedValidationException::withCode(ErrorCodes::PrestationPeriodOver, [
+                'status' => ["La période de validité de cette prestation est terminée\u{00A0}: {$consequence}"],
+            ]);
+        }
+    }
+
+    /** Instant où une prestation sans passage confirmé est close, Face suspendue (#322). Null sans période. */
+    public function noShowClosesAt(): ?CarbonInterface
+    {
+        return $this->validityEndsAt()?->copy()->addHours(self::PRESTATION_NO_SHOW_GRACE_HOURS);
+    }
+
+    /**
+     * Clôture automatique à venir d'une prestation acceptée dont le passage n'est pas confirmé ; null sinon.
+     * Lit l'envoi déjà chargé seulement : une liste ne coûte aucune requête par ligne.
+     */
+    public function noShowClosesAtWhileAwaited(): ?CarbonInterface
+    {
+        $awaited = $this->isPrestation()
+            && $this->status === BookingStatus::Accepted
+            && $this->relationLoaded('shipment')
+            && $this->shipment?->tunnel_status === UgcTunnelStatus::AwaitingVisit;
+
+        return $awaited ? $this->noShowClosesAt() : null;
+    }
+
+    /**
+     * Le deal d'un envoi ou d'un livrable est-il une prestation (#320) ? Une place de mission ne
+     * l'est jamais (aucune lecture) ; un booking est lu une fois puis gardé dans la relation `owner`.
+     */
+    public static function ownsPrestation(Shipment|Deliverable $carrier): bool
+    {
+        if ($carrier->owner_type !== (new self)->getMorphClass()) {
+            return false;
+        }
+
+        $owner = $carrier->owner;
+
+        return $owner instanceof self && $owner->isPrestation();
+    }
+
     /**
      * Get the UGC video deliverables uploaded for this booking (tunnel étape 5).
      * Ordonné par chrono_started_at (ordre stable par kind, AC8 4.1 / defer 4.3) :
@@ -675,6 +887,16 @@ class Booking extends Model
     }
 
     /**
+     * Litiges UGC du deal, du plus récent au plus ancien (au plus un par type).
+     *
+     * @return MorphMany<UgcDispute, $this>
+     */
+    public function ugcDisputes(): MorphMany
+    {
+        return $this->morphMany(UgcDispute::class, 'owner')->latest('opened_at')->latest('id');
+    }
+
+    /**
      * Photos produit de la dotation UGC (0-2, uploadées à la création — spec
      * photos produit). Rows sur disque PRIVÉ (colonne `disk`) : URLs signées
      * réservées aux deux parties, minées par ProductPhotoResource.
@@ -684,6 +906,17 @@ class Booking extends Model
     public function productPhotos(): MorphMany
     {
         return $this->morphMany(ProductPhoto::class, 'owner')->orderBy('position');
+    }
+
+    /**
+     * Preuves de prix jointes à la création (#315) : fichiers sur le disque UGC privé, servis
+     * par URL signée (PriceProofResource), ou liens publics.
+     *
+     * @return MorphMany<PriceProof, $this>
+     */
+    public function priceProofs(): MorphMany
+    {
+        return $this->morphMany(PriceProof::class, 'owner')->orderBy('id');
     }
 
     /**

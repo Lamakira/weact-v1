@@ -23,7 +23,7 @@ class BookingController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Booking::with(['face.userable', 'producer.userable', 'escrowTransaction'])
+        $query = Booking::with(['face.userable', 'producer.userable', 'escrowTransaction', 'shipment'])
             ->orderBy('updated_at', 'desc');
 
         // Search by either party's email, or by the booking's lieu / product name.
@@ -69,7 +69,7 @@ class BookingController extends Controller
      */
     public function show(Booking $booking): JsonResponse
     {
-        $booking->load(['face.userable', 'producer.userable', 'escrowTransaction']);
+        $booking->load(['face.userable', 'producer.userable', 'escrowTransaction', 'shipment', 'priceProofs']);
 
         return response()->json([
             'data' => new AdminBookingResource($booking),

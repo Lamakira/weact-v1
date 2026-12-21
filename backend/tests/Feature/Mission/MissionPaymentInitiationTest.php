@@ -1326,6 +1326,7 @@ class MissionPaymentInitiationTest extends TestCase
             app(FedapayService::class),
             app(WalletService::class),
             app(FaceEntitlementService::class),
+            app(\App\Services\Account\ManualRefundLedger::class),
         ])->makePartial();
         $mock->shouldAllowMockingProtectedMethods();
 

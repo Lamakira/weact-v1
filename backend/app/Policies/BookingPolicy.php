@@ -38,7 +38,7 @@ class BookingPolicy
     public function view(User $user, Booking $booking): bool
     {
         return $user->id === $booking->producer_id
-            || $user->id === $booking->face_id;
+            || ($user->id === $booking->face_id && ! $booking->isHeldForPriceReview());
     }
 
     /**
@@ -77,7 +77,9 @@ class BookingPolicy
         }
 
         if ($booking->type_contenu === 'UGC') {
-            return in_array($booking->status, [BookingStatus::Pending, BookingStatus::CommissionPaid], true);
+            // Demande retenue par la vérification de prix (#316) : la Face ne l'a pas reçue.
+            return in_array($booking->status, [BookingStatus::Pending, BookingStatus::CommissionPaid], true)
+                && ! $booking->isHeldForPriceReview();
         }
 
         return $booking->status === BookingStatus::Pending;

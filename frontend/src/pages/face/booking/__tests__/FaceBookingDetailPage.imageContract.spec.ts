@@ -337,6 +337,53 @@ describe('FaceBookingDetailPage : contrat d\'image', () => {
       expect(mockAccept).toHaveBeenCalledWith('booking-uuid-1', { name: 'Aïcha Bello', code: '654321' })
     })
 
+    it('UGC prestation : « Prestation offerte » dans le récapitulatif de la Face, prise d\'effet au passage', async () => {
+      const wrapper = await mountPage(
+        makeBooking({
+          status: 'commission_paid',
+          type_contenu: 'UGC',
+          ugc_nature: 'prestation',
+          nom_produit: 'Soin visage',
+          valeur_produit: 60000,
+          type_compensation: 'product',
+          image_contract: makeContract({ prestation: true }),
+        }),
+      )
+
+      wrapper.findComponent({ name: 'UgcEngagementModal' }).vm.$emit('confirm')
+      await flushPromises()
+
+      expect(contrepartieLines(wrapper)).toEqual([
+        plain(`Prestation offerte : Soin visage (valeur ${formatMoney(60000)})`),
+      ])
+      const dialog = wrapper.findComponent({ name: 'ImageContractSignDialog' })
+      expect(dialog.props('productOnly')).toBe(true)
+      expect(dialog.props('prestation')).toBe(true)
+    })
+
+    it('UGC prestation : le contrat signé décide, pas la nature du booking', async () => {
+      // Contrat signé avant « Prestation offerte » : il dit « Produit remis », l'écran aussi.
+      const wrapper = await mountPage(
+        makeBooking({
+          status: 'commission_paid',
+          type_contenu: 'UGC',
+          ugc_nature: 'prestation',
+          nom_produit: 'Soin visage',
+          valeur_produit: 60000,
+          type_compensation: 'product',
+          image_contract: makeContract({ prestation: false }),
+        }),
+      )
+
+      wrapper.findComponent({ name: 'UgcEngagementModal' }).vm.$emit('confirm')
+      await flushPromises()
+
+      expect(contrepartieLines(wrapper)).toEqual([
+        plain(`Produit remis : Soin visage (valeur ${formatMoney(60000)})`),
+      ])
+      expect(wrapper.findComponent({ name: 'ImageContractSignDialog' }).props('prestation')).toBe(false)
+    })
+
     it('UGC hybride : cachet brut, produit remis et net de la Face', async () => {
       const wrapper = await mountPage(
         makeBooking({

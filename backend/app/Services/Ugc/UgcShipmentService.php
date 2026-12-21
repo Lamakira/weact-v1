@@ -4,18 +4,19 @@ declare(strict_types=1);
 
 namespace App\Services\Ugc;
 
-use App\Enums\BookingStatus;
-use App\Enums\CandidatureStatus;
-use App\Enums\CompensationType;
-use App\Enums\EscrowStatus;
-use App\Enums\MissionType;
+use App\Enums\PriceValueAnswer;
+use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
+use App\Events\PrestationVisitConfirmed;
 use App\Events\ProductReceived;
 use App\Events\ShipmentConfirmed;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
+use App\Models\ImageContract;
+use App\Models\Mission;
 use App\Models\Shipment;
+use App\Models\User;
 use App\Services\ProductPhotoService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,9 @@ class UgcShipmentService
 {
     public function __construct(
         private readonly ProductPhotoService $productPhotoService,
+        private readonly UgcTunnelGuard $guard,
+        private readonly UgcDisputeService $disputes,
+        private readonly ReliabilityReportService $reliability,
     ) {}
 
     /**
@@ -45,13 +49,19 @@ class UgcShipmentService
             if ($owner instanceof Booking) {
                 /** @var Booking $locked */
                 $locked = Booking::query()->lockForUpdate()->findOrFail($owner->id);
-                $guard = $this->guardBooking($locked);
+                $guard = $this->guard->blocker($locked);
                 $face = $locked->face?->userable; // face_id = users.id → User->userable = Face
             } else {
                 /** @var Candidature $locked */
                 $locked = Candidature::query()->lockForUpdate()->findOrFail($owner->id);
-                $guard = $this->guardCandidature($locked);
+                $guard = $this->guard->blocker($locked);
                 $face = $locked->face; // face_id = faces.id → Face direct
+            }
+
+            // Booking prestation (#319) : rien n'est jamais expédié. Avant l'idempotence : sa ligne
+            // existe dès l'acceptation, ce n'est pas une expédition « déjà confirmée ».
+            if ($locked instanceof Booking && $locked->isPrestation()) {
+                return ['outcome' => 'prestation'];
             }
 
             if ($guard !== null) {
@@ -70,6 +80,11 @@ class UgcShipmentService
                 ]);
 
                 return ['outcome' => 'invalid_status'];
+            }
+
+            // Son adresse est effacée : le colis n'arriverait à personne.
+            if (User::isDeletedProfile(Face::class, $face->id)) {
+                return ['outcome' => 'face_deleted'];
             }
 
             try {
@@ -106,6 +121,7 @@ class UgcShipmentService
      * dérivé — D-3.3.a) et ouvre `received`. Idempotent sur le FAIT de
      * réception (recu_le, D-3.3.d) ; gardes owner ré-exécutées sous
      * transaction (statut + refund — action #5 rétro). Dispatch POST-COMMIT.
+     * Un signalement « produit non reçu » ouvert se ferme dans la même transaction.
      *
      * Les photos de réception (1-2, obligatoires côté HTTP — spec réception)
      * sont stockées DANS la transaction, uniquement sur l'issue `received`
@@ -116,11 +132,11 @@ class UgcShipmentService
      * impose 1-2 photos).
      *
      * @param  list<\Illuminate\Http\UploadedFile>  $photos
-     * @return array{outcome: string, shipment?: Shipment}
+     * @return array{outcome: string, shipment?: Shipment, closed_report?: bool}
      */
-    public function markReceived(Shipment $shipment, array $photos = []): array
+    public function markReceived(Shipment $shipment, array $photos = [], ?PriceValueAnswer $valueAnswer = null): array
     {
-        $result = DB::transaction(function () use ($shipment, $photos): array {
+        $result = DB::transaction(function () use ($shipment, $photos, $valueAnswer): array {
             /** @var Shipment $locked */
             $locked = Shipment::query()->lockForUpdate()->findOrFail($shipment->id);
 
@@ -138,20 +154,30 @@ class UgcShipmentService
 
             $owner = $locked->owner;
 
-            $guard = match (true) {
-                $owner instanceof Booking => $this->guardBooking($owner),
-                $owner instanceof Candidature => $this->guardCandidature($owner),
-                default => 'invalid_status',
-            };
+            $guard = $owner instanceof Booking || $owner instanceof Candidature
+                ? $this->guard->blocker($owner)
+                : 'invalid_status';
 
             if ($guard !== null) {
                 return ['outcome' => $guard];
             }
 
-            $locked->update([
-                'tunnel_status' => UgcTunnelStatus::Received,
-                'recu_le' => now(),
-            ]);
+            // Question de valeur (#317) : obligatoire sur un deal du nouveau régime. Déjà refusée par
+            // ConfirmReceiptRequest ; relue ici pour tout autre appelant.
+            if ($valueAnswer === null
+                && ($owner instanceof Booking || $owner instanceof Candidature)
+                && $this->reliability->requiresAnswer($owner)) {
+                return ['outcome' => 'value_answer_required'];
+            }
+
+            $closedReport = $this->disputes->withdrawReportOnReceipt($locked);
+            $locked->markReceivedAt(now());
+
+            // Un « Non » crée le signalement de fiabilité, dans cette transaction ; sans effet sur
+            // l'argent du deal et sur un ancien deal.
+            if ($valueAnswer !== null) {
+                $this->reliability->record($locked, $valueAnswer);
+            }
 
             // Preuve « produit reçu » : disque privé, kind='reception'. attach()
             // écrit les originaux puis les rows DANS cette transaction ; un throw
@@ -164,56 +190,94 @@ class UgcShipmentService
                 'reception',
             );
 
-            return ['outcome' => 'received', 'shipment' => $locked];
+            return ['outcome' => 'received', 'shipment' => $locked, 'closed_report' => $closedReport];
         });
 
         // Post-commit : un rollback ne doit pas notifier (D-2.4.f reconduite).
         if ($result['outcome'] === 'received') {
-            ProductReceived::dispatch($result['shipment']);
+            ProductReceived::dispatch($result['shipment'], $result['closed_report']);
         }
 
         return $result;
     }
 
-    private function guardBooking(Booking $booking): ?string
+    /**
+     * Confirmation de passage d'un booking prestation (#320) : elle remplace la réception d'un
+     * produit. Sous le verrou de l'envoi : pose recu_le (ancre de la vidéo sur place), passe le tunnel
+     * à `received`, enregistre la réponse à la question de valeur et stocke les 1 ou 2 photos comme
+     * des photos de réception. Une seule fois, pendant la période de validité (dates du Bénin, bornes
+     * incluses), sur un deal payé, non clos, sans litige ouvert. PrestationVisitConfirmed après le commit.
+     *
+     * @param  list<\Illuminate\Http\UploadedFile>  $photos
+     * @return array{outcome: 'visited'|'already'|'invalid_status'|'refund_in_progress'|'too_early'|'too_late'|'dispute_open'|'value_answer_required', shipment?: Shipment, booking?: Booking}
+     */
+    public function confirmVisit(Shipment $shipment, array $photos, ?PriceValueAnswer $valueAnswer): array
     {
-        if ($booking->type_contenu !== 'UGC' || $booking->status !== BookingStatus::Accepted) {
-            return 'invalid_status';
+        $result = DB::transaction(function () use ($shipment, $photos, $valueAnswer): array {
+            /** @var Shipment $locked */
+            $locked = Shipment::query()->lockForUpdate()->findOrFail($shipment->id);
+            $booking = $locked->owner;
+
+            if (! $booking instanceof Booking || ! $booking->isPrestation()) {
+                return ['outcome' => 'invalid_status'];
+            }
+
+            // Une seule confirmation, avant tout stockage : un second envoi n'ajoute aucune photo.
+            if ($locked->recu_le !== null) {
+                return ['outcome' => 'already', 'booking' => $booking];
+            }
+
+            $guard = $locked->tunnel_status === UgcTunnelStatus::AwaitingVisit
+                ? $this->guard->blocker($booking)
+                : 'invalid_status';
+
+            if ($guard !== null) {
+                return ['outcome' => $guard];
+            }
+
+            $today = Mission::businessToday();
+            if ($booking->validity_starts_on !== null && $today < $booking->validity_starts_on->toDateString()) {
+                return ['outcome' => 'too_early', 'booking' => $booking];
+            }
+            if ($booking->validity_ends_on !== null && $today > $booking->validity_ends_on->toDateString()) {
+                return ['outcome' => 'too_late', 'booking' => $booking];
+            }
+
+            if ($booking->ugcDisputes()->where('status', UgcDisputeStatus::Open->value)->exists()) {
+                return ['outcome' => 'dispute_open'];
+            }
+
+            // Question de valeur : déjà refusée par ConfirmVisitRequest ; relue ici pour tout autre appelant.
+            if ($valueAnswer === null && $this->reliability->requiresAnswer($booking)) {
+                return ['outcome' => 'value_answer_required'];
+            }
+
+            $locked->markReceivedAt(now());
+
+            // Un « Non » crée le signalement de fiabilité, dans cette transaction ; sans effet sur l'argent.
+            if ($valueAnswer !== null) {
+                $this->reliability->record($locked, $valueAnswer);
+            }
+
+            // Mêmes disque et kind que les photos de réception : un échec de stockage annule le passage.
+            $this->productPhotoService->attach(
+                $locked,
+                $photos,
+                (string) config('ugc.storage_disk', 'local'),
+                'reception',
+            );
+
+            // Le contrat d'image d'une prestation seule prend effet au passage, comme un produit seul à
+            // sa réception (écrit après le commit).
+            ImageContract::markEffectiveOnReception($booking);
+
+            return ['outcome' => 'visited', 'shipment' => $locked];
+        });
+
+        if ($result['outcome'] === 'visited') {
+            PrestationVisitConfirmed::dispatch($result['shipment']);
         }
 
-        // Propagation D-2.5.h (action #5 rétro) : refund demandé OU réglé
-        // hors-procédure → on n'expédie pas un deal en cours de remboursement.
-        if ($booking->commission_refund_requested_at !== null || $booking->commission_refunded_at !== null) {
-            return 'refund_in_progress';
-        }
-
-        return null;
-    }
-
-    private function guardCandidature(Candidature $candidature): ?string
-    {
-        $mission = $candidature->mission;
-
-        // Gate paiement type-aware (ugc-8-4, D-8.4.d) : hybride = escrow Locked par-Face
-        // (la mission hybride est publiée sans paiement → commission_paid_at null pour
-        // toujours) ; produit-seul = commission_paid_at (gate publication inchangé).
-        $paymentSettled = $mission?->type_compensation === CompensationType::Hybrid
-            ? ($candidature->paymentEntry?->escrow_status === EscrowStatus::Locked)
-            : ($mission?->commission_paid_at !== null);
-
-        // PAS de garde Published : une mission auto-close à capacité (2.4)
-        // porte des engagements actifs expédiables (piège n°1).
-        if ($candidature->status !== CandidatureStatus::Confirmed
-            || $mission === null
-            || $mission->type_mission !== MissionType::Ugc
-            || ! $paymentSettled) {
-            return 'invalid_status';
-        }
-
-        if ($mission->commission_refund_requested_at !== null || $mission->commission_refunded_at !== null) {
-            return 'refund_in_progress';
-        }
-
-        return null;
+        return $result;
     }
 }

@@ -13,6 +13,7 @@ use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\WalletCreditMotif;
 use App\Exceptions\MissionPaymentInitiationException;
 use App\Mail\CandidatureAcceptedMail;
 use App\Mail\CandidatureNotSelectedMail;
@@ -35,6 +36,7 @@ use App\Models\MissionPaymentCandidature;
 use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\User;
+use App\Services\Account\ManualRefundLedger;
 use App\Support\FedapayPollCache;
 use App\ValueObjects\BookingPricing;
 use App\ValueObjects\MissionPricing;
@@ -53,10 +55,16 @@ class MissionPaymentService
 
     private const MISSION_PAYMENT_LOCK_TTL_SECONDS = 120;
 
+    /** Raisons d'un paiement détaché par la suppression d'un compte : jamais de « réessayez » au Producteur. */
+    public const FACE_ACCOUNT_DELETED = 'face_account_deleted';
+
+    public const PRODUCER_ACCOUNT_DELETED = 'producer_account_deleted';
+
     public function __construct(
         private readonly FedapayService $fedapayService,
         private readonly WalletService $walletService,
         private readonly FaceEntitlementService $faceEntitlementService,
+        private readonly ManualRefundLedger $manualRefunds,
     ) {}
 
     /**
@@ -86,6 +94,10 @@ class MissionPaymentService
                         return ['payment' => $existingPayment->fresh() ?? $existingPayment, 'checkout_url' => null];
                     }
 
+                    if ($outcome === self::SELECTION_REFUNDED) {
+                        throw $this->selectionRefunded();
+                    }
+
                     if ($outcome === self::SELECTION_RESET) {
                         throw ValidationException::withMessages([
                             'candidature_ids' => ['Le délai de 24 h pour payer cette sélection est dépassé : elle a été annulée. Refaites votre sélection.'],
@@ -100,13 +112,20 @@ class MissionPaymentService
                 }
 
                 try {
-                    return $this->initiatePayment($existingPayment);
+                    $resumed = $this->initiatePayment($existingPayment);
                 } catch (\Throwable $e) {
                     // Resume path normalizes every failure (including ValidationException
                     // from stale payment state) into a single MissionPaymentInitiationException
                     // envelope, so the SPA has one response shape to parse for "resume failed".
                     $this->handleResumeInitiationFailure($existingPayment, $e);
                 }
+
+                // Sans lien de paiement : il était déjà payé.
+                if ($resumed['checkout_url'] === null && ! MissionPayment::query()->whereKey($existingPayment->id)->exists()) {
+                    throw $this->selectionRefunded();
+                }
+
+                return $resumed;
             }
 
             $preparedPayment = $this->prepareSelectionForPayment($mission, $candidatureUuids);
@@ -124,6 +143,11 @@ class MissionPaymentService
                 'checkout_url' => $remotePayment['checkout_url'],
             ];
         });
+    }
+
+    private function selectionRefunded(): ValidationException
+    {
+        return ValidationException::withMessages(['candidature_ids' => [self::SELECTION_REFUNDED_MESSAGE]]);
     }
 
     /**
@@ -165,7 +189,9 @@ class MissionPaymentService
                 /** @var Candidature|null $candidature */
                 $candidature = $candidatures->get($candidatureUuid);
 
-                if (! $candidature || $candidature->status !== CandidatureStatus::Pending) {
+                if (! $candidature
+                    || $candidature->status !== CandidatureStatus::Pending
+                    || User::isDeletedProfile(Face::class, $candidature->face_id)) {
                     $invalidUuids[] = $candidatureUuid;
                 }
             }
@@ -479,7 +505,7 @@ class MissionPaymentService
             if ($payment->fedapay_transaction_id !== null) {
                 $existing = $this->fedapayService->retrieveTransaction((int) $payment->fedapay_transaction_id);
 
-                if ($existing->status === 'approved') {
+                if (FedapayService::isPaid((string) $existing->status)) {
                     // Self-healing: the FedaPay webhook never landed (or is delayed) but the
                     // remote side says the transaction is approved. We reconcile local state
                     // here, nested inside initiatePayment()'s DB::transaction and
@@ -600,6 +626,15 @@ class MissionPaymentService
             $payment = MissionPayment::lockForUpdate()->findOrFail($payment->id);
 
             if ($payment->status === MissionPaymentStatus::Paid) {
+                return $payment;
+            }
+
+            // Un compte supprimé, d'un côté ou de l'autre : la sélection tombe et l'argent suit la règle
+            // d'un paiement détaché (portefeuille du Producteur, ou remboursement manuel s'il est parti).
+            $producerDeleted = User::isDeletedProfile(Producer::class, $payment->producer_id, lock: true);
+            if ($producerDeleted || $payment->entries()->pluck('face_id')->contains(fn (int $faceId): bool => User::isDeletedProfile(Face::class, $faceId, lock: true))) {
+                $this->returnPaymentOfDroppedSelection($payment, $fedapayRef, $producerDeleted ? self::PRODUCER_ACCOUNT_DELETED : 'face_withdrew_during_payment');
+
                 return $payment;
             }
 
@@ -736,6 +771,53 @@ class MissionPaymentService
 
             return $freshPayment;
         });
+    }
+
+    /**
+     * Sélection payée qui ne s'ouvrira pas : elle tombe, et l'argent laisse toujours une trace (crédit
+     * du Producteur, registre de remboursement manuel, sinon alerte). Dans la transaction de l'appelant.
+     */
+    private function returnPaymentOfDroppedSelection(MissionPayment $payment, string $fedapayRef, string $reason): void
+    {
+        $transactionId = (string) $payment->fedapay_transaction_id;
+        $amount = (int) $payment->montant_total_producteur;
+
+        // Déjà encaissé puis remboursé : le même paiement réannoncé ne se crédite pas une seconde fois.
+        if ($payment->paid_at !== null) {
+            Log::critical('Paiement réannoncé pour une sélection déjà encaissée puis remboursée : à vérifier à la main', [
+                'payment_id' => $payment->id,
+                'fedapay_transaction_id' => $transactionId,
+                'montant' => $amount,
+            ]);
+
+            return;
+        }
+
+        // Paiement plus en attente (échoué, remboursé) : aucune sélection à annuler, donc aucun détachement
+        // noté, sans lequel rien n'est crédité.
+        if (! $this->resetPendingSelection($payment, $reason)) {
+            $this->recordDetachedPayment(
+                'mission_payment',
+                $payment->id,
+                $transactionId,
+                null,
+                $amount,
+                ['mission_id' => $payment->mission_id, 'producer_id' => $payment->producer_id, 'reason' => $reason],
+            );
+        }
+
+        $credited = $this->creditDetachedPayment($transactionId, fn (): int => $amount, $fedapayRef);
+
+        if ($credited === null && ! $this->manualRefunds->isRecorded($transactionId)) {
+            Log::critical('Paiement reçu pour une sélection annulée, sans portefeuille à créditer : à rembourser à la main', [
+                'payment_id' => $payment->id,
+                'mission_id' => $payment->mission_id,
+                'producer_id' => $payment->producer_id,
+                'fedapay_transaction_id' => $transactionId,
+                'fedapay_ref' => $fedapayRef,
+                'montant' => $amount,
+            ]);
+        }
     }
 
     /**
@@ -1001,6 +1083,7 @@ class MissionPaymentService
      * MUST be called inside an existing DB::transaction().
      *
      * @param  array<string, mixed>  $extraMetadata
+     * @return bool false quand aucun compte Producteur n'est à créditer : rien n'a bougé
      */
     public function refundToProducer(
         MissionPaymentCandidature $entry,
@@ -1009,7 +1092,7 @@ class MissionPaymentService
         array $extraMetadata = [],
         ?string $walletLabel = null,
         ?int $amountOverride = null,
-    ): void {
+    ): bool {
         $refundAmount = $amountOverride ?? (int) $entry->montant_face_recoit;
 
         $producerUserId = $this->getUserIdForProducer($mission->producer_id);
@@ -1020,7 +1103,7 @@ class MissionPaymentService
                 'mission_id' => $mission->id,
             ]);
 
-            return;
+            return false;
         }
 
         $this->walletService->creditDirect(
@@ -1050,6 +1133,8 @@ class MissionPaymentService
                 ),
             ],
         );
+
+        return true;
     }
 
     /**
@@ -1539,6 +1624,19 @@ class MissionPaymentService
                 return null;
             }
 
+            // Montant réellement débité par FedaPay (cash + 10 % de frais) : événement signé / transaction
+            // récupérée ; à défaut, recalcul déterministe (frais Producteur indépendants du palier Face).
+            $chargedAmount = $paidAmount !== null && $paidAmount > 0
+                ? $paidAmount
+                : (int) (new BookingPricing((int) $mission->montant_remuneration, 0.0))->totalProducerPays;
+
+            if (User::isDeletedProfile(Producer::class, $mission->producer_id, lock: true)) {
+                $this->markUgcMissionCandidatureFailed($lockedEntry, self::PRODUCER_ACCOUNT_DELETED);
+                $this->creditDetachedPayment((string) $lockedEntry->fedapay_transaction_id, fn (): int => $chargedAmount, $fedapayRef);
+
+                return null;
+            }
+
             // Séquestre le cash de la Face (Pending → Locked).
             $lockedEntry->update([
                 'escrow_status' => EscrowStatus::Locked,
@@ -1553,8 +1651,10 @@ class MissionPaymentService
             /** @var Candidature $lockedCandidature */
             $lockedCandidature = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
 
-            if ($lockedCandidature->status !== CandidatureStatus::Pending) {
-                // La candidature n'est plus acceptable (refusée / annulée / déjà avancée) alors que
+            if ($lockedCandidature->status !== CandidatureStatus::Pending
+                || User::isDeletedProfile(Face::class, $lockedCandidature->face_id, lock: true)) {
+                // La candidature n'est plus acceptable (refusée / annulée / déjà avancée, ou compte de la
+                // Face supprimé) alors que
                 // le paiement vient d'être approuvé : on ne laisse JAMAIS l'argent séquestré à vie —
                 // remboursement au Producteur (chemin de refund existant, idempotent car l'entry
                 // passe Refunded sous le verrou).
@@ -1565,14 +1665,7 @@ class MissionPaymentService
                     'fedapay_ref' => $fedapayRef,
                 ]);
 
-                // Montant réellement débité par FedaPay (cash + 10 % de frais) : événement signé / transaction
-                // récupérée ; à défaut, recalcul déterministe (frais Producteur indépendants du palier Face).
-                $refundAmount = $paidAmount !== null && $paidAmount > 0
-                    ? $paidAmount
-                    : (int) (new BookingPricing((int) $lockedMission->montant_remuneration, 0.0))->totalProducerPays;
-                if ($refundAmount < (int) $lockedEntry->montant_face_recoit) {
-                    $refundAmount = (int) $lockedEntry->montant_face_recoit;
-                }
+                $refundAmount = max($chargedAmount, (int) $lockedEntry->montant_face_recoit);
 
                 $this->refundToProducer(
                     $lockedEntry,
@@ -1737,7 +1830,8 @@ class MissionPaymentService
         // lui-même l'action — ne pas lui envoyer un « paiement échoué — réessayez de l'accepter »
         // qui pointerait vers une mission qui n'existe plus. Toutes les autres raisons (webhook
         // decline, poll FedaPay, décline/annulation Face, sweep, release) conservent la notif.
-        if ($notifyPayload === null || $reason === 'mission_deleted') {
+        // Même chose quand un compte vient d'être supprimé : la Face ne peut plus être acceptée.
+        if ($notifyPayload === null || in_array($reason, ['mission_deleted', self::FACE_ACCOUNT_DELETED, self::PRODUCER_ACCOUNT_DELETED], true)) {
             return;
         }
 
@@ -1790,7 +1884,7 @@ class MissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $entry->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $this->markUgcMissionCandidaturePaid(
                 $entry,
                 (string) ($transaction->reference ?? 'fedapay_poll'),
@@ -1799,8 +1893,16 @@ class MissionPaymentService
 
             // Approbation tardive sur une candidature plus acceptable : l'argent a été remboursé
             // au Producteur — ne jamais annoncer « paid ».
+            // Place détachée pendant le règlement (retrait, compte supprimé) : même règle.
             $settledEntry = $entry->fresh();
-            $status = $settledEntry !== null && $settledEntry->escrow_status === EscrowStatus::Refunded ? 'refunded' : 'paid';
+            if ($settledEntry === null) {
+                $this->creditDetachedPayment(
+                    (string) $entry->fedapay_transaction_id,
+                    fn (): ?int => isset($transaction->amount) ? (int) $transaction->amount : null,
+                    isset($transaction->reference) ? (string) $transaction->reference : null,
+                );
+            }
+            $status = $settledEntry === null || $settledEntry->escrow_status === EscrowStatus::Refunded ? 'refunded' : 'paid';
 
             return ['candidature' => $candidature->fresh() ?? $candidature, 'payment_status' => $status, 'is_trackable' => false];
         }
@@ -1855,9 +1957,14 @@ class MissionPaymentService
      * keeps its commission (= mission-cash semantics, D-8.4.j). Idempotent (guarded on
      * escrow_status === Locked) and a no-op without an entry (product-only).
      *
+     * `$ugcDisputeId` : remboursement décidé par un litige UGC. Même mouvement, avec le libellé
+     * et l'audit du litige au lieu de ceux de l'absence.
+     *
      * MUST be called inside an existing DB::transaction().
+     *
+     * @return bool true ssi le séquestre vient d'être rendu au Producteur
      */
-    public function refundUgcCandidatureEscrow(Candidature $candidature, string $reason): void
+    public function refundUgcCandidatureEscrow(Candidature $candidature, string $reason, ?int $ugcDisputeId = null): bool
     {
         /** @var MissionPaymentCandidature|null $entry */
         $entry = MissionPaymentCandidature::query()
@@ -1866,13 +1973,13 @@ class MissionPaymentService
             ->first();
 
         if ($entry === null || $entry->escrow_status !== EscrowStatus::Locked) {
-            return; // pas d'entry (produit-seul) OU déjà settled (idempotent)
+            return false; // pas d'entry (produit-seul) OU déjà settled (idempotent)
         }
 
         $mission = $candidature->mission;
 
         if (! $mission instanceof Mission) {
-            return;
+            return false;
         }
 
         // Garde : ce chemin ne dénoue QUE les entries hybrides UGC orphelines. Une entry cash
@@ -1885,10 +1992,25 @@ class MissionPaymentService
                 'reason' => $reason,
             ]);
 
-            return;
+            return false;
         }
 
-        $this->refundToProducer($entry, $mission, $reason);
+        if ($ugcDisputeId === null) {
+            return $this->refundToProducer(
+                $entry,
+                $mission,
+                $reason,
+                walletLabel: $reason === 'ugc_suspension' ? WalletCreditMotif::UgcSuspensionRefund->label() : null,
+            );
+        }
+
+        return $this->refundToProducer(
+            $entry,
+            $mission,
+            $reason,
+            ['refund_channel' => 'wallet', 'kind' => 'ugc_dispute', 'ugc_dispute_id' => $ugcDisputeId],
+            WalletCreditMotif::UgcDisputeRefund->label(),
+        );
     }
 
     /**
@@ -1907,11 +2029,17 @@ class MissionPaymentService
      * Producteur (D-9.1.h) et la décline Face (D-9.1.k). Réutilise
      * refundUgcCandidatureEscrow / markUgcMissionCandidatureFailed (8-4) — 0 réécriture.
      *
+     * `$ugcDisputeId` : place close par un litige UGC. Le crédit porte le libellé et l'audit du
+     * litige, et aucune des deux notifications (4) ne part : la décision a les siennes.
+     *
+     * `$onlyBeforeShipment` : libération demandée par le Producteur, refusée (`false`) dès que le
+     * produit est envoyé. Relu sous le verrou de la candidature, le premier que prend l'envoi.
+     *
      * @return bool true ssi un dénouement effectif a eu lieu.
      */
-    public function unwindUgcCandidatureSlot(Candidature $candidature, string $reason): bool
+    public function unwindUgcCandidatureSlot(Candidature $candidature, string $reason, ?int $ugcDisputeId = null, bool $onlyBeforeShipment = false): bool
     {
-        return DB::transaction(function () use ($candidature, $reason): bool {
+        return DB::transaction(function () use ($candidature, $reason, $ugcDisputeId, $onlyBeforeShipment): bool {
             /** @var Candidature $locked */
             $locked = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
 
@@ -1926,6 +2054,10 @@ class MissionPaymentService
 
             $locked->loadMissing('mission');
             $mission = $locked->mission;
+
+            if ($onlyBeforeShipment && ! $locked->canBeReleasedByProducer()) {
+                return false;
+            }
 
             /** @var MissionPaymentCandidature|null $entry */
             $entry = $locked->paymentEntry; // HasOne, parentless si hybride
@@ -1942,11 +2074,15 @@ class MissionPaymentService
 
                 return false;
             }
+            // Avant le séquestre et le portefeuille : même ordre que la décision d'un litige sur une
+            // autre place de la mission, sinon les deux s'attendent.
+            /** @var Mission $lockedMission */
+            $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
             $refundedAmount = null;
 
             if ($entry !== null && $entry->escrow_status === EscrowStatus::Locked) {
                 // Hybride réglé : crédite le Producteur du net escrow, escrow Refunded.
-                $this->refundUgcCandidatureEscrow($locked, $reason);
+                $this->refundUgcCandidatureEscrow($locked, $reason, $ugcDisputeId);
                 $refundedAmount = (int) $entry->montant_face_recoit;
             } elseif ($entry !== null && $entry->escrow_status === EscrowStatus::Pending) {
                 // Hybride in-flight : supprime l'entry → libère le slot in-flight.
@@ -1956,9 +2092,11 @@ class MissionPaymentService
 
             $locked->update(['status' => CandidatureStatus::Cancelled]);
 
-            /** @var Mission $lockedMission */
-            $lockedMission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
             $this->reopenMissionIfSlotFreed($lockedMission);
+
+            if ($ugcDisputeId !== null) {
+                return true;
+            }
 
             // Notifs (D-9.1.m). Ne PAS réutiliser candidature_reset_from_accepted (cash-only).
             $this->notifySafely(
@@ -1978,7 +2116,7 @@ class MissionPaymentService
                     userId: $this->getUserIdForProducer($lockedMission->producer_id),
                     type: 'mission_candidature_refunded',
                     data: [
-                        'message' => 'Le règlement séquestré vous a été remboursé.',
+                        'message' => \App\Support\Money::format($refundedAmount)." ont été crédités sur votre portefeuille pour la place libérée sur la mission « {$lockedMission->titre} ».",
                         'mission_id' => $lockedMission->id,
                         'candidature_id' => $locked->id,
                         'montant' => $refundedAmount,
@@ -2028,6 +2166,11 @@ class MissionPaymentService
     public const SELECTION_SETTLED = 'settled';
 
     public const SELECTION_RESET = 'reset';
+
+    /** Payée, puis annulée et rendue au Producteur : une Face de la sélection a supprimé son compte. */
+    public const SELECTION_REFUNDED = 'refunded';
+
+    public const SELECTION_REFUNDED_MESSAGE = "Une Face de cette sélection n'est plus disponible\u{00A0}: la sélection est annulée et votre paiement vous est remboursé sur votre portefeuille.";
 
     public const SELECTION_IN_FLIGHT = 'in_flight';
 
@@ -2100,10 +2243,13 @@ class MissionPaymentService
                 return self::SELECTION_UNVERIFIABLE;
             }
 
-            if (in_array($fedapayStatus, ['approved', 'transferred'], true)) {
+            if (FedapayService::isPaid($fedapayStatus)) {
                 $this->markAsPaid($payment, $reference);
 
-                return self::SELECTION_SETTLED;
+                // Disparue : une Face de la sélection a supprimé son compte, l'argent a été rendu.
+                return MissionPayment::query()->whereKey($payment->id)->exists()
+                    ? self::SELECTION_SETTLED
+                    : self::SELECTION_REFUNDED;
             }
 
             if (! in_array($fedapayStatus, FedapayService::TERMINAL_FAILED_STATUSES, true) && $respectOpenCheckout) {
@@ -2253,10 +2399,11 @@ class MissionPaymentService
             $transaction = $this->fedapayService->retrieveTransaction($transactionId);
             $status = (string) $transaction->status;
 
-            if (in_array($status, ['approved', 'transferred'], true)) {
+            if (FedapayService::isPaid($status)) {
                 $this->markAsPaid($payment, (string) ($transaction->reference ?? $transactionId));
 
-                return $result(self::CHECKOUT_SETTLED, $status);
+                // Annulée et rendue au lieu d'être réglée (Face supprimée) : plus de sélection en cours.
+                return MissionPayment::query()->whereKey($payment->id)->exists() ? $result(self::CHECKOUT_SETTLED, $status) : null;
             }
 
             if (in_array($status, FedapayService::TERMINAL_FAILED_STATUSES, true)) {
@@ -2332,6 +2479,17 @@ class MissionPaymentService
         );
     }
 
+    /** Annule une sélection pas encore payée, sans attendre FedaPay (compte supprimé). MUST be inside a DB::transaction(). */
+    public function resetPendingSelection(MissionPayment $payment, string $reason): bool
+    {
+        return $this->resetSelectionForPayment(
+            $payment->id,
+            $reason,
+            $payment->fedapay_transaction_id !== null ? (int) $payment->fedapay_transaction_id : null,
+            null,
+        );
+    }
+
     /**
      * Corps du reset au niveau paiement (voir resetPendingCashSelection). MUST be inside a DB::transaction().
      * Notification Producteur selon la raison : `selection_payment_expired` → message d'échéance 24 h
@@ -2398,6 +2556,12 @@ class MissionPaymentService
         return true;
     }
 
+    /** Clé d'idempotence du crédit d'un paiement détaché, aussi lue pour savoir s'il a déjà été rendu. */
+    public static function detachedCreditKey(string $transactionId): string
+    {
+        return "detached_cash_late_credit:{$transactionId}";
+    }
+
     /**
      * Resolves a late approval against the PaymentDetached audit of this transaction: credits the
      * Producer (idempotent) and reports what happened.
@@ -2406,7 +2570,7 @@ class MissionPaymentService
      * @return int|null amount credited to the Producer wallet (now OR by an earlier delivery),
      *                  null when nothing could be credited (no audit / no amount / not creditable)
      */
-    public function creditDetachedPayment(string $transactionId, \Closure $paidAmountResolver): ?int
+    public function creditDetachedPayment(string $transactionId, \Closure $paidAmountResolver, ?string $fedapayRef = null): ?int
     {
         /** @var FinancialEvent|null $detachment */
         $detachment = FinancialEvent::query()
@@ -2419,7 +2583,7 @@ class MissionPaymentService
         }
 
         $already = FinancialEvent::query()
-            ->where('idempotency_key', "detached_cash_late_credit:{$transactionId}")
+            ->where('idempotency_key', self::detachedCreditKey($transactionId))
             ->first();
 
         if ($already !== null) {
@@ -2432,10 +2596,10 @@ class MissionPaymentService
             return null;
         }
 
-        $this->creditProducerForDetachedCashPayment($detachment, $paidAmount, $transactionId);
+        $this->creditProducerForDetachedCashPayment($detachment, $paidAmount, $transactionId, $fedapayRef);
 
         return FinancialEvent::query()
-            ->where('idempotency_key', "detached_cash_late_credit:{$transactionId}")
+            ->where('idempotency_key', self::detachedCreditKey($transactionId))
             ->exists() ? $paidAmount : null;
     }
 
@@ -2445,7 +2609,7 @@ class MissionPaymentService
      * signed webhook event). Idempotent on the transaction id. The detached selection itself is
      * NEVER settled. Returns true only when a credit was made now.
      */
-    public function creditProducerForDetachedCashPayment(FinancialEvent $detachment, int $paidAmount, string $transactionId): bool
+    public function creditProducerForDetachedCashPayment(FinancialEvent $detachment, int $paidAmount, string $transactionId, ?string $fedapayRef = null): bool
     {
         /** @var array<string, mixed> $metadata */
         $metadata = is_array($detachment->metadata) ? $detachment->metadata : [];
@@ -2460,9 +2624,18 @@ class MissionPaymentService
             return false;
         }
 
-        $credited = DB::transaction(function () use ($transactionId, $paidAmount, $producerUserId, $metadata): bool {
+        $credited = DB::transaction(function () use ($transactionId, $paidAmount, $producerUserId, $metadata, $fedapayRef): bool {
+            if (User::isDeletedAccount($producerUserId, lock: true)) {
+                $this->manualRefunds->record($transactionId, $paidAmount, $fedapayRef ?? $transactionId, [
+                    'mission_id' => $metadata['mission_id'] ?? null,
+                    'candidature_id' => $metadata['candidature_id'] ?? null,
+                ]);
+
+                return false;
+            }
+
             $event = FinancialEvent::firstOrCreate(
-                ['idempotency_key' => "detached_cash_late_credit:{$transactionId}"],
+                ['idempotency_key' => self::detachedCreditKey($transactionId)],
                 [
                     'type' => FinancialEventType::Refund,
                     'booking_id' => null,
@@ -2507,17 +2680,14 @@ class MissionPaymentService
      *
      * Sous le lock mission déjà tenu par l'appelant : repasse `Closed → Published` SSI il
      * reste de la capacité (engagedCandidaturesCount < nombre_faces_voulu) ET la deadline de
-     * candidature n'est pas dépassée. Réouverture interne programmatique — distincte de
+     * candidature n'est pas dépassée : Mission::freePlaceOpenUntil, aussi lue pour annoncer la
+     * réouverture avant une décision de litige. Réouverture interne programmatique — distincte de
      * MissionService::reopenMission (HTTP, sans garde capacité/deadline). Garde conservatrice :
      * une deadline nulle (indéfinie) ne rouvre PAS.
      */
     private function reopenMissionIfSlotFreed(Mission $lockedMission): void
     {
-        if ($lockedMission->status === MissionStatus::Closed
-            && ! $lockedMission->hasCashEscrow()
-            && $lockedMission->engagedCandidaturesCount() < $lockedMission->nombre_faces_voulu
-            && $lockedMission->date_limite_candidature !== null
-            && $lockedMission->date_limite_candidature->toDateString() >= Mission::businessToday()) {
+        if ($lockedMission->status === MissionStatus::Closed && $lockedMission->freePlaceOpenUntil() !== null) {
             $lockedMission->update(['status' => MissionStatus::Published]);
         }
     }

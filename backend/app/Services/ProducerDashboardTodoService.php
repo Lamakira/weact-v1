@@ -13,6 +13,7 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PriceReviewStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -169,7 +170,12 @@ class ProducerDashboardTodoService
     {
         $missions = Mission::query()
             ->where('producer_id', $producer->id)
-            ->where('status', MissionStatus::PendingPayment->value)
+            ->where(fn (Builder $q) => $q
+                ->where('status', MissionStatus::PendingPayment->value)
+                // Mission payante refusée par la vérification de prix (#316) : elle attend en brouillon.
+                ->orWhere(fn (Builder $b) => $b
+                    ->where('status', MissionStatus::Draft->value)
+                    ->where('price_review_status', PriceReviewStatus::Refused->value)))
             ->with(['payment' => fn ($q) => $q->where('status', MissionPaymentStatus::Pending->value)])
             ->get();
 
@@ -177,6 +183,15 @@ class ProducerDashboardTodoService
 
         foreach ($missions as $mission) {
             $url = "/producer/missions/{$mission->uuid}";
+
+            // Retenue par la vérification de prix (#316) : la commission ne se paie pas encore.
+            if ($mission->isHeldForPriceReview()) {
+                if ($mission->price_review_status === PriceReviewStatus::Refused) {
+                    $entries[] = $this->correctionEntry('missions', 'ugc_mission_correction', 'Corriger la mission refusée', $this->missionMeta($mission), $url);
+                }
+
+                continue;
+            }
 
             if ($mission->type_mission === MissionType::Ugc) {
                 $entries[] = $this->entry(
@@ -253,6 +268,15 @@ class ProducerDashboardTodoService
             $faceName = $this->faceName($booking->face?->userable);
             $url = "/producer/bookings/{$booking->uuid}";
 
+            // Retenue par la vérification de prix (#316) : la commission ne se paie pas encore.
+            if ($booking->isHeldForPriceReview()) {
+                if ($booking->price_review_status === PriceReviewStatus::Refused) {
+                    $entries[] = $this->correctionEntry('bookings', 'ugc_booking_correction', "Corriger la demande UGC refusée pour {$faceName}", $booking->nom_produit, $url);
+                }
+
+                continue;
+            }
+
             if ($booking->status === BookingStatus::Pending) {
                 $commissionDeadline = $booking->ugcCommissionPaymentDeadline();
 
@@ -296,6 +320,26 @@ class ProducerDashboardTodoService
         }
 
         return $entries;
+    }
+
+    /**
+     * Demande UGC refusée par la vérification de prix (#316) : à corriger et renvoyer depuis sa fiche, sans échéance.
+     *
+     * @return array{rank: int, at: int, item: array<string, mixed>}
+     */
+    private function correctionEntry(string $category, string $type, string $title, ?string $meta, string $url): array
+    {
+        return $this->entry(
+            category: $category,
+            type: $type,
+            title: $title,
+            baseMeta: [$meta],
+            deadline: null,
+            urgentWording: 'reste',
+            actionLabel: 'Corriger',
+            url: $url,
+            rank: self::RANK_PAYMENT,
+        );
     }
 
     /**
@@ -357,8 +401,9 @@ class ProducerDashboardTodoService
     }
 
     /**
-     * Livrables UGC `in_review`, une entrée par mission ou par booking. Échéance indicative =
-     * plus ancienne soumission + délai de revue (ugc.deliverable_review_sla_hours).
+     * Livrables UGC `in_review`, une entrée par mission ou par booking. Échéance indicative = la plus
+     * proche des échéances de revue (Deliverable::reviewDueAt). Rien pendant un signalement « produit
+     * abîmé » ouvert (#314) : aucune décision n'est possible.
      *
      * @return list<array{rank: int, at: int, item: array<string, mixed>}>
      */
@@ -366,6 +411,8 @@ class ProducerDashboardTodoService
     {
         $deliverables = Deliverable::query()
             ->where('validation_status', DeliverableValidationStatus::InReview->value)
+            ->notClosedByDispute()
+            ->notPausedByDispute()
             ->where(function (Builder $q) use ($user, $producer): void {
                 $q->whereHasMorph('owner', [Booking::class], fn (Builder $b) => $b->where('producer_id', $user->id))
                     ->orWhereHasMorph('owner', [Candidature::class], fn (Builder $c) => $c
@@ -400,14 +447,14 @@ class ProducerDashboardTodoService
             $groups[$key] ??= ['count' => 0, 'oldest' => null, 'label' => $label, 'url' => $url];
             $groups[$key]['count']++;
 
-            $submittedAt = $deliverable->submitted_at;
-            if ($submittedAt !== null && ($groups[$key]['oldest'] === null || $submittedAt->lt($groups[$key]['oldest']))) {
-                $groups[$key]['oldest'] = $submittedAt;
+            // Échéance la plus proche, décalée du temps d'une pause passée (#314).
+            $dueAt = $deliverable->reviewDueAt();
+            if ($dueAt !== null && ($groups[$key]['oldest'] === null || $dueAt->lt($groups[$key]['oldest']))) {
+                $groups[$key]['oldest'] = $dueAt;
             }
         }
 
         $entries = [];
-        $slaHours = (int) config('ugc.deliverable_review_sla_hours', 48);
 
         foreach ($groups as $group) {
             $entries[] = $this->entry(
@@ -415,7 +462,7 @@ class ProducerDashboardTodoService
                 type: 'ugc_deliverable_review',
                 title: $group['count'] === 1 ? '1 livrable à valider' : "{$group['count']} livrables à valider",
                 baseMeta: [$group['label']],
-                deadline: $group['oldest']?->copy()->addHours($slaHours),
+                deadline: $group['oldest'],
                 urgentWording: 'reste',
                 actionLabel: 'Valider',
                 url: $group['url'],

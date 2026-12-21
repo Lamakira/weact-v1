@@ -205,6 +205,17 @@ class UgcTunnelEmailsTest extends TestCase
         );
     }
 
+    /** Le Producteur n'a pas de genre connu : la phrase n'en suppose aucun. */
+    public function test_product_received_email_tells_the_producer_when_they_will_hear_next(): void
+    {
+        $shipment = $this->makeShippedShipment($this->makeBookingOwner());
+
+        $html = html_entity_decode((new UgcProductReceivedMail($shipment, 'Jean Dupont', 'Coffret Test', 'https://app.weact.test'))->render(), ENT_QUOTES);
+
+        $this->assertStringContainsString("Vous recevrez une notification dès qu'une vidéo sera prête à valider.", $html);
+        $this->assertStringNotContainsString('notifié', $html);
+    }
+
     public function test_product_received_queues_producer_email_for_candidature_owner(): void
     {
         Mail::fake();

@@ -53,8 +53,10 @@ interface Props {
   bookingId?: string
   /** Candidature à confirmer (Face, parcours mission) : sert de motif au code de signature. */
   candidatureId?: string
-  /** Mission UGC produit seul (flow mission) : les droits ne démarrent qu'à la réception du produit. */
+  /** UGC produit seul : les droits ne démarrent qu'à la réception du produit, pas au paiement. */
   productOnly?: boolean
+  /** Prestation produit seul (booking) : les droits ne démarrent qu'à la confirmation du passage. */
+  prestation?: boolean
   /** Face de moins de 18 ans : le code part à un parent ou tuteur. */
   requiresGuardian?: boolean
   /** E-mail du compte connecté : le parent ne peut pas signer avec la même adresse. */
@@ -69,6 +71,7 @@ const props = withDefaults(defineProps<Props>(), {
   bookingId: undefined,
   candidatureId: undefined,
   productOnly: false,
+  prestation: false,
   requiresGuardian: false,
   accountEmail: '',
 })
@@ -412,9 +415,12 @@ const protectedItems = computed(() => [
   'Pas d\'usage politique, religieux, pornographique ou diffamatoire.',
   'Pas de génération ni de modification de votre visage, de votre corps ou de votre voix par intelligence artificielle.',
   'Pas d\'usage pour un autre produit ou un autre projet que celui indiqué.',
-  isMission.value && props.productOnly
-    ? 'Pas d\'exploitation de votre image avant la réception du produit.'
-    : 'Pas d\'exploitation de votre image avant votre paiement.',
+  // Même moment que la prise d'effet écrite dans le contrat (ImageContractService::effectiveMoment).
+  !props.productOnly
+    ? 'Pas d\'exploitation de votre image avant votre paiement.'
+    : props.prestation
+      ? 'Pas d\'exploitation de votre image avant la confirmation de votre passage.'
+      : 'Pas d\'exploitation de votre image avant la réception du produit.',
 ])
 </script>
 

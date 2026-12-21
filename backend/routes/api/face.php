@@ -30,8 +30,10 @@ use App\Http\Controllers\Api\V1\Face\SubscriptionPaymentController;
 use App\Http\Controllers\Api\V1\Face\SubscriptionStatusController;
 use App\Http\Controllers\Api\V1\Face\TarifsController;
 use App\Http\Controllers\Api\V1\Face\UgcDeliverableUploadController;
+use App\Http\Controllers\Api\V1\Face\UgcDisputeController;
 use App\Http\Controllers\Api\V1\Face\UgcEngagementController;
 use App\Http\Controllers\Api\V1\Face\UgcMissionDiscoveryController;
+use App\Http\Controllers\Api\V1\Face\UgcPreferenceController;
 use App\Http\Controllers\Api\V1\Face\UgcSuspensionActionController;
 use App\Http\Controllers\Api\V1\Face\UgcSuspensionStatusController;
 use Illuminate\Support\Facades\Route;
@@ -142,6 +144,12 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     Route::put('/tarifs', [TarifsController::class, 'update'])
         ->middleware('throttle:60,1');
 
+    // Préférence « UGC payants uniquement »
+    Route::get('/ugc-preference', [UgcPreferenceController::class, 'show'])
+        ->middleware('throttle:ui-read');
+    Route::put('/ugc-preference', [UgcPreferenceController::class, 'update'])
+        ->middleware('throttle:60,1');
+
     // Availability routes
     Route::get('/availability', [AvailabilityController::class, 'show'])
         ->middleware('throttle:ui-read');
@@ -204,6 +212,33 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     // UGC product receipt — la Face confirme la réception, le chrono Unboxing démarre (FR6 étape 4, UGC 3.3)
     Route::post('/shipments/{shipment}/confirm-receipt', [UgcEngagementController::class, 'confirmReceipt'])
         ->middleware(['face', 'throttle:30,1']);
+
+    // Booking prestation (#320) : la Face confirme son passage, le délai de la vidéo sur place démarre
+    Route::post('/shipments/{shipment}/confirm-visit', [UgcEngagementController::class, 'confirmVisit'])
+        ->middleware(['face', 'throttle:30,1,ugc-visit'])
+        ->name('face.shipments.confirm-visit');
+
+    // Litige UGC : la Face signale un produit non reçu
+    Route::post('/bookings/{booking}/disputes', [UgcDisputeController::class, 'storeForBooking'])
+        ->middleware(['face', 'throttle:60,1'])
+        ->name('face.bookings.disputes.store');
+    Route::post('/candidatures/{candidature}/disputes', [UgcDisputeController::class, 'storeForCandidature'])
+        ->middleware(['face', 'throttle:60,1'])
+        ->name('face.candidatures.disputes.store');
+    // Litige UGC : la Face signale un produit abîmé ou différent (#314), et le retire
+    Route::post('/bookings/{booking}/disputes/damaged', [UgcDisputeController::class, 'storeDamagedForBooking'])
+        ->middleware(['face', 'throttle:30,1,ugc-damage-reports'])
+        ->name('face.bookings.disputes.damaged');
+    Route::post('/candidatures/{candidature}/disputes/damaged', [UgcDisputeController::class, 'storeDamagedForCandidature'])
+        ->middleware(['face', 'throttle:30,1,ugc-damage-reports'])
+        ->name('face.candidatures.disputes.damaged');
+    // Litige d'un booking prestation (#321) : la Face signale une prestation non assurée
+    Route::post('/bookings/{booking}/disputes/not-provided', [UgcDisputeController::class, 'storeNotProvidedForBooking'])
+        ->middleware(['face', 'throttle:30,1,ugc-not-provided-reports'])
+        ->name('face.bookings.disputes.not-provided');
+    Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
+        ->middleware(['face', 'throttle:30,1,ugc-dispute-withdrawals'])
+        ->name('face.disputes.withdraw');
 
     // UGC deliverable upload — la Face dépose sa vidéo Unboxing sous chrono (FR6 étape 5, UGC 4.1)
     Route::post('/shipments/{shipment}/deliverables', [UgcDeliverableUploadController::class, 'store'])

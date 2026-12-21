@@ -11,9 +11,20 @@ import { formatMoney } from '@/utils/money'
  * supprimé ou réduit sous prefers-reduced-motion. Le CSS de mouvement est scopé ici.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star } from 'lucide-vue-next'
-import { UgcFaceTrackingCard, ProductPhotoGallery } from '@/components/ugc'
+import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star, Loader2, UploadCloud } from 'lucide-vue-next'
+import {
+  PriceProofList,
+  ProductPhotoGallery,
+  UgcDisputeCard,
+  UgcFaceTrackingCard,
+  UgcFaceUploadPanel,
+  UgcLateReceipt,
+  PAY_RETURNED_LABEL,
+  candidatureDisputeAnchor,
+  isClosedByDispute,
+} from '@/components/ugc'
 import type { Shipment, UgcUploadProgress } from '@/components/ugc'
+import { useDealDispute } from '@/composables/useDealDispute'
 import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
 import MissionAbsenceContestBlock from '@/features/candidature/components/MissionAbsenceContestBlock.vue'
@@ -45,11 +56,17 @@ const props = defineProps<{
   uploadProgress: UgcUploadProgress | null
   /** La Face doit signer le contrat d'image pour confirmer : l'action devient « Lire, signer et confirmer ». */
   mustSign?: boolean
+  /** Retrait de son signalement de produit abîmé (#314) : envoi en cours, puis échec éventuel. */
+  isWithdrawingDispute?: boolean
+  disputeWithdrawFailure?: string | null
 }>()
 
 const emit = defineEmits<{
   action: [key: HubActionKey]
   'confirm-receipt': []
+  'report-not-received': []
+  'report-damaged': []
+  'withdraw-dispute': []
   upload: [file: File]
   contested: []
   /** La Face vient de noter le producteur : la page peut relire la mission en silence. */
@@ -87,7 +104,51 @@ const codeNoticeProps = computed(() =>
     : {},
 )
 
+// Litige UGC (#273) : tout vient du bloc `ugc_dispute` de la candidature.
+const { dispute, isRecordedUploadDue, isDisputeLeading, isReportOpen, isUploadInDisputeCard, disputeReader } =
+  useDealDispute(() => ({
+    role: 'face',
+    deal: props.candidature,
+    isActive: ['confirmed', 'in_progress'].includes(props.candidature.status),
+    dealNoun: 'deal',
+    otherName: pushProducerName.value,
+    expectedAmount: props.candidature.montant_face_recoit ?? null,
+  }))
+const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.id))
+const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
+const disputeCard = ref<InstanceType<typeof UgcDisputeCard> | null>(null)
+const trackingCard = ref<InstanceType<typeof UgcFaceTrackingCard> | null>(null)
+
+// Après une action, le bouton utilisé disparaît : la page envoie le focus à ce qui le remplace.
+defineExpose({
+  focusDispute: () => (disputeCard.value ?? trackingCard.value)?.focus(),
+  focusTracking: () => trackingCard.value?.focus(),
+})
+
+/** Le dépôt de la vidéo n'existe qu'une fois : dans la carte du litige, ou dans le suivi. */
+function openUploadPicker(): void {
+  if (isUploadInDisputeCard.value) disputeUploadPanel.value?.openPicker()
+  else trackingCard.value?.openPicker()
+}
+/** Barre du téléphone : l'action que le titre annonce. */
+const barAction = computed(() => hub.value.barAction ?? hub.value.action)
+
+/** Action indisponible : un appel de la page, la réception ou la vidéo est en cours d'envoi. */
+function isBusy(key: HubActionKey): boolean {
+  return props.busy
+    || (key === 'upload' && props.isUploadingDeliverable)
+    || (key === 'receipt' && props.isSubmittingReceipt)
+}
+
 function onAction(key: HubActionKey): void {
+  if (key === 'upload') {
+    openUploadPicker()
+    return
+  }
+  if (key === 'receipt') {
+    emit('confirm-receipt')
+    return
+  }
   if (key === 'rate') {
     ratingOpen.value = true
     return
@@ -161,6 +222,9 @@ const toneClasses: Record<HubTone, string> = {
 const eyebrow = computed(() => `${props.producerName} · Mission ${props.isUgc ? 'UGC' : 'standard'}`)
 const shootDate = computed(() => formatShortDate(props.mission.date_tournage))
 
+// Deal UGC payant en retard : l'argent est rendu au Producteur, la Face finit sans être payée.
+const isPayReturned = computed(() => props.isUgc && props.candidature.face_pay_returned === true)
+
 // « Vous recevrez » seulement quand le net est connu (place payée) ; sinon on reste sur le brut proposé.
 const moneyLabel = computed(() => {
   const net = props.candidature.montant_face_recoit
@@ -175,6 +239,7 @@ const moneyLabel = computed(() => {
   }
   const cash = props.mission.montant_remuneration
   const product = props.mission.nom_produit ? `Produit offert : ${props.mission.nom_produit}` : 'Dotation produit'
+  if (isPayReturned.value) return `${product} · ${PAY_RETURNED_LABEL}`
   return cash ? `${product} + ${formatMoney(cash)}` : product
 })
 
@@ -195,7 +260,7 @@ const chatTarget = computed(() =>
 </script>
 
 <template>
-  <div class="hub pb-28 sm:pb-0" data-testid="face-mission-hub">
+  <div class="hub pb-32 sm:pb-0" data-testid="face-mission-hub">
     <!-- En-tête : eyebrow, titre, statut + méta ; l'action principale à droite (desktop) -->
     <header class="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:gap-x-5">
       <div class="min-w-0">
@@ -225,7 +290,8 @@ const chatTarget = computed(() =>
         </div>
       </div>
 
-      <div class="hidden items-start sm:flex">
+      <!-- « Choisir une vidéo » est déjà dans la carte juste dessous -->
+      <div v-if="!isRecordedUploadDue" class="hidden items-start sm:flex">
         <button
           :key="hub.action.key"
           type="button"
@@ -236,7 +302,7 @@ const chatTarget = computed(() =>
               : 'hub-btn--ghost border-border bg-card text-muted-foreground',
             swapEnabled && 'hub-swap',
           ]"
-          :disabled="busy"
+          :disabled="isBusy(hub.action.key)"
           data-testid="hub-action-desktop"
           @click="onAction(hub.action.key)"
         >
@@ -259,8 +325,8 @@ const chatTarget = computed(() =>
       @respond="emit('date-change-respond', $event)"
     />
 
-    <!-- Barre d'étapes -->
-    <nav class="mb-4 rounded-[10px] border border-border bg-card px-4 py-3.5 max-sm:pb-9" aria-label="Étapes" data-testid="hub-steps">
+    <!-- Barre d'étapes : sans objet sur un deal clos par litige -->
+    <nav v-if="!isClosedByDispute(candidatureShipment)" class="mb-4 rounded-[10px] border border-border bg-card px-4 py-3.5 max-sm:pb-9" aria-label="Étapes" data-testid="hub-steps">
       <ol class="relative grid" :style="{ gridTemplateColumns: `repeat(${hub.steps.length}, 1fr)` }">
         <span
           class="absolute top-[11px] h-0.5 rounded-sm bg-border"
@@ -316,18 +382,87 @@ const chatTarget = computed(() =>
 
     <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <!-- Colonne principale -->
-      <div class="grid min-w-0 gap-4">
-        <section class="grid gap-3 rounded-[10px] border border-border bg-card p-4">
+      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+        <UgcDisputeCard
+          v-if="dispute && isDisputeLeading"
+          ref="disputeCard"
+          :anchor-id="disputeAnchor"
+          :dispute="dispute"
+          :reader="disputeReader"
+          :is-withdrawing="isWithdrawingDispute"
+          :withdraw-failure="disputeWithdrawFailure"
+          @withdraw="emit('withdraw-dispute')"
+        >
+          <template v-if="isUploadInDisputeCard && candidatureShipment" #action>
+            <UgcFaceUploadPanel
+              ref="disputeUploadPanel"
+              compact
+              :unpaid="isPayReturned"
+              :shipment="candidatureShipment"
+              :deliverables="candidature.deliverables ?? []"
+              :is-uploading="isUploadingDeliverable"
+              :upload-progress="uploadProgress"
+              @upload="(file: File) => emit('upload', file)"
+            />
+          </template>
+          <template v-else-if="isReportOpen && candidatureShipment?.tunnel_status === 'shipped'" #action>
+            <UgcLateReceipt :is-submitting="isSubmittingReceipt" @confirm-receipt="emit('confirm-receipt')" />
+          </template>
+          <template v-else-if="isRecordedUploadDue" #action>
+            <div>
+              <button
+                type="button"
+                class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-progress max-sm:w-full pointer-coarse:min-h-11"
+                :disabled="isUploadingDeliverable"
+                @click="openUploadPicker"
+                data-testid="ugc-choose-video"
+              >
+                <Loader2 v-if="isUploadingDeliverable" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                <UploadCloud v-else class="h-4 w-4" aria-hidden="true" />
+                Choisir une vidéo
+              </button>
+            </div>
+          </template>
+        </UgcDisputeCard>
+
+        <!-- Suivi du colis : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
+        <UgcFaceTrackingCard
+          v-if="showFaceTrackingCard && candidatureShipment"
+          ref="trackingCard"
+          :hide-upload="isUploadInDisputeCard"
+          :unpaid="isPayReturned"
+          :hide-receipt="isReportOpen"
+          :report="candidature.ugc_dispute?.report"
+          :damage="candidature.ugc_dispute?.damage"
+          :shipment="candidatureShipment"
+          :current="ugcTrackingStep"
+          :is-submitting="isSubmittingReceipt"
+          :is-uploading="isUploadingDeliverable"
+          :upload-progress="uploadProgress"
+          :deliverables="candidature.deliverables ?? []"
+          @confirm-receipt="emit('confirm-receipt')"
+          @report-not-received="emit('report-not-received')"
+          @report-damaged="emit('report-damaged')"
+          @upload="(file: File) => emit('upload', file)"
+        />
+
+        <section class="grid grid-cols-1 gap-3 rounded-[10px] border border-border bg-card p-4">
           <h2 class="text-[15px] font-bold text-foreground">{{ isUgc ? 'Brief' : 'Le brief' }}</h2>
           <p class="m-0 whitespace-pre-line text-sm leading-relaxed text-gray-600">{{ mission.description }}</p>
 
           <UgcMissionStats
             v-if="isUgc"
             :valeur-produit="mission.valeur_produit"
-            :montant-remuneration="mission.montant_remuneration"
+            :montant-remuneration="isPayReturned ? null : mission.montant_remuneration"
             :nombre-videos="mission.nombre_videos"
           />
           <ProductPhotoGallery v-if="isUgc && mission.product_photos?.length" :photos="mission.product_photos" />
+          <!-- Preuve de prix (#315) : la Face retenue la retrouve ; rien pour une mission créée avant -->
+          <PriceProofList
+            v-if="isUgc && mission.price_proofs?.length"
+            :proofs="mission.price_proofs"
+            :owner-name="pushProducerName"
+          />
           <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" />
 
           <dl class="mt-1 grid gap-2 text-[13px]" data-testid="hub-details">
@@ -374,7 +509,7 @@ const chatTarget = computed(() =>
             Discuter avec le producteur
           </router-link>
           <div
-            v-else
+            v-else-if="!isClosedByDispute(candidatureShipment)"
             class="flex items-start gap-2.5 rounded-[9px] border border-dashed border-border bg-muted p-3 text-[13px] text-muted-foreground"
             data-testid="hub-chat-locked"
           >
@@ -397,18 +532,16 @@ const chatTarget = computed(() =>
           role="face"
         />
 
-        <!-- Blocs UGC existants : suivi/réception/livrables, contestation d'absence -->
-        <UgcFaceTrackingCard
-          v-if="showFaceTrackingCard && candidatureShipment"
-          :shipment="candidatureShipment"
-          :current="ugcTrackingStep"
-          :is-submitting="isSubmittingReceipt"
-          :is-uploading="isUploadingDeliverable"
-          :upload-progress="uploadProgress"
-          :deliverables="candidature.deliverables ?? []"
-          @confirm-receipt="emit('confirm-receipt')"
-          @upload="(file: File) => emit('upload', file)"
+        <!-- Litige retiré ou tranché, deal toujours en cours : une information, plus une action -->
+        <UgcDisputeCard
+          v-if="dispute && !isDisputeLeading"
+          ref="disputeCard"
+          :anchor-id="disputeAnchor"
+          :dispute="dispute"
+          :reader="disputeReader"
         />
+
+        <!-- Contestation d'absence -->
         <MissionAbsenceContestBlock
           v-if="candidature.attendance_dispute"
           :dispute="candidature.attendance_dispute"
@@ -445,7 +578,7 @@ const chatTarget = computed(() =>
       </div>
 
       <!-- Aside : « Et ensuite ? » + producteur -->
-      <aside class="grid gap-3 lg:sticky lg:top-6">
+      <aside class="grid grid-cols-1 gap-3 lg:sticky lg:top-6">
         <section
           class="rounded-[10px] border border-primary bg-primary-50 p-4"
           aria-label="Et ensuite ?"
@@ -480,7 +613,7 @@ const chatTarget = computed(() =>
               </div>
             </div>
             <div class="min-w-0">
-              <p class="truncate text-sm font-semibold text-gray-900">{{ producerName }}</p>
+              <p class="break-words text-sm font-semibold text-gray-900">{{ producerName }}</p>
               <RatingDisplay :average-rating="producer?.average_rating ?? null" :review-count="producer?.ratings_count ?? 0" />
             </div>
           </component>
@@ -494,28 +627,28 @@ const chatTarget = computed(() =>
 
     <!-- Barre d'action collée en bas (mobile) : intitulé + échéance + action principale -->
     <div
-      class="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-border bg-card px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] sm:hidden"
+      class="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-2 border-t border-border bg-card px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] sm:hidden"
       data-testid="hub-actionbar"
     >
-      <div class="min-w-0 text-xs leading-snug text-muted-foreground">
+      <div class="min-w-0 flex-[1_1_6.5rem] text-xs leading-snug text-muted-foreground">
         <b class="block text-[13px] text-foreground">{{ hub.next.headline }}</b>
         {{ remaining || hub.next.who }}
       </div>
       <button
-        :key="hub.action.key"
+        :key="barAction.key"
         type="button"
         class="hub-btn ml-auto shrink-0 rounded-[9px] border px-3.5 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
         :class="[
-          hub.action.kind === 'primary'
+          barAction.kind === 'primary'
             ? 'hub-btn--primary border-primary bg-primary text-primary-foreground'
             : 'hub-btn--ghost border-border bg-card text-muted-foreground',
           swapEnabled && 'hub-swap',
         ]"
-        :disabled="busy"
+        :disabled="isBusy(barAction.key)"
         data-testid="hub-action-mobile"
-        @click="onAction(hub.action.key)"
+        @click="onAction(barAction.key)"
       >
-        {{ hub.action.label }}
+        {{ barAction.label }}
       </button>
     </div>
 

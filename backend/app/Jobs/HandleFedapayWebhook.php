@@ -8,6 +8,7 @@ use App\Enums\FaceSubscriptionStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionType;
 use App\Models\Booking;
+use App\Models\CommissionSupplement;
 use App\Models\FaceSubscription;
 use App\Models\FedapayWebhookEvent;
 use App\Models\FinancialEvent;
@@ -15,14 +16,16 @@ use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
 use App\Models\WalletTransaction;
+use App\Services\Account\ManualRefundLedger;
 use App\Services\BookingService;
 use App\Services\FaceSubscriptionPaymentService;
+use App\Services\FedapayService;
 use App\Services\MissionPaymentService;
+use App\Services\Ugc\CommissionSupplementPaymentService;
 use App\Services\Ugc\UgcCommissionPaymentService;
 use App\Services\WalletService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -82,6 +85,8 @@ class HandleFedapayWebhook implements ShouldQueue
         $transactionData = $this->payload['entity'] ?? $this->payload['data'] ?? [];
         $transactionId = $transactionData['id'] ?? null;
         $fedapayRef = (string) ($transactionData['reference'] ?? $transactionId ?? '');
+        // `transferred` suit `approved` : même règlement, que chaque service n'applique qu'une fois.
+        $event = FedapayService::isPaidEvent($this->eventName) ? 'transaction.approved' : $this->eventName;
 
         if (! $transactionId) {
             Log::warning('Fedapay webhook missing transaction ID', [
@@ -93,13 +98,20 @@ class HandleFedapayWebhook implements ShouldQueue
             return;
         }
 
+        // Remboursement fait à la main dans FedaPay (Producteur au compte supprimé, complément annulé) : attendu.
+        if ($this->eventName === 'transaction.refunded' && app(ManualRefundLedger::class)->markRefunded((string) $transactionId)) {
+            $this->markProcessed($webhookEvent);
+
+            return;
+        }
+
         // Try to find a Booking first
         $booking = Booking::where('fedapay_transaction_id', $transactionId)->first();
 
         if ($booking) {
             if ($booking->type_contenu === 'UGC') {
                 // UGC commission settlement — dedicated path, no escrow (D-1.5.b).
-                match ($this->eventName) {
+                match ($event) {
                     'transaction.approved' => $ugcPaymentService->markBookingCommissionPaid($booking, $fedapayRef),
                     'transaction.declined', 'transaction.canceled' => $ugcPaymentService->markBookingCommissionFailed(
                         $booking,
@@ -123,9 +135,9 @@ class HandleFedapayWebhook implements ShouldQueue
                 // burn retries nor vanish as a bare failed_jobs row: the customer
                 // may have been charged on an invalid state. Escalate CRITICAL
                 // and let the event be marked processed; infra exceptions
-                // (QueryException) still propagate so $tries can retry them.
+                // (PDOException: query error or deadlock) still propagate so $tries can retry them.
                 try {
-                    match ($this->eventName) {
+                    match ($event) {
                         'transaction.approved' => $bookingService->markAsPaid($booking, $fedapayRef),
                         'transaction.declined', 'transaction.canceled' => $bookingService->markPaymentFailed(
                             $booking,
@@ -135,7 +147,7 @@ class HandleFedapayWebhook implements ShouldQueue
                         default => Log::info('Fedapay webhook: unhandled event', ['event' => $this->eventName]),
                     };
                 } catch (ValidationException|ModelNotFoundException|RuntimeException $e) {
-                    if ($e instanceof QueryException) {
+                    if ($e instanceof \PDOException) {
                         throw $e;
                     }
 
@@ -162,9 +174,9 @@ class HandleFedapayWebhook implements ShouldQueue
             // Same deterministic-rejection guard as the booking branch above
             // (markAsPaid can throw RuntimeException « Mission introuvable » or
             // ModelNotFoundException) — CRITICAL + processed, never a bare
-            // failed_jobs row; QueryException still propagates for retry.
+            // failed_jobs row; PDOException (query error, deadlock) still propagates for retry.
             try {
-                match ($this->eventName) {
+                match ($event) {
                     'transaction.approved' => $missionPaymentService->markAsPaid($missionPayment, $fedapayRef),
                     'transaction.declined', 'transaction.canceled' => Log::warning('Mission payment declined or canceled by webhook', [
                         'payment_id' => $missionPayment->id,
@@ -177,13 +189,13 @@ class HandleFedapayWebhook implements ShouldQueue
                     default => Log::info('Fedapay webhook: unhandled event', ['event' => $this->eventName]),
                 };
             } catch (ValidationException|ModelNotFoundException|RuntimeException $e) {
-                if ($e instanceof QueryException) {
+                if ($e instanceof \PDOException) {
                     throw $e;
                 }
 
                 // Course webhook / réinitialisation de sélection : la row a pu être supprimée entre
                 // la lecture et le règlement — si un audit de détachement existe, on rend l'argent.
-                $credited = $this->creditDetached($missionPaymentService, $transactionId, $transactionData);
+                $credited = $this->creditDetached($missionPaymentService, $transactionId, $transactionData, $fedapayRef);
 
                 if ($credited !== null) {
                     Log::warning('Fedapay webhook: sélection détachée payée — déjà crédité automatiquement au wallet du Producteur ('.$credited.' F CFA) — aucune action manuelle', [
@@ -191,7 +203,7 @@ class HandleFedapayWebhook implements ShouldQueue
                         'fedapay_transaction_id' => $transactionId,
                         'event_name' => $this->eventName,
                     ]);
-                } else {
+                } elseif (! app(ManualRefundLedger::class)->isRecorded((string) $transactionId)) {
                     Log::critical('Fedapay webhook: mission payment settlement rejected by business guard — money possibly collected on an invalid state, manual review required', [
                         'payment_id' => $missionPayment->id,
                         'mission_id' => $missionPayment->mission_id,
@@ -217,7 +229,7 @@ class HandleFedapayWebhook implements ShouldQueue
         $ugcEntry = MissionPaymentCandidature::where('fedapay_transaction_id', (string) $transactionId)->first();
 
         if ($ugcEntry) {
-            match ($this->eventName) {
+            match ($event) {
                 'transaction.approved' => $missionPaymentService->markUgcMissionCandidaturePaid($ugcEntry, $fedapayRef, $this->extractPaidAmount($transactionData)),
                 'transaction.declined', 'transaction.canceled' => $missionPaymentService->markUgcMissionCandidatureFailed(
                     $ugcEntry,
@@ -236,9 +248,13 @@ class HandleFedapayWebhook implements ShouldQueue
                 default => Log::info('Fedapay webhook: unhandled UGC mission candidature event', ['event' => $this->eventName]),
             };
 
-            $this->markProcessed($webhookEvent);
+            // Place détachée entre la lecture et le règlement (retrait, compte supprimé) alors que le
+            // paiement est approuvé : le chemin des paiements détachés, plus bas, rend l'argent.
+            if ($event !== 'transaction.approved' || $ugcEntry->fresh() !== null) {
+                $this->markProcessed($webhookEvent);
 
-            return;
+                return;
+            }
         }
 
         if (str_starts_with($this->eventName, 'transaction.')) {
@@ -252,7 +268,7 @@ class HandleFedapayWebhook implements ShouldQueue
                 ->first();
 
             if ($ugcMission) {
-                match ($this->eventName) {
+                match ($event) {
                     'transaction.approved' => $ugcPaymentService->markMissionCommissionPaid($ugcMission, $fedapayRef),
                     'transaction.declined', 'transaction.canceled' => $ugcPaymentService->markMissionCommissionFailed(
                         $ugcMission,
@@ -276,6 +292,34 @@ class HandleFedapayWebhook implements ShouldQueue
                 return;
             }
 
+            // Complément de commission dû après une sous-déclaration prouvée (#318). Règlement
+            // no-throw et idempotent sous verrou : `transferred` (ramené à `approved`) ou un webhook
+            // rejoué ne crédite rien deux fois.
+            $supplement = CommissionSupplement::where('fedapay_transaction_id', (string) $transactionId)->first();
+
+            if ($supplement) {
+                $supplementPayments = app(CommissionSupplementPaymentService::class);
+
+                match ($event) {
+                    'transaction.approved' => $supplementPayments->markPaid($supplement, $fedapayRef),
+                    'transaction.declined', 'transaction.canceled' => $supplementPayments->markFailed(
+                        $supplement,
+                        $fedapayRef,
+                        "Payment {$this->eventName}"
+                    ),
+                    'transaction.refunded' => Log::critical('Fedapay webhook: remboursement inattendu d\'un complément de commission — geste hors procédure, vérifier', [
+                        'commission_supplement_id' => $supplement->id,
+                        'fedapay_transaction_id' => $transactionId,
+                        'transaction_status' => $transactionData['status'] ?? null,
+                    ]),
+                    default => Log::info('Fedapay webhook: unhandled commission supplement event', ['event' => $this->eventName]),
+                };
+
+                $this->markProcessed($webhookEvent);
+
+                return;
+            }
+
             // Try to find a FaceSubscription (annual premium payment).
             // resolveFaceSubscription() does a two-step lookup: primary by
             // provider_reference (happy path), fallback by
@@ -286,7 +330,7 @@ class HandleFedapayWebhook implements ShouldQueue
             if ($faceSubscription) {
                 $providerReference = (string) $transactionId;
 
-                match ($this->eventName) {
+                match ($event) {
                     'transaction.approved' => $facePaymentService->markAsPaid(
                         $faceSubscription,
                         $fedapayRef,
@@ -300,7 +344,7 @@ class HandleFedapayWebhook implements ShouldQueue
                         "Payment {$this->eventName}",
                         $providerReference,
                     ),
-                    'transaction.refunded', 'transaction.transferred' => Log::critical('Fedapay webhook: face subscription refund/transfer requires manual admin review', [
+                    'transaction.refunded' => Log::critical('Fedapay webhook: face subscription refund/transfer requires manual admin review', [
                         'event' => $this->eventName,
                         'face_subscription_id' => $faceSubscription->id,
                         'face_id' => $faceSubscription->face_id,
@@ -333,7 +377,7 @@ class HandleFedapayWebhook implements ShouldQueue
         // Money collected on a transaction nothing is attached to any more (detached cash
         // selection / deleted hybrid escrow entry, or unknown): never auto-settled — escalate
         // CRITICAL with the detachment audit (if any) so an admin reconciles manually.
-        if (in_array($this->eventName, ['transaction.approved', 'transaction.transferred'], true)) {
+        if (FedapayService::isPaidEvent($this->eventName)) {
             $detachment = FinancialEvent::where('fedapay_ref', (string) $transactionId)
                 ->where('type', FinancialEventType::PaymentDetached)
                 ->first();
@@ -341,7 +385,7 @@ class HandleFedapayWebhook implements ShouldQueue
             // Paiement détaché (sélection cash ou escrow hybride) puis payé : on rend l'argent au
             // Producteur (montant réellement débité, issu de l'événement signé) — idempotent. La
             // sélection détachée n'est JAMAIS réglée.
-            $credited = $this->creditDetached($missionPaymentService, $transactionId, $transactionData);
+            $credited = $this->creditDetached($missionPaymentService, $transactionId, $transactionData, $fedapayRef);
 
             if ($credited !== null) {
                 Log::warning('Fedapay webhook: paiement reçu pour une transaction détachée — déjà crédité automatiquement au wallet du Producteur ('.$credited.' F CFA) — aucune action manuelle', [
@@ -349,7 +393,8 @@ class HandleFedapayWebhook implements ShouldQueue
                     'event_name' => $this->eventName,
                     'producer_wallet_credited_amount' => $credited,
                 ]);
-            } else {
+            } elseif (! app(ManualRefundLedger::class)->isRecorded((string) $transactionId)) {
+                // (sinon : Producteur au compte supprimé, ManualRefundLedger a déjà alerté l'admin)
                 Log::critical('Fedapay webhook: paiement reçu pour une transaction détachée ou inconnue — argent encaissé, rien de réglé, réconciliation manuelle requise', [
                     'transaction_id' => $transactionId,
                     'event_name' => $this->eventName,
@@ -505,7 +550,7 @@ class HandleFedapayWebhook implements ShouldQueue
             return true;
         }
 
-        if ($subscription->status !== FaceSubscriptionStatus::Failed || $this->eventName !== 'transaction.approved') {
+        if ($subscription->status !== FaceSubscriptionStatus::Failed || ! FedapayService::isPaidEvent($this->eventName)) {
             return false;
         }
 
@@ -530,15 +575,16 @@ class HandleFedapayWebhook implements ShouldQueue
      * @param  array<string, mixed>  $transactionData
      * @return int|null amount credited (now or earlier), null when nothing could be credited
      */
-    private function creditDetached(MissionPaymentService $missionPaymentService, mixed $transactionId, array $transactionData): ?int
+    private function creditDetached(MissionPaymentService $missionPaymentService, mixed $transactionId, array $transactionData, string $fedapayRef): ?int
     {
-        if (! in_array($this->eventName, ['transaction.approved', 'transaction.transferred'], true)) {
+        if (! FedapayService::isPaidEvent($this->eventName)) {
             return null;
         }
 
         return $missionPaymentService->creditDetachedPayment(
             (string) $transactionId,
             fn (): ?int => $this->extractPaidAmount($transactionData),
+            $fedapayRef,
         );
     }
 

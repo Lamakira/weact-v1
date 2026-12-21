@@ -7,6 +7,7 @@ use App\Console\Commands\CheckFaceListingRanksFreshnessCommand;
 use App\Console\Commands\CompleteFinishedUgcMissionsCommand;
 use App\Console\Commands\EnforceUgcSuspensionsCommand;
 use App\Console\Commands\ExpireFaceSubscriptionsCommand;
+use App\Console\Commands\ExpireHeldUgcRequestsCommand;
 use App\Console\Commands\ExpireUnacceptedBookingsCommand;
 use App\Console\Commands\ExpireUnacceptedUgcDealsCommand;
 use App\Console\Commands\ExpireUnansweredCandidaturesCommand;
@@ -16,6 +17,7 @@ use App\Console\Commands\ExpireUnpaidMissionSelectionsCommand;
 use App\Console\Commands\ExpireUnpaidUgcBookingsCommand;
 use App\Console\Commands\ExpireUnreconfirmedUgcCandidaturesCommand;
 use App\Console\Commands\FailStalePendingFaceSubscriptionsCommand;
+use App\Console\Commands\FinishAccountDeletionsCommand;
 use App\Console\Commands\ProcessDateChangesCommand;
 use App\Console\Commands\ProcessUgcDeadlinesCommand;
 use App\Console\Commands\PrunePublicResponseCacheCommand;
@@ -29,6 +31,7 @@ use App\Console\Commands\RemindBookingPaymentCommand;
 use App\Console\Commands\RemindCandidatureResponseCommand;
 use App\Console\Commands\RemindFaceBookingResponseCommand;
 use App\Console\Commands\RemindFaceSubscriptionRenewalsCommand;
+use App\Console\Commands\RemindMailOutageCommand;
 use App\Console\Commands\RemindPendingBookingConfirmationCommand;
 use App\Console\Commands\RemindShootingDayCommand;
 use App\Console\Commands\RemindUnconfirmedFacesCommand;
@@ -58,6 +61,8 @@ app(Schedule::class)->command(ExpireUnacceptedBookingsCommand::class)->hourly();
 app(Schedule::class)->command(RemindFaceBookingResponseCommand::class)->hourly()->withoutOverlapping();
 // Lot B10 : demandes UGC dont la commission n'est pas réglée 48 h après leur création.
 app(Schedule::class)->command(ExpireUnpaidUgcBookingsCommand::class)->hourly()->withoutOverlapping();
+// Demandes UGC retenues par la vérification de prix : période finie, date limite passée, refus resté 14 jours.
+app(Schedule::class)->command(ExpireHeldUgcRequestsCommand::class)->hourly()->withoutOverlapping();
 app(Schedule::class)->command(ExpireUnpaidBookingsCommand::class)->hourly();
 app(Schedule::class)->command(ExpireUnacceptedUgcDealsCommand::class)->hourly();
 // Lot B1 — expire les sélections de mission impayées après 24 h (relance entre 12 h et 20 h).
@@ -102,6 +107,14 @@ app(Schedule::class)->command(RemindFaceSubscriptionRenewalsCommand::class)->hou
 // Exclusivité Élite perdue (expiration, annulation, passage en Pro, correction) : drapeau retiré + alerte admin « place libre ».
 // Après les tâches d'expiration ci-dessus. Idempotente (écriture conditionnelle ⇒ aucun e-mail en double).
 app(Schedule::class)->command(ReleaseLostFaceExclusivitiesCommand::class)->hourly()->withoutOverlapping()->onOneServer();
+// Panne d'envoi d'e-mails confirmée : rappel web push aux admins toutes les 24 h tant qu'elle dure.
+app(Schedule::class)->command(RemindMailOutageCommand::class)->hourly()->withoutOverlapping();
+// Suppressions de compte restées en chemin (arrêt du serveur, fichier refusé par le disque, envoi simultané).
+app(Schedule::class)->command(FinishAccountDeletionsCommand::class)
+    ->dailyAt('04:30')
+    ->timezone('UTC')
+    ->withoutOverlapping()
+    ->onOneServer();
 app(Schedule::class)->command(PurgeExpiredMediaCommand::class)
     ->dailyAt('03:00')
     ->timezone('UTC')

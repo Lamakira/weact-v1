@@ -4,11 +4,20 @@ import { contrepartieLines } from '@/features/imageContract/utils/contrepartie'
 import { ref, computed, watch, nextTick, toRef } from 'vue'
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
-import { bookingSchema } from '../schemas/booking'
+import { bookingSchemaFor } from '../schemas/booking'
 import { useBookingCreate } from '../composables/useBookingCreate'
-import { calculatePricingPreview, type CreateBookingData, type Booking } from '../types'
+import {
+  calculatePricingPreview,
+  type CreateBookingData,
+  type Booking,
+  type PrestationLocation,
+  type UgcNature,
+} from '../types'
 import BookingPricingBreakdown from './BookingPricingBreakdown.vue'
+import UgcCreationBlockedNotice from '@/components/ugc/UgcCreationBlockedNotice.vue'
+import { ugcReliabilityApi, UGC_CREATION_BLOCKED } from '@/features/producer/services/ugcReliabilityApi'
 import UgcBookingFields from './UgcBookingFields.vue'
+import { EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
 import ImageTermsFields from '@/features/imageContract/components/ImageTermsFields.vue'
 import ImageContractCodeNotice from '@/features/imageContract/components/ImageContractCodeNotice.vue'
 import ImageContractSignDialog from '@/features/imageContract/components/ImageContractSignDialog.vue'
@@ -63,20 +72,32 @@ import {
   ShieldCheck,
 } from 'lucide-vue-next'
 
-const props = defineProps<{
-  isOpen: boolean
-  faceId: string
-  faceName: string
-  tarifHoraire: number | null
-  tarifJournalier: number | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    isOpen: boolean
+    faceId: string
+    faceName: string
+    tarifHoraire: number | null
+    tarifJournalier: number | null
+    /** Face en « UGC payants uniquement » : booking UGC en « Produit + argent » d'office, minimum de rémunération. */
+    ugcPaidOnly?: boolean
+    ugcPaidOnlyMinAmount?: number | null
+    /** Tailles de la Face, rappelées dans le bloc UGC. */
+    clothingSizes?: ClothingSizes
+  }>(),
+  {
+    ugcPaidOnly: false,
+    ugcPaidOnlyMinAmount: null,
+    clothingSizes: () => ({ ...EMPTY_CLOTHING_SIZES }),
+  },
+)
 
 const emit = defineEmits<{
   close: []
   success: [booking: Booking]
 }>()
 
-const { createBooking, isSubmitting, error } = useBookingCreate()
+const { createBooking, isSubmitting, error, errorCode } = useBookingCreate()
 const toast = useToast()
 const authStore = useAuthStore()
 const imageContractsEnabled = useImageContractsEnabled()
@@ -98,6 +119,26 @@ watch(
   },
   { immediate: true },
 )
+
+// Sanctions de fiabilité (#318) : un Producteur bloqué voit pourquoi dès qu'il choisit l'UGC. Le
+// serveur reste le juge (refus `UGC_CREATION_BLOCKED`, clé `ugc`), lu aussi après un envoi.
+const ugcRefusal = ref<string | null>(null)
+const ugcRefusalNotice = ref<InstanceType<typeof UgcCreationBlockedNotice> | null>(null)
+
+function focusUgcRefusal(): void {
+  void nextTick(() => ugcRefusalNotice.value?.focus())
+}
+let ugcStandingRead = false
+
+async function readUgcStanding(): Promise<void> {
+  ugcStandingRead = true
+  try {
+    const standing = await ugcReliabilityApi.getStanding()
+    ugcRefusal.value = standing.can_create ? null : standing.refusal
+  } catch {
+    ugcStandingRead = false
+  }
+}
 
 // Focus trap
 const dialogRef = ref<HTMLElement | null>(null)
@@ -142,15 +183,25 @@ const makeDefaultValues = () => ({
   type_contenu: 'Publicité',
   lieu: '',
   message: '',
-  type_compensation: 'product',
+  type_compensation: props.ugcPaidOnly ? 'hybrid' : 'product',
   nom_produit: '',
   valeur_produit: undefined,
   nombre_videos: undefined,
   montant_remuneration: undefined,
+  // Prestation (#319) : produit par défaut, champs vides
+  ugc_nature: 'product',
+  prestation_description: '',
+  prestation_location: '',
+  prestation_address: '',
+  validity_starts_on: '',
+  validity_ends_on: '',
 })
 
 const { handleSubmit, setFieldError, resetForm } = useForm({
-  validationSchema: toTypedSchema(bookingSchema),
+  // Le minimum « UGC payants uniquement » est une règle du schéma (voir bookingSchemaFor).
+  validationSchema: computed(() =>
+    toTypedSchema(bookingSchemaFor(props.ugcPaidOnly ? props.ugcPaidOnlyMinAmount : null)),
+  ),
   initialValues: makeDefaultValues(),
 })
 
@@ -169,18 +220,52 @@ const { value: lieu, errorMessage: lieuError } = useField<string>('lieu')
 const { value: message, errorMessage: messageError } = useField<string>('message')
 
 // UGC fields (validated conditionally when type_contenu === 'UGC')
-const { value: type_compensation } = useField<UgcCompensationType>('type_compensation')
+const { value: type_compensation, errorMessage: typeCompensationError } = useField<UgcCompensationType>('type_compensation')
 const { value: nom_produit, errorMessage: nomProduitError } = useField<string>('nom_produit')
 const { value: valeur_produit, errorMessage: valeurProduitError } = useField<number | string | undefined>('valeur_produit')
 const { value: nombre_videos, errorMessage: nombreVideosError } = useField<number | string | undefined>('nombre_videos')
 const { value: montant_remuneration, errorMessage: montantRemunerationError } = useField<number | string | undefined>('montant_remuneration')
+// Prestation (#319) : nom et valeur passent par nom_produit et valeur_produit.
+const { value: ugc_nature } = useField<UgcNature>('ugc_nature')
+const { value: prestation_description, errorMessage: prestationDescriptionError } = useField<string>('prestation_description')
+const { value: prestation_location, errorMessage: prestationLocationError } = useField<PrestationLocation | ''>('prestation_location')
+const { value: prestation_address, errorMessage: prestationAddressError } = useField<string>('prestation_address')
+const { value: validity_starts_on, errorMessage: validityStartsOnError } = useField<string>('validity_starts_on')
+const { value: validity_ends_on, errorMessage: validityEndsOnError } = useField<string>('validity_ends_on')
 
 // Photos produit (0-2, facultatives — spec photos produit). Hors vee-validate :
 // fichiers locaux avec préviews, envoyés en FormData à la création.
 const productPhotos = ref<File[]>([])
 const productPhotosError = ref<string>('')
+// Preuve de prix (#315) : fichiers et liens facultatifs, envoyés à la création.
+const priceProofFiles = ref<File[]>([])
+const priceProofLinks = ref<string[]>([])
+const priceProofError = ref<string>('')
+// Une erreur du serveur s'efface dès que le Producteur corrige ses preuves.
+watch([priceProofFiles, priceProofLinks], () => {
+  priceProofError.value = ''
+})
 
 const isUgc = computed(() => type_contenu.value === 'UGC')
+const isPrestation = computed(() => isUgc.value && ugc_nature.value === 'prestation')
+
+watch(
+  [() => props.isOpen, isUgc],
+  ([isOpen, ugc]) => {
+    if (isOpen && ugc && !ugcStandingRead) void readUgcStanding()
+  },
+  { immediate: true },
+)
+
+// Face en « UGC payants uniquement » : « Produit + argent » d'office, y compris si le Producteur
+// passe en UGC après l'ouverture du formulaire ; « Produit seul » n'est pas sélectionnable.
+watch(
+  [() => props.ugcPaidOnly, isUgc, type_compensation],
+  ([paidOnly, ugc, compensation]) => {
+    if (paidOnly && ugc && compensation !== 'hybrid') type_compensation.value = 'hybrid'
+  },
+  { immediate: true },
+)
 
 // Disponibilité de la Face (booking cash seulement) : les champs date sont natifs et ne peuvent pas
 // griser des jours, on prévient donc ici. Le serveur refuse aussi la plage (même message).
@@ -278,7 +363,7 @@ const signerDefaultName = computed(() => {
 })
 // Photos produit obligatoires (1-2) pour l'UGC uniquement — calque la garde
 // confirm-disabled de la modale de réception Face. Un booking non-UGC n'a pas de photos.
-const ugcPhotosMissing = computed(() => isUgc.value && productPhotos.value.length === 0)
+const ugcPhotosMissing = computed(() => isUgc.value && !isPrestation.value && productPhotos.value.length === 0)
 // Montant « À payer maintenant » — DOIT refléter le récap CommissionBreakdown :
 // produit-seul (ou hybride sans cash saisi) = commission sur la valeur produit ;
 // hybride avec cash = rémunération + frais de service 10 % (computeUgcHybridProducerTotal).
@@ -338,6 +423,9 @@ watch(
       customDaysError.value = ''
       productPhotos.value = []
       productPhotosError.value = ''
+      priceProofFiles.value = []
+      priceProofLinks.value = []
+      priceProofError.value = ''
       imageFinaliteTouched.value = false
       imageFinalite.value = defaultFinalite(type_contenu.value)
       imageSupports.value = []
@@ -405,11 +493,21 @@ const validFields = [
   'valeur_produit',
   'nombre_videos',
   'montant_remuneration',
+  'ugc_nature',
+  'prestation_description',
+  'prestation_location',
+  'prestation_address',
+  'validity_starts_on',
+  'validity_ends_on',
 ] as const
 type ValidField = (typeof validFields)[number]
 
 function applyServerErrors(errors: Record<string, string[]>): void {
   Object.entries(errors).forEach(([field, messages]) => {
+    if (messages && messages.length > 0 && field === 'ugc') {
+      ugcRefusal.value = messages[0] ?? null
+      focusUgcRefusal()
+    }
     if (messages && messages.length > 0 && validFields.includes(field as ValidField)) {
       setFieldError(field as ValidField, messages[0])
     }
@@ -417,6 +515,10 @@ function applyServerErrors(errors: Record<string, string[]>): void {
     // hors vee-validate, affichées sous l'uploader.
     if (messages && messages.length > 0 && field.startsWith('product_photos')) {
       productPhotosError.value = messages[0] ?? ''
+    }
+    // Preuve de prix : `price_proof_files.N`, `price_proof_links.N` ou `price_proofs` (plafond commun).
+    if (messages && messages.length > 0 && field.startsWith('price_proof')) {
+      priceProofError.value = messages[0] ?? ''
     }
     if (messages && messages.length > 0 && field.startsWith('image_terms')) {
       imageTermsError.value = messages[0] ?? null
@@ -450,12 +552,19 @@ function onSuccess(booking: Booking): void {
 }
 
 const onSubmit = handleSubmit(async (values) => {
+  // Sanctions de fiabilité (#318) : le refus est déjà affiché, l'envoi y ramène sans appeler le serveur.
+  if (values.type_contenu === 'UGC' && ugcRefusal.value) {
+    focusUgcRefusal()
+    return
+  }
+
   // Plage touchant un jour indisponible : l'erreur est déjà affichée sous la date de début.
   if (values.type_contenu !== 'UGC' && unavailableConflictDay.value) return
 
   // Garde photos produit UGC : au moins une photo requise (le bouton est déjà
   // désactivé, garde défensive miroir du backend `product_photos.required`).
-  if (values.type_contenu === 'UGC' && productPhotos.value.length === 0) {
+  const prestation = values.type_contenu === 'UGC' && values.ugc_nature === 'prestation'
+  if (values.type_contenu === 'UGC' && !prestation && productPhotos.value.length === 0) {
     productPhotosError.value = 'Au moins une photo du produit est requise.'
     return
   }
@@ -474,9 +583,19 @@ const onSubmit = handleSubmit(async (values) => {
       data.nombre_videos = Number(values.nombre_videos)
       data.montant_remuneration = Number(values.montant_remuneration)
     }
-    if (productPhotos.value.length > 0) {
+    if (prestation) {
+      // Prestation (#319) : jamais de photo produit ni d'expédition.
+      data.ugc_nature = 'prestation'
+      data.prestation_description = values.prestation_description?.trim()
+      data.prestation_location = values.prestation_location as PrestationLocation
+      data.prestation_address = values.prestation_address?.trim()
+      data.validity_starts_on = values.validity_starts_on
+      data.validity_ends_on = values.validity_ends_on
+    } else if (productPhotos.value.length > 0) {
       data.product_photos = productPhotos.value
     }
+    if (priceProofFiles.value.length > 0) data.price_proof_files = priceProofFiles.value
+    if (priceProofLinks.value.length > 0) data.price_proof_links = priceProofLinks.value
   } else {
     data.date_debut = values.date_debut
     data.date_fin = values.date_fin
@@ -524,6 +643,7 @@ const signCompensation = computed(() => {
       nom_produit: nom_produit.value,
       valeur_produit: Number(valeur_produit.value) || 0,
       cachet: type_compensation.value === 'hybrid' ? Number(montant_remuneration.value) || 0 : null,
+      prestation: isPrestation.value,
     })
   }
   return contrepartieLines({ kind: 'cash', cachet: pricingPreview.value?.tarifBase })
@@ -638,7 +758,7 @@ function closeSignDialog(): void {
             <form class="p-6 space-y-5" @submit="onSubmit">
               <!-- API Error -->
               <div
-                v-if="error"
+                v-if="error && errorCode !== UGC_CREATION_BLOCKED"
                 class="flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-xl text-sm text-red-700"
                 role="alert"
                 data-testid="api-error"
@@ -739,23 +859,45 @@ function closeSignDialog(): void {
 
               <!-- UGC dynamic fields -->
               <template v-if="isUgc">
+                <UgcCreationBlockedNotice v-if="ugcRefusal" ref="ugcRefusalNotice" :message="ugcRefusal" />
                 <UgcBookingFields
+                  v-model:nature="ugc_nature"
+                  v-model:prestation-description="prestation_description"
+                  v-model:prestation-location="prestation_location"
+                  v-model:prestation-address="prestation_address"
+                  v-model:validity-starts-on="validity_starts_on"
+                  v-model:validity-ends-on="validity_ends_on"
+                  :validity-min="dateDebutMin"
+                  :prestation-description-error="prestationDescriptionError"
+                  :prestation-location-error="prestationLocationError"
+                  :prestation-address-error="prestationAddressError"
+                  :validity-starts-on-error="validityStartsOnError"
+                  :validity-ends-on-error="validityEndsOnError"
                   v-model:compensation-type="type_compensation"
                   v-model:nom-produit="nom_produit"
                   v-model:valeur-produit="valeur_produit"
                   v-model:nombre-videos="nombre_videos"
                   v-model:montant-remuneration="montant_remuneration"
                   v-model:product-photos="productPhotos"
+                  v-model:price-proof-files="priceProofFiles"
+                  v-model:price-proof-links="priceProofLinks"
                   :nom-produit-error="nomProduitError"
                   :valeur-produit-error="valeurProduitError"
                   :nombre-videos-error="nombreVideosError"
                   :montant-remuneration-error="montantRemunerationError"
                   :product-photos-error="productPhotosError || undefined"
+                  :price-proof-error="priceProofError || undefined"
+                  :compensation-type-error="typeCompensationError"
+                  :paid-only="ugcPaidOnly"
+                  :paid-only-min-amount="ugcPaidOnlyMinAmount"
+                  :face-name="faceName"
+                  :clothing-sizes="clothingSizes"
                 />
                 <CommissionBreakdown
                   :product-value="Number(valeur_produit) || 0"
                   :pay-amount="type_compensation === 'hybrid' ? (Number(montant_remuneration) || 0) : 0"
                   :on-platform="true"
+                  :prestation="isPrestation"
                 />
                 <div class="flex items-center gap-1.5 text-[11px] text-gray-500">
                   <ShieldCheck :size="12" class="shrink-0 text-weact" />

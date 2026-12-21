@@ -7,7 +7,8 @@ import type { ProducerCandidature } from '../types'
 import { CandidatureStatusColor } from '../types'
 import { formatConfirmationDeadline } from '../utils/formatConfirmationDeadline'
 import WBadge from '@/components/ui/WBadge.vue'
-import { StatusPill, tunnelStatusToPillKind, ProductPhotoGallery } from '@/components/ugc'
+import { StatusPill, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
+import CandidatureDisputeBlock from './CandidatureDisputeBlock.vue'
 import CandidatureContractLine from './CandidatureContractLine.vue'
 import type { MissionImageTerms } from '@/features/imageContract/types'
 
@@ -24,6 +25,10 @@ const props = defineProps<{
   canOfferFreedPlace?: boolean
   /** Conditions d'image de la mission (null/absent : mission sans conditions, aucune ligne de contrat). */
   imageTerms?: MissionImageTerms | null
+  /** Retrait de la contestation de cette candidature en cours d'envoi. */
+  isWithdrawingDispute?: boolean
+  /** Échec de ce retrait : rien n'est enregistré. */
+  disputeWithdrawFailure?: string | null
 }>()
 
 /**
@@ -37,6 +42,8 @@ const emit = defineEmits<{
   'confirm-shipment': []
   'offer-freed-place': [candidatureId: string]
   rate: [candidatureId: string]
+  'contest-reception': [candidatureId: string]
+  'withdraw-dispute': [candidatureId: string, disputeId: string]
 }>()
 
 /**
@@ -94,24 +101,55 @@ const canConfirmShipment = computed(
 )
 
 /**
- * Computed: Can show the UGC "Libérer la place" button (9-2, D-9.2.b) — an
- * accepted candidature on a UGC mission (product-only OR hybrid : the backend
- * unwind handles both). NOT gated on compensation type, NOT shown on cash missions.
+ * Computed: Can show the UGC "Libérer la place" button (9-2, D-9.2.b) — an accepted or
+ * confirmed candidature on a UGC mission, until the product is shipped. The server decides
+ * (`release`); without the key, only an accepted place. NOT shown on cash missions.
  */
-const canRelease = computed(
-  () => props.isUgcMission === true && props.candidature.status === 'accepted',
-)
+const canRelease = computed(() => {
+  if (props.isUgcMission !== true) return false
+  const { release, status } = props.candidature
+  return release === undefined ? status === 'accepted' : release !== null
+})
+
+/** Ce que la libération d'une place payée rend et garde, aux montants du serveur. Vide sans argent à rendre. */
+const releaseAmountsText = computed<string[]>(() => {
+  const amounts = props.candidature.release?.amounts
+  if (!amounts) return []
+  return [
+    `${formatMoney(amounts.refunded)} seront crédités sur votre portefeuille.`,
+    `WeAct garde ${formatMoney(amounts.kept)} sur les ${formatMoney(amounts.paid)} payés.`,
+  ]
+})
 
 /**
- * Computed: dialog consequence copy (9-2, D-9.2.c — « copie honnête »). Le refund
- * escrow n'existe qu'en hybride : `unwindUgcCandidatureSlot` ne fait aucun mouvement
- * d'argent en produit-seul. La clause remboursement ne s'affiche donc que pour l'hybride.
+ * Computed: dialog consequence copy (9-2, D-9.2.c — « copie honnête »). Produit seul : aucun
+ * argent ne bouge, la fenêtre n'en parle pas. Place payée : les montants du serveur ; sans la
+ * clé `release`, le seul fait connu est que le séquestre est rendu.
  */
-const releaseDialogConsequence = computed(() =>
-  props.ugcCompensationType === 'hybrid'
-    ? 'Libérer sa place annulera sa candidature, vous remboursera le règlement séquestré et rouvrira la mission aux autres Faces.'
-    : 'Libérer sa place annulera sa candidature et rouvrira la mission aux autres Faces.',
-)
+const releaseDialogConsequence = computed(() => {
+  const effects = ['annulera sa candidature']
+  if (props.candidature.release === undefined && props.ugcCompensationType === 'hybrid') effects.push('vous remboursera le règlement séquestré')
+  // Une mission encore publiée, pleine autrement ou hors délai ne se rouvre pas.
+  if (props.candidature.release?.reopens_mission !== false) effects.push('rouvrira la mission aux autres Faces')
+  const last = effects.pop()
+  const consequence = `Libérer sa place ${effects.length > 0 ? `${effects.join(', ')} et ${last}` : last}.`
+  return [consequence, ...releaseAmountsText.value].join(' ')
+})
+
+/** Face confirmée : ce que la libération rend et garde, aux montants du serveur (#299). */
+const confirmedReleaseText = computed(() => {
+  const release = props.candidature.release
+  const sentences = [
+    'Cette Face a confirmé sa participation. Sa candidature sera annulée et elle sera prévenue.',
+  ]
+  if (release?.amounts) {
+    sentences.push(...releaseAmountsText.value)
+  } else if (props.ugcCompensationType !== 'hybrid') {
+    sentences.push('Votre commission de publication ne sera pas rendue.')
+  }
+  if (release?.reopens_mission) sentences.push('La mission sera rouverte aux autres Faces.')
+  return sentences.join(' ')
+})
 
 /**
  * Computed: Can show the « Noter » button (lot C8) — completed candidature the Producer has
@@ -213,10 +251,22 @@ function resetReleasing(): void {
   isReleasing.value = false
 }
 
+/** Litige de cette candidature : ouvert par un lien, et repris par le focus après une action. */
+const disputeBlock = ref<InstanceType<typeof CandidatureDisputeBlock> | null>(null)
+
 /**
  * Expose methods for parent component
  */
-defineExpose({ resetRejecting, resetAccepting, resetReleasing })
+defineExpose({
+  resetRejecting,
+  resetAccepting,
+  resetReleasing,
+  focusDispute: () => disputeBlock.value?.focus(),
+  revealDispute: async () => disputeBlock.value?.reveal(),
+})
+
+/** « Clos par litige » : remplace le statut « Annulée », que personne n'a demandé. */
+const closedLabel = computed(() => closedByDisputeLabel(props.candidature))
 
 /**
  * Computed: Face confirmation deadline (lot B3) — shown on an accepted, not yet confirmed
@@ -324,6 +374,7 @@ const categoryLabel = computed(() => {
 <template>
   <div
     class="group relative block rounded-xl border bg-card p-4 transition-all hover:shadow-md sm:p-5"
+    :data-candidature-id="candidature.id"
     :class="[
       selectionMode && candidature.status === 'pending'
         ? isSelected
@@ -344,6 +395,7 @@ const categoryLabel = computed(() => {
         <CheckSquare v-if="isSelected" class="h-5 w-5 text-primary" />
         <Square v-else class="h-5 w-5 text-muted-foreground" />
       </div>
+      <StatusPill v-else-if="closedLabel" kind="closed">{{ closedLabel }}</StatusPill>
       <span
         v-else
         class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
@@ -383,9 +435,9 @@ const categoryLabel = computed(() => {
         <div class="flex items-center gap-2 flex-wrap">
           <RouterLink
             :to="{ name: 'producer-candidate-profile', params: { id: candidature.face.id } }"
-            class="inline-flex items-center gap-1 text-base font-semibold text-foreground transition-colors hover:text-primary sm:text-lg"
+            class="inline-flex min-w-0 max-w-full items-center gap-1 text-base font-semibold text-foreground transition-colors hover:text-primary sm:text-lg"
           >
-            <span class="truncate">{{ candidature.face.display_name }}</span>
+            <span class="min-w-0 break-words">{{ candidature.face.display_name }}</span>
             <ArrowUpRight
               class="h-4 w-4 shrink-0 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
             />
@@ -604,19 +656,23 @@ const categoryLabel = computed(() => {
       class="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3 text-xs text-muted-foreground"
       data-testid="candidature-shipment-info"
     >
-      <StatusPill :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
+      <!-- Candidature annulée (place libérée) : l'étape du colis ne veut plus rien dire. -->
+      <StatusPill v-if="!closedLabel && candidature.status !== 'cancelled'" :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
         {{ candidature.shipment.tunnel_status_label }}
       </StatusPill>
-      <span>{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
+      <span class="min-w-0 wrap-anywhere">{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
     </div>
 
-    <!-- Preuve « produit reçu » (spec réception) : photos de réception jointes par la
-         Face, visibles du Producteur. Tolère l'absence (shipments pré-deploy). -->
-    <ProductPhotoGallery
-      v-if="candidature.shipment?.reception_photos?.length"
-      class="mt-3 border-t border-border/50 pt-3"
-      title="Photos du produit reçu"
-      :photos="candidature.shipment.reception_photos"
+    <!-- Réception à vérifier, puis litige UGC de cette Face -->
+    <CandidatureDisputeBlock
+      v-if="candidature.shipment"
+      ref="disputeBlock"
+      :candidature="candidature"
+      :shipment="candidature.shipment"
+      :is-withdrawing="isWithdrawingDispute === true"
+      :withdraw-failure="disputeWithdrawFailure ?? null"
+      @contest="emit('contest-reception', candidature.id)"
+      @withdraw="(disputeId: string) => emit('withdraw-dispute', candidature.id, disputeId)"
     />
 
     <!-- Reject Confirmation Dialog -->
@@ -697,9 +753,12 @@ const categoryLabel = computed(() => {
             <h3 id="release-dialog-title" class="text-lg font-semibold text-foreground">
               Libérer la place de cette Face ?
             </h3>
-            <p class="mt-2 text-sm text-muted-foreground">
-              <span class="font-medium text-foreground">{{ candidature.face.display_name }}</span>
-              a été acceptée mais n'a pas reconfirmé sa participation. {{ releaseDialogConsequence }}
+            <p class="mt-2 text-sm text-muted-foreground" data-testid="release-dialog-text">
+              <template v-if="candidature.status === 'confirmed'">{{ confirmedReleaseText }}</template>
+              <template v-else>
+                <span class="font-medium text-foreground">{{ candidature.face.display_name }}</span>
+                a été acceptée mais n'a pas reconfirmé sa participation. {{ releaseDialogConsequence }}
+              </template>
             </p>
             <div class="mt-6 flex justify-end gap-3">
               <button

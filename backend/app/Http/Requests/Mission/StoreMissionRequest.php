@@ -7,16 +7,19 @@ namespace App\Http\Requests\Mission;
 use App\Enums\CompensationType;
 use App\Enums\MissionType;
 use App\Http\Requests\ImageContract\ImageTermsRules;
+use App\Http\Requests\Ugc\PriceProofRules;
 use App\Models\Producer;
 use App\Support\UploadedMedia;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\File;
+use Illuminate\Validation\Validator;
 
 class StoreMissionRequest extends FormRequest
 {
     use ImageTermsRules;
     use MissionValidationRules;
+    use PriceProofRules;
 
     /**
      * Determine if the user is authorized to make this request.
@@ -69,6 +72,9 @@ class StoreMissionRequest extends FormRequest
                     ->rules([UploadedMedia::maxDimensions()]), // 8 Mo en Ko
             ];
 
+            // Preuve de prix (#315) : facultative, fichiers et liens (règles ici, jamais dans le trait partagé).
+            $rules = array_merge($rules, $this->priceProofRules());
+
             if ($this->input('type_compensation') === CompensationType::Hybrid->value) {
                 $rules['nombre_videos'] = ['required', 'integer', 'min:2', 'max:20']; // était min:1 (ugc-4-0, option B)
                 $rules['montant_remuneration'] = ['required', 'integer', 'min:1', 'max:4294967295'];
@@ -118,6 +124,15 @@ class StoreMissionRequest extends FormRequest
             'product_photos.*.image' => 'Chaque photo du produit doit être une image.',
             'product_photos.*.mimes' => 'Chaque photo du produit doit être au format JPG ou PNG.',
             'product_photos.*.max' => 'Chaque photo du produit ne doit pas dépasser 8 Mo.',
-        ]);
+        ], $this->priceProofMessages());
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            if ($this->input('type_mission') === MissionType::Ugc->value) {
+                $this->validatePriceProofCount($validator);
+            }
+        });
     }
 }

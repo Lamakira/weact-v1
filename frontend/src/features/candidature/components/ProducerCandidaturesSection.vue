@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatNumber } from '@/utils/money'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   Loader2,
   AlertCircle,
@@ -24,9 +24,17 @@ import type { MissionImageTerms } from '@/features/imageContract/types'
 import { useToast } from '@/composables/useToast'
 import { captureAnalyticsEvent } from '@/lib/analytics'
 import { useUgcShipment } from '@/composables/useUgcShipment'
-import { UgcShipmentForm, type ConfirmShipmentPayload } from '@/components/ugc'
-import { CandidatureStatusLabel } from '../types'
-import type { CandidatureStatusType, ProducerCandidature } from '../types'
+import { useUgcDispute, type UgcDisputeResult } from '@/composables/useUgcDispute'
+import {
+  UgcDisputeFormDialog,
+  UgcShipmentForm,
+  otherParty,
+  type ConfirmShipmentPayload,
+  type UgcContestPayload,
+} from '@/components/ugc'
+import { CANDIDATURE_ACTIVE_FILTER, CandidatureStatusLabel } from '../types'
+import type { CandidatureStatusType, FaceSummary, ProducerCandidature } from '../types'
+import { candidateFirstName } from '../utils/candidateFirstName'
 
 /**
  * Props
@@ -48,6 +56,8 @@ const props = defineProps<{
   missionFull?: boolean
   /** Conditions d'image signées par le Producteur (null/absent : mission sans conditions). */
   imageTerms?: MissionImageTerms | null
+  /** Candidature désignée par le lien d'un litige : sa page, sa carte et son détail s'ouvrent. */
+  linkedCandidatureId?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -67,6 +77,8 @@ const emit = defineEmits<{
   'request-add-place': [payload: { id: string; faceName: string }]
   /** Acceptation UGC (ou refus « mission pleine ») : places prises et statut de la mission ont pu changer. */
   'capacity-changed': []
+  /** Le lien a servi : un nouveau montage de la section ne doit pas le rejouer. */
+  'link-opened': []
 }>()
 
 /**
@@ -89,6 +101,9 @@ const {
   goToPage,
   setStatusFilter,
   refresh,
+  showCandidature,
+  updateCandidature,
+  reloadCandidature,
 } = useProducerCandidatures(props.missionId)
 
 /**
@@ -179,8 +194,7 @@ async function handleReject(candidatureId: string): Promise<void> {
 
 /**
  * Handle release candidature (UGC, 9-2, D-9.2.d) — calque exact de handleReject.
- * The producer manually frees a slot blocked by an accepted-but-never-reconfirmed
- * Face; the backend refunds the escrow + reopens the mission, then we refresh.
+ * The producer manually frees an accepted or confirmed place before the shipment; the backend refunds the escrow + reopens the mission, then we refresh.
  */
 async function handleRelease(candidatureId: string): Promise<void> {
   const result = await releaseCandidature(candidatureId)
@@ -189,15 +203,14 @@ async function handleRelease(candidatureId: string): Promise<void> {
   cardRefs.value[candidatureId]?.resetReleasing()
 
   if (result) {
-    // Le message backend est inconditionnel (« ...et le règlement remboursé. »), mais
-    // en produit-seul `unwindUgcCandidatureSlot` ne rembourse aucun escrow. Toast honnête,
-    // calque de `releaseDialogConsequence` (D-9.2.c) : clause remboursement réservée à l'hybride.
+    // Le serveur donne les montants rendus et gardés. Produit seul : aucun mot sur l'argent (D-9.2.c).
     const successCopy =
       props.ugcCompensationType === 'hybrid'
-        ? releaseSuccessMessage.value || 'La place a été libérée et le règlement remboursé.'
+        ? releaseSuccessMessage.value || 'La place a été libérée.'
         : 'La place a été libérée.'
     toast.success(successCopy)
     await refresh()
+    emit('capacity-changed')
   } else {
     toast.error(releaseError.value || 'Erreur lors de la libération')
   }
@@ -390,11 +403,75 @@ async function handleConfirmShipment(payload: ConfirmShipmentPayload): Promise<v
 }
 
 /**
+ * Litige UGC (#273) : une fenêtre et un appel au niveau section, une candidature à la fois.
+ */
+const {
+  isContesting,
+  contestErrors,
+  contestFailure,
+  contest,
+  isWithdrawing,
+  withdrawFailure,
+  withdraw,
+} = useUgcDispute()
+/** Candidature de la fenêtre ; gardée à la fermeture pour que son brouillon le soit aussi. */
+const contestTarget = ref<{ id: string; face: FaceSummary } | null>(null)
+const isContestOpen = ref(false)
+/** Candidature du dernier envoi : son échec ne s'affiche pas sur une autre. */
+const contestedId = ref<string | null>(null)
+const withdrawnId = ref<string | null>(null)
+
+async function openContest(candidature: ProducerCandidature): Promise<void> {
+  contestTarget.value = { id: candidature.id, face: candidature.face }
+  // La fenêtre se monte fermée : c'est son ouverture qui place le focus.
+  await nextTick()
+  isContestOpen.value = true
+}
+
+/** Met à jour la seule carte concernée : la liste, le filtre et la position ne bougent pas. */
+async function applyDisputeResult(candidatureId: string, result: UgcDisputeResult): Promise<void> {
+  if (result.kind === 'retry') return // l'erreur est dans la fenêtre, la saisie est gardée
+  isContestOpen.value = false
+  if (result.context) updateCandidature(candidatureId, { ugc_dispute: result.context })
+  if (result.kind === 'saved') {
+    toast.success(result.message)
+  } else {
+    toast.error(result.message)
+    // Une décision change aussi le statut, l'envoi et les places de la mission.
+    await reloadCandidature(candidatureId)
+    emit('capacity-changed')
+  }
+  // Le bouton d'origine a disparu : le focus suit l'information qui le remplace.
+  await nextTick()
+  cardRefs.value[candidatureId]?.focusDispute()
+}
+
+async function handleContest(payload: UgcContestPayload): Promise<void> {
+  const target = contestTarget.value
+  if (!target || isContesting.value) return
+  contestedId.value = target.id
+  await applyDisputeResult(target.id, await contest('candidature', target.id, payload))
+}
+
+async function handleWithdrawDispute(candidatureId: string, disputeId: string): Promise<void> {
+  if (isWithdrawing.value) return
+  withdrawnId.value = candidatureId
+  await applyDisputeResult(candidatureId, await withdraw(disputeId))
+}
+
+/**
  * Handle filter change
  */
 async function handleFilterChange(status: CandidatureStatusType | ''): Promise<void> {
   await setStatusFilter(status)
 }
+
+/** « En cours » est un groupe de statuts, pas un statut. */
+const statusFilterLabel = computed(() =>
+  (statusFilter.value as string) === CANDIDATURE_ACTIVE_FILTER
+    ? 'En cours'
+    : statusFilter.value === '' ? '' : CandidatureStatusLabel[statusFilter.value],
+)
 
 /**
  * Handle confirm and pay.
@@ -436,9 +513,23 @@ function getPageNumbers(): number[] {
 /**
  * Lifecycle
  */
+async function openLinkedDispute(candidatureId: string): Promise<void> {
+  await showCandidature(candidatureId)
+  emit('link-opened')
+  await nextTick()
+  await cardRefs.value[candidatureId]?.revealDispute()
+}
+
 onMounted(() => {
-  fetchCandidatures(1)
+  if (props.linkedCandidatureId) void openLinkedDispute(props.linkedCandidatureId)
+  else void fetchCandidatures(1)
 })
+watch(
+  () => props.linkedCandidatureId,
+  (id) => {
+    if (id) void openLinkedDispute(id)
+  },
+)
 </script>
 
 <template>
@@ -522,7 +613,7 @@ onMounted(() => {
       <h3 class="text-xl font-bold text-foreground">Aucun résultat</h3>
       <p class="mt-2 max-w-xs text-muted-foreground">
         Aucune candidature avec le statut
-        <span class="font-semibold">"{{ CandidatureStatusLabel[statusFilter] }}"</span>
+        <span class="font-semibold">«&nbsp;{{ statusFilterLabel }}&nbsp;»</span>
         trouvée.
       </p>
       <button
@@ -584,6 +675,10 @@ onMounted(() => {
           :ugc-compensation-type="ugcCompensationType"
           :can-offer-freed-place="canReplaceFreedPlace"
           :image-terms="imageTerms"
+          :is-withdrawing-dispute="isWithdrawing && withdrawnId === candidature.id"
+          :dispute-withdraw-failure="withdrawnId === candidature.id ? withdrawFailure : null"
+          @contest-reception="openContest(candidature)"
+          @withdraw-dispute="handleWithdrawDispute"
           @offer-freed-place="handleOfferFreedPlace"
           @rate="handleRate"
           @reject="handleReject"
@@ -683,6 +778,20 @@ onMounted(() => {
         </div>
       </div>
     </Teleport>
+
+    <!-- Contestation de la réception : une par section, remontée à chaque changement de Face -->
+    <UgcDisputeFormDialog
+      v-if="contestTarget"
+      :key="contestTarget.id"
+      :is-open="isContestOpen"
+      :subtitle="[ugcProductName, contestTarget.face.display_name].filter(Boolean).join(' · ')"
+      :face-name="otherParty({ role: 'producer', otherName: candidateFirstName(contestTarget.face) }).inline"
+      :is-submitting="isContesting"
+      :server-errors="contestErrors"
+      :failure="contestedId === contestTarget.id ? contestFailure : null"
+      @close="isContestOpen = false"
+      @submit="handleContest"
+    />
 
     <!-- Lot C8 : notation facultative d'une Face -->
     <RateFaceDialog

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\ImageContract;
 
 use App\Rules\NoContactDetails;
+use App\Rules\NotAnonymizedEmail;
 use App\Services\ImageContract\SignatureChallengeService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -37,7 +38,7 @@ class RequestSignatureCodeRequest extends FormRequest
             // Requis pour une Face de moins de 18 ans (l'âge est lu côté serveur, pas déclaré).
             'guardian_name' => ['nullable', 'string', 'min:3', 'max:150', new NoContactDetails],
             'guardian_relation' => ['nullable', 'string', Rule::in(['mere', 'pere', 'tuteur'])],
-            'guardian_email' => ['nullable', 'string', 'email:rfc', 'max:254'],
+            'guardian_email' => ['nullable', 'string', 'email:rfc', 'max:254', new NotAnonymizedEmail],
         ];
     }
 

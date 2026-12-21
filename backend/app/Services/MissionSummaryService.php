@@ -6,16 +6,21 @@ namespace App\Services;
 
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
+use App\Enums\CompensationType;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
+use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Models\Candidature;
 use App\Models\Deliverable;
+use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\Producer;
+use App\ValueObjects\BookingPricing;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,6 +39,7 @@ use Illuminate\Support\Facades\DB;
  *   - completed      : terminée
  *  Mission UGC
  *   - draft          : brouillon
+ *   - price_review   : pending_payment retenue par la vérification de prix (#316), commission pas encore payable
  *   - commission     : pending_payment (commission à régler)
  *   - recruiting     : publiée, recrutement encore ouvert ou aucune Face engagée
  *   - tunnel         : clôturée, ou recrutement fini avec des Faces engagées dans le tunnel
@@ -90,6 +96,11 @@ class MissionSummaryService
             ],
             'attendance' => $isPaid ? $this->attendance($mission, $entries) : null,
             'ugc_deliverables' => $isUgc ? $this->ugcDeliverables($mission) : null,
+            // Même règle que le filtre « À traiter » (Mission::scopeToProcessForProducer).
+            'ugc_shipments_to_send' => $isUgc ? Candidature::query()->whereBelongsTo($mission)->awaitingProducerShipment()->count() : 0,
+            'ugc_places' => $isUgc && $mission->type_compensation === CompensationType::Hybrid
+                ? $this->ugcPlaces($mission)
+                : null,
             'completion_blocker' => $blocker[1] ?? null,
             // Lot C9 : toutes les Faces sélectionnées ont échoué et leurs places sont remboursées — la mission
             // reste clôturée et peut être republiée. Même source de vérité que le refus de « Terminer ».
@@ -194,6 +205,11 @@ class MissionSummaryService
         $rows = Deliverable::query()
             ->where('owner_type', (new Candidature)->getMorphClass())
             ->whereIn('owner_id', DB::table('candidatures')->where('mission_id', $mission->id)->select('id'))
+            // Deal clos par litige, ou délais arrêtés par un signalement « produit abîmé » (#314) : sa vidéo
+            // n'est pas à valider, mais ses vidéos déjà validées restent comptées.
+            ->where(fn (Builder $q) => $q
+                ->where('validation_status', '!=', DeliverableValidationStatus::InReview->value)
+                ->orWhere(fn (Builder $inReview) => $inReview->notClosedByDispute()->notPausedByDispute()))
             ->toBase()
             ->selectRaw('validation_status, COUNT(*) as total')
             ->groupBy('validation_status')
@@ -203,6 +219,47 @@ class MissionSummaryService
             'to_review' => (int) ($rows[DeliverableValidationStatus::InReview->value] ?? 0),
             'validated' => (int) ($rows[DeliverableValidationStatus::Validated->value] ?? 0),
             'retouche_requested' => (int) ($rows[DeliverableValidationStatus::RetoucheRequested->value] ?? 0),
+        ];
+    }
+
+    /**
+     * Places d'une mission UGC payante. Elle n'a ni commission de publication ni MissionPayment :
+     * chaque place se règle à l'acceptation d'une Face, par une entry sans parent. Un checkout
+     * ouvert mais pas encore approuvé (entry `pending`) n'est pas une place réglée.
+     *
+     * `total_regle` = ce que le Producteur a payé, place libérée comprise : WeAct y garde sa part. Un
+     * paiement arrivé trop tard est rendu en entier et n'y figure pas (montant rendu lu dans le
+     * journal, comme PlatformRevenueService). L'entry ne garde que le net de la Face : le montant payé se recalcule depuis la rémunération, car les frais
+     * Producteur ne dépendent pas du palier de la Face.
+     *
+     * @return array{locked: int, released: int, refunded: int, cout_par_face: int, total_regle: int}
+     */
+    private function ugcPlaces(Mission $mission): array
+    {
+        $coutParFace = (new BookingPricing((int) $mission->montant_remuneration, 0.0))->totalProducerPays;
+        $refundKey = FinancialEvent::missionPlaceKeyPrefix(FinancialEventType::Refund);
+        $rows = DB::table('mission_payment_candidatures as e')
+            ->join('candidatures as c', 'c.id', '=', 'e.candidature_id')
+            ->leftJoin('financial_events as refunds', fn ($join) => $join
+                ->whereRaw('refunds.idempotency_key = CONCAT(?, e.id)', [$refundKey]))
+            ->where('c.mission_id', $mission->id)
+            ->whereNull('e.mission_payment_id')
+            ->selectRaw('e.escrow_status, COUNT(*) as total, SUM(refunds.amount >= ?) as given_back', [$coutParFace])
+            ->groupBy('e.escrow_status')
+            ->get()
+            ->keyBy('escrow_status');
+
+        $locked = (int) ($rows->get(EscrowStatus::Locked->value)->total ?? 0);
+        $released = (int) ($rows->get(EscrowStatus::Released->value)->total ?? 0);
+        $refunded = (int) ($rows->get(EscrowStatus::Refunded->value)->total ?? 0);
+        $givenBack = (int) ($rows->get(EscrowStatus::Refunded->value)->given_back ?? 0);
+
+        return [
+            'locked' => $locked,
+            'released' => $released,
+            'refunded' => $refunded,
+            'cout_par_face' => $coutParFace,
+            'total_regle' => ($locked + $released + $refunded - $givenBack) * $coutParFace,
         ];
     }
 
@@ -222,6 +279,12 @@ class MissionSummaryService
         }
 
         if ($isUgc) {
+            // Produit seul sans preuve de prix (#316) : en attente de l'admin ou refusée, la commission
+            // ne se paie pas encore. L'écran dit « à vérifier » ou « à corriger ».
+            if ($status === MissionStatus::PendingPayment && $mission->isHeldForPriceReview()) {
+                return 'price_review';
+            }
+
             if ($status === MissionStatus::PendingPayment) {
                 return 'commission';
             }
@@ -229,6 +292,11 @@ class MissionSummaryService
             $engaged = $candidatureCounts[CandidatureStatus::Accepted->value]
                 + $candidatureCounts[CandidatureStatus::Confirmed->value]
                 + $candidatureCounts[CandidatureStatus::InProgress->value];
+
+            // Clôturée sans deal en cours ni terminé : il n'y a pas de tunnel à suivre.
+            if ($status === MissionStatus::Closed && $engaged + $candidatureCounts[CandidatureStatus::Completed->value] === 0) {
+                return 'closed';
+            }
 
             if ($status === MissionStatus::Closed
                 || ($engaged > 0 && ! $mission->isAcceptingCandidatures())) {

@@ -1125,10 +1125,11 @@ describe('FaceMissionDetailPage', () => {
             UgcEngagementModal: true,
             RatingDisplay: true,
             UgcFaceTrackingCard: {
-              props: ['shipment', 'current', 'isSubmitting', 'isUploading', 'uploadProgress', 'deliverables'],
+              props: ['shipment', 'current', 'isSubmitting', 'isUploading', 'uploadProgress', 'deliverables', 'damage'],
               emits: ['confirm-receipt', 'upload'],
               // `new File` vit dans methods (scope JS) — indisponible dans le scope template Vue.
               methods: {
+                focus() {},
                 emitUpload() {
                   this.$emit('upload', new File(['x'], 'unboxing.mp4', { type: 'video/mp4' }))
                 },
@@ -1166,7 +1167,7 @@ describe('FaceMissionDetailPage', () => {
       })
     }
 
-    it('shows the Face tracking card and the « Suivez votre livraison » step once shipped', async () => {
+    it('shows the Face tracking card and asks to confirm the receipt once shipped', async () => {
       mockMission.value = createUgcMission({ genre_voulu: 'tous', genre_voulu_label: 'Homme et Femme' })
       mockCandidature.value = makeEngagedCandidature({
         shipment: makeShipment() as unknown as MissionCandidature['shipment'],
@@ -1179,7 +1180,7 @@ describe('FaceMissionDetailPage', () => {
       expect(card.exists()).toBe(true)
       // Step dérivé par ugcCandidatureTunnelStep : shipped → 4.
       expect(card.attributes('data-current')).toBe('4')
-      expect(wrapper.find('[data-testid="hub-next-headline"]').text()).toBe('Suivez votre livraison et vos vidéos')
+      expect(wrapper.find('[data-testid="hub-next-headline"]').text()).toBe('Confirmez la réception du produit')
     })
 
     it('shows the « producteur prépare l’envoi » step while the candidature has no shipment', async () => {
@@ -1204,7 +1205,8 @@ describe('FaceMissionDetailPage', () => {
         recu_le: '2026-06-12T12:00:00+00:00',
         unboxing_deadline_at: '2026-06-19T12:00:00+00:00',
       })
-      mockConfirmReceipt.mockResolvedValue(receivedShipment)
+      const dispute = { contest: null, report: { allowed: false, available_at: null, blocked_reason: 'already_received' }, damage: { allowed: true, deadline_at: '2026-06-15T12:00:00+00:00', blocked_reason: null }, disputes: [] }
+      mockConfirmReceipt.mockResolvedValue({ shipment: receivedShipment, dispute })
 
       const wrapper = mountTrackingPage()
       await flushPromises()
@@ -1225,10 +1227,10 @@ describe('FaceMissionDetailPage', () => {
       expect(mockConfirmReceipt).toHaveBeenCalledWith('shipment-uuid-1', [expect.any(File)])
       // Assignation locale via le setter existant — pas de refetch (D-3.4.d).
       expect(mockSetCandidature).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'candidature-1', shipment: receivedShipment }),
+        expect.objectContaining({ id: 'candidature-1', shipment: receivedShipment, ugc_dispute: dispute }),
       )
       expect(mockFetchMission).not.toHaveBeenCalled()
-      expect(mockToast.success).toHaveBeenCalledWith('Réception confirmée — le chrono Unboxing démarre')
+      expect(mockToast.success).toHaveBeenCalledWith('Réception confirmée. Vous avez 7 jours pour envoyer la vidéo Unboxing.')
     })
 
     it('refetches the mission when receipt fails with ALREADY_RECEIVED', async () => {
@@ -1252,18 +1254,21 @@ describe('FaceMissionDetailPage', () => {
       await flushPromises()
 
       expect(mockToast.info).toHaveBeenCalledWith('La réception de ce produit a déjà été confirmée.')
-      expect(mockFetchMission).toHaveBeenCalledWith('1')
+      expect(mockFetchMission).toHaveBeenCalledWith('1', { silent: true })
       expect(mockSetCandidature).not.toHaveBeenCalled()
     })
 
-    it('shows an error toast when receipt fails with another error', async () => {
+    it.each([
+      ['INVALID_STATUS', 1],
+      [null, 0],
+    ])('shows the server message when receipt fails (code %s) and refetches %i time(s)', async (code, refetches) => {
       mockMission.value = createUgcMission({ genre_voulu: 'tous', genre_voulu_label: 'Homme et Femme' })
       mockCandidature.value = makeEngagedCandidature({
         shipment: makeShipment() as unknown as MissionCandidature['shipment'],
       })
       mockConfirmReceipt.mockImplementation(async () => {
         mockReceiptError.value = 'La commission de ce deal est en cours de remboursement — action impossible.'
-        mockReceiptErrorCode.value = 'INVALID_STATUS'
+        mockReceiptErrorCode.value = code
         return null
       })
 
@@ -1276,11 +1281,11 @@ describe('FaceMissionDetailPage', () => {
       await wrapper.find('[data-testid="receipt-modal-confirm"]').trigger('click')
       await flushPromises()
 
-      expect(mockToast.error).toHaveBeenCalledWith(
-        'La commission de ce deal est en cours de remboursement — action impossible.',
-      )
-      // Pas de refetch ni d'assignation locale hors ALREADY_RECEIVED.
-      expect(mockFetchMission).not.toHaveBeenCalled()
+      // Deal changé : notification et page relue. Autre refus : l'erreur reste dans la fenêtre, ouverte.
+      expect(mockToast.error).toHaveBeenCalledTimes(refetches)
+      expect(wrapper.find('[data-testid="receipt-modal-confirm"]').exists()).toBe(refetches === 0)
+      // Un refus du deal lui-même (clos entre-temps) relit la mission ; une panne la laisse telle quelle.
+      expect(mockFetchMission).toHaveBeenCalledTimes(refetches)
       expect(mockSetCandidature).not.toHaveBeenCalled()
     })
 

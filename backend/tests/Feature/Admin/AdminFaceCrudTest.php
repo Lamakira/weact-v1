@@ -260,6 +260,24 @@ class AdminFaceCrudTest extends TestCase
             ->assertJsonPath('data.formatted_tarif_journalier', '150 000 F CFA / jour');
     }
 
+    public function test_show_face_exposes_clothing_sizes_to_admin(): void
+    {
+        $face = Face::factory()->create([
+            'taille_tshirt' => 'M',
+            'taille_veste' => 'L',
+            'taille_pantalon' => 40,
+            'pointure' => 42,
+        ]);
+
+        $this->withToken($this->adminToken)
+            ->getJson("/api/v1/admin/faces/{$face->uuid}")
+            ->assertOk()
+            ->assertJsonPath('data.taille_tshirt', 'M')
+            ->assertJsonPath('data.taille_veste', 'L')
+            ->assertJsonPath('data.taille_pantalon', 40)
+            ->assertJsonPath('data.pointure', 42);
+    }
+
     public function test_show_face_returns_empty_arrays_when_no_relations(): void
     {
         $face = Face::factory()->create();
@@ -651,7 +669,7 @@ class AdminFaceCrudTest extends TestCase
 
     // ─── DESTROY ──────────────────────────────────────────────────
 
-    public function test_delete_face_and_associated_user(): void
+    public function test_delete_face_anonymizes_the_profile_and_its_user(): void
     {
         $face = Face::factory()->create();
         $user = User::factory()->create([
@@ -663,10 +681,10 @@ class AdminFaceCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/faces/{$face->uuid}");
 
         $response->assertOk()
-            ->assertJsonPath('message', 'Profil Face supprimé avec succès');
+            ->assertJsonPath('message', 'Compte supprimé');
 
-        $this->assertDatabaseMissing('faces', ['id' => $face->id]);
-        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertNotNull($face->fresh()->anonymized_at);
+        $this->assertTrue(User::isDeletedAccount($user->id));
     }
 
     public function test_delete_face_removes_all_video_files_from_disk(): void
@@ -765,7 +783,7 @@ class AdminFaceCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/faces/{$face->uuid}");
 
         $response->assertOk();
-        $this->assertDatabaseMissing('faces', ['id' => $face->id]);
+        $this->assertNotNull($face->fresh()->anonymized_at);
     }
 
     // ─── DESTROY : GARDE ESCROW (spec-admin-delete-escrow-guard) ──
@@ -905,10 +923,10 @@ class AdminFaceCrudTest extends TestCase
             ->deleteJson("/api/v1/admin/faces/{$face->uuid}");
 
         $response->assertOk()
-            ->assertJsonPath('message', 'Profil Face supprimé avec succès');
+            ->assertJsonPath('message', 'Compte supprimé');
 
-        $this->assertDatabaseMissing('faces', ['id' => $face->id]);
-        $this->assertDatabaseMissing('users', ['id' => $faceUser->id]);
+        $this->assertNotNull($face->fresh()->anonymized_at);
+        $this->assertTrue(User::isDeletedAccount($faceUser->id));
     }
 
     // ─── AUTH GUARDS ──────────────────────────────────────────────
@@ -1090,5 +1108,27 @@ class AdminFaceCrudTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('data.subscription_tier', 'elite');
+    }
+
+    public function test_admin_update_ignores_the_clothing_sizes(): void
+    {
+        $face = Face::factory()->create(['nom' => 'Avant']);
+
+        $this->withToken($this->adminToken)
+            ->putJson("/api/v1/admin/faces/{$face->uuid}", [
+                'nom' => 'Après',
+                'taille_tshirt' => 'XL',
+                'taille_veste' => 'XL',
+                'taille_pantalon' => 40,
+                'pointure' => 42,
+            ])
+            ->assertOk();
+
+        $fresh = $face->fresh();
+        $this->assertSame('Après', $fresh->nom);
+        $this->assertNull($fresh->taille_tshirt);
+        $this->assertNull($fresh->taille_veste);
+        $this->assertNull($fresh->taille_pantalon);
+        $this->assertNull($fresh->pointure);
     }
 }

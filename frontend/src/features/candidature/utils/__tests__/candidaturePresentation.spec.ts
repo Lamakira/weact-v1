@@ -47,6 +47,28 @@ describe('candidatureFacts', () => {
     expect(facts.find((f) => f.key === 'type')!.value).toBe('UGC')
   })
 
+  it('argent rendu au Producteur : produit sans montant, avec la mention', () => {
+    const hybrid = { ...ugcMission, type_compensation: 'hybrid', montant_remuneration: 25000 }
+    const receives = candidatureFacts(makeCandidature({ face_pay_returned: true }, hybrid)).find((f) => f.key === 'receives')!.value
+
+    expect(receives).toBe('Produit : crème Jolyderm (argent rendu au Producteur)')
+    expect(receives).not.toContain('25')
+  })
+
+  it('argent rendu au Producteur, produit inconnu : « Argent rendu au Producteur »', () => {
+    const facts = candidatureFacts(makeCandidature({ face_pay_returned: true }, { ...ugcMission, nom_produit: null, montant_remuneration: 25000 }))
+
+    expect(facts.find((f) => f.key === 'receives')!.value).toBe('Argent rendu au Producteur')
+  })
+
+  it.each([false, undefined])('face_pay_returned %s : montant affiché comme avant', (value) => {
+    const hybrid = { ...ugcMission, type_compensation: 'hybrid', montant_remuneration: 25000 }
+    const receives = candidatureFacts(makeCandidature({ face_pay_returned: value }, hybrid)).find((f) => f.key === 'receives')!.value
+
+    expect(receives.startsWith('Produit : crème Jolyderm + 25')).toBe(true)
+    expect(receives).not.toContain('rendu')
+  })
+
   it('mission standard : Producteur, Tournage, Lieu, Rémunération', () => {
     const facts = candidatureFacts(makeCandidature())
 

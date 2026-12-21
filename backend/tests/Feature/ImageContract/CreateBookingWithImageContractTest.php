@@ -112,6 +112,46 @@ class CreateBookingWithImageContractTest extends TestCase
         $this->assertSame(2, ImageContract::count());
     }
 
+    public function test_a_prestation_booking_snapshot_says_prestation_offerte_and_takes_effect_at_the_visit(): void
+    {
+        Event::fake([BookingCreated::class]);
+        $this->makeChallenge($this->producerUser, 'booking_request', '123456');
+
+        $payload = $this->ugcPayload('product');
+        unset($payload['product_photos']);
+        $this->postBooking(array_merge($payload, [
+            'ugc_nature' => 'prestation',
+            'nom_produit' => 'Soin visage éclat 60 min',
+            'valeur_produit' => 60000,
+            'prestation_description' => 'Nettoyage, gommage, masque à l\'argile et massage du visage.',
+            'prestation_location' => 'on_site',
+            'prestation_address' => 'Rue 12.104, Haie Vive, Cotonou',
+            'validity_starts_on' => now()->addDays(3)->toDateString(),
+            'validity_ends_on' => now()->addDays(15)->toDateString(),
+            'price_proof_links' => ['https://spa-lumiere.example.com/carte'],
+        ]))->assertCreated()
+            // Les écrans lisent la nature dans le contrat signé, comme le PDF.
+            ->assertJsonPath('data.image_contract.prestation', true);
+
+        $contract = ImageContract::firstOrFail();
+        $this->assertTrue($contract->snapshot['contrepartie']['prestation']);
+
+        $summary = app(\App\Services\ImageContract\ImageContractService::class)->guardianSummary($contract);
+        $this->assertSame(['Prestation offerte : Soin visage éclat 60 min (valeur '.\App\Support\Money::format(60000).')'], $summary['contrepartie']);
+        $this->assertSame('à la confirmation du passage de la Face', $summary['prise_effet']);
+    }
+
+    public function test_a_product_booking_snapshot_has_no_prestation_key(): void
+    {
+        Event::fake([BookingCreated::class]);
+        $this->makeChallenge($this->producerUser, 'booking_request', '123456');
+        $this->postBooking($this->ugcPayload('product'))
+            ->assertCreated()
+            ->assertJsonPath('data.image_contract.prestation', false);
+
+        $this->assertArrayNotHasKey('prestation', ImageContract::firstOrFail()->snapshot['contrepartie']);
+    }
+
     public function test_all_supports_collapses_to_a_single_value(): void
     {
         $this->makeChallenge($this->producerUser, 'booking_request', '123456');

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { BadgeCheck, Check } from 'lucide-vue-next'
-import { ChronoBadge } from '@/components/ugc'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { BadgeCheck, Check, Lock } from 'lucide-vue-next'
+import { ChronoBadge, DISPUTE_ANCHOR, candidatureDisputeAnchor } from '@/components/ugc'
 import { useUgcDeliverableReview } from '@/composables/useUgcDeliverableReview'
 import { useUgcValidationCountStore } from '@/stores/ugcValidationCount'
 import { useToast } from '@/composables/useToast'
@@ -40,6 +41,41 @@ const noteError = ref<string | null>(null)
 
 const selected = computed(() => items.value.find((d) => d.id === selectedId.value) ?? null)
 
+// Litige UGC : c'est l'API qui dit si la vidéo est bloquée, et pourquoi.
+const validationBlock = computed(() => selected.value?.validation_block ?? null)
+/** Délais arrêtés par un signalement « produit abîmé » (#314) : aucune décision possible, la raison seule. */
+const isReviewPaused = computed(() => selected.value?.review_paused === true)
+/** Au moins une vidéo dont le délai de 48 h court encore. */
+const hasRunningReview = computed(() => items.value.some((item) => item.review_paused !== true))
+const PAY_RETURNED_PRODUCER_TEXT =
+  'L\'argent de ce deal vous a déjà été rendu\u00A0: valider cette vidéo ne verse rien à la Face.'
+const isPayReturned = computed(() => selected.value?.face_pay_returned === true)
+// Raison de blocage et/ou mention « argent rendu » : les deux décrivent le bouton Valider.
+const validateDescribedBy = computed(() => {
+  const ids = [
+    validationBlock.value ? 'ugc-validation-block-reason' : null,
+    isPayReturned.value ? 'ugc-review-unpaid' : null,
+  ].filter(Boolean)
+  return ids.length > 0 ? ids.join(' ') : undefined
+})
+
+/** Page du deal, à l'emplacement du litige. */
+const disputeLink = computed<RouteLocationRaw | null>(() => {
+  const item = selected.value
+  if (item?.mission_id) {
+    return {
+      name: 'producer-mission-detail',
+      params: { id: item.mission_id },
+      query: { tab: 'candidatures' },
+      hash: item.owner_id ? `#${candidatureDisputeAnchor(item.owner_id)}` : undefined,
+    }
+  }
+  if (item?.owner_type === 'booking' && item.owner_id) {
+    return { name: 'producer-booking-detail', params: { id: item.owner_id }, hash: `#${DISPUTE_ANCHOR}` }
+  }
+  return null
+})
+
 // Checklist de conformité STATIQUE (D-4.4.h) : aide-mémoire visuel neutre, non
 // interactive/persistée. Le Producteur fait un jugement holistique.
 const CHECKLIST = ['Format vertical 9:16', 'Durée ≤ 60s', 'Hashtags présents', 'Mention WeAct visible']
@@ -69,10 +105,12 @@ async function afterAction(deliverable: unknown, okMessage: string): Promise<voi
     emit('changed')
     return
   }
-  if (errorCode.value === 'INVALID_STATUS') {
+  if (errorCode.value === 'INVALID_STATUS' || errorCode.value === 'UGC_DEADLINES_PAUSED') {
     toast.error(error.value || 'Ce livrable n’est plus en attente de validation.')
-    await fetchPending()
-    selectFirst()
+    // Vidéo toujours dans la file (un litige vient de s'ouvrir) : rester dessus, note et
+    // focus gardés, pour que la raison s'affiche à côté du bouton.
+    await fetchPending({ silent: true })
+    if (!selected.value) selectFirst()
     emit('changed')
     return
   }
@@ -80,7 +118,7 @@ async function afterAction(deliverable: unknown, okMessage: string): Promise<voi
 }
 
 async function onValidate(): Promise<void> {
-  if (!selected.value || isSubmitting.value) return
+  if (!selected.value || isSubmitting.value || validationBlock.value) return
   await afterAction(await validate(selected.value.id), 'Livrable validé')
 }
 
@@ -94,12 +132,12 @@ function requireNote(): boolean {
 }
 
 async function onReject(): Promise<void> {
-  if (!selected.value || isSubmitting.value || !requireNote()) return
+  if (!selected.value || isSubmitting.value || isReviewPaused.value || !requireNote()) return
   await afterAction(await reject(selected.value.id, reviewNote.value.trim()), 'Livrable refusé')
 }
 
 async function onRetouche(): Promise<void> {
-  if (!selected.value || isSubmitting.value || !requireNote()) return
+  if (!selected.value || isSubmitting.value || isReviewPaused.value || !requireNote()) return
   await afterAction(await requestRetouche(selected.value.id, reviewNote.value.trim()), 'Retouche demandée')
 }
 </script>
@@ -125,7 +163,7 @@ async function onRetouche(): Promise<void> {
       <button
         type="button"
         class="text-xs font-medium text-[#198496] hover:underline"
-        @click="fetchPending"
+        @click="fetchPending()"
       >
         Réessayer
       </button>
@@ -157,7 +195,7 @@ async function onRetouche(): Promise<void> {
             <h2 class="text-sm font-semibold text-gray-900">
               {{ items.length }} livrable{{ items.length > 1 ? 's' : '' }} en attente
             </h2>
-            <span class="text-[11px] text-gray-500">SLA : 48 h</span>
+            <span v-if="hasRunningReview" class="text-[11px] text-gray-500">SLA : 48 h</span>
           </div>
         </div>
         <div class="flex-1 divide-y divide-gray-100 overflow-auto" :class="compact ? 'max-h-72' : ''">
@@ -232,8 +270,11 @@ async function onRetouche(): Promise<void> {
           <!-- Panneau latéral -->
           <div class="overflow-auto border-gray-100 p-5" :class="compact ? 'border-t' : 'border-l'">
             <div class="mb-2 text-[10px] font-bold uppercase tracking-widest text-gray-400">Brief original</div>
-            <p class="text-xs leading-relaxed text-gray-700">
-              Déballage 30-60 s · format vertical · mise en avant de la texture et de l’ambiance du produit.
+            <p class="text-xs leading-relaxed text-gray-700" data-testid="ugc-review-brief">
+              <template v-if="selected.nature === 'prestation'">
+                Vidéo sur place 30-60 s · format vertical · mise en avant du lieu et de la prestation.
+              </template>
+              <template v-else>Déballage 30-60 s · format vertical · mise en avant de la texture et de l’ambiance du produit.</template>
             </p>
 
             <div class="mb-2 mt-5 text-[10px] font-bold uppercase tracking-widest text-gray-400">
@@ -248,34 +289,78 @@ async function onRetouche(): Promise<void> {
               </li>
             </ul>
 
-            <div class="mt-5">
-              <label class="mb-1.5 block text-xs font-medium text-gray-700" for="ugc-review-note">
-                Note / demande de retouche
-              </label>
-              <textarea
-                id="ugc-review-note"
-                v-model="reviewNote"
-                rows="3"
-                placeholder="Optionnel pour valider · requis pour rejeter/retoucher"
-                class="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-xs focus:border-[#198496] focus:outline-none focus:ring-2 focus:ring-[#198496]/20"
-                data-testid="ugc-review-note"
-              />
-              <p v-if="noteError" class="mt-1 text-[11px] text-red-600" data-testid="ugc-review-note-error">
-                {{ noteError }}
-              </p>
+            <div
+              v-if="validationBlock"
+              class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-3.5"
+              data-testid="ugc-review-validation-block"
+            >
+              <div id="ugc-validation-block-reason">
+                <p class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <Lock class="h-4 w-4 shrink-0 text-amber-800" aria-hidden="true" />
+                  {{ validationBlock.title }}
+                </p>
+                <p class="mt-2 text-xs leading-relaxed text-amber-900">{{ validationBlock.message }}</p>
+              </div>
+              <RouterLink
+                v-if="disputeLink"
+                :to="disputeLink"
+                class="mt-1.5 inline-flex min-h-6 items-center text-xs font-semibold text-[#146c7a] underline hover:text-[#0e5565]"
+                data-testid="review-open-dispute"
+              >
+                Voir le litige
+              </RouterLink>
             </div>
 
-            <div class="mt-5 space-y-2">
+            <p
+              v-if="isPayReturned"
+              id="ugc-review-unpaid"
+              class="mt-5 text-xs leading-relaxed text-gray-600"
+              data-testid="ugc-review-unpaid"
+            >
+              {{ PAY_RETURNED_PRODUCER_TEXT }}
+            </p>
+
+            <!-- Délais arrêtés (#314) : aucune décision, seule la raison ci-dessus reste -->
+            <template v-if="!isReviewPaused">
+              <!-- aria-disabled plutôt que disabled : le bouton reste atteignable au clavier, avec sa raison -->
               <button
                 type="button"
-                class="w-full rounded-md bg-[#198496] px-3 py-2 text-xs font-semibold text-white hover:bg-[#147486] disabled:cursor-not-allowed disabled:opacity-50"
+                class="w-full rounded-md border px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                :class="[
+                  validationBlock
+                    ? 'mt-3 cursor-not-allowed border-gray-200 bg-gray-100 text-gray-500'
+                    : [isPayReturned ? 'mt-2' : 'mt-5', 'border-transparent bg-[#198496] text-white hover:bg-[#147486]'],
+                ]"
                 :disabled="isSubmitting"
+                :aria-disabled="validationBlock ? 'true' : undefined"
+                :aria-describedby="validateDescribedBy"
                 data-testid="ugc-review-validate"
                 @click="onValidate"
               >
                 Valider
               </button>
-              <div class="grid grid-cols-2 gap-2">
+
+              <div class="mt-5">
+                <label class="mb-1.5 block text-xs font-medium text-gray-700" for="ugc-review-note">
+                  Note pour {{ selected.face_name ?? 'la Face' }}
+                </label>
+                <textarea
+                  id="ugc-review-note"
+                  v-model="reviewNote"
+                  rows="3"
+                  class="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-xs focus:border-[#198496] focus:outline-none focus:ring-2 focus:ring-[#198496]/20"
+                  aria-describedby="ugc-review-note-hint"
+                  data-testid="ugc-review-note"
+                />
+                <p id="ugc-review-note-hint" class="mt-1 text-[11px] text-gray-500">
+                  Obligatoire pour demander une retouche ou rejeter
+                </p>
+                <p v-if="noteError" class="mt-1 text-[11px] text-red-600" data-testid="ugc-review-note-error">
+                  {{ noteError }}
+                </p>
+              </div>
+
+              <div class="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   class="w-full rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
@@ -295,7 +380,7 @@ async function onRetouche(): Promise<void> {
                   Rejeter
                 </button>
               </div>
-            </div>
+            </template>
           </div>
         </div>
       </div>

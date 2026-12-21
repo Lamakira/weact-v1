@@ -25,7 +25,7 @@ const routeState = vi.hoisted(() => ({
 const toastState = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: 'mission-uuid-under-test' }, query: routeState.query }),
+  useRoute: () => ({ hash: '', params: { id: 'mission-uuid-under-test' }, query: routeState.query }),
   useRouter: () => ({ push: routeState.push, replace: routeState.replace }),
 }))
 vi.mock('@/composables/useToast', () => ({
@@ -116,6 +116,7 @@ function makeMission(overrides: Partial<Mission> = {}): Mission {
       payment: { status: 'paid', expires_at: null, paid_at: null, montant_total_producteur: null },
       attendance: null,
       ugc_deliverables: null,
+      ugc_shipments_to_send: 0,
       completion_blocker: null,
       faces_to_rate: 0,
       all_places_refunded: false,

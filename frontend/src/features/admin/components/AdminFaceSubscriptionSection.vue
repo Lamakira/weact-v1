@@ -64,6 +64,8 @@ function formatTier(state: Record<string, unknown> | null | undefined): TierKey 
 
 interface Props {
   faceId: string
+  /** Compte supprimé : l'historique reste, le serveur refuse toute modification. */
+  accountDeleted?: boolean
 }
 
 const props = defineProps<Props>()
@@ -522,7 +524,7 @@ const isEmpty = computed(() => !isLoading.value && subscriptions.value.length ==
         Abonnement Premium
       </h2>
       <button
-        v-if="!isLoading && !isEmpty"
+        v-if="!accountDeleted && !isLoading && !isEmpty"
         type="button"
         class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-sm font-medium text-indigo-700 transition-colors hover:bg-indigo-100"
         data-testid="open-activate-button"
@@ -575,6 +577,7 @@ const isEmpty = computed(() => !isLoading.value && subscriptions.value.length ==
         Cette Face n'a jamais souscrit à un abonnement Premium.
       </p>
       <button
+        v-if="!accountDeleted"
         type="button"
         class="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-600 transition-colors"
         data-testid="open-activate-button"
@@ -595,7 +598,7 @@ const isEmpty = computed(() => !isLoading.value && subscriptions.value.length ==
             <th scope="col" class="px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Début</th>
             <th scope="col" class="px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Expiration</th>
             <th scope="col" class="px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Dernière opération</th>
-            <th scope="col" class="px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Actions</th>
+            <th v-if="!accountDeleted" scope="col" class="px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Actions</th>
             <th scope="col" class="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500">Détails</th>
           </tr>
         </thead>
@@ -629,7 +632,7 @@ const isEmpty = computed(() => !isLoading.value && subscriptions.value.length ==
                 >
                 <template v-else>—</template>
               </td>
-              <td class="px-6 py-3 align-top">
+              <td v-if="!accountDeleted" class="px-6 py-3 align-top">
                 <div class="flex flex-wrap items-center gap-1">
                   <button
                     v-if="isExtendable(sub)"
@@ -695,7 +698,7 @@ const isEmpty = computed(() => !isLoading.value && subscriptions.value.length ==
               class="border-b border-gray-50 bg-gray-50/40"
               :data-testid="`subscription-detail-${sub.id}`"
             >
-              <td :colspan="7" class="px-6 py-4 space-y-3">
+              <td :colspan="accountDeleted ? 6 : 7" class="px-6 py-4 space-y-3">
                 <dl
                   v-if="sub.paid_amount !== null || sub.cancelled_at"
                   class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:max-w-md"

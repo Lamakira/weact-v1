@@ -6,13 +6,17 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\CandidatureStatus;
 use App\Enums\MissionStatus;
+use App\Exceptions\AccountDeletionRefusedException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateAdminProducerRequest;
 use App\Http\Resources\ProducerResource;
 use App\Models\Producer;
 use App\Models\User;
-use App\Services\Ugc\UgcMediaCleanupService;
+use App\Services\Account\AccountErasure;
+use App\Services\Account\OpenPaymentCheck;
+use App\Services\Account\SmallBalanceWaiver;
 use App\Support\AccountDeletionGuard;
+use App\Support\AdminAccountWrite;
 use App\Support\LockedEscrowGuard;
 use App\Support\Sql;
 use Illuminate\Http\JsonResponse;
@@ -22,11 +26,11 @@ use Illuminate\Support\Facades\DB;
 class ProducerController extends Controller
 {
     /**
-     * List all producers with pagination, search, and filters.
+     * List all producers with pagination, search, and filters. Deleted accounts are left out.
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Producer::with('user')->withCount('missions')->withRatingAggregates()->orderBy('created_at', 'desc');
+        $query = Producer::with('user')->withoutDeletedAccounts()->withCount('missions')->withRatingAggregates()->orderBy('created_at', 'desc');
 
         // Search by first_name, last_name, agency_name, or user email
         if ($request->filled('search') && is_string($request->query('search'))) {
@@ -77,7 +81,7 @@ class ProducerController extends Controller
     {
         $validated = $request->validated();
 
-        $producer->update($validated);
+        AdminAccountWrite::run($producer, fn (): bool => Producer::query()->findOrFail($producer->id)->update($validated));
 
         return response()->json([
             'data' => new ProducerResource($this->loadDetailRelations($producer->refresh())),
@@ -90,26 +94,34 @@ class ProducerController extends Controller
      */
     public function toggleActive(Producer $producer): JsonResponse
     {
-        /** @var User|null $user */
-        $user = $producer->user;
+        $newStatus = AdminAccountWrite::run($producer, function () use ($producer): ?bool {
+            /** @var User|null $user */
+            $user = $producer->user()->first();
 
-        if (! $user) {
+            if (! $user) {
+                return null;
+            }
+
+            $newStatus = ! $user->is_active;
+            $user->is_active = $newStatus;
+            $user->save();
+
+            // Revoke all tokens when deactivating
+            if (! $newStatus) {
+                $user->tokens()->delete();
+                $user->pushSubscriptions()->delete();
+            }
+
+            return $newStatus;
+        });
+
+        if ($newStatus === null) {
             return response()->json([
                 'error' => [
                     'code' => 'no_user_account',
                     'message' => 'Aucun compte utilisateur associé à ce profil.',
                 ],
             ], 422);
-        }
-
-        $newStatus = ! $user->is_active;
-        $user->is_active = $newStatus;
-        $user->save();
-
-        // Revoke all tokens when deactivating
-        if (! $newStatus) {
-            $user->tokens()->delete();
-            $user->pushSubscriptions()->delete();
         }
 
         return response()->json([
@@ -119,52 +131,72 @@ class ProducerController extends Controller
     }
 
     /**
-     * Delete a producer and its associated user account.
+     * Supprime le compte d'un Producteur : identité effacée, paiements gardés (AccountErasure). Un
+     * compte déjà supprimé ne change pas et rend la même réponse ; un fichier resté est effacé à ce moment.
      */
-    public function destroy(Producer $producer): JsonResponse
+    public function destroy(Producer $producer, AccountErasure $erasure, OpenPaymentCheck $openPayments): JsonResponse
     {
-        // Garde escrow (lecture pure, en amont) : refuser tant que des fonds sont
-        // réellement bloqués en séquestre — candidature de l'une de ses missions OU
-        // booking hybride. Rendre l'invariant explicite : un escrow resté `Locked` à
-        // tort sur un statut terminal passerait au travers des gardes ci-dessous et
-        // l'argent disparaîtrait à la cascade. Aucun mouvement d'argent ici.
+        if (! User::isDeletedProfile(Producer::class, $producer->id)) {
+            $user = $producer->user;
+            $this->refuseWhileMoneyIsAtStake($producer, $user);
+
+            $openPayment = $user !== null ? $openPayments->blocker($user) : null;
+            AccountDeletionRefusedException::throwIfBlocked($openPayment !== null ? [$openPayment] : []);
+
+            $this->refuseWhileMissionsAreActive($producer);
+        }
+
+        $failures = $erasure->erase($producer, function (?User $locked) use ($producer): void {
+            $this->refuseWhileMoneyIsAtStake($producer, $locked);
+            $this->refuseWhileMissionsAreActive($producer);
+            SmallBalanceWaiver::refuseForAdmin($locked);
+        });
+
+        return response()->json([
+            'message' => 'Compte supprimé',
+            'warning' => $failures === [] ? null : AccountErasure::FILES_LEFT_WARNING,
+        ]);
+    }
+
+    /**
+     * @throws AccountDeletionRefusedException
+     */
+    private function refuseWhileMoneyIsAtStake(Producer $producer, ?User $user): void
+    {
+        // Garde escrow (lecture pure) : refuser tant que des fonds sont réellement
+        // bloqués en séquestre — candidature de l'une de ses missions OU booking
+        // hybride. Rendre l'invariant explicite : un escrow resté `Locked` à tort sur
+        // un statut terminal passerait au travers des gardes d'activité. Aucun
+        // mouvement d'argent ici.
         if (LockedEscrowGuard::forProducer($producer)) {
-            return response()->json([
-                'error' => [
-                    'code' => 'locked_escrow',
-                    'message' => 'Impossible de supprimer ce producteur : des fonds sont encore bloqués en séquestre. Dénouez le(s) deal(s) concerné(s) avant suppression.',
-                ],
-            ], 422);
+            throw new AccountDeletionRefusedException(
+                'Impossible de supprimer ce producteur : des fonds sont encore bloqués en séquestre. Dénouez le(s) deal(s) concerné(s) avant suppression.',
+                'locked_escrow',
+                422,
+            );
         }
 
         // Même garde que la suppression self-service (source unique) : solde,
         // retrait en cours, séquestre/paiement en vol, commission UGC non clôturée.
-        $user = $producer->user;
-        $blockers = $user !== null ? AccountDeletionGuard::blockers($user) : [];
-        if ($blockers !== []) {
-            return response()->json([
-                'error' => [
-                    'code' => 'ACCOUNT_DELETION_BLOCKED',
-                    'message' => implode(' ', $blockers),
-                ],
-            ], 409);
+        // S'y ajoute un litige UGC ouvert, que l'admin tranche d'abord.
+        AccountDeletionRefusedException::throwIfBlocked($user !== null ? AccountDeletionGuard::adminBlockers($user) : []);
+    }
+
+    /**
+     * Missions publiées, puis candidatures en cours sur l'ensemble de ses missions.
+     *
+     * @throws AccountDeletionRefusedException
+     */
+    private function refuseWhileMissionsAreActive(Producer $producer): void
+    {
+        if ($producer->missions()->where('status', MissionStatus::Published)->exists()) {
+            throw new AccountDeletionRefusedException(
+                'Impossible de supprimer ce producteur. Des missions actives existent.',
+                'active_missions',
+                422,
+            );
         }
 
-        // Check for active missions (Published)
-        $activeMissions = $producer->missions()
-            ->where('status', MissionStatus::Published)
-            ->exists();
-
-        if ($activeMissions) {
-            return response()->json([
-                'error' => [
-                    'code' => 'active_missions',
-                    'message' => 'Impossible de supprimer ce producteur. Des missions actives existent.',
-                ],
-            ], 422);
-        }
-
-        // Check for active candidatures across all producer's missions
         $missionIds = $producer->missions()->pluck('id');
         $activeCandidatures = $missionIds->isNotEmpty() && DB::table('candidatures')
             ->whereIn('mission_id', $missionIds)
@@ -177,36 +209,12 @@ class ProducerController extends Controller
             ->exists();
 
         if ($activeCandidatures) {
-            return response()->json([
-                'error' => [
-                    'code' => 'active_candidatures',
-                    'message' => 'Impossible de supprimer ce producteur. Des candidatures en cours existent.',
-                ],
-            ], 422);
+            throw new AccountDeletionRefusedException(
+                'Impossible de supprimer ce producteur. Des candidatures en cours existent.',
+                'active_candidatures',
+                422,
+            );
         }
-
-        DB::transaction(function () use ($producer) {
-            // Médias UGC (bookings du Producteur + product_photos publiques de
-            // mission + tout le sous-arbre candidatures) : fichiers + rows AVANT la
-            // cascade. Chemin admin qui contourne deleteMission — les tables enfants
-            // morph n'ont pas de FK (orphelinage disque public + DB sinon).
-            app(UgcMediaCleanupService::class)->purgeForProducerUser($producer->user);
-
-            /** @var User|null $user */
-            $user = $producer->user;
-
-            if ($user !== null) {
-                $user->tokens()->delete();
-                $user->pushSubscriptions()->delete();
-                $user->delete();
-            }
-
-            $producer->delete();
-        });
-
-        return response()->json([
-            'message' => 'Profil Producteur supprimé avec succès',
-        ]);
     }
 
     private function loadDetailRelations(Producer $producer): Producer

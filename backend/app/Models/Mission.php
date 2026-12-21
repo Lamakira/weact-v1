@@ -9,13 +9,17 @@ use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
 use App\Enums\DeliverableValidationStatus;
+use App\Enums\ErrorCodes;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionDisplayStatus;
 use App\Enums\MissionGender;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PriceReviewStatus;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
+use App\Exceptions\CodedValidationException;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
 use Carbon\CarbonInterface;
@@ -60,17 +64,25 @@ use Illuminate\Support\Str;
  * @property \Carbon\CarbonInterface|null $commission_paid_at
  * @property \Carbon\CarbonInterface|null $commission_refund_requested_at
  * @property \Carbon\CarbonInterface|null $commission_refunded_at
+ * @property \Carbon\CarbonInterface|null $closed_by_producer_at Clôturée par le Producteur lui-même (effacé par MissionObserver à la remise en ligne)
  * @property \App\Enums\UgcRefundReason|null $commission_refund_reason
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
  * @property int|null $candidatures_count
  * @property int|null $new_candidatures_count Candidatures created in the last 24 h (ProducerDashboardService::activeMissions)
  * @property int|null $confirmed_count Confirmed / in-progress / completed candidatures (ProducerDashboardService::activeMissions)
+ * @property bool|null $has_engaged_candidature Pre-loaded by scopeWithPaidPaymentFlag (displayStatus)
  * @property bool|null $has_paid_payment Pre-loaded by scopeWithPaidPaymentFlag (MissionResource, ProducerDashboardService::activeMissions)
  * @property-read \App\Models\Producer|null $producer
  * @property-read \App\Models\MissionPayment|null $payment
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Candidature> $candidatures
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ProductPhoto> $productPhotos
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\PriceProof> $priceProofs
+ * @property bool $price_proof_required
+ * @property \App\Enums\PriceReviewStatus|null $price_review_status
+ * @property \Illuminate\Support\Carbon|null $price_reviewed_at
+ * @property int|null $price_reviewed_by
+ * @property string|null $price_review_note
  */
 class Mission extends Model
 {
@@ -169,7 +181,13 @@ class Mission extends Model
         'commission_paid_at',
         'commission_refund_requested_at',
         'commission_refunded_at',
+        'closed_by_producer_at',
         'commission_refund_reason',
+        'price_proof_required',
+        'price_review_status',
+        'price_reviewed_at',
+        'price_reviewed_by',
+        'price_review_note',
     ];
 
     /**
@@ -200,7 +218,11 @@ class Mission extends Model
             'commission_paid_at' => 'datetime',
             'commission_refund_requested_at' => 'datetime',
             'commission_refunded_at' => 'datetime',
+            'closed_by_producer_at' => 'datetime',
             'commission_refund_reason' => UgcRefundReason::class,
+            'price_proof_required' => 'boolean',
+            'price_review_status' => PriceReviewStatus::class,
+            'price_reviewed_at' => 'datetime',
         ];
     }
 
@@ -261,6 +283,17 @@ class Mission extends Model
     }
 
     /**
+     * Preuves de prix jointes à la création (#315) : fichiers sur le disque UGC privé, servis
+     * par URL signée (PriceProofResource), ou liens publics.
+     *
+     * @return MorphMany<PriceProof, $this>
+     */
+    public function priceProofs(): MorphMany
+    {
+        return $this->morphMany(PriceProof::class, 'owner')->orderBy('id');
+    }
+
+    /**
      * Scope a query to only include missions with a specific status.
      */
     public function scopeStatus(Builder $query, MissionStatus $status): Builder
@@ -285,13 +318,20 @@ class Mission extends Model
     }
 
     /**
-     * Pre-load the `has_paid_payment` flag read by MissionResource (no per-row query).
+     * Pre-load the flags read by MissionResource and displayStatus (no per-row query).
      */
     public function scopeWithPaidPaymentFlag(Builder $query): Builder
     {
         return $query->withExists([
             'payment as has_paid_payment' => fn ($q) => $q->where('status', MissionPaymentStatus::Paid),
+            'candidatures as has_engaged_candidature' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
         ]);
+    }
+
+    /** Une Face au moins est engagée ou a terminé. Sans requête après scopeWithPaidPaymentFlag. */
+    private function hasEngagedCandidature(): bool
+    {
+        return (bool) ($this->getAttributes()['has_engaged_candidature'] ?? $this->engagedCandidaturesCount() > 0);
     }
 
     /**
@@ -383,9 +423,18 @@ class Mission extends Model
                     ->whereHas('payment', fn (Builder $p) => $p
                         ->where('status', MissionPaymentStatus::Pending->value)
                         ->where('created_at', '>', $now->copy()->subHours(MissionPaymentService::SELECTION_PAYMENT_WINDOW_HOURS))))
+                // Commission UGC à payer ; une mission en attente de l'admin ne se paie pas encore (#316).
                 ->orWhere(fn (Builder $b) => $b
                     ->where('status', MissionStatus::PendingPayment->value)
-                    ->where('type_mission', $ugc))
+                    ->where('type_mission', $ugc)
+                    ->where(fn (Builder $r) => $r
+                        ->whereNull('price_review_status')
+                        ->orWhere('price_review_status', '!=', PriceReviewStatus::Pending->value)))
+                // Mission UGC hybride refusée par l'admin, retenue en brouillon : à corriger et renvoyer.
+                ->orWhere(fn (Builder $b) => $b
+                    ->where('status', MissionStatus::Draft->value)
+                    ->where('type_mission', $ugc)
+                    ->where('price_review_status', PriceReviewStatus::Refused->value))
                 ->orWhere(fn (Builder $b) => $b
                     ->whereIn('status', [MissionStatus::Closed->value, MissionStatus::PendingAttendanceValidation->value])
                     ->where('type_mission', '!=', $ugc)
@@ -401,30 +450,16 @@ class Mission extends Model
                 ->orWhere(fn (Builder $b) => $b
                     ->whereIn('status', [MissionStatus::Published->value, MissionStatus::Closed->value])
                     ->where('type_mission', $ugc)
-                    ->whereHas('candidatures', fn (Builder $c) => $c->whereHas('deliverables', fn (Builder $d) => $d
-                        ->where('validation_status', DeliverableValidationStatus::InReview->value))))
+                    ->whereHas('candidatures', fn (Builder $c) => $c
+                        ->whereHas('deliverables', fn (Builder $d) => $d
+                            ->where('validation_status', DeliverableValidationStatus::InReview->value))
+                        // Même règle que Deliverable::notClosedByDispute : deal clos par litige, plus rien à valider.
+                        ->whereDoesntHave('shipment', fn (Builder $s) => $s
+                            ->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))))
                 // Envoi du produit à confirmer (to-do Producteur `ugc_shipment`) : mission UGC sans remboursement
                 // de commission, au moins une Face confirmée sans colis, paiement réglé (hybride = escrow Locked
                 // de cette Face, produit seul = commission payée).
-                ->orWhere(fn (Builder $b) => $b
-                    ->where('type_mission', $ugc)
-                    ->whereNull('commission_refund_requested_at')
-                    ->whereNull('commission_refunded_at')
-                    ->where(fn (Builder $paid) => $paid
-                        ->where(fn (Builder $hybrid) => $hybrid
-                            ->where('type_compensation', CompensationType::Hybrid->value)
-                            ->whereHas('candidatures', fn (Builder $c) => $c
-                                ->where('status', CandidatureStatus::Confirmed->value)
-                                ->whereDoesntHave('shipment')
-                                ->whereHas('paymentEntry', fn (Builder $e) => $e->where('escrow_status', EscrowStatus::Locked->value))))
-                        ->orWhere(fn (Builder $productOnly) => $productOnly
-                            ->where(fn (Builder $t) => $t
-                                ->whereNull('type_compensation')
-                                ->orWhere('type_compensation', '!=', CompensationType::Hybrid->value))
-                            ->whereNotNull('commission_paid_at')
-                            ->whereHas('candidatures', fn (Builder $c) => $c
-                                ->where('status', CandidatureStatus::Confirmed->value)
-                                ->whereDoesntHave('shipment')))));
+                ->orWhere(fn (Builder $b) => $b->whereHas('candidatures', fn (Builder $c) => $c->scopes('awaitingProducerShipment')));
         });
     }
 
@@ -556,13 +591,63 @@ class Mission extends Model
     }
 
     /**
-     * Peut-on ajouter des places ? UGC publiée ou fermée (pleine), jamais remboursée.
+     * Refus d'une action sur une mission dont la date limite de candidature est passée, avec la suite de
+     * la phrase.
+     *
+     * @throws CodedValidationException
+     */
+    public function assertCandidatureDeadlineNotPassed(string $consequence): void
+    {
+        if ($this->candidatureDeadlinePassed()) {
+            throw CodedValidationException::withCode(ErrorCodes::MissionDeadlinePassed, [
+                'status' => ["La date limite de candidature de cette mission est passée\u{00A0}: {$consequence}"],
+            ]);
+        }
+    }
+
+    /**
+     * Peut-on ajouter des places ? UGC publiée ou fermée (pleine), jamais remboursée ni retenue par la vérification de prix.
      */
     public function canAddPlaces(): bool
     {
         return $this->type_mission === MissionType::Ugc
             && in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
-            && $this->commission_refunded_at === null;
+            // Close sans avoir passé la vérification de prix : jamais remise en ligne.
+            && ! $this->isHeldForPriceReview()
+            && ! $this->commissionGivenBack();
+    }
+
+    public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
+
+    public const COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle n'accepte plus de Face. Créez une nouvelle mission pour recruter.";
+
+    /**
+     * Commission de publication rendue, ou en cours de remboursement : WeAct ne gagne plus rien sur
+     * cette mission UGC, qui ne recrute donc plus.
+     */
+    public function commissionGivenBack(): bool
+    {
+        return $this->type_mission === MissionType::Ugc
+            && ($this->commission_refund_requested_at !== null || $this->commission_refunded_at !== null);
+    }
+
+    /**
+     * Le Producteur peut-il rouvrir cette mission ? Mêmes règles que ReopenMissionRequest.
+     *
+     * Sans requête si la mission vient de withProducerFacts, ou si son paiement chargé répond déjà.
+     */
+    public function canReopen(): bool
+    {
+        if ($this->status !== MissionStatus::Closed || $this->isHeldForPriceReview() || $this->commissionGivenBack()) {
+            return false;
+        }
+
+        if ($this->relationLoaded('payment')
+            && in_array($this->payment?->status, [MissionPaymentStatus::Pending, MissionPaymentStatus::Paid], true)) {
+            return false;
+        }
+
+        return ! $this->producerFact('has_cash_payment');
     }
 
     /**
@@ -580,8 +665,9 @@ class Mission extends Model
     /**
      * Lot C3 : statut affiché (le statut stocké reste inchangé).
      *  - pending_payment : UGC => « Commission à payer », standard => « Paiement en cours »
-     *  - closed          : UGC => « En cours » (recrutement clos, tunnel actif) ; standard payée =>
-     *                      « Payée, en préparation » ; standard sans paiement (clôture manuelle) => « Clôturée »
+     *  - closed          : UGC => « En cours » (recrutement clos, tunnel actif), « Clôturée » si aucune
+     *                      Face n'est engagée ; standard payée => « Payée, en préparation » ; standard sans
+     *                      paiement (clôture manuelle) => « Clôturée »
      *  - autres          : libellé du statut stocké.
      */
     public function displayStatus(bool $hasPaidPayment): MissionDisplayStatus
@@ -593,13 +679,22 @@ class Mission extends Model
             MissionStatus::Published => MissionDisplayStatus::Published,
             MissionStatus::PendingPayment => $isUgc ? MissionDisplayStatus::CommissionDue : MissionDisplayStatus::PaymentInProgress,
             MissionStatus::Closed => match (true) {
-                $isUgc => MissionDisplayStatus::InProgress,
+                $isUgc => $this->hasEngagedCandidature() ? MissionDisplayStatus::InProgress : MissionDisplayStatus::Closed,
                 $hasPaidPayment => MissionDisplayStatus::PaidPreparing,
                 default => MissionDisplayStatus::Closed,
             },
             MissionStatus::PendingAttendanceValidation => MissionDisplayStatus::AttendancePending,
             MissionStatus::Completed => MissionDisplayStatus::Completed,
         };
+    }
+
+    /**
+     * Mission UGC sans preuve de prix, en attente de l'admin ou refusée (#316) : jamais publiée, sa
+     * commission ne se paie pas.
+     */
+    public function isHeldForPriceReview(): bool
+    {
+        return $this->price_review_status?->holdsRequest() ?? false;
     }
 
     /**
@@ -636,6 +731,194 @@ class Mission extends Model
             ])
             ->exists();
     }
+
+    public const ALREADY_PAID_MESSAGE = "Vous avez déjà payé sur cette mission\u{00A0}: elle ne peut plus être supprimée. Vous pouvez la clôturer pour ne plus recevoir de candidatures.";
+
+    public const PAYMENT_OPEN_MESSAGE = 'Un paiement est en cours sur cette mission. Attendez son résultat avant de la supprimer.';
+
+    /**
+     * Le Producteur a-t-il payé sur cette mission UGC ? Commission de publication, même rendue, ou
+     * place réglée, même remboursée : WeAct garde sa part, l'effacer fausserait les revenus.
+     */
+    public function hasUgcProducerPayment(): bool
+    {
+        return $this->type_mission === MissionType::Ugc
+            && ($this->commission_paid_at !== null || $this->producerFact('has_paid_ugc_place'));
+    }
+
+    /**
+     * Première règle qui interdit au Producteur de supprimer cette mission, ou null. Source unique de
+     * DeleteMissionRequest, de MissionService::deleteMission (sous verrou) et de `can_delete`. Un
+     * paiement seulement ouvert n'y figure pas : son état se lit chez FedaPay, au moment du clic.
+     *
+     * Sans requête si la mission vient de withProducerFacts.
+     */
+    public function deletionBlocker(): ?string
+    {
+        return match (true) {
+            // Une mission UGC retenue par la vérification de prix n'a encore rien pu payer (#316) :
+            // « Annuler la demande » la supprime, sous les autres règles ci-dessous.
+            in_array($this->status, [MissionStatus::Closed, MissionStatus::PendingPayment, MissionStatus::Completed], true)
+                && ! ($this->status === MissionStatus::PendingPayment && $this->isHeldForPriceReview()) => 'Une mission clôturée, en attente de paiement ou terminée ne peut pas être supprimée',
+            $this->status === MissionStatus::PendingAttendanceValidation => 'Une mission en attente de validation des présences ne peut pas être supprimée',
+            // Whatever its status, a mission holding cash escrow (paid or settled) is never deletable.
+            $this->producerFact('has_cash_payment') => 'Une mission dont le paiement a été effectué ne peut pas être supprimée.',
+            $this->producerFact('has_shipped_product') => self::PRODUCT_SHIPPED_MESSAGE,
+            // Supprimer effacerait le deal avant la décision.
+            $this->producerFact('has_open_ugc_dispute') => "Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin.",
+            $this->hasUgcProducerPayment() => self::ALREADY_PAID_MESSAGE,
+            default => null,
+        };
+    }
+
+    /**
+     * Commission de publication que la date limite peut encore rendre, pour l'annoncer avant de
+     * clôturer. Null s'il n'y a rien à rendre ou si la date est passée.
+     *
+     * @return array{amount: int, deadline: string, face_confirmed: bool}|null
+     */
+    public function refundablePublicationCommission(): ?array
+    {
+        if ($this->type_mission !== MissionType::Ugc
+            || $this->status !== MissionStatus::Published
+            || $this->commission_paid_at === null
+            || $this->commission_refunded_at !== null
+            || (int) $this->commission_ugc <= 0
+            || $this->date_limite_candidature === null
+            || $this->candidatureDeadlinePassed()) {
+            return null;
+        }
+
+        return [
+            'amount' => (int) $this->commission_ugc,
+            'deadline' => $this->date_limite_candidature->toDateString(),
+            'face_confirmed' => $this->producerFact('has_confirmed_ugc_face'),
+        ];
+    }
+
+    /**
+     * Mission UGC clôturée sans aucune Face engagée : plus rien à suivre. Seule règle qui la retire du
+     * filtre « En cours » du Producteur et la range dans « Terminées », avec son badge « Clôturée ».
+     */
+    public function scopeUgcClosedWithoutFace(Builder $query): Builder
+    {
+        return $query
+            ->where('type_mission', MissionType::Ugc->value)
+            ->where('status', MissionStatus::Closed->value)
+            ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()));
+    }
+
+    /**
+     * Missions UGC publiées, date limite passée, dont aucune Face n'est engagée ni n'a terminé et dont
+     * au moins une place est close par litige, ou libérée après une suspension jamais reprise
+     * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer.
+     */
+    public function scopeUgcEndedInDispute(Builder $query): Builder
+    {
+        return $query
+            ->where('type_mission', MissionType::Ugc->value)
+            ->where('status', MissionStatus::Published->value)
+            ->whereDate('date_limite_candidature', '<', self::businessToday())
+            ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()))
+            ->whereHas('candidatures', fn ($place) => $place
+                ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
+                ->orWhere(fn ($abandoned) => $abandoned
+                    ->where('status', CandidatureStatus::Cancelled->value)
+                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value))));
+    }
+
+    /** Dernier jour de candidature dépassé (fuseau métier). Faux sans date limite. */
+    public function candidatureDeadlinePassed(): bool
+    {
+        return $this->date_limite_candidature !== null
+            && $this->date_limite_candidature->toDateString() < self::businessToday();
+    }
+
+    /** Fin du dernier jour de candidature : minuit au Bénin. Null sans date limite. */
+    public function candidatureDeadlineEndsAt(): ?CarbonInterface
+    {
+        if ($this->date_limite_candidature === null) {
+            return null;
+        }
+
+        return Carbon::createFromFormat('!Y-m-d', $this->date_limite_candidature->toDateString(), (string) config('app.business_timezone'))
+            ?->addDay()
+            ->utc();
+    }
+
+    /**
+     * Faits lus par les actions du Producteur (supprimer, clôturer, rouvrir, terminer), un `exists` par fait.
+     *
+     * @return array<string, \Closure(Builder<Model>): mixed>
+     */
+    private static function producerFactQueries(): array
+    {
+        $settled = [EscrowStatus::Locked->value, EscrowStatus::Released->value, EscrowStatus::Refunded->value];
+
+        return [
+            'payment as has_cash_payment' => fn ($q) => $q->where(fn ($any) => $any
+                ->whereIn('status', [MissionPaymentStatus::Pending->value, MissionPaymentStatus::Paid->value])
+                ->orWhereHas('entries', fn ($entry) => $entry->whereIn('escrow_status', $settled))),
+            'candidatures as has_shipped_product' => fn ($q) => $q
+                ->whereNotIn('status', [
+                    CandidatureStatus::Rejected->value,
+                    CandidatureStatus::Cancelled->value,
+                    CandidatureStatus::Expired->value,
+                ])
+                ->whereHas('shipment'),
+            'candidatures as has_open_ugc_dispute' => fn ($q) => $q->whereHas('ugcDisputes', fn ($dispute) => $dispute->open()),
+            'candidatures as has_paid_ugc_place' => fn ($q) => $q->whereHas('paymentEntry', fn ($entry) => $entry
+                ->whereNull('mission_payment_id')
+                ->whereIn('escrow_status', $settled)),
+            'candidatures as has_confirmed_ugc_face' => fn ($q) => $q->scopes('confirmedByUgcFace'),
+            'candidatures as has_active_face' => fn ($q) => $q->whereIn('status', self::UGC_ACTIVE_CANDIDATURE_STATUSES),
+            'candidatures as has_completed_face' => fn ($q) => $q->where('status', CandidatureStatus::Completed->value),
+        ];
+    }
+
+    private function producerFact(string $name): bool
+    {
+        if (! array_key_exists($name, $this->getAttributes())) {
+            foreach (self::producerFactQueries() as $alias => $constrain) {
+                [$relation, $fact] = explode(' as ', $alias);
+                if ($fact === $name) {
+                    return $this->{$relation}()->tap($constrain)->exists();
+                }
+            }
+        }
+
+        return (bool) $this->getAttribute($name);
+    }
+
+    /** Précharge les faits des actions du Producteur, pour une liste. */
+    public function scopeWithProducerFacts(Builder $query): Builder
+    {
+        return $query->withExists(self::producerFactQueries());
+    }
+
+    /**
+     * Même chose pour une mission déjà chargée. Sans requête hors brouillon ou publiée : le statut
+     * répond seul.
+     */
+    public function loadProducerFacts(): static
+    {
+        $this->setAttribute('for_producer', true)->syncOriginalAttribute('for_producer');
+
+        return in_array($this->status, [MissionStatus::Draft, MissionStatus::Published], true)
+            ? $this->loadExists(self::producerFactQueries())
+            : $this;
+    }
+
+    /** Les faits du Producteur sont posés : MissionResource expose `can_delete`. */
+    public function hasProducerFacts(): bool
+    {
+        $attributes = $this->getAttributes();
+
+        return isset($attributes['for_producer']) || array_key_exists('has_paid_ugc_place', $attributes);
+    }
+
+    /** Refus de suppression une fois le produit envoyé, partagé par DeleteMissionRequest et MissionService::deleteMission. */
+    public const PRODUCT_SHIPPED_MESSAGE = 'Un produit a déjà été envoyé à une Face : cette mission ne peut plus être supprimée. Vous pouvez la clôturer pour ne plus recevoir de candidatures.';
 
     /**
      * Whether a cash entry still blocks completion: a Disputed entry (open dispute) or an
@@ -805,18 +1088,11 @@ class Mission extends Model
             return ['status', $onlyClosed];
         }
 
-        $hasActiveFaces = $this->candidatures()
-            ->whereIn('status', array_map(
-                static fn (CandidatureStatus $status): string => $status->value,
-                self::UGC_ACTIVE_CANDIDATURE_STATUSES,
-            ))
-            ->exists();
-
-        if ($hasActiveFaces) {
+        if ($this->producerFact('has_active_face')) {
             return ['candidatures', 'Toutes les Faces engagées doivent avoir terminé leur livraison (ou quitté la mission) avant de terminer la mission.'];
         }
 
-        if (! $this->candidatures()->where('status', CandidatureStatus::Completed->value)->exists()) {
+        if (! $this->producerFact('has_completed_face')) {
             return ['candidatures', "Cette mission n'a aucune livraison terminée."];
         }
 
@@ -833,13 +1109,57 @@ class Mission extends Model
      */
     public function engagedCandidaturesCount(): int
     {
-        return $this->candidatures()
-            ->whereIn('status', [
-                CandidatureStatus::Accepted->value,
-                CandidatureStatus::Confirmed->value,
-                CandidatureStatus::InProgress->value,
-                CandidatureStatus::Completed->value,
-            ])
-            ->count();
+        return $this->candidatures()->whereIn('status', CandidatureStatus::engaged())->count();
+    }
+
+    /**
+     * Jusqu'à quand les Faces peuvent postuler à une place libre de cette mission UGC, ou null si
+     * aucune place ne s'ouvre. Seule règle de réouverture : lue après le départ d'une Face pour
+     * rouvrir la mission, et avant lui pour l'annoncer (`$leaving` = places encore occupées que
+     * la décision va libérer). Une mission que le Producteur a clôturée lui-même reste fermée.
+     *
+     * Sans requête si la mission vient de withFreePlaceFacts.
+     */
+    public function freePlaceOpenUntil(int $leaving = 0): ?CarbonInterface
+    {
+        $deadline = $this->date_limite_candidature;
+        if (! in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
+            || $this->closed_by_producer_at !== null
+            || $this->isHeldForPriceReview()
+            || $this->commissionGivenBack()
+            || $deadline === null
+            || $deadline->toDateString() < self::businessToday()) {
+            return null;
+        }
+
+        $engaged = $this->getAttributes()['engaged_candidatures_count'] ?? $this->engagedCandidaturesCount();
+        if ((int) $engaged - $leaving >= $this->nombre_faces_voulu) {
+            return null;
+        }
+
+        // Aucun MissionPayment : aucun argent de mission cash à chercher.
+        $withoutCash = $this->relationLoaded('payment') && $this->getRelation('payment') === null;
+
+        return ($withoutCash || ! $this->hasCashEscrow()) && ! $this->producerAccountDeleted() ? $deadline : null;
+    }
+
+    /** Le Producteur a supprimé son compte (voir User::isDeletedAccount). */
+    public function producerAccountDeleted(): bool
+    {
+        // Déjà chargé : pas de requête par ligne dans une liste (scopeWithFreePlaceFacts).
+        if ($this->relationLoaded('producer') && $this->producer?->relationLoaded('user')) {
+            return $this->producer->anonymized_at !== null
+                || $this->producer->user?->hasAnonymizedEmail() === true;
+        }
+
+        return User::isDeletedProfile(Producer::class, $this->producer_id);
+    }
+
+    /** Précharge ce que lit freePlaceOpenUntil, pour une liste. */
+    public function scopeWithFreePlaceFacts(Builder $query): Builder
+    {
+        return $query->with(['payment', 'producer.user'])->withCount([
+            'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
+        ]);
     }
 }

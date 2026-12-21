@@ -14,15 +14,22 @@ use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
 use App\Models\Producer;
+use App\Models\UgcDispute;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
+use App\Services\Account\OpenPaymentCheck;
+use App\Services\Account\SmallBalanceWaiver;
 
 /**
  * Source unique des raisons pour lesquelles un compte (User + Face/Producer)
  * ne peut pas être supprimé : argent détenu, dû ou en vol. Utilisée par la
  * suppression self-service (UserDataController) ET par les suppressions admin
  * (Face / Producer), pour que les deux chemins refusent exactement pareil.
+ * Seul écart : un litige UGC ouvert ne retient que les suppressions admin (adminBlockers).
+ *
+ * Un paiement FedaPay encore ouvert se vérifie auprès de FedaPay : App\Services\Account\OpenPaymentCheck,
+ * appelé à côté de cette garde par les mêmes chemins.
  *
  * Lecture pure : aucun mouvement d'argent. Les séquestres `Locked` passent par
  * LockedEscrowGuard (même règle que la garde admin historique).
@@ -39,7 +46,8 @@ final class AccountDeletionGuard
         $blockers = [];
 
         $balance = (int) $user->balance;
-        if ($balance > 0) {
+        // Sous le minimum de retrait, la personne peut y renoncer : SmallBalanceWaiver, après toutes ces raisons.
+        if ($balance > 0 && SmallBalanceWaiver::offer($user) === null) {
             $blockers[] = 'Votre portefeuille contient encore '.\App\Support\Money::format($balance).' : retirez-les avant de supprimer votre compte.';
         }
 
@@ -68,6 +76,27 @@ final class AccountDeletionGuard
             $blockers[] = 'Une commission UGC est en cours sur une mission ou un booking : attendez sa clôture ou contactez le support.';
         }
 
+        if (self::isInSelectionBeingPaid($user)) {
+            $blockers[] = "Un Producteur est en train de payer une sélection où vous figurez\u{00A0}: réessayez dans 24 heures.";
+        }
+
+        return $blockers;
+    }
+
+    /**
+     * Raisons de refuser la suppression d'un profil par l'admin : celles de la suppression
+     * self-service, plus un litige UGC ouvert, que l'admin peut trancher lui-même avant.
+     *
+     * @return list<string>
+     */
+    public static function adminBlockers(User $user): array
+    {
+        $blockers = self::blockers($user);
+
+        if (UgcDispute::query()->open()->involving($user)->exists()) {
+            $blockers[] = "Un litige UGC est ouvert sur un deal de ce compte\u{00A0}: tranchez-le avant de supprimer le profil.";
+        }
+
         return $blockers;
     }
 
@@ -89,13 +118,19 @@ final class AccountDeletionGuard
         // Bookings.face_id / producer_id are users.id.
         $hasUnsettledBooking = Booking::query()
             ->where(fn ($q) => $q->where('face_id', $user->id)->orWhere('producer_id', $user->id))
-            ->where(function ($q): void {
+            ->where(function ($q) use ($user): void {
                 $q->whereHas('escrowTransaction', fn ($e) => $e->where('status', EscrowStatus::Locked->value))
                     ->orWhere(fn ($b) => $b->pendingSettlement())
                     ->orWhere(fn ($b) => $b->whereNotNull('disputed_at')->whereNull('dispute_resolved_at'))
                     // FedaPay checkout started while the booking still awaits payment.
                     ->orWhere(fn ($b) => $b->whereNotNull('fedapay_transaction_id')
-                        ->where('status', BookingStatus::Accepted->value));
+                        ->where('status', BookingStatus::Accepted->value)
+                        // La règle vise un booking classique pas encore payé. Un booking UGC accepté a payé
+                        // sa commission : sa Face peut partir, la suppression clôt le deal et rend la
+                        // commission au Producteur (spec #308, décision 1 du PO, 2026-12-17).
+                        ->when($user->userable_type === Face::class, fn ($q) => $q->where(fn ($unpaid) => $unpaid
+                            ->whereNull('commission_paid_at')
+                            ->orWhereRaw("BINARY type_contenu <> 'UGC'"))));
             })
             ->exists();
 
@@ -103,13 +138,9 @@ final class AccountDeletionGuard
             return true;
         }
 
-        // Mission / hybrid UGC candidature escrow (face_id = faces.id, producer_id = producers.id):
-        // locked, or pending with a FedaPay transaction already opened.
-        $entries = MissionPaymentCandidature::query()->where(function ($q): void {
-            $q->where('escrow_status', EscrowStatus::Locked->value)
-                ->orWhere(fn ($p) => $p->where('escrow_status', EscrowStatus::Pending->value)
-                    ->whereNotNull('fedapay_transaction_id'));
-        });
+        // Mission / paid UGC candidature escrow (face_id = faces.id, producer_id = producers.id).
+        // A paid UGC place still being paid is OpenPaymentCheck's: it blocks for 24 h at most.
+        $entries = MissionPaymentCandidature::query()->where('escrow_status', EscrowStatus::Locked->value);
 
         if ($user->userable_type === Face::class && $user->userable_id !== null) {
             // Lot B4 : une place libérée (Face expirée) garde l'argent du Producer, pas celui de la Face.
@@ -126,10 +157,27 @@ final class AccountDeletionGuard
                 ->where('producer_id', $user->userable_id)
                 ->where('status', MissionPaymentStatus::Pending->value)
                 ->whereNotNull('fedapay_transaction_id')
+                ->where('created_at', '>', now()->subHours(OpenPaymentCheck::BLOCKING_HOURS))
                 ->exists();
         }
 
         return false;
+    }
+
+    /**
+     * Face figurant dans une sélection de mission classique en cours de paiement : le Producteur
+     * paierait une place que plus personne ne peut tenir. Passé 24 h, OpenPaymentCheck interroge FedaPay.
+     */
+    private static function isInSelectionBeingPaid(User $user): bool
+    {
+        return $user->userable_type === Face::class
+            && MissionPaymentCandidature::query()
+                ->where('face_id', $user->userable_id)
+                ->where('escrow_status', EscrowStatus::Pending->value)
+                ->whereHas('missionPayment', fn ($q) => $q
+                    ->where('status', MissionPaymentStatus::Pending->value)
+                    ->where('created_at', '>', now()->subHours(OpenPaymentCheck::BLOCKING_HOURS)))
+                ->exists();
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcTunnelStatus;
 use App\Models\Candidature;
 use App\Models\Conversation;
 use App\Models\Face;
@@ -30,13 +31,14 @@ use App\ValueObjects\MissionPricing;
  *   escrow à l'acceptation) ;
  * - confirmed / in_progress => Payé (engagement confirmé et financé) ;
  * - completed => Réalisé ;
- * - rejected / cancelled => clos, aucune étape courante.
+ * - rejected / cancelled => clos, aucune étape courante ;
+ * - cancelled par la décision d'un litige UGC => clos, dit « Clos par litige » et jamais « Annulée ».
  *
  * Montants selon le rôle (aucune fuite croisée) :
  * - Face : uniquement ce qu'elle reçoit (net d'escrow) + valeur du produit UGC ;
  * - Producteur : cachet, frais de service, total + valeur du produit UGC.
  *
- * Attend `candidature.mission`, `candidature.paymentEntry.missionPayment` chargés
+ * Attend `candidature.mission`, `candidature.shipment`, `candidature.paymentEntry.missionPayment` chargés
  * (aucune requête supplémentaire en liste).
  */
 class ConversationContextBuilder
@@ -63,12 +65,14 @@ class ConversationContextBuilder
 
         $isUgc = $mission->type_mission === MissionType::Ugc;
         $stepKey = $this->stepKey($candidature);
+        $isClosedByDispute = $this->isClosedByDispute($candidature);
 
         $context = [
             'type' => $isUgc ? 'ugc' : 'mission',
             'type_label' => $isUgc ? 'UGC' : 'Mission',
             'title' => $mission->titre,
             'candidature_status' => $candidature->status->value,
+            'closed_by_dispute' => $isClosedByDispute,
             'step' => $stepKey === null ? null : ['key' => $stepKey, 'label' => self::STEP_LABELS[$stepKey]],
             'date_tournage' => $mission->date_tournage?->format('Y-m-d'),
         ];
@@ -78,7 +82,9 @@ class ConversationContextBuilder
         }
 
         return $context + [
-            'candidature_status_label' => $candidature->status->label(),
+            'candidature_status_label' => $isClosedByDispute
+                ? UgcTunnelStatus::ClosedByDispute->label()
+                : $candidature->status->label(),
             'closed' => $stepKey === null,
             'awaiting_delivery_address' => $isUgc && $stepKey !== null && $this->awaitsDeliveryAddress($candidature),
             'steps' => $this->steps($stepKey),
@@ -103,6 +109,13 @@ class ConversationContextBuilder
         }
 
         return $candidature->loadMissing('shipment')->shipment === null;
+    }
+
+    /** La décision annule la candidature : l'envoi n'est lu que pour elles. */
+    private function isClosedByDispute(Candidature $candidature): bool
+    {
+        return $candidature->status === CandidatureStatus::Cancelled
+            && $candidature->loadMissing('shipment')->shipment?->isClosedByDispute() === true;
     }
 
     private function stepKey(Candidature $candidature): ?string

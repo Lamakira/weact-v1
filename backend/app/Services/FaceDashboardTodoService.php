@@ -22,6 +22,7 @@ use App\Models\MissionPaymentCandidature;
 use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Services\Ugc\UgcDeadlineService;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -589,15 +590,14 @@ class FaceDashboardTodoService
      * Livrables UGC (Unboxing / Avis) que la Face doit envoyer avant une échéance.
      *
      * Échéance Unboxing = recu_le + ugc.deliverable_days.unboxing ; Avis = validation
-     * de l'Unboxing + ugc.deliverable_days.avis — mêmes règles que UgcDeadlineService,
+     * de l'Unboxing + ugc.deliverable_days.avis (durées d'une prestation : UgcDeadlineService), mêmes règles,
      * recalculées ici depuis les relations préchargées (pas de requête par deal).
      *
      * @return list<array{rank: int, at: int, item: array<string, mixed>}>
      */
     private function ugcTunnelEntries(User $user, Face $face): array
     {
-        $activeStatuses = [UgcTunnelStatus::Received->value, UgcTunnelStatus::AvisPending->value];
-        $withShipment = fn (Builder $q) => $q->whereIn('tunnel_status', $activeStatuses);
+        $withShipment = fn (Builder $q) => Shipment::whereFaceVideoExpected($q);
         $validatedUnboxing = fn (Relation $q) => $q
             ->where('kind', DeliverableKind::Unboxing->value)
             ->where('validation_status', DeliverableValidationStatus::Validated->value);
@@ -617,6 +617,8 @@ class FaceDashboardTodoService
         $entries = [];
 
         foreach ($bookings as $booking) {
+            // La nature du deal choisit les délais d'une prestation (#320), sans relire le booking.
+            $booking->shipment?->setRelation('owner', $booking);
             $entry = $this->tunnelEntry(
                 $booking->shipment,
                 $booking->deliverables->first()?->validated_at,
@@ -661,13 +663,17 @@ class FaceDashboardTodoService
         if ($shipment === null) {
             return null;
         }
+        // Temps passé en litige « produit abîmé », ajouté à l'échéance comme dans UgcDeadlineService.
+        $extension = (int) $shipment->deadline_extension_seconds;
+
+        $deadlines = app(UgcDeadlineService::class);
 
         if ($shipment->tunnel_status === UgcTunnelStatus::Received && $shipment->recu_le !== null) {
-            $kind = 'Unboxing';
-            $deadline = $shipment->recu_le->copy()->addDays((int) config('ugc.deliverable_days.unboxing', 7));
+            $kind = Booking::ownsPrestation($shipment) ? 'sur place' : 'Unboxing';
+            $deadline = $shipment->recu_le->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Unboxing))->addSeconds($extension);
         } elseif ($shipment->tunnel_status === UgcTunnelStatus::AvisPending && $unboxingValidatedAt !== null) {
             $kind = 'Avis';
-            $deadline = $unboxingValidatedAt->copy()->addDays((int) config('ugc.deliverable_days.avis', 14));
+            $deadline = $unboxingValidatedAt->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Avis))->addSeconds($deadlines->avisExtensionOf($shipment));
         } else {
             return null;
         }

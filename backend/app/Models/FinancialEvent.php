@@ -68,6 +68,15 @@ class FinancialEvent extends Model
     }
 
     /**
+     * Début de la clé d'idempotence d'un versement ou remboursement de place de mission ; l'id de la
+     * place suit. Partagé entre l'écriture et les lectures qui relient l'événement à sa place.
+     */
+    public static function missionPlaceKeyPrefix(FinancialEventType $type): string
+    {
+        return "mission_attendance_{$type->value}:";
+    }
+
+    /**
      * Get the booking for this financial event.
      */
     public function booking(): BelongsTo

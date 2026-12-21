@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Services\Ugc\UgcFacePay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Str;
@@ -51,6 +52,11 @@ class FaceCandidatureResource extends JsonResource
                 $this->relationLoaded('paymentEntry'),
                 fn () => $this->attendanceDispute(),
             ),
+            // Deal UGC : part de la Face rendue au Producteur, finir les vidéos ne paie plus rien.
+            'face_pay_returned' => $this->when(
+                UgcFacePay::isLoaded($this->resource),
+                fn () => UgcFacePay::wasReturned($this->resource),
+            ),
             // Notation côté Face (lot C8) : clés présentes seulement si `ratings` est préchargée.
             'can_rate' => $this->when(
                 $this->relationLoaded('ratings'),
@@ -89,6 +95,8 @@ class FaceCandidatureResource extends JsonResource
             ),
             'conversation_id' => $this->whenLoaded('conversation', fn () => $this->conversation?->uuid),
             'shipment' => new ShipmentResource($this->whenLoaded('shipment')),
+            // Litige UGC : clé absente hors deal expédié, pour un tiers ou sans les relations préchargées.
+            'ugc_dispute' => UgcDisputeContextResource::forViewer($this->resource, $request->user()),
             'deliverables' => DeliverableResource::collection($this->whenLoaded('deliverables')),
         ];
     }

@@ -5,23 +5,28 @@ declare(strict_types=1);
 namespace App\Listeners\Ugc;
 
 use App\Events\ProductReceived;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Notification;
-use App\Models\Producer;
-use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 #[AsEventListener(event: ProductReceived::class)]
 class NotifyProducerOnProductReceived
 {
+    use ResolvesUgcOwnerRecipients;
+
     /**
      * Notifie le Producteur que la Face a reçu le produit et que le chrono
      * Unboxing démarre. Non-fatal : la transition est déjà persistée.
      */
     public function handle(ProductReceived $event): void
     {
+        if ($event->closedReport) {
+            return; // UgcDisputeWithdrawn dit déjà au Producteur que la réception est confirmée.
+        }
+
         try {
             $shipment = $event->shipment;
             $owner = $shipment->owner;
@@ -35,7 +40,6 @@ class NotifyProducerOnProductReceived
                 : '';
 
             if ($owner instanceof Booking) {
-                $producerUserId = $owner->producer_id; // users.id (piège FK n°1)
                 $productName = (string) $owner->nom_produit;
                 $url = "/producer/bookings/{$owner->uuid}";
             } elseif ($owner instanceof Candidature) {
@@ -46,21 +50,19 @@ class NotifyProducerOnProductReceived
                     return;
                 }
 
-                $producerUserId = User::where('userable_type', Producer::class)
-                    ->where('userable_id', $mission->producer_id) // producers.id
-                    ->value('id');
                 $productName = (string) $mission->nom_produit;
                 $url = "/producer/missions/{$mission->uuid}?tab=candidatures";
             } else {
                 return;
             }
 
-            if (! $producerUserId) {
+            $producerUser = $this->producerUserFor($owner);
+            if ($producerUser === null) {
                 return;
             }
 
             Notification::create([
-                'user_id' => $producerUserId,
+                'user_id' => $producerUser->id,
                 'type' => 'ugc_product_received',
                 'data' => [
                     'message' => "{$shipment->destinataire_nom} a confirmé la réception de « {$productName} » — le chrono Unboxing ({$days} jours) démarre.{$photosPhrase}",

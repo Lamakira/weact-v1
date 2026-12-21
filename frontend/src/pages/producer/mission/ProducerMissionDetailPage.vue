@@ -27,7 +27,20 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
-import { UgcPaymentOverlay } from '@/components/ugc'
+import {
+  PriceProofList,
+  UgcPaymentOverlay,
+  UgcPriceReviewNotice,
+  UgcPriceReviewResubmitDialog,
+  PRICE_REVIEW_INTENT_QUERY,
+  PRICE_REVIEW_LABEL,
+  candidatureIdFromHash,
+  isHeldForPriceReview,
+  priceReviewIntentFrom,
+  resubmitPriceReview,
+  splitResubmitError,
+  type PriceReviewResubmitPayload,
+} from '@/components/ugc'
 import UgcDeliverableReviewInbox from '@/components/ugc/UgcDeliverableReviewInbox.vue'
 import { ProducerCandidaturesSection } from '@/features/candidature/components'
 import { useAuthStore } from '@/stores/auth'
@@ -154,8 +167,8 @@ const detailContext = computed<DetailContext | null>(() => {
   }
 })
 
-const steps = computed(() => getMissionSteps(isUgc.value))
-const currentStep = computed(() => (summary.value ? getCurrentStepIndex(summary.value.step, isUgc.value) : -1))
+const steps = computed(() => (mission.value ? getMissionSteps(mission.value) : []))
+const currentStep = computed(() => (summary.value ? getCurrentStepIndex(summary.value.step, steps.value) : -1))
 const stepWhens = computed<(string | null)[]>(() => {
   if (!mission.value) return []
   if (isUgc.value) return steps.value.map(() => null)
@@ -192,7 +205,7 @@ const hasPaymentBanner = computed(
   () =>
     paymentReturn.state.value !== 'idle' ||
     paymentSuccessBanner.value ||
-    mission.value?.status === 'pending_payment' ||
+    (mission.value?.status === 'pending_payment' && !isHeldForPriceReview(mission.value)) ||
     (mission.value?.freed_places_count ?? 0) > 0,
 )
 
@@ -225,6 +238,16 @@ function setTab(id: TabId): void {
   void router.replace({ query: { ...route.query, tab: id } })
 }
 
+// Lien d'un litige (notification, e-mail, onglet Livrables) : il désigne une candidature de la liste.
+const linkedCandidatureId = ref<string | null>(null)
+watch(
+  () => route.hash,
+  (hash) => {
+    linkedCandidatureId.value = candidatureIdFromHash(hash)
+  },
+  { immediate: true },
+)
+
 // Les panneaux restent montés une fois visités (v-show) : changer d'onglet ne perd ni la
 // sélection de Faces en cours ni le formulaire de présences.
 const visitedTabs = reactive(new Set<string>())
@@ -246,7 +269,7 @@ watch(
     const query = { ...route.query }
     delete query.pay
     void router.replace({ query })
-    if (isUgcMissionType(m) && m.status === 'pending_payment') isUgcPayOpen.value = true
+    if (isUgcMissionType(m) && m.status === 'pending_payment' && !isHeldForPriceReview(m)) isUgcPayOpen.value = true
   },
   { immediate: true },
 )
@@ -309,6 +332,62 @@ const dateChangeResponses = computed(() => {
   const latest = dateChange.value?.latest
   return latest && latest.responses.length > 0 ? latest : null
 })
+
+// Mission UGC sans preuve de prix retenue par l'admin (#316) : joindre une preuve, corriger et
+// renvoyer, ou supprimer la mission (« Annuler la demande »).
+const priceReview = computed<'pending' | 'refused' | null>(() => {
+  const current = mission.value
+  return isUgc.value && isHeldForPriceReview(current) ? current.price_review_status : null
+})
+const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
+const isResubmittingPriceReview = ref(false)
+const priceReviewFailure = ref<string | null>(null)
+const priceReviewDescriptionError = ref<string | null>(null)
+
+function openPriceReviewDialog(mode: 'add-proof' | 'resubmit'): void {
+  priceReviewFailure.value = null
+  priceReviewDescriptionError.value = null
+  priceReviewDialogMode.value = mode
+}
+
+async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): Promise<void> {
+  if (!mission.value || isResubmittingPriceReview.value) return
+  isResubmittingPriceReview.value = true
+  priceReviewFailure.value = null
+  priceReviewDescriptionError.value = null
+  try {
+    await resubmitPriceReview<Mission>('mission', mission.value.id, payload)
+    priceReviewDialogMode.value = null
+    await fetchMission()
+    toast.success(
+      isHeldForPriceReview(mission.value)
+        ? 'Mission renvoyée. Un administrateur la vérifie avant de la publier.'
+        : 'Mission renvoyée.',
+    )
+  } catch (failure) {
+    const refusal = splitResubmitError(failure, 'La mission n’a pas pu être renvoyée. Réessayez.')
+    priceReviewFailure.value = refusal.failure
+    priceReviewDescriptionError.value = refusal.description
+  } finally {
+    isResubmittingPriceReview.value = false
+  }
+}
+
+// Action choisie depuis la liste des missions, consommée une fois la mission chargée.
+watch(
+  mission,
+  (m) => {
+    const intent = priceReviewIntentFrom(route.query[PRICE_REVIEW_INTENT_QUERY])
+    if (!m || intent === null) return
+    const query = { ...route.query }
+    delete query[PRICE_REVIEW_INTENT_QUERY]
+    void router.replace({ query })
+    if (!priceReview.value) return
+    if (intent === 'cancel') isDeleteDialogOpen.value = true
+    else openPriceReviewDialog(intent)
+  },
+  { immediate: true },
+)
 
 function handleDateChanged(updated: Mission, message?: string): void {
   isDateChangeOpen.value = false
@@ -491,10 +570,10 @@ function goToEdit(): void {
           <div class="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted-foreground">
             <span
               class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
-              :class="statusPillClass"
+              :class="priceReview ? (priceReview === 'refused' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800') : statusPillClass"
               data-testid="mission-status-pill"
             >
-              {{ mission.display_status_label ?? mission.status_label }}
+              {{ priceReview ? PRICE_REVIEW_LABEL[priceReview] : (mission.display_status_label ?? mission.status_label) }}
             </span>
             <template v-if="!isUgc">
               <span v-if="formatShortDate(mission.date_tournage)" class="inline-flex items-center gap-1.5">
@@ -660,6 +739,25 @@ function goToEdit(): void {
         </div>
       </header>
 
+      <!-- Mission sans preuve de prix retenue par l'admin (#316, maquette P2) -->
+      <div
+        v-if="priceReview"
+        class="rounded-[10px] border border-border bg-card p-5"
+        data-testid="mission-price-review"
+      >
+        <UgcPriceReviewNotice
+          :status="priceReview"
+          audience="Les Faces ne voient votre mission qu’après."
+          :note="mission.price_review_note ?? null"
+          :expires-at="mission.price_review_expires_at"
+          :can-cancel="actionState?.canDelete === true"
+          hide-pill
+          @add-proof="openPriceReviewDialog('add-proof')"
+          @resubmit="openPriceReviewDialog('resubmit')"
+          @cancel="isDeleteDialogOpen = true"
+        />
+      </div>
+
       <!-- Bandeaux de paiement (visibles quel que soit l'onglet) -->
       <MissionPaymentBanners
         v-if="hasPaymentBanner"
@@ -751,6 +849,8 @@ function goToEdit(): void {
                   :can-replace-freed-place="mission.can_replace_freed_place === true"
                   :mission-full="missionFull"
                   :image-terms="mission.image_terms ?? null"
+                  :linked-candidature-id="linkedCandidatureId"
+                  @link-opened="linkedCandidatureId = null"
                   @request-add-place="openAddPlaces"
                   @capacity-changed="refreshMissionSilently"
                   @freed-place-replaced="fetchMission"
@@ -800,10 +900,21 @@ function goToEdit(): void {
           </div>
         </section>
 
-        <!-- Récapitulatif : Et ensuite ? + Paiement -->
-        <aside v-if="nextBlock && paymentCard" class="grid gap-3 lg:sticky lg:top-3">
-          <MissionNextBlock :content="nextBlock" :now="now" />
-          <MissionPaymentCard :card="paymentCard" />
+        <!-- Récapitulatif : Et ensuite ? + Paiement, puis la preuve de prix jointe (#315) -->
+        <aside v-if="(nextBlock && paymentCard) || mission.price_proofs?.length" class="grid gap-3 lg:sticky lg:top-3">
+          <template v-if="nextBlock && paymentCard">
+            <MissionNextBlock :content="nextBlock" :now="now" />
+            <MissionPaymentCard :card="paymentCard" />
+          </template>
+          <section
+            v-if="mission.price_proofs?.length"
+            class="rounded-[10px] border border-border bg-card p-3.5"
+            aria-labelledby="mission-price-proof-title"
+            data-testid="mission-price-proofs"
+          >
+            <h2 id="mission-price-proof-title" class="mb-2 text-sm font-semibold text-foreground">Preuve de prix</h2>
+            <PriceProofList :proofs="mission.price_proofs" title="" />
+          </section>
         </aside>
       </div>
 
@@ -847,6 +958,23 @@ function goToEdit(): void {
       @confirm="handleCancelSelection"
       @cancel="isCancelSelectionDialogOpen = false"
     />
+    <UgcPriceReviewResubmitDialog
+      v-if="mission && priceReview"
+      kind="mission"
+      :is-open="priceReviewDialogMode !== null"
+      :mode="priceReviewDialogMode ?? 'resubmit'"
+      :subtitle="mission.titre"
+      :value="mission.valeur_produit ?? 0"
+      :description="mission.description"
+      :description-max="10000"
+      :commission-follows-value="mission.type_compensation !== 'hybrid'"
+      :existing-proofs="mission.price_proofs?.length ?? 0"
+      :is-submitting="isResubmittingPriceReview"
+      :failure="priceReviewFailure"
+      :description-error="priceReviewDescriptionError"
+      @close="priceReviewDialogMode = null"
+      @submit="handlePriceReviewResubmit"
+    />
     <DeleteMissionDialog
       :is-open="isDeleteDialogOpen"
       :mission-title="mission?.titre || ''"
@@ -857,6 +985,7 @@ function goToEdit(): void {
     <CloseMissionDialog
       :is-open="isCloseDialogOpen"
       :mission-title="mission?.titre || ''"
+      :commission="mission?.publication_commission"
       :is-loading="isClosing"
       @cancel="isCloseDialogOpen = false"
       @confirm="confirmClose"

@@ -20,6 +20,8 @@ use App\Models\Producer;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Models\WithdrawalRequest;
+use App\Services\FedapayService;
+use FedaPay\Transaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -42,6 +44,10 @@ class UserDataDeletionAndExportTest extends TestCase
             'pays' => 'Bénin',
             'taille' => 175,
             'poids' => 65,
+            'taille_tshirt' => 'M',
+            'taille_veste' => 'L',
+            'taille_pantalon' => 40,
+            'pointure' => 42,
             'langues' => ['Français', 'Fon'],
             'categories' => ['acteur'],
             'niches' => ['mode'],
@@ -283,6 +289,10 @@ class UserDataDeletionAndExportTest extends TestCase
         $this->assertNull($face->ville);
         $this->assertNull($face->taille);
         $this->assertNull($face->poids);
+        $this->assertNull($face->taille_tshirt);
+        $this->assertNull($face->taille_veste);
+        $this->assertNull($face->taille_pantalon);
+        $this->assertNull($face->pointure);
         $this->assertNull($face->langues);
         $this->assertSame([], $face->categories);
         $this->assertSame([], $face->niches);
@@ -538,9 +548,13 @@ class UserDataDeletionAndExportTest extends TestCase
     {
         $faceUser = $this->faceUser();
         $entry = $this->lockedCandidatureEscrow(Producer::factory()->create(), (int) $faceUser->userable_id);
-        $entry->update(['escrow_status' => 'pending', 'fedapay_transaction_id' => '998877']);
+        $entry->update(['mission_payment_id' => null, 'escrow_status' => 'pending', 'fedapay_transaction_id' => '998877']);
+        $transaction = \Mockery::mock(Transaction::class);
+        $transaction->status = 'pending';
+        $transaction->created_at = now()->subHour()->toIso8601String();
+        $this->mock(FedapayService::class)->shouldReceive('retrieveTransaction')->with(998877)->andReturn($transaction);
 
-        $this->assertBlocked($faceUser, 'argent en jeu');
+        $this->assertBlocked($faceUser, 'paiement est ouvert');
 
         $entry->update(['fedapay_transaction_id' => null]);
         $this->deleteAccount($faceUser)->assertOk();
@@ -691,5 +705,17 @@ class UserDataDeletionAndExportTest extends TestCase
             'escrow_status' => 'locked',
             'locked_at' => now(),
         ]);
+    }
+
+    public function test_export_includes_the_clothing_sizes_of_a_face(): void
+    {
+        $user = $this->faceUser();
+
+        $this->actingAs($user)->getJson('/api/v1/user/data-export')
+            ->assertOk()
+            ->assertJsonPath('data.profile.taille_tshirt', 'M')
+            ->assertJsonPath('data.profile.taille_veste', 'L')
+            ->assertJsonPath('data.profile.taille_pantalon', 40)
+            ->assertJsonPath('data.profile.pointure', 42);
     }
 }

@@ -1,6 +1,10 @@
 import { ref, type Ref } from 'vue'
 import { faceApi } from '../services/faceApi'
-import type { PhysicalCharacteristicsInfo, PhysicalCharacteristicsResult } from '../types'
+import type {
+  PhysicalCharacteristicsInfo,
+  PhysicalCharacteristicsPayload,
+  PhysicalCharacteristicsResult,
+} from '../types'
 import { getApiErrorDetails, getApiErrorMessage } from '@/features/auth/services/authApi'
 import { createSharedCachedResource } from '@/lib/createSharedCachedResource'
 
@@ -27,10 +31,9 @@ interface UsePhysicalCharacteristicsReturn {
   isSaving: Ref<boolean>
   error: Ref<string | null>
   fetchPhysicalCharacteristics: () => Promise<void>
-  updatePhysicalCharacteristics: (data: {
-    taille?: number | null
-    poids?: number | null
-  }) => Promise<PhysicalCharacteristicsResult>
+  updatePhysicalCharacteristics: (
+    data: Partial<PhysicalCharacteristicsPayload>,
+  ) => Promise<PhysicalCharacteristicsResult>
   clearError: () => void
   validateTaille: (taille: number | null) => { valid: boolean; error?: string }
   validatePoids: (poids: number | null) => { valid: boolean; error?: string }
@@ -55,7 +58,7 @@ export function usePhysicalCharacteristics(): UsePhysicalCharacteristicsReturn {
     if (!Number.isInteger(taille)) {
       return {
         valid: false,
-        error: 'La taille doit être un nombre entier',
+        error: 'La stature doit être un nombre entier',
       }
     }
     if (taille < 0) {
@@ -67,7 +70,7 @@ export function usePhysicalCharacteristics(): UsePhysicalCharacteristicsReturn {
     if (taille < MIN_TAILLE || taille > MAX_TAILLE) {
       return {
         valid: false,
-        error: 'La taille doit être entre 50 et 300 cm',
+        error: 'La stature doit être entre 50 et 300 cm',
       }
     }
     return { valid: true }
@@ -118,15 +121,14 @@ export function usePhysicalCharacteristics(): UsePhysicalCharacteristicsReturn {
   /**
    * Update physical characteristics
    */
-  async function updatePhysicalCharacteristics(data: {
-    taille?: number | null
-    poids?: number | null
-  }): Promise<PhysicalCharacteristicsResult> {
+  async function updatePhysicalCharacteristics(
+    data: Partial<PhysicalCharacteristicsPayload>,
+  ): Promise<PhysicalCharacteristicsResult> {
     // Validate taille
     if (data.taille !== undefined) {
       const tailleValidation = validateTaille(data.taille)
       if (!tailleValidation.valid) {
-        error.value = tailleValidation.error ?? 'Taille invalide'
+        error.value = tailleValidation.error ?? 'Stature invalide'
         return {
           success: false,
           message: tailleValidation.error,

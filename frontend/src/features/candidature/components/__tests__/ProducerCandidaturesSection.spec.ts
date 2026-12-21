@@ -36,6 +36,8 @@ const mockAcceptSuccessMessage = ref<string | null>(null)
 const mockReleaseCandidature = vi.fn()
 const mockReleaseError = ref<string | null>(null)
 const mockReleaseSuccessMessage = ref<string | null>(null)
+const mockIsEmpty = ref(false)
+const mockStatusFilter = ref('')
 
 vi.mock('@/composables/useUgcShipment', () => ({
   useUgcShipment: () => ({
@@ -65,8 +67,8 @@ vi.mock('../../composables', () => ({
     total: ref(1),
     hasNextPage: ref(false),
     hasPrevPage: ref(false),
-    isEmpty: ref(false),
-    statusFilter: ref(''),
+    isEmpty: mockIsEmpty,
+    statusFilter: mockStatusFilter,
     fetchCandidatures: vi.fn(),
     nextPage: vi.fn(),
     prevPage: vi.fn(),
@@ -128,12 +130,25 @@ describe('ProducerCandidaturesSection', () => {
     mockAcceptCandidature.mockReset()
     mockAcceptError.value = null
     mockAcceptErrorCode.value = null
+    mockIsEmpty.value = false
+    mockStatusFilter.value = ''
     mockAcceptSuccessMessage.value = null
     mockReleaseCandidature.mockReset()
     mockReleaseError.value = null
     mockReleaseSuccessMessage.value = null
     mockToastSuccess.mockReset()
     mockToastError.mockReset()
+  })
+
+  it('cite le statut filtré entre guillemets français', () => {
+    mockIsEmpty.value = true
+    mockStatusFilter.value = 'pending'
+    const wrapper = shallowMount(ProducerCandidaturesSection, {
+      props: { missionId: 'mission-uuid-under-test', missionBudget: 90000, missionStatus: 'published', nombreFacesVoulu: 2 },
+      global: { stubs: { Teleport: true } },
+    })
+
+    expect(wrapper.text()).toMatch(/Aucune candidature avec le statut «\u00A0[^"]+\u00A0» ?trouvée\./)
   })
 
   it('keeps selection controls visible for the FIX-19.3 retry flow on pending missions', () => {
@@ -388,6 +403,8 @@ describe('ProducerCandidaturesSection', () => {
 
       expect(mockReleaseCandidature).toHaveBeenCalledWith('cand-1')
       expect(mockRefresh).toHaveBeenCalledTimes(1)
+      // La mission a pu se rouvrir : la page la recharge (#299).
+      expect(wrapper.emitted('capacity-changed')).toHaveLength(1)
     })
 
     function mountUgcReleaseSection(ugcCompensationType: string) {

@@ -31,7 +31,7 @@ Le système fait tout, en une seule transaction :
 | --- | --- | --- | --- |
 | La Face refuse un deal payé (`commission_paid`) | `BookingService::refuse` → hook post-commit `UgcRefundService::settleRefundForBooking` | `refused` | booking `refused` |
 | Fenêtre d'acceptation expirée (défaut 7 j après `commission_paid_at`, config `ugc.acceptance_window_days`) | cron hourly `ugc:expire-unaccepted-deals` → `expireBookingPastAcceptanceWindow` → `settleRefundForBooking` | `acceptance_window_expired` | booking `expired` |
-| Mission UGC publiée + payée, deadline passée, **zéro** candidature engagée (`confirmed`/`in_progress`/`completed`) | même cron → `closeMissionPastDeadlineWithoutEngagement` → `settleRefundForMission` | `mission_deadline_expired` | mission `closed` |
+| Mission UGC publiée **ou clôturée** (à la main, ou pleine) + payée, deadline passée, commission **non consommée** (voir plus bas) | même cron → `closeMissionPastDeadlineWithoutEngagement` | `mission_deadline_expired` | mission `closed` |
 | Paiement orphelin (paiement arrivé sur un owner terminal) | `Log::critical` de `UgcCommissionPaymentService` — **pas de remboursement système** | — (aucune colonne posée) | inchangé — voir §6 |
 
 Cycle de vie des colonnes (sur `bookings` ET `missions`) — **les 3 colonnes sont posées dans le même appel** :
@@ -42,7 +42,14 @@ commission_paid_at  →  [ commission_refund_requested_at + reason + commission_
 ```
 
 - Tout est **idempotent** : refus + cron + re-appels ne créent jamais de double crédit wallet, ni de double `FinancialEvent`, ni de double notification. La garde est `commission_refunded_at !== null` (re-check sous lock).
-- Une mission avec ≥ 1 engagement à la deadline n'est **jamais** remboursée (commission de publication consommée — D-2.5.d).
+- La commission de publication d'une mission est **consommée**, donc jamais rendue, dès qu'une de ses candidatures remplit une condition (règle unique : `Candidature::scopeConsumingUgcCommission`) :
+  - engagée : `accepted`, `confirmed`, `in_progress` ou `completed` ;
+  - confirmée un jour par la Face : `candidatures.confirmed_at` non nul, **quelle que soit la suite** (place libérée, candidature annulée) ;
+  - close par litige : envoi `closed_by_dispute`.
+- Une Face acceptée qui n'a pas encore répondu à la deadline retient la commission jusqu'à sa réponse ou l'expiration de son délai ; le passage suivant du cron règle alors.
+- Clôturer une mission avant sa deadline ne fait plus perdre la commission : elle est rendue à la deadline, pas avant. Rouvrir la mission avant cette date ne change rien.
+- Mission d'un Producteur au compte supprimé : rien n'est crédité, la commission due est notée `manual_refund_due` (voir §8). `commission_refund_requested_at` et la raison sont posés, `commission_refunded_at` reste null : la mission sort du cron et la commission sort des revenus.
+- Une mission dont la commission est rendue ou en cours de remboursement ne se rouvre plus, n'accepte plus de Face et ne reçoit plus de places (règle unique : `Mission::commissionGivenBack`).
 - Asymétrie d'audit (D-2.6.g) : `FinancialEvent refund` côté **booking** uniquement ; la mission est auditée par ses colonnes `commission_refund*`.
 
 ## 3. Cas nominal — rien à faire (monitoring)
@@ -85,7 +92,7 @@ Le Producteur voit le crédit dans **`/producer/wallet`** et le retire via le fl
 
 Les settlements sont **no-throw** : tout échec est loggé en `critical`, jamais propagé (la file n'est pas empoisonnée). Trois signaux à surveiller dans `laravel.log` :
 
-- `UGC refund: échec expiration/settlement booking — réconciliation requise` / `UGC refund: échec clôture/settlement mission — réconciliation requise` — exception pendant l'expiration/clôture cron **ou** le crédit wallet. Le changement de statut ET le crédit sont dans **la même transaction** : un échec **annule tout** (rollback complet, booking resté `commission_paid` / mission restée `published`). **Le cron réessaie automatiquement au tick suivant** — n'intervenir manuellement que si le critical **persiste** plusieurs ticks (panne durable du wallet) ;
+- `UGC refund: échec expiration/settlement booking — réconciliation requise` / `UGC refund: échec clôture/settlement mission — réconciliation requise` — exception pendant l'expiration/clôture cron **ou** le crédit wallet. Le changement de statut ET le crédit sont dans **la même transaction** : un échec **annule tout** (rollback complet, booking resté `commission_paid`, mission restée `published` ou `closed`). **Le cron réessaie automatiquement au tick suivant** — n'intervenir manuellement que si le critical **persiste** plusieurs ticks (panne durable du wallet) ;
 - `UGC refund: échec settlement wallet booking — réconciliation requise` / `… mission …` — exception pendant un règlement **hors-cron** (hook refuse Face, ou réconciliation tinker) : rollback complet, mais **pas de reprise auto** (le refus a déjà réussi côté API) → réconciliation manuelle via §4 ;
 - `UGC refund: producteur introuvable pour la mission — settlement différé` — User producteur orphelin (mission) : `commission_refunded_at` **non posé**, aucun crédit, mission tout de même clôturée (réconciliation manuelle, AC2) ;
 - `UGC refund: commission_ugc absente/invalide — rien à créditer` — owner (booking ou mission) encaissé mais commission nulle/0 (anomalie de données) : ni remboursé ni crédité (le contexte du log porte `booking_id` ou `mission_id`) ;
@@ -139,21 +146,31 @@ WHERE BINARY b.type_contenu = 'UGC'
   AND b.commission_paid_at IS NOT NULL
   AND b.commission_refunded_at IS NULL;
 
--- Missions UGC closes, payées, sans engagement, NON remboursées
+-- Missions UGC payées, deadline passée, commission non consommée, NON remboursées
+-- (au plus une heure de retard : le cron est horaire)
 SELECT m.id, m.status, m.commission_ugc
 FROM missions m
 WHERE m.type_mission = 'ugc'
-  AND m.status = 'closed'
+  AND m.status IN ('published', 'closed')
   AND m.commission_paid_at IS NOT NULL
   AND m.commission_refunded_at IS NULL
+  AND m.commission_refund_requested_at IS NULL -- sinon : remboursement manuel (§8) ou ancien flux 2.5 (§7)
+  AND m.date_limite_candidature < DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+01:00')) -- jour au Bénin
   AND NOT EXISTS (
       SELECT 1 FROM candidatures c
       WHERE c.mission_id = m.id
-        AND c.status IN ('confirmed', 'in_progress', 'completed')
+        AND (c.status IN ('accepted', 'confirmed', 'in_progress', 'completed')
+             OR c.confirmed_at IS NOT NULL
+             OR EXISTS (
+                 SELECT 1 FROM shipments s
+                 WHERE s.owner_type = 'App\\Models\\Candidature'
+                   AND s.owner_id = c.id
+                   AND s.tunnel_status = 'closed_by_dispute'
+             ))
   );
 ```
 
-**Refund FedaPay hors-procédure détecté** (`Log::critical` « refund UGC inattendu — les refunds UGC se règlent désormais via wallet ») : un `transaction.refunded` est arrivé sur un owner UGC alors que les refunds passent désormais par le wallet. Le webhook a **refusé** de régler (pas de double crédit). Investiguer **pourquoi** un refund FedaPay a été déclenché manuellement (geste ops au dashboard à proscrire) et documenter dans le ticket.
+**Refund FedaPay hors-procédure détecté** (`Log::critical` « refund UGC inattendu — les refunds UGC se règlent désormais via wallet ») : un `transaction.refunded` est arrivé sur un owner UGC alors que les refunds passent désormais par le wallet. Le webhook a **refusé** de régler (pas de double crédit). Exception attendue, sans alerte : le remboursement d'un Producteur au compte supprimé (§8). Sinon, investiguer **pourquoi** un refund FedaPay a été déclenché manuellement (geste ops au dashboard à proscrire) et documenter dans le ticket.
 
 ## 6. Paiements orphelins (Log::critical de la story 1.5)
 
@@ -182,8 +199,46 @@ FROM missions
 WHERE commission_refund_requested_at IS NOT NULL AND commission_refunded_at IS NULL;
 ```
 
-- **Attendu ≈ 0** : le refund 2.5 n'a jamais été exécuté en prod (confirmé PO, 2026-06-13).
+- Depuis décembre 2026, une **mission** compte aussi ici quand son Producteur a supprimé son compte : c'est normal, elle se traite par le §8, **jamais** par un crédit de portefeuille.
+- **Attendu ≈ 0** (hors ce cas) : le refund 2.5 n'a jamais été exécuté en prod (confirmé PO, 2026-06-13).
 - **Si > 0** : pour chaque deal, soit le régler une fois via crédit wallet (`settleRefundForBooking`/`settleRefundForMission` via tinker, §4 — idempotent, pose le crédit), soit, **s'il a déjà été remboursé au dashboard FedaPay sous l'ancien flux**, poser uniquement `commission_refunded_at = NOW()` à la main (et créditer le wallet **seulement si** l'argent n'a pas déjà été renvoyé, pour ne pas rembourser deux fois). Consigner le décompte et le traitement dans le ticket de déploiement.
+
+## 8. Paiement d'un Producteur au compte supprimé (remboursement manuel)
+
+Concerne **tous** les paiements d'un Producteur, pas seulement la commission UGC : booking classique, sélection de mission, place de mission UGC payante.
+
+Un compte ne peut pas être supprimé tant qu'un paiement ouvert depuis moins de 24 h peut aboutir. Au-delà, un paiement abandonné ne bloque plus ; s'il aboutit malgré tout après la suppression, **rien n'est crédité et rien ne s'ouvre**. L'encaissement est noté (`financial_events`, statut `manual_refund_due`) et l'admin reçoit une alerte « Paiement reçu d'un Producteur au compte supprimé » avec la transaction et le montant.
+
+La commission de publication d'une mission clôturée suit le même chemin : si elle devient due après la suppression du compte, elle est notée `manual_refund_due` au lieu d'être créditée (même alerte). Si aucune transaction FedaPay n'est connue pour cette mission, l'alerte dit « sans transaction FedaPay connue » et donne `ligne_a_cloturer` (`mission-<id>`) : rembourser par dépôt Mobile Money, puis passer cette valeur à `markRefunded` (étape 3).
+
+**Complément de commission annulé mais payé** : quand la commission d'un deal est rendue, le complément encore dû est annulé. Si un paiement déjà ouvert aboutit ensuite, il est noté `manual_refund_due` avec la raison `commission_supplement_cancelled`, et l'alerte dit « Paiement reçu sur un complément de commission annulé ». Le compte du Producteur existe toujours : il lit, au retour de FedaPay, que son paiement lui sera rendu. Même procédure ci-dessous ; `producer_user_id` est dans `metadata`.
+
+**À rembourser** (doit être vide) :
+
+```sql
+SELECT due.id, due.fedapay_ref AS transaction_fedapay, due.amount, due.booking_id, due.metadata, due.created_at
+FROM financial_events due
+WHERE due.status = 'manual_refund_due'
+  AND NOT EXISTS (
+      SELECT 1 FROM financial_events done
+      WHERE done.status = 'manual_refund_done' AND done.fedapay_ref = due.fedapay_ref
+  );
+```
+
+Procédure :
+
+1. Ouvrir la transaction dans le dashboard FedaPay et lire le moyen de paiement et le numéro payeur (WeAct n'a plus les coordonnées du Producteur).
+2. **MTN Mobile Money** : bouton « Rembourser » de la transaction. Le webhook `transaction.refunded` note alors `manual_refund_done` tout seul.
+3. **Autre moyen** (Moov, carte…) : FedaPay ne sait pas rembourser. Faire un dépôt vers le numéro Mobile Money du payeur (cette fonction s'active auprès du support FedaPay). Aucun webhook ne relie ce dépôt au paiement ; le noter soi-même :
+
+```php
+// php artisan tinker
+app(App\Services\Account\ManualRefundLedger::class)->markRefunded('<transaction_fedapay>'); // true si la transaction était à rembourser
+```
+
+**Abonnement d'une Face au compte supprimé** : même principe, par le chemin existant des abonnements. La suppression annule l'abonnement pas encore payé ; un paiement tardif ne l'active pas et envoie l'alerte « approved payment arrived after local face subscription failure ». Rembourser de la même façon ; aucune ligne `manual_refund_due` n'est écrite.
+
+Ne jamais créditer le portefeuille du compte supprimé : plus personne ne peut en retirer l'argent.
 
 ---
 

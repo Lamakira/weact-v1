@@ -90,6 +90,7 @@ describe('tunnelStatusToPillKind', () => {
     expect(tunnelStatusToPillKind('completed')).toBe('completed')
     expect(tunnelStatusToPillKind('overdue')).toBe('overdue')
     expect(tunnelStatusToPillKind('suspended')).toBe('suspended')
+    expect(tunnelStatusToPillKind('closed_by_dispute')).toBe('closed')
   })
 
   it('maps avis_pending to received (4.4 — Unboxing validé, produit reçu mi-tunnel)', () => {
@@ -114,6 +115,11 @@ describe('ugcTunnelStep', () => {
     expect(ugcTunnelStep('accepted', makeShipment())).toBe(4)
   })
 
+  it('reste à l’étape 3 pour une prestation en attente de passage (#319)', () => {
+    expect(ugcTunnelStep('accepted', makeShipment({ tunnel_status: 'awaiting_visit', shipped_at: null }))).toBe(3)
+    expect(tunnelStatusToPillKind('awaiting_visit')).toBe('accepted')
+  })
+
   it('maps received and in-review statuses to steps 5 and 6', () => {
     expect(ugcTunnelStep('accepted', makeShipment({ tunnel_status: 'received' }))).toBe(5)
     expect(ugcTunnelStep('accepted', makeShipment({ tunnel_status: 'unboxing_in_review' }))).toBe(5)
@@ -133,6 +139,7 @@ describe('ugcTunnelStep', () => {
 
   it('returns 0 for terminal booking statuses without shipment', () => {
     expect(ugcTunnelStep('refused')).toBe(0)
+    expect(ugcTunnelStep('cancelled_by_face', makeShipment({ tunnel_status: 'closed_by_dispute' }))).toBe(0)
     expect(ugcTunnelStep('expired')).toBe(0)
     expect(ugcTunnelStep('cancelled_by_producer')).toBe(0)
   })

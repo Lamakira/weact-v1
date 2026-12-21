@@ -635,6 +635,14 @@ async function handleRetry(): Promise<void> {
           :face-name="fullProfile.prenom"
           :tarif-horaire="fullProfile.tarif_horaire"
           :tarif-journalier="fullProfile.tarif_journalier"
+          :ugc-paid-only="fullProfile.ugc_paid_only ?? false"
+          :ugc-paid-only-min-amount="fullProfile.ugc_paid_only_min_amount ?? null"
+          :clothing-sizes="{
+            taille_tshirt: fullProfile.taille_tshirt ?? null,
+            taille_veste: fullProfile.taille_veste ?? null,
+            taille_pantalon: fullProfile.taille_pantalon ?? null,
+            pointure: fullProfile.pointure ?? null,
+          }"
           @close="isBookingSheetOpen = false"
           @success="handleBookingSuccess"
         />

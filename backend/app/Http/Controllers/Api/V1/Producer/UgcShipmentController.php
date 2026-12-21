@@ -59,6 +59,14 @@ class UgcShipmentController extends Controller
                 ErrorCodes::InvalidStatus->envelope('La commission de ce deal est en cours de remboursement — expédition impossible.'),
                 422
             ),
+            'prestation' => response()->json(
+                ErrorCodes::PrestationNotShippable->envelope("Ce booking est une prestation\u{00A0}: il n'y a rien à expédier."),
+                422
+            ),
+            'face_deleted' => response()->json(
+                ErrorCodes::InvalidStatus->envelope("Cette Face n'est plus sur WeAct\u{00A0}: n'envoyez pas le produit. Contactez le support pour la suite."),
+                422
+            ),
             default => response()->json(
                 ErrorCodes::InvalidStatus->envelope('Ce deal ne peut pas être expédié dans son état actuel.'),
                 422

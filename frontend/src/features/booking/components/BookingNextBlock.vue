@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Clock } from 'lucide-vue-next'
 import BookingSwap from './BookingSwap.vue'
-import { formatRemaining, type BookingNext } from '../utils/bookingPresentation'
+import { nextCountdownLabel, type BookingNext } from '../utils/bookingPresentation'
 
 const props = defineProps<{
   next: BookingNext
@@ -10,7 +10,7 @@ const props = defineProps<{
   now: number
 }>()
 
-const remaining = computed(() => (props.next.deadlineAt ? formatRemaining(props.next.deadlineAt, props.now) : null))
+const remaining = computed(() => nextCountdownLabel(props.next, props.now))
 </script>
 
 <template>

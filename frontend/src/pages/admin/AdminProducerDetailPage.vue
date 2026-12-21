@@ -18,6 +18,18 @@ import {
 import { useAdminProducers } from '@/features/admin/composables/useAdminProducers'
 import type { AdminProducerMission, UpdateAdminProducerForm } from '@/features/admin/services/adminProducersApi'
 import { getProducerTypeLabel, getProducerTypeColor } from '@/features/admin/utils/producerLabels'
+import {
+  ACCOUNT_DELETED_LABEL,
+  ACCOUNT_DELETION_CONFIRM,
+  ACCOUNT_DELETION_FAILURE,
+  ACCOUNT_DELETION_SUCCESS,
+  ACCOUNT_DELETION_TITLE,
+  ACCOUNT_UPDATE_FAILURE,
+  accountDeletionMessage,
+  accountToggleFailure,
+} from '@/features/admin/utils/accountDeletion'
+import { useAdminAccountError } from '@/features/admin/composables/useAdminAccountError'
+import AdminActionError from '@/features/admin/components/AdminActionError.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { useToast } from '@/composables/useToast'
 
@@ -38,9 +50,13 @@ const whatsappLink = computed<string | null>(() => {
 const isEditing = ref(false)
 const editForm = ref<UpdateAdminProducerForm>({})
 const editErrors = ref<Record<string, string[]>>({})
+/** Champs du formulaire qui affichent leur erreur sous la saisie. */
+const FIELDS_WITH_ERROR = ['type', 'agency_name', 'first_name', 'last_name', 'bio']
 const isToggling = ref(false)
 const showToggleModal = ref(false)
 const showDeleteModal = ref(false)
+const isDeleting = ref(false)
+const { accountError, clearAccountError, showAccountError } = useAdminAccountError(() => fetchProducer(producerId.value))
 
 onMounted(() => {
   fetchProducer(producerId.value)
@@ -56,16 +72,19 @@ function startEdit(): void {
     bio: producer.value.bio,
   }
   editErrors.value = {}
+  clearAccountError()
   isEditing.value = true
 }
 
 function cancelEdit(): void {
   isEditing.value = false
   editErrors.value = {}
+  clearAccountError()
 }
 
 async function saveEdit(): Promise<void> {
   editErrors.value = {}
+  clearAccountError()
 
   const result = await updateProducer(producerId.value, editForm.value)
   if (result.success) {
@@ -73,11 +92,15 @@ async function saveEdit(): Promise<void> {
     toast.success(result.message ?? 'Profil mis à jour')
   } else {
     editErrors.value = result.errors ?? {}
+    if (result.code === 'account_deleted') isEditing.value = false
+    await showAccountError(result, ACCOUNT_UPDATE_FAILURE, FIELDS_WITH_ERROR)
   }
 }
 
 async function confirmToggleActive(): Promise<void> {
   showToggleModal.value = false
+  clearAccountError()
+  const wasActive = producer.value?.is_active !== false
   isToggling.value = true
   const result = await toggleActive(producerId.value)
   isToggling.value = false
@@ -85,17 +108,24 @@ async function confirmToggleActive(): Promise<void> {
   if (result.success) {
     const action = producer.value?.is_active !== false ? 'activé' : 'désactivé'
     toast.success(result.message ?? `Compte ${action}`)
+  } else {
+    await showAccountError(result, accountToggleFailure(wasActive))
   }
 }
 
 async function confirmDelete(): Promise<void> {
   showDeleteModal.value = false
+  clearAccountError()
+  isDeleting.value = true
   const result = await deleteProducer(producerId.value)
+  isDeleting.value = false
+
   if (result.success) {
-    toast.success(result.message ?? 'Profil supprimé avec succès')
+    toast.success(result.message ?? ACCOUNT_DELETION_SUCCESS)
+    if (result.warning) toast.warning(result.warning, { duration: 7000 })
     router.push({ name: 'admin-producers-list' })
   } else {
-    toast.error(result.message ?? 'Erreur lors de la suppression')
+    await showAccountError(result, ACCOUNT_DELETION_FAILURE)
   }
 }
 
@@ -189,6 +219,7 @@ function getMissionStatusClass(status: string): string {
                 {{ getProducerTypeLabel(producer.type) }}
               </span>
               <span
+                v-if="!producer.anonymized_at"
                 class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
                 :class="producer.is_active !== false ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
                 data-testid="status-badge"
@@ -199,7 +230,14 @@ function getMissionStatusClass(status: string): string {
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <template v-if="!isEditing">
+          <span
+            v-if="producer.anonymized_at"
+            class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-700"
+            data-testid="account-deleted"
+          >
+            {{ ACCOUNT_DELETED_LABEL }}
+          </span>
+          <template v-else-if="!isEditing">
             <button
               @click="showToggleModal = true"
               :disabled="isToggling"
@@ -220,10 +258,12 @@ function getMissionStatusClass(status: string): string {
             </button>
             <button
               @click="showDeleteModal = true"
-              class="inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors"
+              :disabled="isDeleting"
+              class="inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors disabled:opacity-50"
               data-testid="delete-button"
             >
-              <Trash2 class="h-4 w-4" />
+              <Loader2 v-if="isDeleting" class="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Trash2 v-else class="h-4 w-4" aria-hidden="true" />
               Supprimer
             </button>
           </template>
@@ -248,6 +288,8 @@ function getMissionStatusClass(status: string): string {
           </template>
         </div>
       </div>
+
+      <AdminActionError :message="accountError" />
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Identity Info -->
@@ -524,9 +566,9 @@ function getMissionStatusClass(status: string): string {
     <ConfirmModal
       v-if="producer"
       :is-open="showDeleteModal"
-      title="Supprimer ce profil"
-      :message="`Êtes-vous sûr de vouloir supprimer le profil de ${producer.display_name} ? Cette action est irréversible.`"
-      confirm-text="Supprimer"
+      :title="ACCOUNT_DELETION_TITLE"
+      :message="accountDeletionMessage(producer.display_name)"
+      :confirm-text="ACCOUNT_DELETION_CONFIRM"
       variant="danger"
       @confirm="confirmDelete"
       @cancel="showDeleteModal = false"

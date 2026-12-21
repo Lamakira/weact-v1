@@ -7,11 +7,15 @@ namespace Tests\Feature\Mission;
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
+use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
+use App\Enums\PriceReviewStatus;
+use App\Enums\UgcTunnelStatus;
 use App\Models\Candidature;
 use App\Models\Deliverable;
 use App\Models\Face;
+use App\Models\FinancialEvent;
 use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\MissionPaymentCandidature;
@@ -249,6 +253,149 @@ class ProducerMissionSummaryTest extends TestCase
         );
     }
 
+    /** Signalement « produit abîmé » ouvert (#314) : la vidéo en attente ne peut pas être validée, elle n'est pas « à valider ». */
+    public function test_a_video_paused_by_a_damaged_product_report_is_not_to_review(): void
+    {
+        $mission = $this->ugcMission(MissionStatus::Closed);
+        $paused = $this->candidature($mission, CandidatureStatus::InProgress);
+        $paused->shipment()->create(['tunnel_status' => UgcTunnelStatus::UnboxingInReview, 'deadlines_paused_at' => now()]);
+        Deliverable::factory()->for($paused, 'owner')->create();
+        $running = $this->candidature($mission, CandidatureStatus::InProgress);
+        $running->shipment()->create(['tunnel_status' => UgcTunnelStatus::UnboxingInReview]);
+        Deliverable::factory()->for($running, 'owner')->create();
+
+        $this->assertSame(
+            ['to_review' => 1, 'validated' => 0, 'retouche_requested' => 0],
+            $this->summary($mission)['ugc_deliverables'],
+        );
+    }
+
+    /** UGC payant : publiée sans commission ni MissionPayment, une entry sans parent par Face réglée. */
+    private function paidUgcMission(MissionStatus $status = MissionStatus::Published): Mission
+    {
+        return $this->mission($status, [
+            'type_mission' => 'ugc',
+            'type_compensation' => 'hybrid',
+            'commission_ugc' => null,
+            'commission_paid_at' => null,
+            'montant_remuneration' => 50000,
+            'budget' => 50000,
+            'date_tournage' => null,
+            'date_limite_candidature' => now()->addDays(5)->toDateString(),
+        ]);
+    }
+
+    private function ugcPlace(Mission $mission, CandidatureStatus $status, EscrowStatus $escrow): void
+    {
+        $candidature = $this->candidature($mission, $status);
+
+        MissionPaymentCandidature::create([
+            'mission_payment_id' => null,
+            'candidature_id' => $candidature->id,
+            'face_id' => $candidature->face_id,
+            'montant_face_recoit' => 45000,
+            'escrow_status' => $escrow,
+            'attendance_status' => AttendanceStatus::Pending,
+        ]);
+    }
+
+    public function test_ugc_places_expose_what_the_producer_paid_on_a_paid_ugc_mission(): void
+    {
+        $mission = $this->paidUgcMission();
+        $this->ugcPlace($mission, CandidatureStatus::Confirmed, EscrowStatus::Locked);
+        // Autre mission du même Producteur : jamais comptée ici.
+        $this->ugcPlace($this->paidUgcMission(), CandidatureStatus::Confirmed, EscrowStatus::Locked);
+
+        $summary = $this->summary($mission);
+
+        $this->assertSame(
+            ['locked' => 1, 'released' => 0, 'refunded' => 0, 'cout_par_face' => 55000, 'total_regle' => 55000],
+            $summary['ugc_places'],
+        );
+        // Le contrat existant ne bouge pas : pas de MissionPayment, donc rien dans `payment`.
+        $this->assertNull($summary['payment']['status']);
+        $this->assertNull($summary['payment']['montant_total_producteur']);
+    }
+
+    public function test_ugc_places_do_not_count_an_unpaid_checkout_and_keep_refunded_places_apart(): void
+    {
+        $mission = $this->paidUgcMission();
+        $this->ugcPlace($mission, CandidatureStatus::Pending, EscrowStatus::Pending);
+
+        $this->assertSame(
+            ['locked' => 0, 'released' => 0, 'refunded' => 0, 'cout_par_face' => 55000, 'total_regle' => 0],
+            $this->summary($mission)['ugc_places'],
+        );
+
+        $this->ugcPlace($mission, CandidatureStatus::Completed, EscrowStatus::Released);
+        $this->ugcPlace($mission, CandidatureStatus::Cancelled, EscrowStatus::Refunded);
+
+        $this->assertSame(
+            ['locked' => 0, 'released' => 1, 'refunded' => 1, 'cout_par_face' => 55000, 'total_regle' => 110000],
+            $this->summary($mission)['ugc_places'],
+        );
+    }
+
+    public function test_a_confirmed_place_without_a_parcel_is_to_send_while_the_mission_still_recruits(): void
+    {
+        $mission = $this->paidUgcMission();
+        $this->ugcPlace($mission, CandidatureStatus::Accepted, EscrowStatus::Locked);
+        $this->assertSame(0, $this->summary($mission)['ugc_shipments_to_send']);
+
+        $this->ugcPlace($mission, CandidatureStatus::Confirmed, EscrowStatus::Locked);
+        $this->assertSame(1, $this->summary($mission)['ugc_shipments_to_send']);
+        $this->assertTrue(Mission::query()->toProcessForProducer($this->producer->id)->whereKey($mission->id)->exists());
+
+        $mission->candidatures()->where('status', CandidatureStatus::Confirmed)->firstOrFail()->shipment()->create([
+            'transporteur' => 'Gozem', 'numero_suivi' => 'GZ-1', 'tunnel_status' => 'shipped', 'shipped_at' => now(), 'destinataire_nom' => 'Face Test',
+        ]);
+        $this->assertSame(0, $this->summary($mission)['ugc_shipments_to_send']);
+    }
+
+    public function test_a_product_only_place_is_to_send_until_the_commission_is_given_back(): void
+    {
+        $mission = $this->mission(MissionStatus::Closed, ['type_mission' => 'ugc', 'type_compensation' => 'product', 'commission_ugc' => 2500, 'commission_paid_at' => now()]);
+        $this->candidature($mission, CandidatureStatus::Confirmed);
+        $url = "/api/v1/producer/missions/{$mission->uuid}";
+        $this->assertSame(1, $this->summary($mission)['ugc_shipments_to_send']);
+        $this->actingAs($this->producerUser)->getJson($url)->assertJsonPath('data.commission_refund', null);
+
+        $mission->update(['commission_refund_requested_at' => now()]);
+        $this->assertSame(0, $this->summary($mission)['ugc_shipments_to_send']);
+        $this->actingAs($this->producerUser)->getJson($url)->assertJsonPath('data.commission_refund', 'requested');
+
+        $mission->update(['commission_refunded_at' => now()]);
+        $this->actingAs($this->producerUser)->getJson($url)->assertJsonPath('data.commission_refund', 'done');
+    }
+
+    /** Paiement arrivé trop tard : tout est rendu, rien n'est réglé. Place libérée : WeAct garde sa part, le total reste. */
+    public function test_a_payment_given_back_in_full_leaves_the_total_paid(): void
+    {
+        $mission = $this->paidUgcMission();
+        $this->ugcPlace($mission, CandidatureStatus::Cancelled, EscrowStatus::Refunded);
+        $this->ugcPlace($mission, CandidatureStatus::Cancelled, EscrowStatus::Refunded);
+        [$late, $released] = MissionPaymentCandidature::query()->whereNull('mission_payment_id')->orderBy('id')->get()->all();
+        foreach ([[$late, 55000], [$released, $released->montant_face_recoit]] as [$entry, $amount]) {
+            FinancialEvent::create([
+                'type' => FinancialEventType::Refund,
+                'amount' => $amount,
+                'status' => 'completed',
+                'idempotency_key' => FinancialEvent::missionPlaceKeyPrefix(FinancialEventType::Refund).$entry->id,
+            ]);
+        }
+
+        $this->assertSame(
+            ['locked' => 0, 'released' => 0, 'refunded' => 2, 'cout_par_face' => 55000, 'total_regle' => 55000],
+            $this->summary($mission)['ugc_places'],
+        );
+    }
+
+    public function test_ugc_places_are_null_outside_paid_ugc_missions(): void
+    {
+        $this->assertNull($this->summary($this->ugcMission(MissionStatus::Published))['ugc_places']);
+        $this->assertNull($this->summary($this->mission(MissionStatus::Published))['ugc_places']);
+    }
+
     public function test_completion_blocker_exposes_the_reason(): void
     {
         $blocked = $this->mission(MissionStatus::Closed);
@@ -323,13 +470,33 @@ class ProducerMissionSummaryTest extends TestCase
     {
         $this->assertSame('commission', $this->summary($this->ugcMission(MissionStatus::PendingPayment))['step']);
         $this->assertSame('recruiting', $this->summary($this->ugcMission(MissionStatus::Published))['step']);
-        $this->assertSame('tunnel', $this->summary($this->ugcMission(MissionStatus::Closed))['step']);
+        // Sans aucune Face engagée, pas de tunnel (#290).
+        $this->assertSame('closed', $this->summary($this->ugcMission(MissionStatus::Closed))['step']);
+        $closed = $this->ugcMission(MissionStatus::Closed);
+        $this->candidature($closed, CandidatureStatus::Confirmed);
+        $this->assertSame('tunnel', $this->summary($closed)['step']);
 
         // Recrutement fini (date limite passée) avec une Face engagée : tunnel.
         $over = $this->ugcMission(MissionStatus::Published);
         $over->update(['date_limite_candidature' => now()->subDays(3)->toDateString()]);
         $this->candidature($over, CandidatureStatus::InProgress);
         $this->assertSame('tunnel', $this->summary($over)['step']);
+    }
+
+    /** Mission produit seul sans preuve de prix (#316) : la commission ne se paie pas avant la vérification. */
+    public function test_a_held_product_only_ugc_mission_is_at_the_price_review_step(): void
+    {
+        $pending = $this->ugcMission(MissionStatus::PendingPayment);
+        $pending->update(['type_compensation' => 'product', 'price_review_status' => PriceReviewStatus::Pending]);
+        $this->assertSame('price_review', $this->summary($pending)['step']);
+
+        $refused = $this->ugcMission(MissionStatus::PendingPayment);
+        $refused->update(['type_compensation' => 'product', 'price_review_status' => PriceReviewStatus::Refused]);
+        $this->assertSame('price_review', $this->summary($refused)['step']);
+
+        $approved = $this->ugcMission(MissionStatus::PendingPayment);
+        $approved->update(['type_compensation' => 'product', 'price_review_status' => PriceReviewStatus::Approved]);
+        $this->assertSame('commission', $this->summary($approved)['step']);
     }
 
     public function test_all_places_refunded_is_true_when_every_selected_face_failed(): void

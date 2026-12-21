@@ -28,16 +28,44 @@ _Avoid_ : En vedette, featured, mise en avant
 
 ## UGC
 
+**Prestation** :
+Service rendu par le Producteur à la Face, sur place ou à domicile, en contrepartie d'un UGC à la place d'un produit.
+_Avoid_ : service (confondu avec les frais de service)
+
 **UGC produit seul** :
 UGC où la Face reçoit uniquement le produit, sans argent.
 _Avoid_ : UGC gratuit, UGC cadeau
 
+**UGC prestation seule** :
+UGC où la Face reçoit uniquement la prestation, sans argent.
+_Avoid_ : UGC service, UGC gratuit
+
 **UGC payant** :
-UGC où la Face reçoit le produit et une somme d'argent.
+UGC où la Face reçoit le produit ou la prestation, et une somme d'argent.
 _Avoid_ : UGC hybride (dans les textes visibles), UGC rémunéré
 
+**Période de validité** :
+Plage de dates fixée par le Producteur pendant laquelle la Face peut recevoir la prestation.
+_Avoid_ : fenêtre, date de tournage
+
+**Confirmation de passage** :
+Déclaration de la Face, avec 1 ou 2 photos, qu'elle a reçu la prestation pendant la période de validité ; elle joue pour une prestation le rôle de la réception pour un produit, lance le délai de la vidéo sur place et fait prendre effet le contrat d'image d'une prestation seule.
+_Avoid_ : check-in, réception (réservée au produit)
+
+**Preuve de prix** :
+Photo, lien public, devis ou facture fourni par le Producteur, qui montre le prix réel du produit ou de la prestation dont il déclare la valeur. L'admin et le Producteur la voient toujours ; la Face seulement une fois la conversation du deal ouverte.
+_Avoid_ : justificatif
+
+**Signalement de fiabilité** :
+Alerte d'une Face à l'admin indiquant que la valeur annoncée par un Producteur ne correspond pas au produit ou à la prestation reçus ; il ne touche pas à l'argent du deal.
+_Avoid_ : litige (qui, lui, tranche l'argent), plainte
+
+**Litige UGC** :
+Désaccord sur la réception d'un produit ou d'une prestation, signalé par la Face ou le Producteur et tranché par l'admin.
+_Avoid_ : réclamation, dispute
+
 **UGC payants uniquement** :
-Préférence d'une Face qui refuse les UGC produit seul ; un Producteur ne peut lui proposer qu'un UGC payant.
+Préférence d'une Face qui refuse les UGC sans argent (produit seul ou prestation seule) ; un Producteur ne peut lui proposer qu'un UGC payant.
 _Avoid_ : refus des UGC gratuits
 
 ## Profil Face

@@ -162,9 +162,31 @@ export interface BioLocationResult {
 }
 
 // Physical characteristics info from API
+export interface ClothingSizeOptions {
+  tshirt: string[]
+  veste: string[]
+  pantalon: number[]
+  pointure: number[]
+}
+
 export interface PhysicalCharacteristicsInfo {
   taille: number | null
   poids: number | null
+  taille_tshirt: string | null
+  taille_veste: string | null
+  taille_pantalon: number | null
+  pointure: number | null
+  size_options: ClothingSizeOptions
+}
+
+// Charge utile de sauvegarde : stature, poids et les quatre tailles de vêtement
+export interface PhysicalCharacteristicsPayload {
+  taille: number | null
+  poids: number | null
+  taille_tshirt: string | null
+  taille_veste: string | null
+  taille_pantalon: number | null
+  pointure: number | null
 }
 
 // Physical characteristics API response

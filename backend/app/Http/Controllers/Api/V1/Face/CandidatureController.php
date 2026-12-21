@@ -61,6 +61,7 @@ class CandidatureController extends Controller
                 'mission.producer' => fn ($q) => $q->withRatingAggregates(),
                 'conversation',
                 'shipment.receptionPhotos',
+                'ugcDisputes',
                 'deliverables',
                 'paymentEntry',
                 // Lot C8 : sa propre notation (can_rate / my_rating), 1 requête pour toute la page.
@@ -79,11 +80,7 @@ class CandidatureController extends Controller
             $query->toProcess();
         } elseif ($request->query('status') === 'active') {
             // Lot F4 : « En cours » = acceptée, confirmée ou en cours de mission.
-            $query->whereIn('status', [
-                CandidatureStatus::Accepted,
-                CandidatureStatus::Confirmed,
-                CandidatureStatus::InProgress,
-            ]);
+            $query->whereIn('status', CandidatureStatus::active());
         } elseif ($request->has('status') && $request->status !== '') {
             $status = CandidatureStatus::tryFrom($request->status);
             if ($status) {
@@ -92,6 +89,11 @@ class CandidatureController extends Controller
         }
 
         $candidatures = $query->paginate(15);
+
+        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        $candidatures->getCollection()->each(
+            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+        );
 
         return FaceCandidatureResource::collection($candidatures);
     }
@@ -393,6 +395,7 @@ class CandidatureController extends Controller
                     'data' => [
                         'message' => $face->prenom.' a confirmé sa participation à la mission "'.$mission->titre.'".',
                         'mission_id' => $mission->id,
+                        'candidature_id' => $candidature->id,
                         'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
                     ],
                 ]);
@@ -510,7 +513,7 @@ class CandidatureController extends Controller
             }
             $contractId = $signed?->id;
 
-            $locked->update(['status' => CandidatureStatus::Confirmed]);
+            $locked->update(['status' => CandidatureStatus::Confirmed, 'confirmed_at' => now()]);
 
             return $locked;
         });

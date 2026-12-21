@@ -28,6 +28,18 @@ import { getCategoryLabels, getNicheLabels } from '@/features/admin/utils/faceLa
 import { labelledPortfolioVideos } from '@/features/face/lib/portfolioVideos'
 import VideoPlayer from '@/components/media/VideoPlayer.vue'
 import { TIER_PRESENTATION } from '@/features/face/tierPresentation'
+import {
+  ACCOUNT_DELETED_LABEL,
+  ACCOUNT_DELETION_CONFIRM,
+  ACCOUNT_DELETION_FAILURE,
+  ACCOUNT_DELETION_SUCCESS,
+  ACCOUNT_DELETION_TITLE,
+  ACCOUNT_UPDATE_FAILURE,
+  accountDeletionMessage,
+  accountToggleFailure,
+} from '@/features/admin/utils/accountDeletion'
+import { useAdminAccountError } from '@/features/admin/composables/useAdminAccountError'
+import AdminActionError from '@/features/admin/components/AdminActionError.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import AdminFaceSubscriptionSection from '@/features/admin/components/AdminFaceSubscriptionSection.vue'
 import { useToast } from '@/composables/useToast'
@@ -44,6 +56,8 @@ const portfolioVideos = computed(() => labelledPortfolioVideos(face.value?.video
 const isEditing = ref(false)
 const editForm = ref<UpdateAdminFaceForm>({})
 const editErrors = ref<Record<string, string[]>>({})
+/** Champs du formulaire qui affichent leur erreur sous la saisie. */
+const FIELDS_WITH_ERROR = ['prenom', 'nom', 'username', 'is_exclusive', 'bio', 'ville', 'pays']
 const isToggling = ref(false)
 
 // L'exclusivité ne compte que si la Face est encore Élite : un drapeau resté
@@ -78,6 +92,8 @@ const exclusiveHelp = computed(() => {
 })
 const showToggleModal = ref(false)
 const showDeleteModal = ref(false)
+const isDeleting = ref(false)
+const { accountError, clearAccountError, showAccountError } = useAdminAccountError(() => fetchFace(faceId.value))
 
 // Lightbox state
 const lightboxModalRef = ref<HTMLDivElement | null>(null)
@@ -183,16 +199,19 @@ function startEdit(): void {
     is_exclusive: face.value.is_exclusive,
   }
   editErrors.value = {}
+  clearAccountError()
   isEditing.value = true
 }
 
 function cancelEdit(): void {
   isEditing.value = false
   editErrors.value = {}
+  clearAccountError()
 }
 
 async function saveEdit(): Promise<void> {
   editErrors.value = {}
+  clearAccountError()
 
   const result = await updateFace(faceId.value, buildUpdatePayload())
   if (result.success) {
@@ -208,12 +227,17 @@ async function saveEdit(): Promise<void> {
       face.value = { ...face.value, exclusive_slots_taken: face.value.exclusive_slots_max ?? 4 }
       editForm.value.is_exclusive = false
       delete editErrors.value.is_exclusive
+      return
     }
+    if (result.code === 'account_deleted') isEditing.value = false
+    await showAccountError(result, ACCOUNT_UPDATE_FAILURE, FIELDS_WITH_ERROR)
   }
 }
 
 async function confirmToggleActive(): Promise<void> {
   showToggleModal.value = false
+  clearAccountError()
+  const wasActive = face.value?.is_active !== false
   isToggling.value = true
   const result = await toggleActive(faceId.value)
   isToggling.value = false
@@ -221,17 +245,26 @@ async function confirmToggleActive(): Promise<void> {
   if (result.success) {
     const action = face.value?.is_active !== false ? 'activé' : 'désactivé'
     toast.success(result.message ?? `Compte ${action}`)
+  } else {
+    await showAccountError(result, accountToggleFailure(wasActive))
   }
 }
 
+const deletionName = computed(() => `${face.value?.prenom ?? ''} ${face.value?.nom ?? ''}`.trim() || (face.value?.username ?? ''))
+
 async function confirmDelete(): Promise<void> {
   showDeleteModal.value = false
+  clearAccountError()
+  isDeleting.value = true
   const result = await deleteFace(faceId.value)
+  isDeleting.value = false
+
   if (result.success) {
-    toast.success(result.message ?? 'Profil supprimé avec succès')
+    toast.success(result.message ?? ACCOUNT_DELETION_SUCCESS)
+    if (result.warning) toast.warning(result.warning, { duration: 7000 })
     router.push({ name: 'admin-faces-list' })
   } else {
-    toast.error(result.message ?? 'Erreur lors de la suppression')
+    await showAccountError(result, ACCOUNT_DELETION_FAILURE)
   }
 }
 
@@ -356,6 +389,7 @@ function closeVideoModal(): void {
             <div class="flex items-center gap-2">
               <p class="text-sm text-gray-500">@{{ face.username }}</p>
               <span
+                v-if="!face.anonymized_at"
                 class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
                 :class="face.is_active !== false ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
                 data-testid="status-badge"
@@ -366,7 +400,14 @@ function closeVideoModal(): void {
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <template v-if="!isEditing">
+          <span
+            v-if="face.anonymized_at"
+            class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-700"
+            data-testid="account-deleted"
+          >
+            {{ ACCOUNT_DELETED_LABEL }}
+          </span>
+          <template v-else-if="!isEditing">
             <button
               @click="showToggleModal = true"
               :disabled="isToggling"
@@ -387,10 +428,12 @@ function closeVideoModal(): void {
             </button>
             <button
               @click="showDeleteModal = true"
-              class="inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors"
+              :disabled="isDeleting"
+              class="inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors disabled:opacity-50"
               data-testid="delete-button"
             >
-              <Trash2 class="h-4 w-4" />
+              <Loader2 v-if="isDeleting" class="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Trash2 v-else class="h-4 w-4" aria-hidden="true" />
               Supprimer
             </button>
           </template>
@@ -416,8 +459,10 @@ function closeVideoModal(): void {
         </div>
       </div>
 
+      <AdminActionError :message="accountError" />
+
       <!-- Premium subscription management (FEATURE-FP-1.11) -->
-      <AdminFaceSubscriptionSection :face-id="faceId" />
+      <AdminFaceSubscriptionSection :face-id="faceId" :account-deleted="Boolean(face.anonymized_at)" />
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Section 1: Personal Info -->
@@ -639,7 +684,7 @@ function closeVideoModal(): void {
                 <dd class="text-sm font-medium text-gray-900">{{ face.ville || '—' }}</dd>
               </div>
               <div class="flex justify-between">
-                <dt class="text-sm text-gray-500">Pays</dt>
+                <dt class="text-sm text-gray-500">Pays de résidence</dt>
                 <dd class="text-sm font-medium text-gray-900">{{ face.pays || '—' }}</dd>
               </div>
             </dl>
@@ -668,7 +713,7 @@ function closeVideoModal(): void {
                 <p v-if="editErrors.ville" class="mt-1 text-xs text-red-600">{{ editErrors.ville[0] }}</p>
               </div>
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Pays</label>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Pays de résidence</label>
                 <select
                   v-model="editForm.pays"
                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
@@ -849,9 +894,33 @@ function closeVideoModal(): void {
           </h2>
           <dl class="space-y-3">
             <div class="flex justify-between">
-              <dt class="text-sm text-gray-500">Taille</dt>
+              <dt class="text-sm text-gray-500">Stature</dt>
               <dd class="text-sm font-medium text-gray-900">
-                {{ face.taille ? `${face.taille} cm` : 'Non renseigné' }}
+                {{ face.taille ? `${face.taille} cm` : 'Non renseignée' }}
+              </dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-sm text-gray-500">T-shirt</dt>
+              <dd class="text-sm font-medium text-gray-900" data-testid="face-taille-tshirt">
+                {{ face.taille_tshirt || 'Non renseignée' }}
+              </dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-sm text-gray-500">Veste</dt>
+              <dd class="text-sm font-medium text-gray-900" data-testid="face-taille-veste">
+                {{ face.taille_veste || 'Non renseignée' }}
+              </dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-sm text-gray-500">Pantalon (taille EU)</dt>
+              <dd class="text-sm font-medium text-gray-900" data-testid="face-taille-pantalon">
+                {{ face.taille_pantalon || 'Non renseignée' }}
+              </dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-sm text-gray-500">Pointure (EU)</dt>
+              <dd class="text-sm font-medium text-gray-900" data-testid="face-pointure">
+                {{ face.pointure || 'Non renseignée' }}
               </dd>
             </div>
             <div class="flex justify-between">
@@ -1026,9 +1095,9 @@ function closeVideoModal(): void {
     <ConfirmModal
       v-if="face"
       :is-open="showDeleteModal"
-      :title="'Supprimer ce profil'"
-      :message="`Êtes-vous sûr de vouloir supprimer le profil de ${face.prenom} ${face.nom} ? Cette action est irréversible.`"
-      confirm-text="Supprimer"
+      :title="ACCOUNT_DELETION_TITLE"
+      :message="accountDeletionMessage(deletionName)"
+      :confirm-text="ACCOUNT_DELETION_CONFIRM"
       variant="danger"
       @confirm="confirmDelete"
       @cancel="showDeleteModal = false"

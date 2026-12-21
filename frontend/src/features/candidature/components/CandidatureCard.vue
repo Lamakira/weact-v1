@@ -6,7 +6,7 @@ import type { FaceCandidature, MissionRating } from '../types'
 import { CandidatureStatusColor } from '../types'
 import { formatConfirmationDeadline } from '../utils/formatConfirmationDeadline'
 import { candidatureFacts, candidatureFaceStatusLabel } from '../utils/candidaturePresentation'
-import { StatusPill, tunnelStatusToPillKind } from '@/components/ugc'
+import { StatusPill, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
 import MissionAbsenceContestBlock from './MissionAbsenceContestBlock.vue'
 import MissionRatingDialog from './MissionRatingDialog.vue'
 
@@ -57,6 +57,9 @@ const canConfirm = computed(() => props.candidature.status === 'accepted')
 const displayStatus = computed(() => props.candidature.display_status ?? props.candidature.status)
 // Libellé vu par la Face (« À confirmer par vous », « Non retenue »), sinon celui du serveur.
 const displayStatusLabel = computed(() => candidatureFaceStatusLabel(props.candidature))
+
+// « Clos par litige » : remplace le statut « Annulée », que personne n'a demandé.
+const closedLabel = computed(() => closedByDisputeLabel(props.candidature))
 
 // Faits en libellé / valeur : jamais de ligne vide (UGC : Type, Vous recevez, Prochaine étape).
 const facts = computed(() => candidatureFacts(props.candidature))
@@ -195,7 +198,9 @@ const formattedConfirmationDeadline = computed(() =>
   >
     <!-- Statut -->
     <div class="flex items-center justify-between gap-2">
+      <StatusPill v-if="closedLabel" kind="closed">{{ closedLabel }}</StatusPill>
       <span
+        v-else
         class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
         :class="statusBadgeClass"
       >
@@ -241,7 +246,8 @@ const formattedConfirmationDeadline = computed(() =>
       class="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground"
       data-testid="candidature-shipment-info"
     >
-      <StatusPill :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
+      <!-- Candidature annulée (place libérée) : l'étape du colis ne veut plus rien dire. -->
+      <StatusPill v-if="!closedLabel && candidature.status !== 'cancelled'" :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
         {{ candidature.shipment.tunnel_status_label }}
       </StatusPill>
       <span>{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>

@@ -7,6 +7,10 @@ namespace App\Http\Resources;
 use App\Enums\BookingStatus;
 use App\Models\Admin;
 use App\Models\Face;
+use App\Models\User;
+use App\Policies\BookingPolicy;
+use App\Services\Ugc\PriceReviewService;
+use App\Services\Ugc\UgcFacePay;
 use App\Support\ImageContractPayload;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -52,7 +56,19 @@ class BookingResource extends JsonResource
             'duree_heures' => $this->duree_heures,
             'type_contenu' => $this->type_contenu,
             'type_compensation' => $this->type_compensation?->value,
-            'type_compensation_label' => $this->type_compensation?->label(),
+            'type_compensation_label' => $this->type_compensation?->label($this->resource->isPrestation()),
+            // Nature (#319) : `product` pour tout booking d'avant la prestation. Les champs de la
+            // prestation sont nuls pour un produit ; son nom et sa valeur sont nom_produit et valeur_produit.
+            'ugc_nature' => $this->type_contenu === 'UGC' ? $this->ugc_nature->value : null,
+            'prestation_description' => $this->prestation_description,
+            'prestation_location' => $this->prestation_location?->value,
+            'prestation_location_label' => $this->prestation_location?->label(),
+            'prestation_address' => $this->prestation_address,
+            'validity_starts_on' => $this->validity_starts_on?->toDateString(),
+            'validity_ends_on' => $this->validity_ends_on?->toDateString(),
+            // Prestation acceptée, passage pas encore confirmé : clôture automatique à cet instant (#322), et fin
+            // du droit de la signaler non assurée. Null dans tous les autres cas.
+            'no_show_closes_at' => $this->noShowClosesAtWhileAwaited()?->toIso8601String(),
             'nom_produit' => $this->nom_produit,
             'valeur_produit' => $this->valeur_produit,
             'nombre_videos' => $this->nombre_videos,
@@ -63,6 +79,11 @@ class BookingResource extends JsonResource
             'tarif_base' => $this->tarif_base,
             'montant_total_producteur' => $this->montant_total_producteur,
             'montant_face_recoit' => $this->montant_face_recoit,
+            // Deal UGC : part de la Face rendue au Producteur, finir les vidéos ne paie plus rien.
+            'face_pay_returned' => $this->when(
+                UgcFacePay::isLoaded($this->resource),
+                fn () => UgcFacePay::wasReturned($this->resource),
+            ),
             'cancellation_reason' => $this->cancellation_reason,
             'custom_cancellation_reason' => $this->custom_cancellation_reason,
             'fedapay_transaction_id' => $user && $user->id === $this->producer_id ? $this->fedapay_transaction_id : null,
@@ -87,10 +108,25 @@ class BookingResource extends JsonResource
                 ? $this->dispute_message
                 : null,
             'shipment' => new ShipmentResource($this->whenLoaded('shipment')),
+            // Litige UGC : clé absente hors deal expédié, pour un tiers ou sans les relations préchargées.
+            'ugc_dispute' => UgcDisputeContextResource::forViewer($this->resource, $user),
             'deliverables' => DeliverableResource::collection($this->whenLoaded('deliverables')),
             // Photos produit UGC (spec photos produit) — whenLoaded : la clé est OMISE
             // sur les listes (pas de photo sur les teasers), chargée sur show/store.
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
+            // Preuve de prix (#315) : nouveau régime (C1), et preuves sur le détail seulement (whenLoaded).
+            'price_proof_required' => (bool) $this->price_proof_required,
+            // Chat fermé jusqu'au début du deal : la Face ne reçoit les preuves (liens, fichiers) qu'à son ouverture,
+            // pour qu'un contact qu'elles portent ne contourne pas ce verrou. Producteur et admin : toujours.
+            'price_proofs' => $this->when(
+                $this->priceProofsVisibleTo($user),
+                fn () => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            ),
+            // Vérification par l'admin d'une demande sans preuve (#316) : la Face ne voit jamais une
+            // demande retenue ; le motif d'un refus est pour le Producteur seul.
+            'price_review_status' => $this->price_review_status?->value,
+            'price_review_note' => $user && $user->id === $this->producer_id ? $this->price_review_note : null,
+            'price_review_expires_at' => (PriceReviewService::expiry($this->resource)['at'] ?? null)?->toIso8601String(),
             // Autorisation d'image : null si la fonctionnalité est désactivée, si le booking n'en
             // porte pas, ou sur les listes (relation non chargée : pas de N+1).
             'image_contract' => $this->imageContractPayload($user),
@@ -120,6 +156,27 @@ class BookingResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Lecteurs nommés seulement, tout autre lecteur n'a rien : l'admin, le Producteur du booking, et la
+     * Face une fois le chat ouvert. Un admin n'est jamais la Face, même si son identifiant (autre table)
+     * tombe sur le sien.
+     */
+    private function priceProofsVisibleTo(?object $user): bool
+    {
+        if ($user instanceof Admin) {
+            return true;
+        }
+        if (! $user instanceof User) {
+            return false;
+        }
+        if ($user->id === $this->producer_id) {
+            return true;
+        }
+
+        return $user->id === $this->face_id
+            && in_array($this->status, BookingPolicy::chatReadableStatuses($this->type_contenu === 'UGC'), true);
     }
 
     /**

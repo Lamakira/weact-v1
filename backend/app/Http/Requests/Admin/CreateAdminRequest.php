@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Admin;
 
 use App\Enums\AdminRole;
+use App\Rules\NotAnonymizedEmail;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Enum;
 
@@ -27,7 +28,7 @@ class CreateAdminRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'unique:admins,email'],
+            'email' => ['required', 'string', 'email', 'unique:admins,email', new NotAnonymizedEmail],
             // OWASP A07: the most privileged account type must meet the same password
             // policy as everyone else (>= 8 chars, at least one uppercase + one digit).
             'password' => ['required', 'string', 'min:8', 'regex:/^(?=.*[A-Z])(?=.*\d).+$/', 'confirmed'],

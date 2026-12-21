@@ -44,6 +44,12 @@ class MissionController extends Controller
             ->where('mission_id', $mission->id)
             ->first();
 
+        // Preuve de prix (#315) : UGC seulement, et seulement quand le chat de la Face est ouvert (une
+        // preuve peut porter un contact). Aucune requête de plus pour une mission standard.
+        if ($mission->type_mission === MissionType::Ugc && $candidature?->canAccessChat()) {
+            $mission->load('priceProofs');
+        }
+
         // Allow viewing if mission is published OR if the face has a candidature on it
         if ($mission->status !== MissionStatus::Published && ! $candidature) {
             abort(404);
@@ -80,6 +86,7 @@ class MissionController extends Controller
         // Lot C8 : sa propre notation du producteur (can_rate / my_rating), contrainte au rater.
         $candidature?->loadMissing([
             'shipment.receptionPhotos',
+            'ugcDisputes',
             'deliverables',
             'paymentEntry',
             'conversation',

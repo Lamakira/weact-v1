@@ -34,6 +34,8 @@ export interface AdminProducerData {
   updated_at: string
   email?: string
   is_active?: boolean
+  /** Date de suppression du compte, null tant qu'il existe (admin seulement). */
+  anonymized_at?: string | null
 }
 
 /**
@@ -126,10 +128,10 @@ export const adminProducersApi = {
   },
 
   /**
-   * Delete a producer and its associated user
+   * Delete an account: personal data is erased, payments are kept
    */
-  async deleteProducer(id: string): Promise<{ message: string }> {
-    const response = await adminApiClient.delete<{ message: string }>(`/admin/producers/${id}`)
+  async deleteProducer(id: string): Promise<{ message: string; warning: string | null }> {
+    const response = await adminApiClient.delete<{ message: string; warning: string | null }>(`/admin/producers/${id}`)
     return response.data
   },
 }

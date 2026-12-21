@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Concerns\HasRouteUuid;
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
+use App\Enums\CompensationType;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
@@ -32,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property string|null $message_motivation
  * @property \App\Enums\CandidatureStatus $status
  * @property \Illuminate\Support\Carbon|null $accepted_at
+ * @property \Illuminate\Support\Carbon|null $confirmed_at Mission UGC : confirmation de la Face, jamais effacée ensuite
  * @property \Illuminate\Support\Carbon|null $confirmation_reminder_sent_at
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property-read \App\Models\Face|null $face
@@ -40,6 +42,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property-read \App\Models\MissionPaymentCandidature|null $paymentEntry
  * @property-read \App\Models\Shipment|null $shipment
  * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Deliverable> $deliverables
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\UgcDispute> $ugcDisputes
  */
 class Candidature extends Model
 {
@@ -66,6 +69,7 @@ class Candidature extends Model
         'message_motivation',
         'status',
         'accepted_at',
+        'confirmed_at',
         'confirmation_reminder_sent_at',
     ];
 
@@ -79,6 +83,7 @@ class Candidature extends Model
         return [
             'status' => CandidatureStatus::class,
             'accepted_at' => 'datetime',
+            'confirmed_at' => 'datetime',
             'confirmation_reminder_sent_at' => 'datetime',
         ];
     }
@@ -176,6 +181,40 @@ class Candidature extends Model
     }
 
     /**
+     * Le Producteur peut-il encore libérer cette place UGC ? Jusqu'à l'envoi du produit, que la Face
+     * ait confirmé ou non. Relu sous verrou par MissionPaymentService::unwindUgcCandidatureSlot.
+     */
+    public function canBeReleasedByProducer(): bool
+    {
+        return $this->mission?->type_mission === MissionType::Ugc
+            && in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true)
+            && $this->shipment === null;
+    }
+
+    /**
+     * Le règlement de la place permet-il d'envoyer et de valider les vidéos UGC ?
+     *
+     * Produit seul : commission de publication payée. UGC payant : séquestre bloqué, ou déjà rendu
+     * au Producteur par la suspension de CE deal, que la Face peut finir en retard sans être payée
+     * (comme un booking). La suspension compte même levée : une vidéo envoyée avant la levée
+     * automatique reste à valider après. Un séquestre rendu pour une autre raison ne suffit pas.
+     */
+    public function ugcPaymentAllowsVideos(): bool
+    {
+        if ($this->mission?->type_compensation !== CompensationType::Hybrid) {
+            return $this->mission?->commission_paid_at !== null;
+        }
+
+        return match ($this->paymentEntry?->escrow_status) {
+            EscrowStatus::Locked => true,
+            EscrowStatus::Refunded => UgcSuspension::query()
+                ->whereIn('shipment_id', $this->shipment()->select('id'))
+                ->exists(),
+            default => false,
+        };
+    }
+
+    /**
      * Get the UGC video deliverables uploaded for this engaged candidature (tunnel étape 5).
      * Ordonné par chrono_started_at (ordre stable par kind, AC8 4.1 / defer 4.3) :
      * l'Unboxing (chrono = recu_le) précède toujours l'Avis (chrono =
@@ -186,6 +225,16 @@ class Candidature extends Model
     public function deliverables(): MorphMany
     {
         return $this->morphMany(Deliverable::class, 'owner')->orderBy('chrono_started_at');
+    }
+
+    /**
+     * Litiges UGC du deal, du plus récent au plus ancien (au plus un par type).
+     *
+     * @return MorphMany<UgcDispute, $this>
+     */
+    public function ugcDisputes(): MorphMany
+    {
+        return $this->morphMany(UgcDispute::class, 'owner')->latest('opened_at')->latest('id');
     }
 
     /** Valeur d'affichage Face d'une candidature `pending` dont la mission n'accepte plus de candidatures. */
@@ -380,10 +429,31 @@ class Candidature extends Model
             ->whereHas('mission', fn (Builder $m) => $m->where('type_mission', MissionType::Ugc->value)
                 ->whereNull('commission_refund_requested_at')
                 ->whereNull('commission_refunded_at'))
-            ->whereHas('shipment', fn (Builder $s) => $s->whereIn('tunnel_status', [
-                UgcTunnelStatus::Received->value,
-                UgcTunnelStatus::AvisPending->value,
-            ]));
+            ->whereHas('shipment', fn (Builder $s) => Shipment::whereFaceVideoExpected($s));
+    }
+
+    /**
+     * Place UGC dont le Producteur doit envoyer le produit : Face confirmée sans colis, paiement réglé
+     * (payante = séquestre bloqué de cette place, produit seul = commission payée), commission non remboursée.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeAwaitingProducerShipment(Builder $query): Builder
+    {
+        $hybrid = CompensationType::Hybrid->value;
+
+        return $query->where('status', CandidatureStatus::Confirmed->value)
+            ->whereDoesntHave('shipment')
+            ->whereHas('mission', fn (Builder $m) => $m->where('type_mission', MissionType::Ugc->value)
+                ->whereNull('commission_refund_requested_at')
+                ->whereNull('commission_refunded_at'))
+            ->where(fn (Builder $paid) => $paid
+                ->where(fn (Builder $place) => $place
+                    ->whereHas('mission', fn (Builder $m) => $m->where('type_compensation', $hybrid))
+                    ->whereHas('paymentEntry', fn (Builder $e) => $e->where('escrow_status', EscrowStatus::Locked->value)))
+                ->orWhereHas('mission', fn (Builder $m) => $m
+                    ->where(fn (Builder $t) => $t->whereNull('type_compensation')->orWhere('type_compensation', '!=', $hybrid))
+                    ->whereNotNull('commission_paid_at')));
     }
 
     /**
@@ -419,6 +489,39 @@ class Candidature extends Model
         }
 
         return $conversation;
+    }
+
+    /**
+     * Candidatures qui ont consommé la commission de publication d'une mission UGC : une Face engagée,
+     * ou qui a confirmé (quelle que soit la suite : place libérée, annulée), ou une place close par
+     * litige. Son produit a été expédié et reçu : la candidature est annulée, mais la mission n'est
+     * pas pour autant « terminée sans participant ».
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeConsumingUgcCommission(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $any) => $any
+            ->where('status', CandidatureStatus::Accepted->value)
+            ->orWhere(fn (Builder $confirmed) => $confirmed->scopes('confirmedByUgcFace')));
+    }
+
+    /**
+     * Candidatures UGC qu'une Face a confirmées un jour : la commission de publication est acquise.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeConfirmedByUgcFace(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $any) => $any
+            ->whereNotNull('confirmed_at')
+            ->orWhereIn('status', [
+                CandidatureStatus::Confirmed->value,
+                CandidatureStatus::InProgress->value,
+                CandidatureStatus::Completed->value,
+            ])
+            ->orWhereHas('shipment', fn (Builder $shipment) => $shipment
+                ->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value)));
     }
 
     /**

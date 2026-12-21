@@ -10,8 +10,9 @@ use App\Services\BookingService;
 use Illuminate\Console\Command;
 
 /**
- * Lot B10 : une demande UGC dont la commission n'est pas réglée 48 h après sa création
- * expire ; les deux parties sont prévenues (BookingExpired). Aucun argent engagé.
+ * Lot B10 : une demande UGC dont la commission n'est pas réglée 48 h après sa création (ou après
+ * la fin de sa vérification de prix, #316) expire ; les deux parties sont prévenues (BookingExpired).
+ * Aucun argent engagé.
  */
 class ExpireUnpaidUgcBookingsCommand extends Command
 {
@@ -31,7 +32,11 @@ class ExpireUnpaidUgcBookingsCommand extends Command
         $bookings = Booking::where('status', BookingStatus::Pending->value)
             ->whereRaw("BINARY type_contenu = 'UGC'")
             ->whereNull('commission_paid_at')
-            ->where('created_at', '<=', now()->subHours(Booking::UGC_COMMISSION_PAYMENT_WINDOW_HOURS))
+            // Vérification de prix (#316) : une demande en attente de l'admin ou refusée a son
+            // expiration propre (ExpireHeldUgcRequestsCommand) ;
+            // vérifiée, son délai court de la fin de la vérification (Booking::ugcCommissionPaymentDeadline).
+            ->notHeldForPriceReview()
+            ->whereRaw('COALESCE(price_reviewed_at, created_at) <= ?', [now()->subHours(Booking::UGC_COMMISSION_PAYMENT_WINDOW_HOURS)])
             ->get();
 
         $this->info("Found {$bookings->count()} unpaid UGC booking(s) to expire.");

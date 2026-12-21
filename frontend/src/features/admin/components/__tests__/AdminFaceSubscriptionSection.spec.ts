@@ -147,6 +147,19 @@ describe('AdminFaceSubscriptionSection', () => {
     )
   })
 
+  it('compte supprimé : l’historique reste lisible, sans aucune action', async () => {
+    const wrapper = await mountSection([makeSubscription({ id: 'sub-1' })])
+    await wrapper.setProps({ accountDeleted: true })
+    const labels = wrapper.findAll('button').map((button) => button.text())
+    expect(labels).toEqual(['Détails'])
+    expect(wrapper.text()).not.toContain('Actions')
+
+    const empty = await mountSection([])
+    await empty.setProps({ accountDeleted: true })
+    expect(empty.text()).toContain('Aucun abonnement')
+    expect(empty.findAll('button')).toHaveLength(0)
+  })
+
   it('shows the Extend button only on active, unexpired cards', async () => {
     const futureExpires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     const subs: AdminFaceSubscription[] = [

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { AlertCircle, Info, Loader2 } from 'lucide-vue-next'
 import {
   PAYMENT_RETURN_MESSAGES,
@@ -6,15 +7,25 @@ import {
   type PaymentReturnState,
 } from '@/composables/usePaymentReturn'
 
-defineProps<{
+const props = defineProps<{
   state: PaymentReturnState
   failureReason?: PaymentReturnFailureReason | null
+  /** Complément de commission annulé par un administrateur. */
+  cancelledByAdmin?: boolean
 }>()
 
 const emit = defineEmits<{
   retry: []
   dismiss: []
 }>()
+
+/** Fin sans échec : rien à réessayer. */
+const infoMessage = computed(() => {
+  const { state } = props
+  if (state !== 'timeout' && state !== 'cancelled' && state !== 'cancelled_to_refund') return null
+  if (props.cancelledByAdmin && state !== 'timeout') return PAYMENT_RETURN_MESSAGES.cancelledByAdmin[state]
+  return PAYMENT_RETURN_MESSAGES[state]
+})
 </script>
 
 <template>
@@ -63,13 +74,13 @@ const emit = defineEmits<{
   </div>
 
   <div
-    v-else-if="state === 'timeout'"
+    v-else-if="infoMessage"
     class="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
     role="status"
-    data-testid="payment-return-timeout"
+    :data-testid="`payment-return-${state}`"
   >
     <Info class="mt-0.5 h-4 w-4 flex-shrink-0" />
-    <span>{{ PAYMENT_RETURN_MESSAGES.timeout }}</span>
+    <span>{{ infoMessage }}</span>
     <button
       type="button"
       class="ml-auto text-xs font-semibold underline"

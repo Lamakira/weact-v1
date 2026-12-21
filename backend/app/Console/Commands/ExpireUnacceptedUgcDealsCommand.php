@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Enums\BookingStatus;
-use App\Enums\CandidatureStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Models\Booking;
@@ -17,7 +16,7 @@ class ExpireUnacceptedUgcDealsCommand extends Command
 {
     protected $signature = 'ugc:expire-unaccepted-deals';
 
-    protected $description = 'Expire UGC deals (paid bookings past the acceptance window, paid missions past deadline with no engagement) and request the producer commission refund';
+    protected $description = 'Expire UGC deals (paid bookings past the acceptance window, paid missions, open or closed, past deadline with no engagement) and request the producer commission refund';
 
     public function __construct(
         private readonly UgcRefundService $refundService,
@@ -52,18 +51,22 @@ class ExpireUnacceptedUgcDealsCommand extends Command
             }
         }
 
-        // --- Missions : publiées+payées, deadline passée, zéro engagement (D-2.5.d) ---
-        $missions = Mission::where('status', MissionStatus::Published->value)
+        // --- Missions : publiées ou clôturées, payées, deadline passée, zéro engagement (D-2.5.d) ---
+        $missions = Mission::query()
+            ->where(fn ($status) => $status
+                ->where('status', MissionStatus::Published->value)
+                // Une mission clôturée reste à ce statut : sans commission ou sans Producteur à créditer,
+                // elle reviendrait en alerte à chaque passage.
+                ->orWhere(fn ($closed) => $closed
+                    ->where('status', MissionStatus::Closed->value)
+                    ->where('commission_ugc', '>', 0)
+                    ->whereHas('producer.user')))
             ->where('type_mission', MissionType::Ugc->value)
             ->whereNotNull('commission_paid_at')
+            ->whereNull('commission_refund_requested_at') // notée à rembourser à la main (Producteur au compte supprimé)
             ->whereNull('commission_refunded_at') // déjà réglée → ne pas re-clôturer ni re-créditer (symétrie booking ligne 41)
             ->whereDate('date_limite_candidature', '<', Mission::businessToday()) // même date métier que Mission::isAcceptingCandidatures()
-            ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', [
-                CandidatureStatus::Accepted->value,    // ← AJOUT (D-8.2.c) : un Producteur ayant accepté une Face = engagement
-                CandidatureStatus::Confirmed->value,
-                CandidatureStatus::InProgress->value,
-                CandidatureStatus::Completed->value,
-            ]))
+            ->whereDoesntHave('candidatures', fn ($q) => $q->scopes('consumingUgcCommission'))
             ->get();
 
         $this->info("Found {$missions->count()} UGC mission(s) past deadline with no engagement.");

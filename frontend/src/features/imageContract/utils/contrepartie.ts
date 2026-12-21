@@ -10,6 +10,8 @@ export interface Contrepartie {
   cachet?: number | null
   nom_produit?: string | null
   valeur_produit?: number | null
+  /** Prestation de service offerte (booking UGC) : « Prestation offerte » au lieu de « Produit remis ». */
+  prestation?: boolean
 }
 
 /** Lignes de contrepartie : le cachet brut, avant commission WeAct, et le produit remis. */
@@ -25,8 +27,8 @@ export function contrepartieLines(
     return [hasCachet ? cachetLine() : 'Cachet selon le tarif de la Face, avant commission WeAct']
   }
 
-  const nom = (c.nom_produit ?? '').trim() || 'Produit offert'
-  const produit = `Produit remis : ${nom} (valeur ${formatMoney(c.valeur_produit ?? 0)})`
+  const nom = (c.nom_produit ?? '').trim() || (c.prestation ? 'Prestation' : 'Produit offert')
+  const produit = `${c.prestation ? 'Prestation offerte' : 'Produit remis'} : ${nom} (valeur ${formatMoney(c.valeur_produit ?? 0)})`
   if (c.kind === 'ugc_hybrid' && hasCachet && Number(c.cachet) > 0) {
     return [produit, cachetLine()]
   }

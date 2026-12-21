@@ -20,6 +20,7 @@ import {
   CandidatureStatusLabel,
   type CandidatureStatusType,
 } from '@/features/candidature/types'
+import { isHeldForPriceReview, PRICE_REVIEW_LABEL, type PriceReviewStatus } from '@/components/ugc/priceReview'
 
 export type StatusTone = 'pending' | 'progress' | 'success' | 'done' | 'danger' | 'neutral'
 
@@ -76,6 +77,12 @@ export const candidatureTones: Record<CandidatureStatusType, StatusTone> = {
   [CandidatureStatus.EXPIRED]: 'neutral',
 }
 
+/** Ton d'un booking : une demande refusée par l'admin (#316) reste `pending`, mais se lit « Refusée » en rouge. */
+export function bookingRowTone(booking: { status: BookingStatusType; price_review_status?: PriceReviewStatus | null }): StatusTone {
+  if (booking.status === BookingStatus.PENDING && booking.price_review_status === 'refused') return 'danger'
+  return bookingTones[booking.status] ?? 'neutral'
+}
+
 export function bookingStatusDot(status: BookingStatusType): StatusDot {
   return { tone: bookingTones[status] ?? 'neutral', label: BookingStatusLabel[status] ?? status }
 }
@@ -92,7 +99,13 @@ export function missionDisplayStatusDot(mission: {
   status: MissionStatusType
   display_status?: MissionDisplayStatusType
   display_status_label?: string
+  price_review_status?: PriceReviewStatus | null
 }): StatusDot {
+  // Mission UGC sans preuve de prix retenue par l'admin (#316) : son état prime sur le statut.
+  if (isHeldForPriceReview(mission)) {
+    const review = mission.price_review_status
+    return { tone: review === 'refused' ? 'danger' : 'pending', label: PRICE_REVIEW_LABEL[review] }
+  }
   if (mission.display_status && mission.display_status_label) {
     return {
       tone: missionDisplayTones[mission.display_status] ?? 'neutral',

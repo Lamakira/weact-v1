@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Booking } from '../../types'
 import {
+  bookingListAction,
   bookingListAmount,
   bookingListStatusLabel,
+  bookingListSubtitle,
   bookingUgcFacts,
   type BookingRole,
 } from '../bookingPresentation'
@@ -57,6 +59,16 @@ describe('bookingListStatusLabel — statut du point de vue de la personne qui l
     expect(label('pending', 'face', { type_contenu: 'UGC' })).toBe('En attente de la commission')
     expect(label('accepted', 'face', { type_contenu: 'UGC' })).toBe('Livraison en cours')
   })
+
+  it('une prestation acceptée attend le passage de la Face, sans livraison ; la Face a son passage à confirmer (#319, #320)', () => {
+    const extra = { type_contenu: 'UGC', ugc_nature: 'prestation', shipment: { tunnel_status: 'awaiting_visit' } }
+    expect(label('accepted', 'face', extra)).toBe('En attente de passage')
+    expect(label('accepted', 'producer', extra)).toBe('En attente de passage')
+    const booking = makeBooking({ status: 'accepted', ...extra })
+    expect(bookingListSubtitle(booking, 'producer')).toBe('En attente de passage')
+    expect(bookingListAction(booking, 'producer')).toBeNull()
+    expect(bookingListAction(booking, 'face')?.label).toBe('Confirmer mon passage')
+  })
 })
 
 describe('bookingListAmount — « Produit seul »', () => {
@@ -80,6 +92,23 @@ describe('bookingListAmount — « Produit seul »', () => {
     expect(amount.caption).toBe('vous payez')
   })
 
+  it('argent rendu au Producteur côté Face : « Produit seul » et légende dédiée, sans montant', () => {
+    const amount = bookingListAmount(makeBooking({ ...ugc, montant_face_recoit: 95000, face_pay_returned: true }), 'face')
+    expect(amount).toEqual({ text: 'Produit seul', caption: 'argent rendu au Producteur' })
+  })
+
+  it('argent rendu au Producteur côté Producteur : inchangé', () => {
+    const amount = bookingListAmount(makeBooking({ ...ugc, montant_total_producteur: 110000, face_pay_returned: true }), 'producer')
+    expect(digits(amount.text)).toBe('110000FCFA')
+    expect(amount.caption).toBe('vous payez')
+  })
+
+  it.each([false, undefined])('face_pay_returned %s côté Face : montant et légende comme avant', (value) => {
+    const amount = bookingListAmount(makeBooking({ ...ugc, montant_face_recoit: 95000, face_pay_returned: value }), 'face')
+    expect(digits(amount.text)).toBe('95000FCFA')
+    expect(amount.caption).toBe('produit + argent')
+  })
+
   it('booking cash : montant de la Face / du Producteur, jamais « Produit seul »', () => {
     expect(digits(bookingListAmount(makeBooking({ montant_face_recoit: 0 }), 'face').text)).toBe('0FCFA')
     expect(bookingListAmount(makeBooking(), 'face').caption).toBe('vous recevez')
@@ -100,5 +129,42 @@ describe('bookingUgcFacts', () => {
 
   it('rien pour un booking cash', () => {
     expect(bookingUgcFacts(makeBooking())).toEqual({ product: null, videos: null })
+  })
+})
+
+describe('demande UGC sans preuve de prix retenue par l’admin (#316)', () => {
+  const held = (price_review_status: string, extra: Record<string, unknown> = {}) =>
+    makeBooking({ type_contenu: 'UGC', price_review_status, requires_my_action: price_review_status === 'refused', ...extra })
+
+  it('le Producteur voit l’état de la vérification, jamais « Commission à régler »', () => {
+    expect(bookingListStatusLabel(held('pending'), 'producer')).toBe('À vérifier par l’admin')
+    expect(bookingListSubtitle(held('pending'), 'producer')).toBe('Vérification de la valeur en cours')
+    expect(bookingListAction(held('pending'), 'producer')).toBeNull()
+    expect(bookingListStatusLabel(held('refused'), 'producer')).toBe('Refusée')
+    expect(bookingListSubtitle(held('refused'), 'producer')).toBe('À corriger et renvoyer')
+    expect(bookingListAction(held('refused'), 'producer')).toEqual({ label: 'Corriger et renvoyer', deadline: null })
+  })
+
+  it('une demande validée redevient une commission à régler', () => {
+    expect(bookingListStatusLabel(held('approved'), 'producer')).toBe('Commission à régler')
+  })
+})
+
+describe('booking prestation (N4) : jamais « Produit » dans les listes', () => {
+  const prestation = { type_contenu: 'UGC', ugc_nature: 'prestation', nom_produit: 'Soin visage éclat' }
+
+  it.each(['face', 'producer'] as const)('%s : « Prestation : … » et « Prestation seule »', (role) => {
+    const booking = makeBooking({ ...prestation, montant_face_recoit: 0, montant_total_producteur: 0 })
+
+    expect(bookingUgcFacts(booking).product).toBe('Prestation : Soin visage éclat')
+    expect(bookingListAmount(booking, role)).toEqual({ text: 'Prestation seule', caption: 'sans argent' })
+  })
+
+  it('Face : légende d’une prestation payante, puis d’un argent rendu', () => {
+    expect(bookingListAmount(makeBooking({ ...prestation, montant_face_recoit: 36000 }), 'face').caption).toBe('prestation + argent')
+    expect(bookingListAmount(makeBooking({ ...prestation, montant_face_recoit: 36000, face_pay_returned: true }), 'face')).toEqual({
+      text: 'Prestation seule',
+      caption: 'argent rendu au Producteur',
+    })
   })
 })

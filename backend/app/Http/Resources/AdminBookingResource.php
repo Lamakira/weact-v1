@@ -32,6 +32,11 @@ class AdminBookingResource extends JsonResource
             'id' => $this->uuid,
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
+            // Demande UGC sans preuve de prix (#316) : le statut seul dirait « En attente ».
+            'price_review_status' => $this->price_review_status?->value,
+            'price_review_note' => $this->price_review_note,
+            // Deal UGC tranché par un litige : le statut seul dirait « annulé par… ».
+            'closed_by_dispute' => $this->shipment?->isClosedByDispute() === true,
 
             // Parties — both sides, with email (admin is a trusted oversight role).
             'face' => $this->formatParty($this->whenLoaded('face')),
@@ -40,10 +45,14 @@ class AdminBookingResource extends JsonResource
             // Nature of the booking.
             'type_contenu' => $this->type_contenu,
             'type_compensation' => $this->type_compensation?->value,
-            'type_compensation_label' => $this->type_compensation?->label(),
+            'type_compensation_label' => $this->type_compensation?->label($this->resource->isPrestation()),
+            'ugc_nature' => $this->ugc_nature->value,
             'nom_produit' => $this->nom_produit,
             'valeur_produit' => $this->valeur_produit,
             'nombre_videos' => $this->nombre_videos,
+            // Preuve de prix (#315) : détail seulement (whenLoaded).
+            'price_proof_required' => (bool) $this->price_proof_required,
+            'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
             'lieu' => $this->lieu,
             'message' => $this->message,
 

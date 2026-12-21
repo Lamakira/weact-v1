@@ -25,6 +25,7 @@ import ActiveMissionsPanel from '@/features/dashboard/components/producer/Active
 import ReputationPanel from '@/features/dashboard/components/producer/ReputationPanel.vue'
 import PushSoftPrompt from '@/features/notification/components/PushSoftPrompt.vue'
 import WhatsappInviteCard from '@/features/notification/components/WhatsappInviteCard.vue'
+import UgcReliabilityPanel from '@/features/producer/components/UgcReliabilityPanel.vue'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -112,6 +113,9 @@ const publicProfileSlug = computed(() => {
         </RouterLink>
       </div>
     </header>
+
+    <!-- Sanctions de fiabilité (#318) : avertissement, complément à payer, blocage des nouveaux UGC -->
+    <UgcReliabilityPanel />
 
     <!-- Invite web push (une fois, fermable) -->
     <PushSoftPrompt audience="producer" />

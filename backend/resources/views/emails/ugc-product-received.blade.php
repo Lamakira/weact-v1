@@ -32,6 +32,6 @@
     </table>
 
     <p style="margin: 0; padding: 12px 16px; background-color: #ecfeff; border-radius: 6px; color: #155e75; font-size: 13px; line-height: 1.5;">
-        🎬 Vous serez notifié·e dès qu'une vidéo sera déposée et prête à être validée.
+        🎬 Vous recevrez une notification dès qu'une vidéo sera prête à valider.
     </p>
 @endsection

@@ -36,6 +36,13 @@ const props = withDefaults(
      * `paid` reste prioritaire ; sans effet en mode mission.
      */
     closed?: boolean
+    /**
+     * Demande retenue par la vérification de prix (#316), en attente ou refusée : rien ne se paie encore.
+     * Sans effet en mode mission.
+     */
+    afterReview?: boolean
+    /** Booking prestation (#319) : même calcul, mots de la prestation au lieu du produit. */
+    prestation?: boolean
   }>(),
   {
     payAmount: 0,
@@ -44,6 +51,8 @@ const props = withDefaults(
     nombreFaces: 1,
     paid: false,
     closed: false,
+    afterReview: false,
+    prestation: false,
   },
 )
 
@@ -59,6 +68,7 @@ const serviceFee = computed(() => Math.round((props.payAmount || 0) * UGC_PRODUC
 // Coût cash par Face = rémunération + frais service (identique au règlement d'un booking cash).
 const onPlatformTotal = computed(() => computeUgcHybridProducerTotal(props.payAmount || 0))
 const missionFacesCount = computed(() => Math.max(1, Math.trunc(props.nombreFaces || 1)))
+const dueLabel = computed(() => (props.afterReview ? 'À payer après vérification' : 'À payer maintenant'))
 const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCount.value)
 
 </script>
@@ -73,7 +83,7 @@ const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCo
     <div class="space-y-2">
       <!-- Valeur produit -->
       <div class="flex items-center justify-between text-xs">
-        <span class="text-gray-500">Valeur déclarée du produit</span>
+        <span class="text-gray-500">{{ prestation ? 'Valeur déclarée de la prestation' : 'Valeur déclarée du produit' }}</span>
         <span class="text-gray-700">{{ formatMoney(productValue) }}</span>
       </div>
 
@@ -136,12 +146,12 @@ const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCo
               Réglé
             </span>
             <span v-else-if="closed" class="font-semibold text-gray-900">Montant prévu</span>
-            <span v-else class="font-semibold text-gray-900">À payer maintenant</span>
+            <span v-else class="font-semibold text-gray-900">{{ dueLabel }}</span>
             <span class="text-base font-bold text-gray-900">{{ formatMoney(onPlatformTotal) }}</span>
           </div>
           <p class="mt-1 text-[10px] text-gray-400">
             La rémunération est encaissée et séquestrée par WeAct, puis versée à la Face après
-            validation des vidéos. Le produit reste géré directement par vous.
+            validation des vidéos. {{ prestation ? 'La prestation reste gérée directement par vous.' : 'Le produit reste géré directement par vous.' }}
           </p>
         </div>
       </template>
@@ -149,7 +159,7 @@ const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCo
       <!-- Produit seul + mission (comportement strictement inchangé) -->
       <template v-else>
         <!-- Commission WeAct -->
-        <div class="flex items-center justify-between text-xs">
+        <div class="flex items-center justify-between gap-x-3 text-xs max-[359px]:flex-wrap">
           <span class="flex items-center gap-1.5 font-medium text-weact">
             Commission WeAct
             <!-- Le taux n'est pas affiché dans le récap de PUBLICATION d'une mission ;
@@ -172,11 +182,11 @@ const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCo
               Commission réglée
             </span>
             <span v-else-if="closed && mode !== 'mission'" class="font-semibold text-gray-900">Commission prévue</span>
-            <span v-else class="font-semibold text-gray-900">À payer maintenant</span>
+            <span v-else class="font-semibold text-gray-900">{{ dueLabel }}</span>
             <span class="text-base font-bold text-gray-900">{{ formatMoney(commission) }}</span>
           </div>
           <p class="mt-1 text-[10px] text-gray-400">
-            Le produit et la rémunération sont gérés directement par vous. WeAct ne facture que sa commission.
+            {{ prestation ? 'La prestation est gérée directement par vous.' : 'Le produit et la rémunération sont gérés directement par vous.' }} WeAct ne facture que sa commission.
           </p>
         </div>
       </template>

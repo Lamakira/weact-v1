@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\URL;
  * Photo produit d'une dotation UGC — owner polymorphe : Booking (deal direct) |
  * Mission (appel à projets, kind='product', 0-2 photos à la création) |
  * Shipment (kind='reception', 1-2 photos obligatoires à la confirmation de
- * réception côté Face, toujours sur disque privé).
+ * réception côté Face, toujours sur disque privé) | UgcDispute (kind='damage', 1-2 photos
+ * d'un produit abîmé ou différent, disque privé, vues par l'admin seul).
  *
  * Stockage mixte (décision PO 2026-07-06) : la colonne `disk` est posée à la
  * création et rend la row autoportante — `public` pour une Mission (vitrine
@@ -40,13 +41,16 @@ use Illuminate\Support\Facades\URL;
  * @property-read string|null $photo_url
  * @property-read string|null $grid_url
  * @property-read string|null $large_url
- * @property-read Booking|Mission|Shipment|null $owner
+ * @property-read Booking|Mission|Shipment|UgcDispute|null $owner
  */
 class ProductPhoto extends Model
 {
     use HasFactory;
     use HasImageVariantUrls;
     use HasRouteUuid;
+
+    /** Photo d'un produit abîmé ou différent, portée par son UgcDispute (#314). */
+    public const KIND_DAMAGE = 'damage';
 
     /**
      * Clés morph volontairement HORS fillable : posées par la relation

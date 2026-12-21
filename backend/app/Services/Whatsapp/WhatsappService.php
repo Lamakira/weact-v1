@@ -17,8 +17,10 @@ use App\Models\WhatsappMessage;
 use App\Support\Whatsapp;
 use App\Support\WhatsappAllowlist;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -241,18 +243,23 @@ class WhatsappService
             return self::REJECTED;
         }
 
-        $log = WhatsappMessage::create([
+        // Sous le verrou d'AccountErasure : un compte supprimé depuis sa lecture ne reçoit rien et son
+        // numéro n'est pas réécrit.
+        $log = DB::transaction(fn (): ?WhatsappMessage => User::isDeletedAccount($user->id, lock: true) ? null : WhatsappMessage::create([
             'user_id' => $user->id,
             'template' => $template,
             'to' => $to,
             'context' => $context,
             'status' => WhatsappMessage::QUEUED,
-        ]);
+        ]));
+        if ($log === null) {
+            return self::REJECTED;
+        }
 
         try {
             $response = $this->client->sendTemplate($to, $template, $params, $urlSuffix);
         } catch (Throwable $e) {
-            $log->update([
+            $this->updateLog($log, [
                 'status' => WhatsappMessage::FAILED,
                 'error_message' => Str::limit($e->getMessage(), 500, ''),
                 'status_updated_at' => now(),
@@ -264,7 +271,7 @@ class WhatsappService
 
         $wamid = $response->json('messages.0.id');
         if ($response->successful() && is_string($wamid) && $wamid !== '') {
-            $log->update([
+            $this->updateLog($log, [
                 'status' => WhatsappMessage::SENT,
                 'wamid' => $wamid,
                 'status_updated_at' => now(),
@@ -275,7 +282,7 @@ class WhatsappService
 
         $code = $response->json('error.code');
         $message = $response->json('error.error_data.details') ?? $response->json('error.message') ?? 'HTTP '.$response->status();
-        $log->update([
+        $this->updateLog($log, [
             'status' => WhatsappMessage::FAILED,
             'error_code' => $code !== null ? Str::limit((string) $code, 32, '') : null,
             'error_message' => Str::limit((string) $message, 500, ''),
@@ -325,7 +332,20 @@ class WhatsappService
             $changes['error_message'] = Str::limit((string) ($error['error_data']['details'] ?? $error['message'] ?? $error['title'] ?? ''), 500, '') ?: null;
         }
 
-        $log->update($changes);
+        $this->updateLog($log, $changes);
+    }
+
+    /**
+     * Compte supprimé pendant l'envoi : le statut est noté, sans ce qui peut contenir le numéro.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    private function updateLog(WhatsappMessage $log, array $changes): void
+    {
+        DB::transaction(function () use ($log, $changes): void {
+            $locked = WhatsappMessage::query()->lockForUpdate()->find($log->id);
+            $locked?->update($locked->to === WhatsappMessage::ERASED_NUMBER ? Arr::except($changes, ['wamid', 'error_message']) : $changes);
+        });
     }
 
     // ------------------------------------------------------------------ Candidatures groupées

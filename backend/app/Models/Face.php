@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\HasAnonymization;
 use App\Concerns\HasImageVariantUrls;
 use App\Concerns\HasRatingAggregates;
 use App\Concerns\HasRouteUuid;
@@ -37,8 +38,13 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property string|null $whatsapp_number
  * @property int|null $taille
  * @property int|null $poids
+ * @property string|null $taille_tshirt
+ * @property string|null $taille_veste
+ * @property int|null $taille_pantalon
+ * @property int|null $pointure
  * @property int|null $tarif_horaire
  * @property int|null $tarif_journalier
+ * @property bool $ugc_paid_only
  * @property bool $show_age
  * @property bool $is_exclusive
  * @property string|null $presentation_video
@@ -47,6 +53,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property \Carbon\CarbonInterface|null $date_naissance
  * @property bool $is_available
  * @property \Illuminate\Support\Carbon|null $last_page1_exposed_at
+ * @property \Illuminate\Support\Carbon|null $anonymized_at
  * @property-read int|null $age
  * @property-read string $display_name
  * @property-read string|null $profile_photo_url
@@ -76,7 +83,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  */
 class Face extends Model
 {
-    use HasFactory, HasImageVariantUrls, HasRatingAggregates, HasRouteUuid;
+    use HasAnonymization, HasFactory, HasImageVariantUrls, HasRatingAggregates, HasRouteUuid;
 
     /**
      * The attributes that are mass assignable.
@@ -105,10 +112,15 @@ class Face extends Model
         'whatsapp_number',
         'taille',
         'poids',
+        'taille_tshirt',
+        'taille_veste',
+        'taille_pantalon',
+        'pointure',
         'categories',
         'niches',
         'tarif_horaire',
         'tarif_journalier',
+        'ugc_paid_only',
         'is_available',
         'is_exclusive',
         'show_age',
@@ -127,10 +139,14 @@ class Face extends Model
         'categories' => 'array',
         'niches' => 'array',
         'is_available' => 'boolean',
+        'ugc_paid_only' => 'boolean',
         'is_exclusive' => 'boolean',
         'show_age' => 'boolean',
+        'taille_pantalon' => 'integer',
+        'pointure' => 'integer',
         'rating_penalty' => 'float',
         'last_page1_exposed_at' => 'datetime',
+        'anonymized_at' => 'datetime',
     ];
 
     /**
@@ -328,6 +344,17 @@ class Face extends Model
                     ->where('status', FaceSubscriptionStatus::Active)
                     ->where('expires_at', '>', now())
             );
+    }
+
+    /**
+     * Suspension UGC en cours. À lire par FaceEntitlementService::isUgcSuspended ; la relation
+     * sert à la précharger dans une liste.
+     *
+     * @return HasOne<UgcSuspension, $this>
+     */
+    public function activeUgcSuspension(): HasOne
+    {
+        return $this->hasOne(UgcSuspension::class)->whereNull('reactivated_at');
     }
 
     /**

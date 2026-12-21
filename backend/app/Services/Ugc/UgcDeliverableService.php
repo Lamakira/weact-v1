@@ -6,10 +6,8 @@ namespace App\Services\Ugc;
 
 use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
-use App\Enums\CompensationType;
 use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
-use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
 use App\Enums\UgcTunnelStatus;
 use App\Events\DeliverableRejected;
@@ -87,6 +85,11 @@ class UgcDeliverableService
         $result = DB::transaction(function () use ($shipment, $video): array {
             /** @var Shipment $locked */
             $locked = Shipment::query()->lockForUpdate()->findOrFail($shipment->id);
+
+            // Signalement « produit abîmé » ouvert (#314) : délais arrêtés, aucun envoi avant la décision.
+            if ($locked->deadlinesArePaused()) {
+                return ['outcome' => 'deadlines_paused'];
+            }
 
             // Idempotence (AC3, préservée 4.1) : un livrable du cycle courant est
             // déjà soumis (tunnel en *_in_review) → already_uploaded. Un 2ᵉ POST ne
@@ -186,6 +189,7 @@ class UgcDeliverableService
                         'review_note' => null,
                         'validated_at' => null,
                         'submitted_at' => now(),       // nouveau cycle SLA (D-4.3.g)
+                        'review_paused_seconds' => 0,
                         'video_path' => $media['video_path'],
                         'thumbnail_path' => $media['thumbnail_path'],
                         'duree_seconds' => $media['duree_seconds'],
@@ -268,7 +272,10 @@ class UgcDeliverableService
      * (lot B8). Après le commit, la mission UGC est terminée si sa règle de fin est
      * remplie. Idempotent (re-valider un non-in_review → invalid_status).
      *
-     * @return array{outcome: string, deliverable?: Deliverable}
+     * Seul chemin qui verse le séquestre d'un deal UGC à la Face : c'est ici que l'Avis est
+     * refusé (blocked_by_dispute) tant que le Producteur conteste la réception.
+     *
+     * @return array{outcome: string, deliverable?: Deliverable, block?: array{reason: string, title: string, message: string}}
      */
     public function validate(Deliverable $deliverable): array
     {
@@ -278,6 +285,13 @@ class UgcDeliverableService
                 return ['outcome' => $context];
             }
             [$shipment, $fresh, $owner] = $context;
+
+            // Réception contestée : valider l'Avis verserait le séquestre avant la décision de
+            // l'admin. Lu sous le verrou de l'envoi, comme l'ouverture et le retrait du litige.
+            $block = app(UgcAvisValidationBlock::class)->for($fresh);
+            if ($block !== null) {
+                return ['outcome' => 'blocked_by_dispute', 'block' => $block];
+            }
 
             $fresh->update([
                 'validation_status' => DeliverableValidationStatus::Validated,
@@ -296,6 +310,10 @@ class UgcDeliverableService
                 // ambre/orange sur l'Avis. No-op à la clôture (completed n'est plus
                 // escaladé) et au reject/retouche (même chrono → compteur conservé).
                 'last_notified_threshold' => 0,
+                // Le temps de pause déjà rendu à l'Unboxing ne décale pas l'Avis (C8, user story 67).
+                ...($fresh->kind === DeliverableKind::Unboxing
+                    ? ['avis_extension_base_seconds' => (int) $shipment->deadline_extension_seconds]
+                    : []),
             ]);
 
             // Valider l'Avis clôture le deal, dans la MÊME transaction (atomicité argent/tunnel).
@@ -479,7 +497,7 @@ class UgcDeliverableService
     /**
      * Lock livrable + shipment, gardes owner/refund, préconditions review
      * (idempotence in_review + cohérence tunnel ↔ kind). Renvoie le contexte
-     * verrouillé ou un code d'outcome ('invalid_status' | 'refund_in_progress').
+     * verrouillé ou un code d'outcome ('invalid_status' | 'refund_in_progress' | 'deadlines_paused').
      *
      * @return array{0: Shipment, 1: Deliverable, 2: Booking|Candidature}|string
      */
@@ -497,6 +515,12 @@ class UgcDeliverableService
 
         if ($shipment === null) {
             return 'invalid_status';
+        }
+
+        // Signalement « produit abîmé » ouvert (#314) : valider l'Avis terminerait le deal et verserait
+        // la part de la Face, qu'une décision pour elle doit rendre au Producteur. Rien avant la décision.
+        if ($shipment->deadlinesArePaused()) {
+            return 'deadlines_paused';
         }
 
         // Idempotence : seul un in_review est révisable (re-statuer = 422, no-op).
@@ -602,17 +626,12 @@ class UgcDeliverableService
     {
         $mission = $candidature->mission;
 
-        // Gate paiement type-aware (ugc-8-4, D-8.4.d) : hybride = escrow Locked par-Face
-        // (mission publiée sans paiement → commission_paid_at null) ; produit-seul =
-        // commission_paid_at (gate publication inchangé). Garde JUMELLE de UgcShipmentService.
-        $paymentSettled = $mission?->type_compensation === CompensationType::Hybrid
-            ? ($candidature->paymentEntry?->escrow_status === EscrowStatus::Locked)
-            : ($mission?->commission_paid_at !== null);
-
+        // Règlement de la place : plus large que UgcTunnelGuard (expédier, recevoir), qui exige un
+        // séquestre bloqué. Ici, une place remboursée par la suspension se finit encore, sans versement.
         if ($candidature->status !== CandidatureStatus::Confirmed
             || $mission === null
             || $mission->type_mission !== MissionType::Ugc
-            || ! $paymentSettled) {
+            || ! $candidature->ugcPaymentAllowsVideos()) {
             return 'invalid_status';
         }
 

@@ -2,7 +2,7 @@
  * Mission feature types
  */
 
-import type { Deliverable, ProductPhoto, Shipment } from '@/components/ugc'
+import type { Deliverable, PriceProof, PriceReviewStatus, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { MissionRating } from '@/features/candidature/types'
 import type { ImageContract, ImageSignature, ImageTerms, MissionImageTerms } from '@/features/imageContract/types'
 import type { MissionDateChange } from '@/features/dateChange/types'
@@ -123,7 +123,9 @@ export type MissionSummaryStep =
   | 'ready'
   | 'attendance'
   | 'commission'
+  | 'price_review' // UGC produit seul retenue par la vérification de prix (#316), commission pas encore payable
   | 'tunnel'
+  | 'closed' // UGC clôturée sans aucune Face engagée
   | 'completed'
 
 // Lot C1 : résumé du cycle de vie (détail Producer uniquement, absent des listes).
@@ -157,6 +159,20 @@ export interface MissionSummary {
     to_review: number
     validated: number
     retouche_requested: number
+  } | null
+  /** Places UGC réglées dont le Producteur doit encore envoyer le produit (0 hors UGC). */
+  ugc_shipments_to_send: number
+  /**
+   * Places d'une mission UGC payante (null sinon) : chacune se règle à l'acceptation d'une Face,
+   * sans commission de publication ni `payment`. `total_regle` inclut les places libérées
+   * (WeAct garde sa part), pas un paiement rendu en entier.
+   */
+  ugc_places?: {
+    locked: number
+    released: number
+    refunded: number
+    cout_par_face: number
+    total_regle: number
   } | null
   completion_blocker: string | null
   /** Lot C8 : Faces terminées que le Producteur n'a pas encore notées (notation facultative). */
@@ -212,6 +228,14 @@ export interface Mission {
   has_paid_payment: boolean
   // Propriétaire seulement : miroir serveur des règles de POST /complete.
   can_complete?: boolean
+  // Commission de publication UGC : remboursée, remboursement demandé, ou null.
+  commission_refund?: 'done' | 'requested' | null
+  // Espace Producteur : miroir serveur de DELETE (un paiement seulement ouvert se vérifie au clic).
+  can_delete?: boolean
+  // Espace Producteur : miroir serveur de POST /reopen (faux si la commission a été rendue).
+  can_reopen?: boolean
+  // Commission de publication que la date limite peut encore rendre ; null s'il n'y a rien à rendre.
+  publication_commission?: MissionPublicationCommission | null
   // Lot B4 : places libérées (détail Producer) — remplaçante possible jusqu'au début du tournage
   freed_places_count?: number
   can_replace_freed_place?: boolean
@@ -229,9 +253,25 @@ export interface Mission {
   // Photos produit UGC (spec photos produit, `whenLoaded`) — clé OMISE sur les
   // listes, chargée sur les détails. URLs publiques directes (disque public).
   product_photos?: ProductPhoto[]
+  // Preuve de prix (#315) : mission du nouveau régime, et preuves au détail seulement (clé omise sur les listes).
+  price_proof_required?: boolean
+  price_proofs?: PriceProof[]
+  // Vérification par l'admin d'une demande sans preuve (#316) : null = aucune ; le motif n'est lu que par le Producteur.
+  price_review_status?: PriceReviewStatus | null
+  price_review_note?: string | null
+  /** Instant où une demande en attente ou refusée est close ; null sinon. */
+  price_review_expires_at?: string | null
   producer?: MissionProducer
   created_at: string
   updated_at: string
+}
+
+// Commission de publication d'une mission UGC produit seul, annoncée avant de clôturer
+export interface MissionPublicationCommission {
+  amount: number
+  /** Dernier jour de candidature (YYYY-MM-DD). */
+  deadline: string
+  face_confirmed: boolean
 }
 
 // Data for creating a new mission
@@ -257,6 +297,9 @@ export interface CreateMissionData {
   // Photos produit (0-2, facultatives, création seulement) — leur présence
   // bascule l'envoi en FormData
   product_photos?: File[]
+  // Preuve de prix (#315) : facultative ; des fichiers basculent l'envoi en FormData
+  price_proof_files?: File[]
+  price_proof_links?: string[]
   // Autorisation d'image (création seulement, drapeau actif) : conditions + signature du Producteur
   image_terms?: ImageTerms
   signature?: ImageSignature
@@ -295,8 +338,12 @@ export interface MissionCandidature {
   updated_at: string
   /** Expédition UGC (whenLoaded — clé OMISE hors deal UGC expédié, 3.3 AC8). */
   shipment?: Shipment
+  /** Deal UGC expédié dont l'argent a été rendu au Producteur (retard) : la Face finit sans être payée. */
+  face_pay_returned?: boolean
   /** Livrables vidéo UGC (whenLoaded, 4.6) — review_note du bandeau de refus + start chrono Avis (D-4.6.b). */
   deliverables?: Deliverable[]
+  /** Litige UGC, vu par la Face (clé absente hors deal expédié). */
+  ugc_dispute?: UgcDisputeContext
   /** Contrat d'image de la Face pour cette mission (null/absent avant sa signature). */
   image_contract?: ImageContract | null
 }

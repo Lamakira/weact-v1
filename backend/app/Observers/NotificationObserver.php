@@ -6,12 +6,23 @@ namespace App\Observers;
 
 use App\Events\NotificationCreated;
 use App\Models\Notification;
+use App\Models\User;
 use App\Services\Push\WebPushService;
 use App\Services\Whatsapp\WhatsappService;
 use Illuminate\Support\Facades\Log;
 
 class NotificationObserver
 {
+    /**
+     * Un compte supprimé (anonymisé, sa ligne reste) ne reçoit plus rien : `false` annule la création
+     * sans erreur, donc aussi le temps réel, le push et WhatsApp, qui partent de created().
+     * Règle unique : un expéditeur n'a pas à y penser. Notification::insert() la contourne.
+     */
+    public function creating(Notification $notification): ?bool
+    {
+        return User::isDeletedAccount($notification->user_id) ? false : null;
+    }
+
     /**
      * Handle the Notification "created" event.
      *

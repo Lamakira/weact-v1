@@ -6,6 +6,16 @@ import { addDaysIso, bookingMinStartDateIso } from '@/lib/dates'
 import { setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
 import { formatMoney } from '@/utils/money'
 
+// #318 : le formulaire lit les sanctions de fiabilité au choix de l'UGC ; aucune ici.
+vi.mock('@/features/producer/services/ugcReliabilityApi', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ugcReliabilityApi: {
+    getStanding: vi.fn().mockResolvedValue({ can_create: true, refusal: null, gaps_in_window: 0, warning: null, blocked_until: null, supplements: [] }),
+    paySupplement: vi.fn(),
+    getSupplementStatus: vi.fn(),
+  },
+}))
+
 // ProductPhotosUpload crée des préviews via URL.createObjectURL (absent de jsdom).
 global.URL.createObjectURL = vi.fn(() => 'blob:mock-url')
 global.URL.revokeObjectURL = vi.fn()
@@ -489,5 +499,28 @@ describe('BookingFormSheet : contrepartie affichée dans la fenêtre de signatur
       plain(`Produit remis : Tenue Shade Fit M (valeur ${formatMoney(45000)})`),
     ])
     expect(wrapper.find('[data-testid="summary-net"]').exists()).toBe(false)
+  })
+
+  it('UGC prestation : « Prestation offerte » au lieu de « Produit remis »', async () => {
+    const wrapper = mountForm()
+
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+    await wrapper.find('[data-testid="ugc-nature-prestation"]').setValue(true)
+    await flushPromises()
+    await wrapper.find('#nom_produit').setValue('Soin du visage complet')
+    await wrapper.find('#prestation_description').setValue('Nettoyage, gommage et masque, une heure en cabine.')
+    await wrapper.find('#valeur_produit').setValue('60000')
+    await wrapper.find('[data-testid="prestation-location-on_site"]').setValue(true)
+    await wrapper.find('#prestation_address').setValue('Haie Vive, Cotonou')
+    await wrapper.find('#validity_starts_on').setValue('2030-01-10')
+    await wrapper.find('#validity_ends_on').setValue('2030-01-20')
+    await flushPromises()
+    await pickSupport(wrapper, 'social')
+    await submitForm(wrapper)
+
+    expect(contrepartieLines(wrapper)).toEqual([
+      plain(`Prestation offerte : Soin du visage complet (valeur ${formatMoney(60000)})`),
+    ])
   })
 })

@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace App\Listeners\Ugc;
 
 use App\Events\UgcDeadlineApproaching;
+use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
-use App\Models\Face;
 use App\Models\Notification;
-use App\Models\User;
 use App\Services\Ugc\UgcDeadlineService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
@@ -30,6 +29,7 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 class NotifyFaceOnDeadlineApproaching implements ShouldQueue
 {
     use InteractsWithQueue;
+    use ResolvesUgcOwnerRecipients;
 
     public int $tries = 3;
 
@@ -47,22 +47,19 @@ class NotifyFaceOnDeadlineApproaching implements ShouldQueue
             $owner = $shipment->owner;
 
             if ($owner instanceof Booking) {
-                $faceUserId = $owner->face_id; // users.id (piège 2.4)
                 $productName = (string) $owner->nom_produit;
                 $url = "/face/bookings/{$owner->uuid}";
             } elseif ($owner instanceof Candidature) {
                 $owner->loadMissing('mission');
                 $mission = $owner->mission;
-                $faceUserId = User::where('userable_type', Face::class)
-                    ->where('userable_id', $owner->face_id) // faces.id (piège 2.4)
-                    ->value('id');
                 $productName = (string) ($mission->nom_produit ?? '');
                 $url = $mission !== null ? "/face/missions/{$mission->uuid}" : '/face/missions';
             } else {
                 return;
             }
 
-            if (! $faceUserId) {
+            $faceUser = $this->faceUserFor($owner);
+            if ($faceUser === null) {
                 return;
             }
 
@@ -72,10 +69,10 @@ class NotifyFaceOnDeadlineApproaching implements ShouldQueue
             }
 
             Notification::create([
-                'user_id' => $faceUserId,
+                'user_id' => $faceUser->id,
                 'type' => 'ugc_deliverable_deadline_approaching',
                 'data' => [
-                    'message' => $this->message($event->level, $window['kind']->label(), $productName, $this->humanizeRemaining($window['deadline'])),
+                    'message' => $this->message($event->level, $window['kind']->labelFor(Booking::ownsPrestation($shipment)), $productName, $this->humanizeRemaining($window['deadline'])),
                     'level' => $event->level,
                     'kind' => $window['kind']->value,
                     'shipment_id' => $shipment->uuid,

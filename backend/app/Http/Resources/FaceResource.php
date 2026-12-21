@@ -99,6 +99,10 @@ class FaceResource extends JsonResource
             'formatted_location' => $this->formatted_location,
             'taille' => $this->taille,
             'poids' => $this->poids,
+            'taille_tshirt' => $this->taille_tshirt,
+            'taille_veste' => $this->taille_veste,
+            'taille_pantalon' => $this->taille_pantalon,
+            'pointure' => $this->pointure,
             'categories' => $this->categoriesWithLabels(),
             'niches' => $this->nichesWithLabels(),
             'tarif_horaire' => $this->tarif_horaire,
@@ -106,8 +110,14 @@ class FaceResource extends JsonResource
             'formatted_tarif_horaire' => $this->formatted_tarif_horaire,
             'formatted_tarif_journalier' => $this->formatted_tarif_journalier,
             'is_available' => $this->is_available,
+            // Valeur effective : une Face sans accès UGC (palier ou suspension) n'affiche pas de préférence.
+            // Les listes préchargent `activeUgcSuspension` : aucune requête par ligne.
+            'ugc_paid_only' => (bool) $this->ugc_paid_only
+                && app(FaceEntitlementService::class)->canAccessUgc($this->resource),
+            'ugc_paid_only_min_amount' => (int) config('ugc.paid_only_min_amount'),
             'has_elite_badge' => $capabilities->hasEliteBadge,
             ...($viewer === 'admin' ? [
+                'anonymized_at' => $this->anonymized_at?->toIso8601String(),
                 'is_exclusive' => $this->is_exclusive,
                 'subscription_tier' => $capabilities->tier->value,
                 'exclusive_slots_taken' => $this->exclusiveSlotsTaken ?? app(FaceExclusivityService::class)->slotsTaken(),

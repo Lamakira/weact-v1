@@ -24,6 +24,12 @@ const availabilityClasses = computed(() => {
 // Lot B13 : nom complet pour un Producer connecté (fourni par l'API), prénom seul sinon.
 const displayedName = computed(() => publicFaceName(props.face))
 
+// Le Bénin est le cas par défaut : seul un autre pays s'affiche sur la vignette.
+const foreignCountry = computed(() => {
+  const pays = props.face.pays?.trim()
+  return pays && pays !== 'Bénin' ? pays : null
+})
+
 const availabilityLabel = computed(() => {
   return props.face.is_available ? 'Disponible' : 'Indisponible'
 })
@@ -134,11 +140,15 @@ const profileUrl = computed(() => {
           class="drop-shadow-[0_0_3px_rgba(255,255,255,0.95)]"
         />
       </div>
+      <!-- Pays affiché hors Bénin : il ne se tronque jamais, c'est la ville qui se coupe. -->
       <p
-        v-if="face.ville"
-        class="text-xs sm:text-sm text-white/70 truncate"
+        v-if="face.ville || foreignCountry"
+        class="flex min-w-0 text-xs sm:text-sm text-white/70 whitespace-nowrap"
+        data-testid="face-card-location"
       >
-        {{ face.ville }}
+        <span v-if="face.ville" class="min-w-0 truncate" data-testid="face-card-city">{{ face.ville }}</span>
+        <span v-if="face.ville && foreignCountry" class="shrink-0">&nbsp;·&nbsp;</span>
+        <span v-if="foreignCountry" class="shrink-0" data-testid="face-card-country">{{ foreignCountry }}</span>
       </p>
       <div class="flex flex-wrap gap-1 mt-0.5">
         <span

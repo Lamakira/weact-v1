@@ -11,28 +11,21 @@ use App\Models\Face;
 use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Support\UgcDealFace;
 
 /**
- * Résolution owner→destinataire pour les emails du tunnel UGC (ugc-7-1, D-7.1.b).
+ * Résolution owner → destinataire des messages d'un deal UGC, dans l'app et par e-mail.
  *
- * Les 6 events du tunnel portent un Shipment/Deliverable dont l'`owner()` est
- * polymorphe (Booking | Candidature). L'`email` vit TOUJOURS sur le `User`
- * (jamais sur Face/Producer). La jointure vers le User diffère selon le type
- * d'owner (« piège FK n°1 / 2.4 ») :
- *   - Booking     : face_id / producer_id = users.id   → $owner->face/producer->email (direct)
+ * Source unique : un compte supprimé (anonymisé, la ligne `users` reste) n'a pas de destinataire,
+ * donc ne reçoit plus rien au sujet d'un deal (#282).
+ *
+ * Les events du tunnel portent un Shipment/Deliverable dont l'`owner()` est polymorphe. La jointure
+ * vers le User diffère selon son type (« piège FK n°1 / 2.4 ») :
+ *   - Booking     : face_id / producer_id = users.id
  *   - Candidature : candidature.face_id = faces.id, mission.producer_id = producers.id
- *                   → hop via userable_type/userable_id sur User
  *
- * Miroir EXACT de la résolution des 6 listeners in-app `Notify*` (qui dérivent
- * le `users.id` du destinataire), en renvoyant l'`email` (->value('email')) au
- * lieu de l'`id`. Consommé UNIQUEMENT par les 6 nouveaux listeners email — les
- * 6 in-app restent strictement intouchés (additif, D-7.1.a).
- *
- * Garde mission-null UNIFORME (D-7.1.b) : pour une candidature à `mission` null,
- * `faceEmailFor` ET `producerEmailFor` renvoient '' ⇒ le listener saute via sa
- * garde email-vide (un email sans nom produit/URL n'a pas de sens). Conséquence :
- * les helpers d'affichage ne s'exécutent qu'avec `mission` non-null (candidature)
- * ⇒ déréf de `$owner->mission->…` sûr, jamais de throw ⇒ tests déterministes.
+ * Candidature à `mission` null : `faceEmailFor` et `producerEmailFor` renvoient '', le listener
+ * saute. Les helpers d'affichage ne s'exécutent donc qu'avec une mission.
  */
 trait ResolvesUgcOwnerRecipients
 {
@@ -49,52 +42,60 @@ trait ResolvesUgcOwnerRecipients
         return $owner instanceof Booking || $owner instanceof Candidature ? $owner : null;
     }
 
+    /** Compte de la Face du deal ; null s'il a été supprimé : plus personne ne lit ses messages. */
+    protected function faceUserFor(Booking|Candidature|null $owner): ?User
+    {
+        return match (true) {
+            $owner instanceof Booking => $this->reachable($owner->loadMissing('face')->face), // face_id = users.id
+            $owner instanceof Candidature => $this->userOfProfile(Face::class, $owner->face_id), // face_id = faces.id
+            default => null,
+        };
+    }
+
+    /** Compte du Producteur du deal ; null s'il a été supprimé. */
+    protected function producerUserFor(Booking|Candidature|null $owner): ?User
+    {
+        return match (true) {
+            $owner instanceof Booking => $this->reachable($owner->loadMissing('producer')->producer), // producer_id = users.id
+            $owner instanceof Candidature => $this->userOfProfile(
+                Producer::class,
+                $owner->loadMissing('mission')->mission?->producer_id, // mission.producer_id = producers.id
+            ),
+            default => null,
+        };
+    }
+
+    /**
+     * Compte d'un profil Face ou Producer ; null s'il a été supprimé.
+     *
+     * @param  class-string<Face|Producer>  $type
+     */
+    protected function userOfProfile(string $type, ?int $profileId): ?User
+    {
+        return $this->reachable(
+            User::query()->where('userable_type', $type)->where('userable_id', $profileId)->first(),
+        );
+    }
+
+    private function reachable(?User $user): ?User
+    {
+        return $user?->hasAnonymizedEmail() === true ? null : $user;
+    }
+
     protected function faceEmailFor(Booking|Candidature|null $owner): string
     {
-        if ($owner instanceof Booking) {
-            $owner->loadMissing('face');
-
-            return trim((string) $owner->face?->email); // face_id = users.id
-        }
-
-        if ($owner instanceof Candidature) {
-            $owner->loadMissing('mission');
-
-            if ($owner->mission === null) {
-                return ''; // pas de mission ⇒ contenu email non constructible ⇒ skip (miroir in-app Face)
-            }
-
-            return trim((string) User::query()
-                ->where('userable_type', Face::class)
-                ->where('userable_id', $owner->face_id) // candidature.face_id = faces.id
-                ->value('email'));
-        }
-
-        return '';
+        return $this->lacksMission($owner) ? '' : trim((string) $this->faceUserFor($owner)?->email);
     }
 
     protected function producerEmailFor(Booking|Candidature|null $owner): string
     {
-        if ($owner instanceof Booking) {
-            $owner->loadMissing('producer');
+        return $this->lacksMission($owner) ? '' : trim((string) $this->producerUserFor($owner)?->email);
+    }
 
-            return trim((string) $owner->producer?->email); // producer_id = users.id
-        }
-
-        if ($owner instanceof Candidature) {
-            $owner->loadMissing('mission');
-
-            if ($owner->mission === null) {
-                return '';
-            }
-
-            return trim((string) User::query()
-                ->where('userable_type', Producer::class)
-                ->where('userable_id', $owner->mission->producer_id) // mission.producer_id = producers.id
-                ->value('email'));
-        }
-
-        return '';
+    /** Candidature sans mission : le contenu de l'e-mail n'est pas constructible. */
+    private function lacksMission(Booking|Candidature|null $owner): bool
+    {
+        return $owner instanceof Candidature && $owner->loadMissing('mission')->mission === null;
     }
 
     /**
@@ -134,21 +135,10 @@ trait ResolvesUgcOwnerRecipients
         return '';
     }
 
+    /** '' si son compte est supprimé : les phrases disent alors « la Face ». */
     protected function faceNameFor(Booking|Candidature|null $owner): string
     {
-        if ($owner instanceof Booking) {
-            $owner->loadMissing('face.userable');
-
-            return (string) data_get($owner, 'face.userable.display_name', ''); // User→userable→Face
-        }
-
-        if ($owner instanceof Candidature) {
-            $owner->loadMissing('face');
-
-            return (string) data_get($owner, 'face.display_name', ''); // candidature.face = belongsTo(Face)
-        }
-
-        return '';
+        return $owner === null ? '' : UgcDealFace::name($owner);
     }
 
     /**
@@ -190,5 +180,17 @@ trait ResolvesUgcOwnerRecipients
         }
 
         return $base;
+    }
+
+    /** En tête de phrase : le nom du Producteur, ou son rôle s'il n'a pas de nom affichable. */
+    protected function producerSubjectFor(Booking|Candidature|null $owner): string
+    {
+        return $this->producerNameFor($owner) ?: 'Le Producteur';
+    }
+
+    /** En tête de phrase : le nom de la Face, ou son rôle si elle n'a pas de nom affichable. */
+    protected function faceSubjectFor(Booking|Candidature|null $owner): string
+    {
+        return $this->faceNameFor($owner) ?: 'La Face';
     }
 }

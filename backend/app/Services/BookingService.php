@@ -11,7 +11,10 @@ use App\Enums\CompensationType;
 use App\Enums\DisputeResolutionOutcome;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
+use App\Enums\PriceReviewStatus;
+use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
+use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
 use App\Events\BookingAccepted;
 use App\Events\BookingCancelled;
@@ -32,11 +35,17 @@ use App\Models\Face;
 use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\User;
+use App\Services\Account\ManualRefundLedger;
 use App\Services\Agenda\FaceAgendaService;
 use App\Services\ImageContract\ImageContractService;
+use App\Services\Ugc\PriceProofService;
+use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcCommissionService;
+use App\Services\Ugc\UgcCreationGate;
 use App\Services\Ugc\UgcRefundService;
+use App\Services\Ugc\UgcTunnelGuard;
 use App\Support\FedapayPollCache;
+use App\Support\PriceProofs;
 use App\ValueObjects\BookingPricing;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -72,8 +81,11 @@ class BookingService
         private readonly UgcCommissionService $ugcCommissionService,
         private readonly UgcRefundService $ugcRefundService,
         private readonly ProductPhotoService $productPhotoService,
+        private readonly PriceProofService $priceProofService,
         private readonly ImageContractService $imageContractService,
         private readonly FaceAgendaService $faceAgendaService,
+        private readonly ManualRefundLedger $manualRefunds,
+        private readonly UgcTunnelGuard $tunnelGuard,
     ) {}
 
     /**
@@ -85,8 +97,10 @@ class BookingService
      *
      * @throws ValidationException
      */
-    public function create(array $data, User $producer, ?string $userAgent = null): Booking
+    public function create(array $data, User $producer, ?string $userAgent = null, ?PriceProofs $priceProofs = null): Booking
     {
+        // Preuves de prix (#315) : celles de la requête ; à défaut, lues dans les données validées.
+        $priceProofs ??= PriceProofs::fromValidated($data);
         $face = Face::where('uuid', $data['face_id'])->firstOrFail();
         $faceUser = User::where('userable_type', Face::class)
             ->where('userable_id', $face->id)
@@ -130,7 +144,7 @@ class BookingService
         // dans la transaction annulerait l'incrément du compteur de tentatives.
         $failure = null;
 
-        $booking = DB::transaction(function () use ($data, $producer, $faceUser, $face, $withContract, $userAgent, &$failure): ?Booking {
+        $booking = DB::transaction(function () use ($data, $producer, $faceUser, $face, $withContract, $userAgent, $priceProofs, &$failure): ?Booking {
             $challenge = null;
             if ($withContract) {
                 $verified = $this->imageContractService->verifyProducerCode($producer, (string) ($data['signature']['code'] ?? ''));
@@ -147,7 +161,7 @@ class BookingService
             // modèle two-sided : Producteur +10 % flat, Face −palier, WeAct les deux). Pas de tarif
             // horaire ni de garde tarif. Le chemin cash reste strictement inchangé.
             $booking = ($data['type_contenu'] ?? null) === 'UGC'
-                ? $this->createUgcBooking($data, $producer, $faceUser, $face)
+                ? $this->createUgcBooking($data, $producer, $faceUser, $face, $priceProofs)
                 : $this->createCashBooking($data, $producer, $faceUser, $face);
 
             if ($challenge !== null) {
@@ -170,6 +184,7 @@ class BookingService
         }
 
         BookingCreated::dispatch($booking);
+        app(PriceReviewService::class)->announceIfHeld($booking);
 
         return $booking;
     }
@@ -221,8 +236,9 @@ class BookingService
      *
      * @param  array<string, mixed>  $data
      */
-    private function createUgcBooking(array $data, User $producer, User $faceUser, Face $face): Booking
+    private function createUgcBooking(array $data, User $producer, User $faceUser, Face $face, PriceProofs $priceProofs): Booking
     {
+        app(UgcCreationGate::class)->assertCanCreate($producer); // #318 : sanctions de fiabilité
         $compensation = $data['type_compensation'];
         $valeurProduit = (int) $data['valeur_produit'];
         $isHybrid = $compensation === CompensationType::Hybrid->value;
@@ -241,16 +257,31 @@ class BookingService
             $montantFaceRecoit = $pricing->faceReceives;           // cash − round(cash×palier)
         } else {
             $montantRemuneration = 0;
-            $commission = $this->ugcCommissionService->compute($valeurProduit); // produit seul (inchangé)
-            $montantTotalProducteur = $commission;
-            $montantFaceRecoit = 0;
+            $amounts = $this->ugcCommissionService->productOnlyAmounts($valeurProduit); // produit seul
+            $commission = $amounts['commission_ugc'];
+            $montantTotalProducteur = $amounts['montant_total_producteur'];
+            $montantFaceRecoit = $amounts['montant_face_recoit'];
         }
+
+        // Nature (#319) : absente = produit. Une prestation n'a ni photo produit ni expédition ; un
+        // produit n'a aucun champ de prestation, même si un client en envoie.
+        $isPrestation = ($data['ugc_nature'] ?? null) === UgcNature::Prestation->value;
+        $prestation = $isPrestation
+            ? [
+                'ugc_nature' => UgcNature::Prestation,
+                'prestation_description' => $data['prestation_description'],
+                'prestation_location' => $data['prestation_location'],
+                'prestation_address' => $data['prestation_address'],
+                'validity_starts_on' => $data['validity_starts_on'],
+                'validity_ends_on' => $data['validity_ends_on'],
+            ]
+            : ['ugc_nature' => UgcNature::Product];
 
         // Photos produit (spec photos produit) : création + stockage originaux + rows
         // en transaction — sur throw, ProductPhotoService nettoie les fichiers écrits
         // et le booking est rollbacké. Jobs de variantes afterCommit.
         /** @var list<\Illuminate\Http\UploadedFile> $productPhotos */
-        $productPhotos = $data['product_photos'] ?? [];
+        $productPhotos = $isPrestation ? [] : ($data['product_photos'] ?? []);
 
         return DB::transaction(function () use (
             $producer,
@@ -265,6 +296,8 @@ class BookingService
             $montantTotalProducteur,
             $montantFaceRecoit,
             $productPhotos,
+            $priceProofs,
+            $prestation,
         ): Booking {
             $booking = Booking::create([
                 'face_id' => $faceUser->id,
@@ -287,6 +320,11 @@ class BookingService
                 'nombre_videos' => $nombreVideos,
                 'montant_remuneration' => $isHybrid ? $montantRemuneration : null,
                 'commission_ugc' => $commission,
+                // Nouveau régime (C1) : tout nouveau booking UGC, avec ou sans preuve jointe.
+                'price_proof_required' => true,
+                // Sans aucune preuve, l'admin vérifie la valeur avant que la demande parte (#316, C9).
+                'price_review_status' => $priceProofs->isEmpty() ? PriceReviewStatus::Pending : null,
+                ...$prestation,
             ]);
 
             // Photos d'un booking = disque UGC PRIVÉ (URLs signées, deux parties) —
@@ -296,6 +334,9 @@ class BookingService
                 $productPhotos,
                 (string) config('ugc.storage_disk', 'local'),
             );
+
+            // Preuves de prix (#315), stockées dans la même transaction.
+            $this->priceProofService->attach($booking, $priceProofs);
 
             return $booking;
         });
@@ -345,6 +386,9 @@ class BookingService
                 ]);
             }
 
+            // Prestation : plus d'acceptation après la période de validité (la Face ne pourrait plus passer).
+            $booking->assertPrestationPeriodNotOver('ce booking ne peut plus être accepté.');
+
             // Anti double-booking : les demandes Pending peuvent se chevaucher (la Face choisit),
             // mais une seule peut être acceptée par plage. On sérialise les accepts d'une même
             // Face en verrouillant sa ligne users (ordre : booking puis user, comme WalletService
@@ -390,6 +434,11 @@ class BookingService
                     ->all();
             }
 
+            // Après le verrou de la Face (invariant ci-dessus). Un deal UGC déjà réglé n'est pas concerné.
+            if ($booking->status === BookingStatus::Pending) {
+                $this->ensureNoDeletedParty($booking);
+            }
+
             // Autorisation d'image : la signature de la Face se vérifie ICI, après les lectures
             // protégées par le verrou de la Face (invariant ci-dessus) et avant toute écriture.
             // Aucun statut ne change si le code est faux ; seul le compteur de tentatives persiste.
@@ -410,6 +459,12 @@ class BookingService
                 'accepted_at' => now(),
                 'payment_reminder_sent_at' => null,
             ]);
+
+            // Booking prestation (#319) : le tunnel s'ouvre ici, sous le verrou de l'acceptation, là
+            // où l'expédition d'un produit devient possible (même garde). Aucune donnée d'expédition.
+            if ($booking->isPrestation() && $this->tunnelGuard->blocker($booking) === null) {
+                $booking->shipment()->create(['tunnel_status' => UgcTunnelStatus::AwaitingVisit]);
+            }
 
             BookingAccepted::dispatch($booking);
 
@@ -672,6 +727,47 @@ class BookingService
         }
 
         return $cancelledBooking;
+    }
+
+    /**
+     * Annule un booking pas encore payé dont une partie vient de supprimer son compte, et prévient
+     * l'autre. Aucune pénalité, aucun délai. Un deal UGC réglé (payé puis accepté) continue : no-op.
+     */
+    public function cancelForDeletedAccount(Booking $booking, User $deleted): void
+    {
+        $cancelled = DB::transaction(function () use ($booking, $deleted): ?Booking {
+            /** @var Booking $locked */
+            $locked = Booking::query()->lockForUpdate()->findOrFail($booking->id);
+
+            $unpaid = $locked->status === BookingStatus::Pending
+                || ($locked->status === BookingStatus::Accepted && $locked->type_contenu !== 'UGC');
+
+            if (! $unpaid) {
+                return null;
+            }
+
+            $locked->update([
+                'status' => $locked->face_id === $deleted->id
+                    ? BookingStatus::CancelledByFace
+                    : BookingStatus::CancelledByProducer,
+                'cancellation_reason' => Booking::ACCOUNT_DELETED_REASON,
+            ]);
+
+            return $locked->fresh();
+        });
+
+        if ($cancelled === null) {
+            return;
+        }
+
+        try {
+            BookingCancelled::dispatch($cancelled);
+        } catch (\Throwable $e) {
+            Log::warning('BookingCancelled broadcast failed', [
+                'booking_id' => $cancelled->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
@@ -1015,6 +1111,7 @@ class BookingService
 
                 $this->ensureBookingPaymentIsSupported($lockedBooking);
                 $this->ensurePaymentWindowIsOpen($lockedBooking);
+                $this->ensureNoDeletedParty($lockedBooking);
 
                 if ($lockedBooking->fedapay_transaction_id !== null) {
                     return [
@@ -1158,6 +1255,37 @@ class BookingService
                 return $booking;
             }
 
+            // Compte du Producteur supprimé : rien ne s'ouvre, rien n'est crédité, l'admin rembourse.
+            // Un booking déjà encaissé garde son propre chemin ci-dessous.
+            if (! $this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)
+                && ! $booking->escrowTransaction()->exists()
+                && User::isDeletedAccount($booking->producer_id, lock: true)) {
+                $this->manualRefunds->record(
+                    (string) $booking->fedapay_transaction_id,
+                    (int) $booking->montant_total_producteur,
+                    $fedapayRef,
+                    [],
+                    $booking->id,
+                );
+
+                if ($booking->status === BookingStatus::Accepted) {
+                    $booking->update([
+                        'status' => BookingStatus::CancelledByProducer,
+                        'cancellation_reason' => Booking::ACCOUNT_DELETED_REASON,
+                    ]);
+                }
+
+                return $booking->fresh();
+            }
+
+            // Compte de la Face supprimé : le booking s'annule, le paiement revient au Producteur plus bas.
+            if ($booking->status === BookingStatus::Accepted && User::isDeletedAccount($booking->face_id)) {
+                $booking->update([
+                    'status' => BookingStatus::CancelledByFace,
+                    'cancellation_reason' => Booking::ACCOUNT_DELETED_REASON,
+                ]);
+            }
+
             // Lot B11 : paiement approuvé après l'expiration (checkout ouvert avant les 24 h,
             // validé après). L'encaissement est enregistré et intégralement crédité au wallet
             // du Producteur ; le booking reste expiré, aucun escrow. Idempotent par l'événement
@@ -1203,15 +1331,16 @@ class BookingService
                 return $booking->fresh();
             }
 
+            // Guard: prevent duplicate PaymentConfirmed FinancialEvent. Avant le statut : `transferred` arrive
+            // après `approved`, quand le booking a pu avancer, et ne doit ni régler ni alerter.
+            if ($this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)) {
+                return $booking;
+            }
+
             if ($booking->status !== BookingStatus::Accepted) {
                 throw ValidationException::withMessages([
                     'status' => ['Ce booking ne peut pas passer au statut payé.'],
                 ]);
-            }
-
-            // Guard: prevent duplicate PaymentConfirmed FinancialEvent
-            if ($this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)) {
-                return $booking;
             }
 
             $booking->update(['status' => BookingStatus::Paid]);
@@ -1383,7 +1512,7 @@ class BookingService
             fn () => $this->fedapayService->retrieveTransaction($booking->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             return $this->markAsPaid($booking, $transaction->reference ?? 'fedapay_poll');
         }
 
@@ -1733,6 +1862,16 @@ class BookingService
         }
 
         return 0;
+    }
+
+    /** @throws ValidationException */
+    private function ensureNoDeletedParty(Booking $booking): void
+    {
+        if ($booking->hasDeletedParty()) {
+            throw ValidationException::withMessages([
+                'status' => ["L'autre personne a supprimé son compte\u{00A0}: ce booking ne peut plus être accepté ni payé."],
+            ]);
+        }
     }
 
     /**

@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Requests\Booking;
 
 use App\Enums\CompensationType;
+use App\Enums\PrestationLocation;
+use App\Enums\UgcNature;
 use App\Http\Requests\ImageContract\ImageTermsRules;
+use App\Http\Requests\Ugc\PriceProofRules;
 use App\Models\Booking;
 use App\Models\Face;
 use App\Models\Mission;
@@ -13,6 +16,7 @@ use App\Models\Producer;
 use App\Models\User;
 use App\Rules\NoContactDetails;
 use App\Services\FaceEntitlementService;
+use App\Support\Money;
 use App\Support\UploadedMedia;
 use App\ValueObjects\BookingPricing;
 use Carbon\CarbonImmutable;
@@ -24,8 +28,18 @@ use Illuminate\Validation\Validator;
 class CreateBookingRequest extends FormRequest
 {
     use ImageTermsRules;
+    use PriceProofRules;
 
     private const MAX_UNSIGNED_INTEGER = 4294967295;
+
+    /** Période de validité d'une prestation, en jours, bornes comprises (#319). */
+    public const PRESTATION_MIN_DAYS = 7;
+
+    public const PRESTATION_MAX_DAYS = 60;
+
+    private ?Face $targetFace = null;
+
+    private bool $targetFaceResolved = false;
 
     public function authorize(): bool
     {
@@ -80,20 +94,37 @@ class CreateBookingRequest extends FormRequest
             $rules['lieu'] = ['nullable', 'string', 'max:100'];
 
             $rules['type_compensation'] = ['required', Rule::in(CompensationType::values())];
+            // Nature (#319) : absente = produit (clients et bookings d'avant la prestation).
+            $rules['ugc_nature'] = ['sometimes', 'string', Rule::enum(UgcNature::class)];
+            // Nom et valeur d'une prestation réutilisent nom_produit et valeur_produit (contrat C6).
             $rules['nom_produit'] = ['required', 'string', 'max:255'];
             $rules['valeur_produit'] = ['required', 'integer', 'min:1', 'max:'.self::MAX_UNSIGNED_INTEGER];
 
-            // Photos produit (spec photos produit) : 1 à 2, obligatoires (décision PO
-            // 2026-07-07, symétrie avec les photos de réception Face), calque album
-            // (File::image jpg/png 8 Mo). Règles posées ICI (jamais dans le trait
-            // partagé MissionValidationRules — leçon ugc-1-3).
-            $rules['product_photos'] = ['required', 'array', 'min:1', 'max:2'];
-            $rules['product_photos.*'] = [
-                File::image()
-                    ->types(['jpg', 'jpeg', 'png'])
-                    ->max(8 * 1024)
-                    ->rules([UploadedMedia::maxDimensions()]), // 8 Mo en Ko
-            ];
+            if ($this->isPrestation()) {
+                // Lue par la Face avant le paiement : sans coordonnées, comme le brief (lot B12).
+                $rules['prestation_description'] = ['required', 'string', 'max:1000', new NoContactDetails];
+                $rules['prestation_location'] = ['required', 'string', Rule::enum(PrestationLocation::class)];
+                $rules['prestation_address'] = ['required', 'string', 'max:255'];
+                // « Aujourd'hui » = jour calendaire du fuseau métier. La durée (7 à 60 jours) est
+                // contrôlée dans validatePrestationPeriod().
+                $rules['validity_starts_on'] = ['required', 'date_format:Y-m-d', 'after_or_equal:'.Mission::businessToday()];
+                $rules['validity_ends_on'] = ['required', 'date_format:Y-m-d', 'after_or_equal:validity_starts_on'];
+            } else {
+                // Photos produit (spec photos produit) : 1 à 2, obligatoires (décision PO
+                // 2026-07-07, symétrie avec les photos de réception Face), calque album
+                // (File::image jpg/png 8 Mo). Règles posées ICI (jamais dans le trait
+                // partagé MissionValidationRules — leçon ugc-1-3). Une prestation n'en a pas.
+                $rules['product_photos'] = ['required', 'array', 'min:1', 'max:2'];
+                $rules['product_photos.*'] = [
+                    File::image()
+                        ->types(['jpg', 'jpeg', 'png'])
+                        ->max(8 * 1024)
+                        ->rules([UploadedMedia::maxDimensions()]), // 8 Mo en Ko
+                ];
+            }
+
+            // Preuve de prix (#315) : facultative, fichiers et liens (règles partagées avec la mission).
+            $rules = array_merge($rules, $this->priceProofRules());
 
             if ($this->input('type_compensation') === CompensationType::Hybrid->value) {
                 $rules['nombre_videos'] = ['required', 'integer', 'min:2', 'max:20']; // était min:1 (ugc-4-0, option B)
@@ -116,7 +147,7 @@ class CreateBookingRequest extends FormRequest
      */
     public function messages(): array
     {
-        return $this->imageTermsMessages() + [
+        return $this->imageTermsMessages() + $this->priceProofMessages() + $this->prestationMessages() + [
             'face_id.required' => 'La Face est obligatoire.',
             'face_id.exists' => 'La Face selectionnee n\'existe pas.',
             'date_debut.required' => 'La date de debut est obligatoire.',
@@ -157,10 +188,56 @@ class CreateBookingRequest extends FormRequest
         ];
     }
 
+    /**
+     * Textes d'un booking prestation (#319) : « prestation » et « valeur déclarée » à la place du produit.
+     * Prioritaires sur les messages du produit (union de tableaux : la première clé gagne).
+     *
+     * @return array<string, string>
+     */
+    private function prestationMessages(): array
+    {
+        if (! $this->isPrestation()) {
+            return [];
+        }
+
+        return [
+            'nom_produit.required' => 'Le nom de la prestation est obligatoire.',
+            'nom_produit.max' => 'Le nom de la prestation ne peut pas dépasser :max caractères.',
+            'valeur_produit.required' => 'La valeur déclarée est obligatoire.',
+            'valeur_produit.integer' => 'La valeur déclarée doit être un nombre entier.',
+            'valeur_produit.min' => 'La valeur déclarée doit être supérieure ou égale à :min.',
+            'valeur_produit.max' => 'La valeur déclarée est trop élevée.',
+            'prestation_description.required' => 'La description de la prestation est obligatoire.',
+            'prestation_description.max' => 'La description ne peut pas dépasser :max caractères.',
+            'prestation_location.required' => 'Indiquez où se passe la prestation.',
+            'prestation_location.enum' => 'Choisissez « Sur place » ou « À domicile ».',
+            'prestation_address.required' => 'L\'adresse de la prestation est obligatoire.',
+            'prestation_address.max' => 'L\'adresse ne peut pas dépasser :max caractères.',
+            'validity_starts_on.required' => 'La date de début de la période de validité est obligatoire.',
+            'validity_starts_on.date_format' => 'La date de début de la période de validité est invalide.',
+            'validity_starts_on.after_or_equal' => 'La période de validité ne peut pas commencer avant aujourd’hui.',
+            'validity_ends_on.required' => 'La date de fin de la période de validité est obligatoire.',
+            'validity_ends_on.date_format' => 'La date de fin de la période de validité est invalide.',
+            'validity_ends_on.after_or_equal' => 'La fin de la période de validité doit venir après son début.',
+        ];
+    }
+
+    /** Booking UGC prestation (#319) : la nature est lue telle que reçue, la règle `ugc_nature` la valide. */
+    private function isPrestation(): bool
+    {
+        return $this->input('type_contenu') === 'UGC'
+            && $this->input('ugc_nature') === UgcNature::Prestation->value;
+    }
+
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
             $this->validateFaceCanReceiveUgc($validator);
+            $this->validateFacePaidOnlyPreference($validator);
+            if ($this->input('type_contenu') === 'UGC') {
+                $this->validatePriceProofCount($validator);
+            }
+            $this->validatePrestationPeriod($validator);
 
             $faceUuid = $this->input('face_id');
             $dateDebut = $this->input('date_debut');
@@ -218,15 +295,91 @@ class CreateBookingRequest extends FormRequest
      */
     private function validateFaceCanReceiveUgc(Validator $validator): void
     {
-        $faceUuid = $this->input('face_id');
-        if ($this->input('type_contenu') !== 'UGC' || ! is_string($faceUuid)) {
+        if ($this->input('type_contenu') !== 'UGC') {
             return;
         }
 
-        $face = Face::where('uuid', $faceUuid)->first();
+        $face = $this->targetFace();
         if ($face && ! app(FaceEntitlementService::class)->canAccessUgc($face)) {
             $validator->errors()->add('type_contenu', "Cette Face n'est pas disponible pour les contenus UGC.");
         }
+    }
+
+    /**
+     * Face en « UGC payants uniquement » : un booking UGC direct doit être « Produit + argent »
+     * avec une rémunération brute d'au moins le minimum de config. Ne vaut qu'à la création
+     * (les bookings existants, missions et candidatures ne passent pas ici). N'ajoute rien si
+     * le champ porte déjà une erreur. Ne s'applique qu'à une Face qui a accès aux UGC : pour une
+     * Face redescendue ou suspendue, seul le refus neutre sur type_contenu doit sortir (sinon une
+     * erreur sur la compensation révélerait sa préférence).
+     */
+    private function validateFacePaidOnlyPreference(Validator $validator): void
+    {
+        $errors = $validator->errors();
+        if ($this->input('type_contenu') !== 'UGC' || $errors->has('type_contenu')) {
+            return;
+        }
+
+        $face = $this->targetFace();
+        if (! $face || ! $face->ugc_paid_only || ! app(FaceEntitlementService::class)->canAccessUgc($face)) {
+            return;
+        }
+
+        $min = (int) config('ugc.paid_only_min_amount');
+
+        if ($this->input('type_compensation') !== CompensationType::Hybrid->value) {
+            if (! $errors->has('type_compensation')) {
+                // Même formule, nom propre à la nature : « UGC payant » pour une prestation.
+                $formula = $this->isPrestation() ? 'UGC payant' : CompensationType::Hybrid->label();
+                $errors->add('type_compensation', "Cette Face accepte uniquement les UGC payants\u{00A0}: choisissez «\u{00A0}{$formula}\u{00A0}».");
+            }
+
+            return;
+        }
+
+        if (! $errors->has('montant_remuneration') && $this->integer('montant_remuneration') < $min) {
+            $errors->add('montant_remuneration', 'Le montant minimum pour cette Face est de '.Money::format($min).'.');
+        }
+    }
+
+    /**
+     * Période de validité d'une prestation : de 7 à 60 jours, bornes comprises (du 22/12 au 28/12 =
+     * 7 jours). Le message donne la date de fin la plus proche qui serait acceptée.
+     */
+    private function validatePrestationPeriod(Validator $validator): void
+    {
+        $errors = $validator->errors();
+        if (! $this->isPrestation() || $errors->has('validity_starts_on') || $errors->has('validity_ends_on')) {
+            return;
+        }
+
+        $start = CarbonImmutable::createFromFormat('!Y-m-d', (string) $this->input('validity_starts_on'));
+        $end = CarbonImmutable::createFromFormat('!Y-m-d', (string) $this->input('validity_ends_on'));
+        if ($start === null || $end === null) {
+            return;
+        }
+
+        $days = (int) $start->diffInDays($end) + 1;
+
+        if ($days < self::PRESTATION_MIN_DAYS) {
+            $earliest = $start->addDays(self::PRESTATION_MIN_DAYS - 1)->format('d/m/Y');
+            $errors->add('validity_ends_on', 'Choisissez une période d’au moins '.self::PRESTATION_MIN_DAYS."\u{00A0}jours\u{00A0}: le {$earliest} au plus tôt.");
+        } elseif ($days > self::PRESTATION_MAX_DAYS) {
+            $latest = $start->addDays(self::PRESTATION_MAX_DAYS - 1)->format('d/m/Y');
+            $errors->add('validity_ends_on', 'Choisissez une période de '.self::PRESTATION_MAX_DAYS."\u{00A0}jours au plus\u{00A0}: le {$latest} au plus tard.");
+        }
+    }
+
+    /** Face visée par le booking, chargée une seule fois pour les contrôles UGC. */
+    private function targetFace(): ?Face
+    {
+        if (! $this->targetFaceResolved) {
+            $faceUuid = $this->input('face_id');
+            $this->targetFace = is_string($faceUuid) ? Face::where('uuid', $faceUuid)->first() : null;
+            $this->targetFaceResolved = true;
+        }
+
+        return $this->targetFace;
     }
 
     private function validateUgcTotalFitsStorage(Validator $validator): void

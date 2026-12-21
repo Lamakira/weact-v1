@@ -123,10 +123,12 @@ class MissionPublishedEventTest extends TestCase
         app(MissionService::class)->createMission($producer, $base + ['type_compensation' => 'product']);
         Event::assertNotDispatched(MissionPublished::class);
 
+        // Avec une preuve de prix : l'hybride est publié sans attendre l'admin (#316).
         app(MissionService::class)->createMission($producer, $base + [
             'type_compensation' => 'hybrid',
             'nombre_videos' => 2,
             'montant_remuneration' => 10000,
+            'price_proof_links' => ['https://boutique.example.com/creme'],
         ]);
         Event::assertDispatchedTimes(MissionPublished::class, 1);
     }

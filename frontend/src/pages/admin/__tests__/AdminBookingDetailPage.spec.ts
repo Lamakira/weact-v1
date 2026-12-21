@@ -56,6 +56,7 @@ function makeBooking(overrides: Partial<AdminBookingData> = {}): AdminBookingDat
     accepted_at: '2026-02-01T00:00:00.000Z',
     created_at: '2026-01-15T00:00:00.000Z',
     updated_at: '2026-01-16T00:00:00.000Z',
+    closed_by_dispute: false,
     ...overrides,
   }
 }
@@ -69,6 +70,7 @@ async function mountPage(booking: AdminBookingData) {
     history: createMemoryHistory(),
     routes: [
       { path: '/admin/bookings', name: 'admin-bookings-list', component: { template: '<div>List</div>' } },
+      { path: '/admin/ugc/price-reviews', name: 'admin-ugc-price-reviews', component: { template: '<div>Demandes</div>' } },
       { path: '/admin/bookings/:id', name: 'admin-booking-detail', component: AdminBookingDetailPage },
     ],
   })
@@ -111,6 +113,16 @@ describe('AdminBookingDetailPage', () => {
     expect(text).toContain('Acceptée')
   })
 
+  it('affiche « Clos par litige » à côté du statut, seulement pour un deal clos', async () => {
+    const closed = await mountPage(
+      makeBooking({ status: 'cancelled_by_face', status_label: 'Annulée par la Face', closed_by_dispute: true }),
+    )
+    expect(closed.get('[data-testid="status-pill"]').text()).toBe('Clos par litige')
+
+    const cancelled = await mountPage(makeBooking({ status: 'cancelled_by_face', status_label: 'Annulée par la Face' }))
+    expect(cancelled.find('[data-testid="status-pill"]').exists()).toBe(false)
+  })
+
   it('shows the escrow card only when escrow data is present', async () => {
     const withoutEscrow = await mountPage(makeBooking({ escrow: null }))
     expect(withoutEscrow.text()).not.toContain('Escrow')
@@ -144,5 +156,41 @@ describe('AdminBookingDetailPage', () => {
       }),
     )
     expect(cancelled.text()).toContain('Annulation')
+  })
+
+  it('nomme la prestation au lieu du produit', async () => {
+    const text = (await mountPage(makeBooking({ type_contenu: 'UGC', ugc_nature: 'prestation', nom_produit: 'Soin visage éclat' }))).text()
+
+    expect(text).toContain('PrestationSoin visage éclat')
+    expect(text).not.toContain('Produit')
+  })
+
+  it('demande à vérifier : le badge mène aux demandes à vérifier', async () => {
+    const wrapper = await mountPage(makeBooking({ status: 'pending', status_label: 'En attente', price_review_status: 'pending' }))
+    const badge = wrapper.get('[data-testid="admin-price-review-badge"]')
+
+    expect(badge.text()).toBe('À vérifier')
+    expect(badge.attributes('href')).toBe('/admin/ugc/price-reviews')
+    expect(wrapper.text()).not.toContain('En attente')
+  })
+
+  it('demande refusée : badge rouge et motif, sans lien', async () => {
+    const wrapper = await mountPage(
+      makeBooking({ status: 'pending', status_label: 'En attente', price_review_status: 'refused', price_review_note: 'Prix introuvable.' }),
+    )
+    const badge = wrapper.get('[data-testid="admin-price-review-badge"]')
+
+    expect(badge.text()).toBe('Refusée')
+    expect(badge.classes()).toContain('bg-red-100')
+    expect(badge.attributes('href')).toBeUndefined()
+    expect(wrapper.get('[data-testid="admin-price-review-note"]').text()).toBe('Motif du refus\u00A0: Prix introuvable.')
+  })
+
+  it('demande refusée puis annulée : le statut du booking reprend sa place', async () => {
+    const wrapper = await mountPage(
+      makeBooking({ status: 'cancelled_by_producer', status_label: 'Annulée par le Producteur', price_review_status: 'refused' }),
+    )
+    expect(wrapper.find('[data-testid="admin-price-review-badge"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Annulée par le Producteur')
   })
 })

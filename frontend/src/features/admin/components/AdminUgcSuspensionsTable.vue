@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { AlertCircle, Loader2 } from 'lucide-vue-next'
+import { CLOSED_BY_DISPUTE_LABEL, StatusPill } from '@/components/ugc'
 import Pagination from '@/components/ui/pagination/Pagination.vue'
 import type { AdminUgcSuspension } from '../services/adminUgcSuspensionsApi'
 import type { PaginationMeta } from '../services/adminFinanceApi'
@@ -121,6 +122,7 @@ function confirm(): void {
               <div v-if="suspension.deal" class="text-xs text-gray-500">
                 {{ suspension.deal.owner_kind }}
               </div>
+              <StatusPill v-if="suspension.deal?.closed_by_dispute" kind="closed" class="mt-1">{{ CLOSED_BY_DISPUTE_LABEL }}</StatusPill>
             </td>
             <td class="px-4 py-3 align-top text-gray-700">
               {{ suspension.reason_label }}
@@ -197,7 +199,7 @@ function confirm(): void {
             <div class="space-y-4 px-6 py-5">
               <div class="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                 Face : <strong>{{ faceName(target) }}</strong> ·
-                Produit : <strong>{{ target.deal?.product_name || '—' }}</strong> ·
+                {{ target.deal?.nature === 'prestation' ? 'Prestation' : 'Produit' }}&nbsp;: <strong>{{ target.deal?.product_name || '—' }}</strong> ·
                 Raison : <strong>{{ target.reason_label }}</strong>
               </div>
             </div>

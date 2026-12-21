@@ -6,7 +6,10 @@ namespace App\Http\Resources;
 
 use App\Enums\ImageContractSupport;
 use App\Enums\ImageContractTerritoire;
+use App\Models\Admin;
 use App\Models\Face;
+use App\Models\Producer;
+use App\Services\Ugc\PriceReviewService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -30,6 +33,8 @@ class MissionResource extends JsonResource
             ? (bool) $this->resource->getAttribute('has_paid_payment')
             : \App\Models\MissionPayment::where('mission_id', $this->id)->where('status', 'paid')->exists();
         $displayStatus = $this->resource->displayStatus($hasPaidPayment);
+
+        $hasProducerFacts = ! $requesterIsFace && $this->resource->hasProducerFacts();
 
         return [
             'id' => $this->uuid,
@@ -58,10 +63,27 @@ class MissionResource extends JsonResource
             'montant_remuneration' => $this->montant_remuneration,
             'commission_ugc' => $this->when(! $requesterIsFace, $this->commission_ugc),
             'commission_paid_at' => $this->when(! $requesterIsFace, fn () => $this->commission_paid_at?->toIso8601String()),
+            'commission_refund' => $this->when(! $requesterIsFace, fn () => match (true) {
+                $this->commission_refunded_at !== null => 'done',
+                $this->commission_refund_requested_at !== null => 'requested',
+                default => null,
+            }),
             // Photos produit UGC (spec photos produit) — whenLoaded : la clé est OMISE
             // sur les listes qui ne chargent pas la relation, présente sur les détails
             // et sur la découverte UGC (vitrine des cartes, écran 6A).
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
+            // Preuve de prix (#315) : nouveau régime (C1), et preuves sur les détails seulement
+            // (whenLoaded) : jamais sur la découverte ni les listes.
+            'price_proof_required' => (bool) $this->price_proof_required,
+            'price_proofs' => PriceProofResource::collection($this->whenLoaded('priceProofs')),
+            // Vérification par l'admin d'une mission sans preuve (#316) : jamais publiée avant validation ;
+            // le motif d'un refus est pour son Producteur et l'admin.
+            'price_review_status' => $this->price_review_status?->value,
+            'price_review_note' => $request->user() instanceof Admin
+                || ($request->user()?->userable instanceof Producer && $request->user()->userable->id === $this->producer_id)
+                ? $this->price_review_note
+                : null,
+            'price_review_expires_at' => (PriceReviewService::expiry($this->resource)['at'] ?? null)?->toIso8601String(),
             // Autorisation d'image : conditions signées à la publication. Null si la fonctionnalité est
             // éteinte, si la relation n'est pas chargée (listes : pas de N+1) ou si la mission n'en porte pas.
             'image_terms' => $this->imageTermsPayload($request, $requesterIsFace),
@@ -75,6 +97,10 @@ class MissionResource extends JsonResource
             'can_complete' => $this->when(! $requesterIsFace, fn () => array_key_exists('can_complete', $this->resource->getAttributes())
                 ? (bool) $this->resource->getAttribute('can_complete')
                 : $this->resource->canBeCompleted()),
+            // Espace Producteur (faits posés par Mission::withProducerFacts / loadProducerFacts).
+            'can_delete' => $this->when($hasProducerFacts, fn () => $this->resource->deletionBlocker() === null),
+            'can_reopen' => $this->when($hasProducerFacts, fn () => $this->resource->canReopen()),
+            'publication_commission' => $this->when($hasProducerFacts, fn () => $this->resource->refundablePublicationCommission()),
             // Lot B4 : places libérées (détail Producer uniquement, posé par MissionController::show).
             'freed_places_count' => $this->when(
                 ! $requesterIsFace && array_key_exists('freed_places_count', $this->resource->getAttributes()),

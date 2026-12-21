@@ -1,6 +1,44 @@
+import {
+  CLOSED_BY_DISPUTE_LABEL,
+  PAY_RETURNED_DONE_TEXT,
+  PAY_RETURNED_UPLOAD_TEXT,
+  activeUpload,
+  videoLabel,
+  isClosedByDispute,
+} from '@/components/ugc/ugc'
+import {
+  currentDispute,
+  isDamageReported,
+  isNotProvidedReported,
+  isNotReceivedReported,
+  isReceptionContested,
+  isReceptionRecordedByAdmin,
+} from '@/components/ugc/ugcDispute'
+import { formatBusinessDateTime, formatBusinessDay, formatBusinessShortDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
-import { BookingStatus, type Booking, type BookingFaceUserable, type BookingProducerUserable } from '../types'
+import {
+  BookingStatus,
+  CLOSED_WITHOUT_VIDEOS_LABEL,
+  isClosedWithoutVideos,
+  type Booking,
+  type BookingFaceUserable,
+  type BookingProducerUserable,
+} from '../types'
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
+import {
+  PRESTATION_PERIOD_OVER_TITLE,
+  VISIT_CLOSING_FACE_TEXT,
+  formatPrestationDay,
+  formatPrestationPeriod,
+  isPrestationPeriodOver,
+  prestationVisitPhase,
+  visitOpensText,
+  visitOverFaceText,
+  type PrestationVisitPeriod,
+  type PrestationVisitPhase,
+} from '@/components/ugc/prestationPeriod'
+import { expiredPriceReviewReason, isExpiredPriceReview, PRICE_REVIEW_LABEL } from '@/components/ugc/priceReview'
+import { ofName } from '@/components/ugc/ugcDisputeText'
 
 /**
  * Présentation de la page booking selon le statut ET le rôle de celui qui regarde
@@ -16,6 +54,9 @@ export interface BookingPill {
   label: string
 }
 
+/** Action annoncée par le titre quand son bouton vit dans une carte de la page. */
+export type AnnouncedAction = 'receipt' | 'upload' | 'review' | 'photos'
+
 export interface BookingNext {
   headline: string
   text: string
@@ -23,6 +64,12 @@ export interface BookingNext {
   who: string
   /** Échéance ISO à décompter dans la puce, si le backend en fournit une. */
   deadlineAt: string | null
+  /** Fin de la puce : « 1 j 23 h pour contester » au lieu de « Reste 1 j 23 h ». */
+  countdownSuffix?: string
+  /** Titre court pour la barre du téléphone, quand `headline` y serait coupé. */
+  shortHeadline?: string
+  /** Le titre demande cette action : la barre du téléphone doit y mener, pas ouvrir le chat. */
+  announces?: AnnouncedAction
 }
 
 export interface BookingSteps {
@@ -65,8 +112,8 @@ export function formatShortDate(iso: string): string {
   }).format(new Date(iso))
 }
 
-/** « Reste 1 j 2 h », « Reste 3 h 40 », « Reste 42 min » ; null une fois l'échéance passée. */
-export function formatRemaining(deadlineIso: string, now: number): string | null {
+/** « 1 j 2 h », « 3 h 40 », « 42 min » ; null une fois l'échéance passée. */
+function formatDuration(deadlineIso: string, now: number): string | null {
   const ms = new Date(deadlineIso).getTime() - now
   if (!Number.isFinite(ms) || ms <= 0) return null
 
@@ -75,18 +122,45 @@ export function formatRemaining(deadlineIso: string, now: number): string | null
   const hours = Math.floor((totalMinutes % 1440) / 60)
   const minutes = totalMinutes % 60
 
-  if (days >= 1) return `Reste ${days} j ${hours} h`
-  if (hours >= 1) return `Reste ${hours} h ${String(minutes).padStart(2, '0')}`
-  return `Reste ${Math.max(minutes, 1)} min`
+  if (days >= 1) return `${days} j ${hours} h`
+  if (hours >= 1) return `${hours} h ${String(minutes).padStart(2, '0')}`
+  return `${Math.max(minutes, 1)} min`
+}
+
+/** « Reste 1 j 2 h », « Reste 3 h 40 », « Reste 42 min » ; null une fois l'échéance passée. */
+export function formatRemaining(deadlineIso: string, now: number): string | null {
+  const duration = formatDuration(deadlineIso, now)
+  return duration === null ? null : `Reste ${duration}`
+}
+
+/** Texte de la puce « Et ensuite ? » ; null sans échéance ou une fois passée. */
+export function nextCountdownLabel(next: BookingNext, now: number): string | null {
+  if (!next.deadlineAt) return null
+  if (!next.countdownSuffix) return formatRemaining(next.deadlineAt, now)
+  const duration = formatDuration(next.deadlineAt, now)
+  return duration === null ? null : `${duration} ${next.countdownSuffix}`
 }
 
 function cap(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+/** Le compte de l'autre partie est supprimé. */
+export function isOtherDeleted(booking: Booking, role: BookingRole): boolean {
+  return (role === 'producer' ? booking.face : booking.producer)?.is_deleted === true
+}
+
+/** Prénom de la Face ou nom du Producteur, pour l'autre partie ; null si l'API ne le donne pas ou si son compte est supprimé. */
+export function otherKnownName(booking: Booking, role: BookingRole): string | null {
+  if (isOtherDeleted(booking, role)) return null
+  const name = role === 'producer'
+    ? (booking.face?.userable as BookingFaceUserable | undefined)?.prenom
+    : (booking.producer?.userable as BookingProducerUserable | undefined)?.display_name
+  return name?.trim() || null
+}
+
 export function faceFirstName(booking: Booking): string {
-  const userable = booking.face?.userable as BookingFaceUserable | undefined
-  return userable?.prenom?.trim() || 'cette Face'
+  return otherKnownName(booking, 'producer') ?? 'cette Face'
 }
 
 export function faceFullName(booking: Booking): string {
@@ -96,8 +170,7 @@ export function faceFullName(booking: Booking): string {
 }
 
 export function producerName(booking: Booking): string {
-  const userable = booking.producer?.userable as BookingProducerUserable | undefined
-  return userable?.display_name?.trim() || 'ce Producteur'
+  return otherKnownName(booking, 'face') ?? 'ce Producteur'
 }
 
 /** Nom court de « l'autre partie » tel qu'il apparaît dans les titres. */
@@ -107,6 +180,41 @@ export function otherShortName(booking: Booking, role: BookingRole): string {
 
 function isUgc(booking: Booking): boolean {
   return booking.type_contenu === 'UGC'
+}
+
+/** Booking prestation (#319) : la Face passe chez le Producteur ou le reçoit, rien n'est expédié. */
+function isPrestationDeal(booking: Booking): boolean {
+  return booking.ugc_nature === 'prestation'
+}
+
+/** Booking prestation accepté, la Face n'est pas encore passée (#319) : rien n'est expédié. */
+function isAwaitingVisit(booking: Booking): boolean {
+  return booking.shipment?.tunnel_status === 'awaiting_visit'
+}
+
+/** Période et clôture d'un booking prestation, pour la page et la carte de suivi. */
+export function visitPeriod(booking: Booking): PrestationVisitPeriod {
+  return { startsOn: booking.validity_starts_on, endsOn: booking.validity_ends_on, closesAt: booking.no_show_closes_at }
+}
+
+/** Où en est le passage attendu ; null quand aucun passage n'est attendu. */
+export function visitPhase(booking: Booking, now: number): PrestationVisitPhase | null {
+  return isAwaitingVisit(booking) ? prestationVisitPhase(visitPeriod(booking), new Date(now)) : null
+}
+
+/** La Face peut signaler une prestation non assurée : droit donné par l'API. */
+const canReportNotProvided = (booking: Booking): boolean => booking.ugc_dispute?.not_provided?.allowed === true
+
+/** Prestation dont la période de validité est finie : le serveur refuse l'acceptation. */
+export function isPrestationOver(booking: Booking, now: number): boolean {
+  return isPrestationDeal(booking) && isPrestationPeriodOver(booking.validity_ends_on, new Date(now))
+}
+
+/** « (du 22 décembre au 20 janvier) », ou rien sans période lisible. */
+function validityPeriodSuffix(booking: Booking): string {
+  if (!booking.validity_starts_on || !booking.validity_ends_on) return ''
+  const period = formatPrestationPeriod(booking.validity_starts_on, booking.validity_ends_on)
+  return period ? ` (${period.charAt(0).toLowerCase()}${period.slice(1)})` : ''
 }
 
 function stepsFor(booking: Booking): BookingSteps {
@@ -150,7 +258,160 @@ function stepsFor(booking: Booking): BookingSteps {
   return { labels, current, halted: false }
 }
 
-function titleFor(booking: Booking, role: BookingRole): string {
+const hasOpenContest = (booking: Booking): boolean => isReceptionContested(currentDispute(booking.ugc_dispute))
+const hasOpenReport = (booking: Booking): boolean => isNotReceivedReported(currentDispute(booking.ugc_dispute))
+/** Produit abîmé signalé (#314) : délais arrêtés jusqu'à la décision. */
+const hasOpenDamage = (booking: Booking): boolean => isDamageReported(currentDispute(booking.ugc_dispute))
+
+/** Prestation non assurée signalée (#321) : le passage ne se confirme plus jusqu'à la décision. */
+const hasOpenNotProvided = (booking: Booking): boolean => isNotProvidedReported(currentDispute(booking.ugc_dispute))
+
+/** Titre d'un deal UGC expédié, selon l'état du tunnel ; un état inconnu garde celui de l'expédition. */
+function ugcDeliveryTitle(booking: Booking, role: BookingRole, now: number): string {
+  const other = otherShortName(booking, role)
+  const producer = role === 'producer'
+  if (hasOpenContest(booking)) return 'Réception contestée'
+  if (hasOpenReport(booking)) return 'Produit non reçu signalé'
+  if (hasOpenDamage(booking)) return 'Produit abîmé signalé'
+  if (hasOpenNotProvided(booking)) return 'Prestation non assurée signalée'
+
+  switch (booking.shipment?.tunnel_status) {
+    case 'awaiting_visit': {
+      const phase = visitPhase(booking, now)
+      if (phase === 'over' || phase === 'closing') return 'Période de validité terminée\u00A0: passage non confirmé'
+      return producer ? `${cap(other)} a accepté\u00A0: en attente de son passage` : 'Booking accepté\u00A0: en attente de votre passage'
+    }
+    case 'received':
+      // Prestation (#320) : la confirmation de passage remplace la réception.
+      if (isPrestationDeal(booking)) return producer ? `${cap(other)} a confirmé son passage` : 'Passage confirmé'
+      // La Face n'a rien confirmé : c'est une décision sur un produit non reçu.
+      if (isReceptionRecordedByAdmin(booking.ugc_dispute)) return 'Réception enregistrée par un administrateur'
+      return producer ? `${cap(other)} a confirmé la réception` : 'Réception confirmée'
+    case 'unboxing_in_review':
+      return producer
+        ? `${cap(other)} a envoyé sa vidéo ${videoLabel('unboxing', isPrestationDeal(booking))}`
+        : `Vidéo ${videoLabel('unboxing', isPrestationDeal(booking))} envoyée`
+    case 'avis_pending':
+      return `Vidéo ${videoLabel('unboxing', isPrestationDeal(booking))} validée`
+    case 'avis_in_review':
+      return producer ? `${cap(other)} a envoyé sa vidéo Avis` : 'Vidéo Avis envoyée'
+    case 'suspended':
+      return 'Deal suspendu'
+    default:
+      return producer ? `Produit en route vers ${other}` : 'Booking accepté\u00A0: produit expédié'
+  }
+}
+
+/** « Et ensuite ? » d'un deal UGC en litige ou dont la réception est faite. Null avant : le colis est en route. */
+function ugcDeliveryNext(booking: Booking, role: BookingRole): BookingNext | null {
+  const other = otherShortName(booking, role)
+  const tunnel = booking.shipment?.tunnel_status
+  const upload = activeUpload(booking.shipment, booking.deliverables)
+  const prestation = isPrestationDeal(booking)
+  const video = upload ? videoLabel(upload.kind, prestation) : null
+  const inReview = tunnel === 'unboxing_in_review'
+    ? videoLabel('unboxing', prestation)
+    : tunnel === 'avis_in_review' ? 'Avis' : null
+
+  if (hasOpenReport(booking) || hasOpenDamage(booking) || hasOpenNotProvided(booking)) {
+    return { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
+  }
+
+  if (role === 'face') {
+    if (hasOpenContest(booking)) {
+      return upload
+        ? {
+            headline: 'Envoyez votre vidéo',
+            text: '',
+            who: `Avant le ${formatBusinessShortDateTime(upload.deadlineAt)}`,
+            deadlineAt: null,
+            announces: 'upload',
+          }
+        : { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
+    }
+    if (upload) {
+      return {
+        headline: `Envoyez votre vidéo ${video}`,
+        text: booking.face_pay_returned === true
+          ? `Choisissez-la dans la carte de suivi. ${PAY_RETURNED_UPLOAD_TEXT}`
+          : 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.',
+        who: YOU_ACT,
+        deadlineAt: upload.deadlineAt,
+        announces: 'upload',
+      }
+    }
+    if (inReview) {
+      return {
+        headline: `Le Producteur regarde votre vidéo ${inReview}`,
+        text: 'Vous serez prévenu de sa réponse par notification et par e-mail.',
+        who: PRODUCER_ACTS,
+        deadlineAt: null,
+      }
+    }
+  } else {
+    if (hasOpenContest(booking)) {
+      return { headline: 'Décision en attente', text: '', who: "C'est à l'administrateur d'agir", deadlineAt: null }
+    }
+    const coming = upload
+      ? `${cap(other)} prépare sa vidéo ${video}, attendue avant le ${formatBusinessDateTime(upload.deadlineAt, 'long')}.`
+      : ''
+    const contest = booking.ugc_dispute?.contest
+    const contestable = contest?.allowed
+      ? { deadlineAt: contest.deadline_at, countdownSuffix: 'pour contester' }
+      : { deadlineAt: null }
+    if (inReview) {
+      return {
+        headline: `Validez la vidéo ${inReview}`,
+        text: 'Regardez-la dans « Validation des livrables », puis validez-la ou demandez une retouche.',
+        who: YOU_ACT,
+        ...contestable,
+        announces: 'review',
+      }
+    }
+    if (contest?.allowed && tunnel !== 'suspended') {
+      return {
+        headline: 'Vérifiez les photos de réception',
+        shortHeadline: 'Vérifiez les photos',
+        text: coming,
+        who: "C'est à vous de vérifier",
+        ...contestable,
+        announces: 'photos',
+      }
+    }
+    if (upload) {
+      return {
+        headline: `${cap(other)} prépare sa vidéo ${video}`,
+        text: `Attendue avant le ${formatBusinessDateTime(upload.deadlineAt, 'long')}. Vous serez prévenu dès son envoi.`,
+        who: FACE_ACTS,
+        deadlineAt: null,
+      }
+    }
+  }
+
+  if (tunnel === 'suspended') {
+    return {
+      headline: 'Deal suspendu',
+      // Le Producteur ne lit jamais la raison d'une suspension (décision produit du 2026-11-12). Côté
+      // Face, l'envoi reste « suspendu » après la levée : seul is_suspended dit l'état du compte.
+      text: role === 'face' && booking.ugc_dispute?.is_suspended ? 'Votre compte UGC est suspendu.' : "Aucune vidéo n'est attendue pour le moment.",
+      who: '',
+      deadlineAt: null,
+    }
+  }
+  return null
+}
+
+/** Échéance de paiement atteinte : le serveur refuse le paiement, la demande va expirer. */
+function isPaymentLate(booking: Booking, now: number): boolean {
+  return (
+    booking.status === BookingStatus.ACCEPTED &&
+    !isUgc(booking) &&
+    !!booking.payment_deadline &&
+    new Date(booking.payment_deadline).getTime() <= now
+  )
+}
+
+function titleFor(booking: Booking, role: BookingRole, now: number): string {
   const other = otherShortName(booking, role)
   const ugc = isUgc(booking)
   const producer = role === 'producer'
@@ -158,13 +419,16 @@ function titleFor(booking: Booking, role: BookingRole): string {
   switch (booking.status) {
     case BookingStatus.PENDING:
       if (producer) return ugc ? `Demande à ${other} : commission à régler` : `Demande envoyée à ${other}`
-      return `Nouvelle demande de ${other}`
+      return `Nouvelle demande ${ofName(other)}`
     case BookingStatus.COMMISSION_PAID:
-      return producer ? `Commission réglée : en attente de ${other}` : `Nouvelle demande de ${other}`
+      return producer ? `Commission réglée : en attente ${ofName(other)}` : `Nouvelle demande ${ofName(other)}`
     case BookingStatus.ACCEPTED:
       if (ugc) {
-        if (producer) return booking.shipment ? `Produit en route vers ${other}` : `${cap(other)} a accepté : expédiez le produit`
-        return booking.shipment ? 'Booking accepté : produit expédié' : "Booking accepté : en attente de l'expédition"
+        if (booking.shipment) return ugcDeliveryTitle(booking, role, now)
+        return producer ? `${cap(other)} a accepté\u00A0: expédiez le produit` : "Booking accepté\u00A0: en attente de l'expédition"
+      }
+      if (isPaymentLate(booking, now)) {
+        return `${producer ? `${cap(other)} a accepté` : 'Booking accepté'}\u00A0: délai de paiement dépassé`
       }
       if (producer) {
         const until = booking.payment_deadline
@@ -188,19 +452,24 @@ function titleFor(booking: Booking, role: BookingRole): string {
       if (booking.accepted_at !== null) {
         return producer ? 'Demande expirée : paiement non effectué' : 'Demande expirée : paiement non reçu'
       }
-      return producer ? `Demande expirée sans réponse de ${other}` : 'Demande expirée sans réponse'
+      return producer ? `Demande expirée sans réponse ${ofName(other)}` : 'Demande expirée sans réponse'
     case BookingStatus.CANCELLED_BY_PRODUCER:
       return producer ? 'Booking annulé' : `Booking annulé par ${other}`
     case BookingStatus.CANCELLED_BY_FACE:
       return producer ? `${cap(other)} a annulé le booking` : 'Vous avez annulé le booking'
     case BookingStatus.NO_SHOW:
-      return producer ? `Absence de ${other} signalée` : 'Votre absence a été signalée'
+      return producer ? `Absence ${ofName(other)} signalée` : 'Votre absence a été signalée'
     default:
       return 'Booking'
   }
 }
 
-function pillFor(booking: Booking, role: BookingRole): BookingPill {
+/** Booking UGC accepté : mêmes mots sur la pastille de la page et dans la liste. */
+function ugcAcceptedLabel(booking: Booking): string {
+  return isAwaitingVisit(booking) ? 'En attente de passage' : 'Livraison en cours'
+}
+
+function pillFor(booking: Booking, role: BookingRole, now: number): BookingPill {
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -211,7 +480,8 @@ function pillFor(booking: Booking, role: BookingRole): BookingPill {
     case BookingStatus.COMMISSION_PAID:
       return producer ? { tone: 'info', label: 'Commission réglée' } : { tone: 'warn', label: 'Réponse attendue' }
     case BookingStatus.ACCEPTED:
-      if (ugc) return { tone: 'info', label: 'Livraison en cours' }
+      if (ugc) return { tone: 'info', label: ugcAcceptedLabel(booking) }
+      if (isPaymentLate(booking, now)) return { tone: 'mute', label: 'Délai dépassé' }
       return producer ? { tone: 'warn', label: 'À payer' } : { tone: 'warn', label: 'Paiement attendu' }
     case BookingStatus.PAID:
     case BookingStatus.IN_PROGRESS:
@@ -236,11 +506,41 @@ function pillFor(booking: Booking, role: BookingRole): BookingPill {
   }
 }
 
-function nextFor(booking: Booking, role: BookingRole): BookingNext {
+/** Période finie sans passage confirmé : ce que chacun peut encore attendre avant la clôture du booking. */
+function visitOverNext(booking: Booking, role: BookingRole, phase: 'over' | 'closing'): BookingNext {
+  const other = otherShortName(booking, role)
+  const closesAt = booking.no_show_closes_at ?? null
+  const isClosing = phase === 'closing'
+  const deadlineAt = isClosing ? null : closesAt
+
+  if (role === 'producer') {
+    const closing = closesAt && !isClosing ? `sera clos le ${formatBusinessShortDateTime(closesAt)}` : isClosing ? 'va être clos' : 'sera clos'
+    return {
+      headline: PRESTATION_PERIOD_OVER_TITLE,
+      text: `${isClosing ? 'Le' : `Sans signalement ${ofName(other)}, le`} booking ${closing}. L’argent payé pour ce booking vous sera rendu sur votre portefeuille WeAct.`,
+      who: 'Clôture automatique',
+      deadlineAt,
+    }
+  }
+
+  const canReport = !isClosing && canReportNotProvided(booking)
+  return {
+    headline: PRESTATION_PERIOD_OVER_TITLE,
+    text: isClosing ? VISIT_CLOSING_FACE_TEXT : visitOverFaceText(other, closesAt, canReport),
+    who: canReport ? YOU_ACT : 'Clôture automatique',
+    deadlineAt,
+  }
+}
+
+function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext {
   const other = otherShortName(booking, role)
   const producer = role === 'producer'
   const ugc = isUgc(booking)
   const none = (headline: string, text: string, who: string): BookingNext => ({ headline, text, who, deadlineAt: null })
+
+  if (!producer && booking.status === BookingStatus.COMMISSION_PAID && isPrestationOver(booking, now)) {
+    return none('La période de validité est terminée', 'Ce booking ne peut plus être accepté.', 'Vous pouvez refuser la demande')
+  }
 
   switch (booking.status) {
     case BookingStatus.PENDING: {
@@ -249,6 +549,7 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
         if (producer) {
           return {
             headline: 'Réglez la commission pour lancer la demande',
+            shortHeadline: 'Réglez la commission',
             text: "La Face pourra accepter dès que la commission est réglée. Sans règlement avant l'échéance, la demande expire.",
             who: YOU_ACT,
             deadlineAt,
@@ -256,7 +557,7 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
         }
         return {
           headline: 'Le Producteur doit d\'abord régler la commission',
-          text: 'Vous pourrez accepter dès que la commission est réglée. Vous serez notifié dès que la demande est prête.',
+          text: 'Vous pourrez accepter dès que la commission est réglée. Vous recevrez une notification dès que la demande est prête.',
           who: PRODUCER_ACTS,
           deadlineAt,
         }
@@ -265,7 +566,7 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
       const label = deadlineAt ? formatBookingDeadline(deadlineAt) : null
       if (producer) {
         return {
-          headline: label ? `${cap(other)} a jusqu'au ${label} pour répondre` : `En attente de la réponse de ${other}`,
+          headline: label ? `${cap(other)} a jusqu'au ${label} pour répondre` : `En attente de la réponse ${ofName(other)}`,
           text: "Si la Face accepte, vous aurez 24 h pour payer, au plus tard à 08 h le jour du tournage. La messagerie s'ouvre après le paiement.",
           who: FACE_ACTS,
           deadlineAt,
@@ -283,7 +584,7 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
       if (producer) {
         return none(
           'Commission réglée : la Face doit répondre',
-          'Vous serez notifié dès sa décision. Si la Face refuse, la commission vous est remboursée.',
+          'Vous recevrez une notification dès sa décision. Si la Face refuse, la commission vous est remboursée.',
           FACE_ACTS,
         )
       }
@@ -295,6 +596,18 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
 
     case BookingStatus.ACCEPTED: {
       if (ugc) {
+        const delivery = ugcDeliveryNext(booking, role)
+        if (delivery) return delivery
+        const phase = visitPhase(booking, now)
+        if (phase === 'over' || phase === 'closing') return visitOverNext(booking, role, phase)
+        if (phase !== null) {
+          const period = validityPeriodSuffix(booking)
+          return producer
+            ? none(`Fixez le passage ${ofName(other)}`, `Convenez du créneau dans la conversation, pendant la période de validité${period}.`, YOU_ACT)
+            : phase === 'before' && booking.validity_starts_on
+              ? none('Fixez votre passage', `Convenez du créneau avec ${other} dans la conversation. ${visitOpensText(booking.validity_starts_on)}`, YOU_ACT)
+              : none('Fixez votre passage', `Convenez du créneau avec ${other} dans la conversation, pendant la période de validité${period}.`, YOU_ACT)
+        }
         if (producer) {
           return booking.shipment
             ? none(`Le colis est en route vers ${other}`, 'La Face confirmera la réception avec des photos, puis déposera ses vidéos.', FACE_ACTS)
@@ -305,17 +618,26 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
               )
         }
         return booking.shipment
-          ? none(
-              'Confirmez la réception à l\'arrivée du colis',
-              'Suivez la livraison et le dépôt de vos vidéos dans la carte de suivi ci-dessous.',
-              YOU_ACT,
-            )
-          : none('Le Producteur prépare l\'envoi', 'Vous serez notifié dès l\'expédition du produit.', PRODUCER_ACTS)
+          ? {
+              headline: 'Confirmez la réception du produit',
+              shortHeadline: 'Confirmez la réception',
+              text: `${booking.shipment.shipped_at ? `Le colis est parti le ${formatBusinessDay(booking.shipment.shipped_at)}.` : ''}${
+                booking.ugc_dispute?.report?.allowed ? " S'il n'est pas arrivé, signalez-le." : ''
+              }`,
+              who: "C'est à vous d'agir",
+              deadlineAt: null,
+              announces: 'receipt',
+            }
+          : none('Le Producteur prépare l\'envoi', 'Vous recevrez une notification dès l\'expédition du produit.', PRODUCER_ACTS)
       }
       const deadlineAt = booking.payment_deadline ?? null
+      if (isPaymentLate(booking, now)) {
+        return none('Délai de paiement dépassé', "Le paiement n'est plus possible : la demande va expirer.", 'La demande va expirer')
+      }
       if (producer) {
         return {
           headline: 'Payez pour confirmer le booking',
+          shortHeadline: 'Payez pour confirmer',
           text: `Sans paiement avant l'échéance, la demande expire et ${other} redevient disponible sur ces dates. La messagerie s'ouvre dès le paiement.`,
           who: YOU_ACT,
           deadlineAt,
@@ -323,6 +645,7 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
       }
       return {
         headline: deadlineAt ? `Le Producteur doit payer avant le ${formatBookingDeadline(deadlineAt)}` : 'Le Producteur doit payer',
+        shortHeadline: 'Le Producteur doit payer',
         text: "Vous serez notifié dès le paiement. La messagerie s'ouvrira à ce moment-là.",
         who: PRODUCER_ACTS,
         deadlineAt,
@@ -333,18 +656,22 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
     case BookingStatus.IN_PROGRESS: {
       const deadlineAt = booking.auto_completion_at ?? null
       const auto = deadlineAt ? ` Sans action de votre part, la clôture est automatique le ${formatShortDate(deadlineAt)}.` : ''
-      // Tournage commencé (jour J ou passé) : on ne promet plus un « rendez-vous », on demande la confirmation.
-      const shootStarted = booking.date_debut ? new Date(booking.date_debut).getTime() <= Date.now() : false
+      // Tournage commencé (jour J ou passé) : on ne promet plus un « rendez-vous », on demande la
+      // confirmation, sauf « en cours » : la page n'y propose pas encore de confirmer.
+      const shootStarted = booking.date_debut ? new Date(booking.date_debut).getTime() <= now : false
+      const toConfirm = shootStarted && booking.status === BookingStatus.PAID
       const headline = !booking.date_debut
         ? 'Booking confirmé'
-        : shootStarted
+        : toConfirm
           ? `Tournage du ${formatShortDate(booking.date_debut)}\u00a0: confirmez qu'il a eu lieu`
-          : `Rendez-vous ${formatShortDate(booking.date_debut)}`
-      const who = shootStarted ? YOU_ACT : 'Prochaine étape : le tournage'
+          : `${shootStarted ? 'Tournage du' : 'Rendez-vous'} ${formatShortDate(booking.date_debut)}`
+      const shortHeadline = toConfirm ? 'Confirmez le tournage' : undefined
+      const who = toConfirm ? YOU_ACT : 'Prochaine étape : le tournage'
       if (producer) {
         return {
           headline,
-          text: shootStarted
+          shortHeadline,
+          text: toConfirm
             ? `Confirmez la réalisation : le paiement est alors versé à ${other}. En cas d'absence, signalez-la.${auto}`
             : `Après le tournage, confirmez qu'il a eu lieu : le paiement est alors versé à ${other}.${auto}`,
           who,
@@ -353,7 +680,8 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
       }
       return {
         headline,
-        text: shootStarted
+        shortHeadline,
+        text: toConfirm
           ? `Confirmez la réalisation pour recevoir ${formatMoney(booking.montant_face_recoit)} sur votre portefeuille.${auto}`
           : `${formatMoney(booking.montant_face_recoit)} sont bloqués en séquestre pour vous. Après le tournage, ils sont versés sur votre portefeuille.${auto}`,
         who,
@@ -391,7 +719,10 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
 
     case BookingStatus.COMPLETED:
       if (ugc) {
-        return none('Deal terminé', 'Les vidéos ont été validées. Merci pour cette collaboration.', booking.can_rate ? 'Facultatif' : 'Terminé')
+        const doneText = !producer && booking.face_pay_returned === true
+          ? PAY_RETURNED_DONE_TEXT
+          : 'Les vidéos ont été validées. Merci pour cette collaboration.'
+        return none('Deal terminé', doneText, booking.can_rate ? 'Facultatif' : 'Terminé')
       }
       if (producer) {
         return none(
@@ -416,6 +747,14 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
         : none('Vous avez refusé cette demande', 'Rien d\'autre à faire.', 'Demande close')
 
     case BookingStatus.EXPIRED: {
+      // Demande retenue par l'admin (#316) puis close : la Face ne l'a jamais vue.
+      if (producer && isExpiredPriceReview(booking)) {
+        return none(
+          'La demande a expiré',
+          `${expiredPriceReviewReason(booking.price_review_status, 'demande')} Aucun montant n'a été engagé. Vous pouvez envoyer une nouvelle demande.`,
+          'Demande close',
+        )
+      }
       let reason: string
       if (ugc) reason = "La demande n'a pas abouti dans les délais."
       else if (booking.accepted_at !== null) reason = producer ? "Le paiement n'a pas été effectué à temps." : "Le Producteur n'a pas payé à temps."
@@ -439,7 +778,7 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
 
     case BookingStatus.NO_SHOW:
       return none(
-        producer ? `Vous avez signalé l'absence de ${other}` : 'Votre absence a été signalée',
+        producer ? `Vous avez signalé l'absence ${ofName(other)}` : 'Votre absence a été signalée',
         'Le règlement suit la procédure indiquée ci-dessous.',
         'Règlement en cours',
       )
@@ -449,17 +788,94 @@ function nextFor(booking: Booking, role: BookingRole): BookingNext {
   }
 }
 
-export function buildBookingView(booking: Booking, role: BookingRole): BookingView {
+/**
+ * Demande UGC sans preuve de prix retenue par l'admin (#316), vue par le Producteur : en attente
+ * de vérification ou refusée. La Face ne la voit pas ; rien ne change pour elle.
+ */
+function heldPriceReview(booking: Booking, role: BookingRole): 'pending' | 'refused' | null {
+  if (role !== 'producer' || booking.status !== BookingStatus.PENDING) return null
+  const status = booking.price_review_status
+  return status === 'pending' || status === 'refused' ? status : null
+}
+
+export function buildBookingView(booking: Booking, role: BookingRole, now: number = Date.now()): BookingView {
+  // Le statut du booking dit « annulé par… » : aucune des deux parties n'a annulé.
+  if (isClosedByDispute(booking.shipment)) {
+    return {
+      title: 'Booking clos par litige',
+      pill: { tone: 'mute', label: CLOSED_BY_DISPUTE_LABEL },
+      next: {
+        headline: 'Booking clos par litige',
+        text: 'Un administrateur a tranché le litige. Vous n’avez plus rien à faire sur ce booking.',
+        who: 'Booking clos',
+        deadlineAt: null,
+      },
+      steps: stepsFor(booking),
+    }
+  }
+
+  // Face partie sans livrer ses vidéos : le statut dit « annulé par la Face », personne n'a annulé.
+  if (isClosedWithoutVideos(booking)) {
+    return {
+      title: 'Booking clos\u00A0: vidéos non livrées',
+      pill: { tone: 'mute', label: 'Clos' },
+      next: {
+        headline: 'Booking clos',
+        text: role === 'producer'
+          ? 'Les vidéos n’ont pas été livrées. L’argent payé pour ce booking vous a été rendu sur votre portefeuille WeAct.'
+          : 'Les vidéos n’ont pas été livrées à temps. Vous n’avez plus rien à faire sur ce booking.',
+        who: 'Booking clos',
+        deadlineAt: null,
+      },
+      steps: stepsFor(booking),
+    }
+  }
+
+  const review = heldPriceReview(booking, role)
+  if (review !== null) {
+    const other = otherShortName(booking, role)
+    return {
+      title: review === 'pending' ? `Demande à ${other} : à vérifier par l’admin` : `Demande à ${other} : refusée par l’admin`,
+      pill: { tone: review === 'pending' ? 'warn' : 'danger', label: PRICE_REVIEW_LABEL[review] },
+      next: review === 'pending'
+        ? {
+            headline: 'Un administrateur vérifie votre demande',
+            text: 'Vous serez prévenu par e-mail dès qu’il a tranché. Ensuite seulement, vous réglez la commission.',
+            who: 'Vérification en cours',
+            deadlineAt: null,
+          }
+        : {
+            headline: 'Corrigez votre demande',
+            text: 'Avec une preuve de prix, la demande renvoyée part sans attendre. Sans preuve, un administrateur la vérifie de nouveau.',
+            who: YOU_ACT,
+            deadlineAt: booking.price_review_expires_at ?? null,
+          },
+      steps: stepsFor(booking),
+    }
+  }
+
   return {
-    title: titleFor(booking, role),
-    pill: pillFor(booking, role),
-    next: nextFor(booking, role),
+    title: titleFor(booking, role, now),
+    pill: pillFor(booking, role, now),
+    next: nextFor(booking, role, now),
     steps: stepsFor(booking),
   }
 }
 
+/** Passage attendu : le jour où il s'ouvre, ou la période finie. */
+function visitSubtitle(booking: Booking, now: number): string {
+  const phase = visitPhase(booking, now)
+  if (phase === 'before' && booking.validity_starts_on) {
+    return `Passage possible à partir du ${formatPrestationDay(booking.validity_starts_on)}`
+  }
+  return phase === 'over' || phase === 'closing' ? 'Période de validité terminée' : 'En attente de passage'
+}
+
 /** Sous-titre court d'une ligne de la liste des bookings (carte). */
-export function bookingListSubtitle(booking: Booking, role: BookingRole): string {
+export function bookingListSubtitle(booking: Booking, role: BookingRole, now: number = Date.now()): string {
+  if (isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking)) return 'Booking clos'
+  const review = heldPriceReview(booking, role)
+  if (review !== null) return review === 'pending' ? 'Vérification de la valeur en cours' : 'À corriger et renvoyer'
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -470,7 +886,10 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole): string
     case BookingStatus.COMMISSION_PAID:
       return producer ? 'En attente de sa réponse' : 'À vous de répondre'
     case BookingStatus.ACCEPTED:
+      if (ugc && isAwaitingVisit(booking)) return visitSubtitle(booking, now)
+      if (ugc && isPrestationDeal(booking) && booking.shipment) return 'Passage confirmé'
       if (ugc) return booking.shipment ? 'Produit expédié' : "En attente de l'expédition"
+      if (isPaymentLate(booking, now)) return 'Délai de paiement dépassé'
       return producer ? 'À payer' : 'En attente du paiement'
     case BookingStatus.PAID:
     case BookingStatus.IN_PROGRESS:
@@ -500,7 +919,11 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole): string
  * « Confirmé par vous », « Refusé par vous »… Un booking est masculin (comme la pastille de la
  * page booking). L'administration garde BookingStatusLabel tel quel.
  */
-export function bookingListStatusLabel(booking: Booking, role: BookingRole): string {
+export function bookingListStatusLabel(booking: Booking, role: BookingRole, now: number = Date.now()): string {
+  if (isClosedByDispute(booking.shipment)) return CLOSED_BY_DISPUTE_LABEL
+  if (isClosedWithoutVideos(booking)) return CLOSED_WITHOUT_VIDEOS_LABEL
+  const review = heldPriceReview(booking, role)
+  if (review !== null) return PRICE_REVIEW_LABEL[review]
   const producer = role === 'producer'
   const ugc = isUgc(booking)
 
@@ -511,7 +934,8 @@ export function bookingListStatusLabel(booking: Booking, role: BookingRole): str
     case BookingStatus.COMMISSION_PAID:
       return producer ? 'Commission réglée' : 'À répondre par vous'
     case BookingStatus.ACCEPTED:
-      if (ugc) return 'Livraison en cours'
+      if (ugc) return ugcAcceptedLabel(booking)
+      if (isPaymentLate(booking, now)) return 'Délai dépassé'
       return producer ? 'À payer' : 'Paiement attendu'
     case BookingStatus.PAID:
       return 'Paiement sécurisé'
@@ -543,20 +967,25 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n > 1 ? 's' : ''}`
 }
 
-/** Montant d'une ligne de la liste + sa légende ; « Produit seul » quand aucun argent ne circule. */
+/** Montant d'une ligne de la liste + sa légende ; « Produit seul » ou « Prestation seule » quand aucun argent ne circule. */
 export function bookingListAmount(booking: Booking, role: BookingRole): { text: string; caption: string } {
   const producer = role === 'producer'
   const amount = producer ? booking.montant_total_producteur : booking.montant_face_recoit
-  if (isUgc(booking) && amount <= 0) return { text: 'Produit seul', caption: 'sans argent' }
+  const alone = isPrestationDeal(booking) ? 'Prestation seule' : 'Produit seul'
+  if (!producer && isUgc(booking) && booking.face_pay_returned === true) {
+    return { text: alone, caption: 'argent rendu au Producteur' }
+  }
+  if (isUgc(booking) && amount <= 0) return { text: alone, caption: 'sans argent' }
   if (producer) return { text: formatMoney(amount), caption: 'vous payez' }
-  return { text: formatMoney(amount), caption: isUgc(booking) ? 'produit + argent' : 'vous recevez' }
+  if (!isUgc(booking)) return { text: formatMoney(amount), caption: 'vous recevez' }
+  return { text: formatMoney(amount), caption: isPrestationDeal(booking) ? 'prestation + argent' : 'produit + argent' }
 }
 
-/** Faits d'un booking UGC (« Produit : coffret Bissap », « 2 vidéos ») ; vide pour un booking cash. */
+/** Faits d'un booking UGC (« Produit : coffret Bissap » ou « Prestation : soin visage », « 2 vidéos ») ; vide pour un booking cash. */
 export function bookingUgcFacts(booking: Booking): { product: string | null; videos: string | null } {
   if (!isUgc(booking)) return { product: null, videos: null }
   return {
-    product: booking.nom_produit ? `Produit : ${booking.nom_produit}` : null,
+    product: booking.nom_produit ? `${isPrestationDeal(booking) ? 'Prestation' : 'Produit'} : ${booking.nom_produit}` : null,
     videos: booking.nombre_videos ? plural(booking.nombre_videos, 'vidéo') : null,
   }
 }
@@ -586,8 +1015,12 @@ export interface BookingListAction {
 }
 
 export function bookingListAction(booking: Booking, role: BookingRole, now: number = Date.now()): BookingListAction | null {
+  if (isClosedByDispute(booking.shipment) || isClosedWithoutVideos(booking)) return null
   // Source unique : le serveur (Booking::toProcess) dit si une action est attendue (fenêtre encore ouverte…).
   if (booking.requires_my_action === false) return null
+  // Demande retenue par l'admin (#316) : rien à payer ; une demande refusée se corrige.
+  const review = heldPriceReview(booking, role)
+  if (review !== null) return review === 'refused' ? { label: 'Corriger et renvoyer', deadline: null } : null
   const producer = role === 'producer'
   const ugc = isUgc(booking)
   const act = (label: string, deadlinePrefix?: string, deadlineIso?: string | null): BookingListAction => ({
@@ -617,6 +1050,18 @@ export function bookingListAction(booking: Booking, role: BookingRole, now: numb
           return tunnel === 'unboxing_in_review' || tunnel === 'avis_in_review' ? act('Valider la vidéo') : null
         }
         if (tunnel === 'shipped') return act('Confirmer la réception')
+        // Prestation (#320) : la Face confirme son passage, pendant la période de validité.
+        if (tunnel === 'awaiting_visit') {
+          if (hasOpenNotProvided(booking)) return null
+          const phase = visitPhase(booking, now)
+          if (phase === 'open') return act('Confirmer mon passage')
+          // Période finie : il ne reste qu'à signaler une prestation non assurée, jusqu'à la clôture.
+          return phase === 'over' && canReportNotProvided(booking)
+            ? act('Signaler un problème', 'Signaler avant le', booking.no_show_closes_at)
+            : null
+        }
+        // Délais arrêtés par « produit abîmé » (#314) : aucune vidéo n'est attendue.
+        if (booking.shipment?.deadlines_paused) return null
         return tunnel === 'received' || tunnel === 'avis_pending' ? act('Envoyer la vidéo') : null
       }
       return producer && booking.can_pay ? act('Payer', 'Payer avant le', booking.payment_deadline) : null

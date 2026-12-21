@@ -1,4 +1,5 @@
 import apiClient, { getCsrfCookie } from '@/services/apiClient'
+import type { UgcPreferenceResponse } from '../ugcPreference'
 import type {
   FaceProfileResponse,
   FacePhotosResponse,
@@ -11,6 +12,7 @@ import type {
   VideoUploadProgress,
   BioLocationResponse,
   PhysicalCharacteristicsResponse,
+  PhysicalCharacteristicsPayload,
   CategoryNicheResponse,
   CategoryOption,
   NicheOption,
@@ -35,6 +37,7 @@ import type {
   SubscriptionResumePaymentResponse,
 } from '../types'
 import type {
+  PriceValueAnswer,
   ShipmentResponse,
   DeliverableResponse,
   UgcUploadProgress,
@@ -271,10 +274,7 @@ export const faceApi = {
    * Update physical characteristics
    * @param data The physical characteristics data to update
    */
-  async updatePhysicalCharacteristics(data: {
-    taille?: number | null
-    poids?: number | null
-  }): Promise<PhysicalCharacteristicsResponse> {
+  async updatePhysicalCharacteristics(data: Partial<PhysicalCharacteristicsPayload>): Promise<PhysicalCharacteristicsResponse> {
     await getCsrfCookie()
     const response = await apiClient.put<PhysicalCharacteristicsResponse>(
       '/face/physical-characteristics',
@@ -401,6 +401,22 @@ export const faceApi = {
   async updateAvailability(data: AvailabilityFormData): Promise<AvailabilityResponse> {
     await getCsrfCookie()
     const response = await apiClient.put<AvailabilityResponse>('/face/availability', data)
+    return response.data
+  },
+
+  /**
+   * Préférence « UGC payants uniquement » (palier Pro et Élite)
+   */
+  async getUgcPreference(): Promise<UgcPreferenceResponse> {
+    const response = await apiClient.get<UgcPreferenceResponse>('/face/ugc-preference')
+    return response.data
+  },
+
+  async updateUgcPreference(ugcPaidOnly: boolean): Promise<UgcPreferenceResponse> {
+    await getCsrfCookie()
+    const response = await apiClient.put<UgcPreferenceResponse>('/face/ugc-preference', {
+      ugc_paid_only: ugcPaidOnly,
+    })
     return response.data
   },
 
@@ -562,12 +578,19 @@ export const faceApi = {
    *
    * Spec réception : 1-2 photos du produit reçu obligatoires — envoyées en
    * FormData multipart sous `reception_photos[]` (calque createBooking/uploadDeliverable).
+   * `value_answer` : réponse à la question de valeur (#317), obligatoire sur un deal du nouveau régime.
    */
-  async confirmShipmentReceipt(shipmentId: string, photos: File[]): Promise<ShipmentResponse> {
+  async confirmShipmentReceipt(
+    shipmentId: string,
+    photos: File[],
+    valueAnswer?: PriceValueAnswer,
+  ): Promise<ShipmentResponse> {
     await getCsrfCookie()
 
     const formData = new FormData()
     photos.forEach((photo) => formData.append('reception_photos[]', photo))
+    // Question de valeur (#317) : seulement sur un deal du nouveau régime.
+    if (valueAnswer) formData.append('value_answer', valueAnswer)
 
     const response = await apiClient.post<ShipmentResponse>(
       `/face/shipments/${shipmentId}/confirm-receipt`,
@@ -578,6 +601,25 @@ export const faceApi = {
         },
       },
     )
+    return response.data
+  },
+
+  /**
+   * Confirmation de passage d'un booking prestation (#320) : 1 ou 2 photos prises sur place, et la
+   * question de valeur sur un deal du nouveau régime. Remplace la réception d'un produit.
+   */
+  async confirmVisit(shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer): Promise<ShipmentResponse> {
+    await getCsrfCookie()
+
+    const formData = new FormData()
+    photos.forEach((photo) => formData.append('visit_photos[]', photo))
+    if (valueAnswer) formData.append('value_answer', valueAnswer)
+
+    const response = await apiClient.post<ShipmentResponse>(`/face/shipments/${shipmentId}/confirm-visit`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    })
     return response.data
   },
 

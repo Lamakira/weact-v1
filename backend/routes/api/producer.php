@@ -18,7 +18,10 @@ use App\Http\Controllers\Api\V1\Producer\ProducerUgcLibraryController;
 use App\Http\Controllers\Api\V1\Producer\ProfileController;
 use App\Http\Controllers\Api\V1\Producer\RatingController;
 use App\Http\Controllers\Api\V1\Producer\UgcDeliverableValidationController;
+use App\Http\Controllers\Api\V1\Producer\UgcDisputeController;
+use App\Http\Controllers\Api\V1\Producer\UgcReliabilityController;
 use App\Http\Controllers\Api\V1\Producer\UgcShipmentController;
+use App\Http\Controllers\Api\V1\UgcPriceReviewController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -98,9 +101,9 @@ Route::prefix('v1/producer')->middleware(['auth:sanctum', 'api.token'])->group(f
 
     // Mission payment routes
     Route::post('/missions/{mission}/confirm-selection', [MissionPaymentController::class, 'confirmAndPay'])
-        ->middleware('throttle:10,1');
+        ->middleware('throttle:10,1,mission-selection');
     Route::post('/missions/{mission}/cancel-selection', [MissionPaymentController::class, 'cancelSelection'])
-        ->middleware('throttle:10,1');
+        ->middleware('throttle:10,1,mission-selection');
     Route::get('/missions/{mission}/payment-status', [MissionPaymentController::class, 'paymentStatus'])
         ->middleware('throttle:polling');
 
@@ -111,6 +114,11 @@ Route::prefix('v1/producer')->middleware(['auth:sanctum', 'api.token'])->group(f
     Route::get('/missions/{mission}/commission-status', [MissionPaymentController::class, 'ugcCommissionStatus'])
         ->middleware('throttle:polling')
         ->name('producer.missions.commission-status');
+
+    // Mission UGC sans preuve de prix (#316) : le Producteur la corrige et la renvoie.
+    Route::post('/missions/{mission}/price-review/resubmit', [UgcPriceReviewController::class, 'resubmitMission'])
+        ->middleware('throttle:30,1,price-review-resubmit')
+        ->name('producer.missions.price-review.resubmit');
 
     // Lot B4 : place libérée -> remplaçante parmi les candidatures non retenues
     Route::post('/missions/{mission}/freed-places/replace', [MissionController::class, 'replaceFreedPlace'])
@@ -148,6 +156,33 @@ Route::prefix('v1/producer')->middleware(['auth:sanctum', 'api.token'])->group(f
     Route::post('/candidatures/{candidature}/confirm-shipment', [UgcShipmentController::class, 'confirmForCandidature'])
         ->middleware('throttle:60,1')
         ->name('producer.candidatures.confirm-shipment');
+
+    // Litige UGC : le Producteur conteste la réception confirmée par la Face
+    Route::post('/bookings/{booking}/disputes', [UgcDisputeController::class, 'storeForBooking'])
+        ->middleware('throttle:60,1')
+        ->name('producer.bookings.disputes.store');
+    Route::post('/candidatures/{candidature}/disputes', [UgcDisputeController::class, 'storeForCandidature'])
+        ->middleware('throttle:60,1')
+        ->name('producer.candidatures.disputes.store');
+    // Litige d'un booking prestation (#321) : le Producteur signale une fausse confirmation de passage
+    Route::post('/bookings/{booking}/disputes/false-visit', [UgcDisputeController::class, 'storeFalseVisitForBooking'])
+        ->middleware('throttle:30,1,ugc-false-visit-reports')
+        ->name('producer.bookings.disputes.false-visit');
+    Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
+        ->middleware('throttle:60,1')
+        ->name('producer.disputes.withdraw');
+
+    // Sanctions de fiabilité (#318) : avertissement, blocage des nouveaux UGC et complément de
+    // commission à payer par FedaPay.
+    Route::get('/ugc/reliability', [UgcReliabilityController::class, 'show'])
+        ->middleware('throttle:ui-read')
+        ->name('producer.ugc.reliability');
+    Route::post('/ugc/commission-supplements/{commissionSupplement}/pay', [UgcReliabilityController::class, 'pay'])
+        ->middleware(['verified', 'throttle:30,1,commission-supplement-pay'])
+        ->name('producer.ugc.commission-supplements.pay');
+    Route::get('/ugc/commission-supplements/{commissionSupplement}/status', [UgcReliabilityController::class, 'status'])
+        ->middleware('throttle:polling')
+        ->name('producer.ugc.commission-supplements.status');
 
     // UGC deliverable validation inbox (épic 4 — écran 5A, story 4.4) :
     // liste agrégée des livrables in_review du Producteur (booking + candidature).

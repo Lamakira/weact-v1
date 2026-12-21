@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import ProductPhotoGallery from '../ProductPhotoGallery.vue'
 import type { ProductPhoto } from '../ugc'
 
@@ -98,5 +98,26 @@ describe('ProductPhotoGallery', () => {
     const wrapper = mountGallery([makePhoto()], 'Photos du produit')
 
     expect(wrapper.text()).toContain('Photos du produit')
+  })
+
+  it('au clavier : la visionneuse prend le focus, Échap la ferme et le rend à la vignette', async () => {
+    const wrapper = mount(ProductPhotoGallery, {
+      props: { photos: [makePhoto()], photoLabel: 'Photo de réception' },
+      attachTo: document.body,
+    })
+    const thumb = wrapper.get('[data-testid="product-photo-thumb"]').element as HTMLButtonElement
+    thumb.focus()
+    thumb.click()
+    await flushPromises()
+
+    const lightbox = document.querySelector('[data-testid="product-photo-lightbox"]')!
+    expect(lightbox.getAttribute('role')).toBe('dialog')
+    expect(document.activeElement).toBe(lightbox)
+
+    lightbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+
+    expect(document.querySelector('[data-testid="product-photo-lightbox"]')).toBeNull()
+    expect(document.activeElement).toBe(thumb)
   })
 })

@@ -108,4 +108,16 @@ describe('EditMissionPage — UGC edit dead-end (ugc-3-5)', () => {
     expect(wrapper.find('[data-testid="mission-form"]').exists()).toBe(true)
     expect(routerReplaceSpy).not.toHaveBeenCalled()
   })
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])('« Supprimer la mission » suit can_delete (%s)', async (canDelete, shown) => {
+    missionRef.value = { ...baseMission, can_delete: canDelete, summary: { can_edit: true } } as unknown as Mission
+
+    const wrapper = mount(EditMissionPage, { attachTo: document.body })
+    await flushPromises()
+
+    expect(wrapper.text().includes('Supprimer la mission')).toBe(shown)
+  })
 })

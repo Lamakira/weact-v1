@@ -1,3 +1,5 @@
+import { expiredPriceReviewReason, isExpiredPriceReview, isHeldForPriceReview } from '@/components/ugc/priceReview'
+import { formatBusinessLastMoment } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
 import type { Mission, MissionSummary, MissionSummaryStep } from '../types'
@@ -22,31 +24,35 @@ const STANDARD_STEPS: StepDef[] = [
   { key: 'completed', label: 'Terminée' },
 ]
 
-const UGC_STEPS: StepDef[] = [
-  { key: 'commission', label: 'Commission' },
+/** UGC payant : publié sans commission, chaque place se règle à l'acceptation d'une Face. */
+const PAID_UGC_STEPS: StepDef[] = [
   { key: 'recruiting', label: 'Candidatures' },
   { key: 'tunnel', label: 'Tunnel' },
   { key: 'completed', label: 'Terminée' },
 ]
+
+/** UGC produit seul : la commission se règle avant la publication. */
+const PRODUCT_UGC_STEPS: StepDef[] = [{ key: 'commission', label: 'Commission' }, ...PAID_UGC_STEPS]
 
 export function isUgcMissionType(mission: Mission): boolean {
   // 'ugc' est hors de l'union TS `MissionTypeType` : comparaison volontairement en string.
   return (mission.type_mission as string) === 'ugc'
 }
 
-export function getMissionSteps(isUgc: boolean): StepDef[] {
-  return isUgc ? UGC_STEPS : STANDARD_STEPS
+export function getMissionSteps(mission: Mission): StepDef[] {
+  if (!isUgcMissionType(mission)) return STANDARD_STEPS
+  return mission.type_compensation === 'hybrid' ? PAID_UGC_STEPS : PRODUCT_UGC_STEPS
 }
 
-/** Index de l'étape courante dans `getMissionSteps` ; -1 pour un brouillon (hors barre). */
-export function getCurrentStepIndex(step: MissionSummaryStep, isUgc: boolean): number {
-  if (step === 'draft') return -1
-  if (isUgc) {
-    return { commission: 0, recruiting: 1, tunnel: 2, completed: UGC_STEPS.length }[step as string] ?? -1
-  }
-  return (
-    { recruiting: 0, payment: 1, confirmations: 2, ready: 3, attendance: 3, completed: STANDARD_STEPS.length }[step as string] ?? -1
-  )
+/**
+ * Index de l'étape courante dans `steps` (celles de `getMissionSteps`) ; -1 hors barre
+ * (brouillon, UGC clôturée sans Face engagée), `steps.length` pour une mission terminée (toutes les étapes sont cochées).
+ */
+export function getCurrentStepIndex(step: MissionSummaryStep, steps: StepDef[]): number {
+  if (step === 'completed') return steps.length
+  // Vérification de prix (#316) : la barre reste sur l'étape de la commission, qui attend l'admin.
+  const key = step === 'ready' || step === 'attendance' ? 'shooting' : step === 'price_review' ? 'commission' : step
+  return steps.findIndex((s) => s.key === key)
 }
 
 // ---------------------------------------------------------------------------
@@ -165,7 +171,7 @@ export function resolvePrimaryAction(ctx: DetailContext): PrimaryAction | null {
         hint: commission > 0 ? formatMoney(commission) : null,
       }
     }
-    if (summary.step === 'tunnel' && (summary.ugc_deliverables?.to_review ?? 0) > 0) {
+    if ((summary.ugc_deliverables?.to_review ?? 0) > 0) {
       const count = summary.ugc_deliverables?.to_review ?? 0
       return { key: 'review-deliverables', label: 'Voir les livrables', hint: `${count} à valider` }
     }
@@ -256,6 +262,33 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
   const { selection, candidatures } = summary
   const shootDate = formatShortDate(mission.date_tournage)
 
+  // Mission UGC sans preuve de prix retenue par l'admin (#316) : ni commission, ni publication avant sa validation.
+  const held = isUgc && isHeldForPriceReview(mission) ? mission.price_review_status : null
+  if (held === 'pending') {
+    return block(
+      'Un administrateur vérifie votre mission',
+      'Vous serez prévenu par e-mail dès qu\'il a tranché. Les Faces ne voient pas la mission avant.',
+      'Vérification en cours',
+    )
+  }
+  if (held === 'refused') {
+    const expiresAt = mission.price_review_expires_at ?? null
+    const next = block(
+      'Corrigez votre mission',
+      'Avec une preuve de prix, la mission renvoyée part sans attendre. Sans preuve, un administrateur la vérifie de nouveau.',
+      WHO_YOU,
+      expiresAt,
+    )
+    return expiresAt && next.deadlineLabel ? { ...next, deadlineLabel: `jusqu'au ${formatBusinessLastMoment(expiresAt)}` } : next
+  }
+  if (isUgc && isExpiredPriceReview(mission)) {
+    return block(
+      'Mission clôturée avant sa publication',
+      `${expiredPriceReviewReason(mission.price_review_status, 'mission')} Aucun montant n'a été engagé. Vous pouvez publier une nouvelle mission.`,
+      'Rien à faire',
+    )
+  }
+
   if (summary.step === 'draft') {
     return block(
       'Brouillon',
@@ -275,7 +308,12 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
         'Rien d\'obligatoire',
       )
     }
-    return block('Mission terminée', 'La mission est terminée. Les Faces présentes ont été payées.', 'Rien à faire')
+    // UGC : pas de présence, et une Face peut avoir fini sans être payée (produit seul, ou argent rendu après un retard).
+    return block(
+      'Mission terminée',
+      isUgc ? 'La mission est terminée.' : 'La mission est terminée. Les Faces présentes ont été payées.',
+      'Rien à faire',
+    )
   }
 
   if (summary.all_places_refunded) {
@@ -297,6 +335,23 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
         WHO_YOU,
       )
     }
+    // Avant les candidatures : une Face déjà engagée attend le Producteur, même si la mission recrute encore.
+    const toReview = summary.ugc_deliverables?.to_review ?? 0
+    if (toReview > 0) {
+      return block(
+        `${toReview} ${plural(toReview, 'livrable à valider', 'livrables à valider')}`,
+        'Validez la vidéo, demandez une retouche ou rejetez-la : la Face attend votre décision.',
+        WHO_YOU,
+      )
+    }
+    const toSend = summary.ugc_shipments_to_send
+    if (toSend > 0) {
+      return block(
+        `${toSend} ${plural(toSend, 'produit à envoyer', 'produits à envoyer')}`,
+        `Envoyez le produit, puis confirmez l'envoi depuis l'onglet Candidatures : ${plural(toSend, 'la Face l\'attend', 'les Faces l\'attendent')} pour commencer.`,
+        WHO_YOU,
+      )
+    }
     if (summary.step === 'recruiting') {
       const pending = candidatures.pending
       return pending > 0
@@ -311,17 +366,15 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
             'Les Faces peuvent postuler',
           )
     }
-    // tunnel
-    const deliverables = summary.ugc_deliverables
-    const toReview = deliverables?.to_review ?? 0
-    if (toReview > 0) {
+    if (summary.step === 'closed') {
       return block(
-        `${toReview} ${plural(toReview, 'livrable à valider', 'livrables à valider')}`,
-        'Validez la vidéo, demandez une retouche ou rejetez-la : la Face attend votre décision.',
-        WHO_YOU,
+        'Mission clôturée',
+        'Elle ne reçoit plus de candidatures et aucune Face n\'y est engagée.',
+        'Rien à faire',
       )
     }
-    const validated = deliverables?.validated ?? 0
+    // tunnel
+    const validated = summary.ugc_deliverables?.validated ?? 0
     return block(
       'Le tunnel est en cours',
       validated > 0
@@ -428,20 +481,56 @@ export interface PaymentCardContent {
   status: { label: string; tone: Tone }
 }
 
+/**
+ * Mission UGC payante : publiée gratuitement, puis chaque place se règle à l'acceptation d'une Face.
+ * Elle n'a jamais de commission de publication : `commission_paid_at` y reste nul pour toujours et ne
+ * dit rien du paiement, lu ici dans `summary.ugc_places`.
+ */
+function buildPaidUgcPaymentCard(mission: Mission, summary: MissionSummary): PaymentCardContent {
+  const rows: PaymentCardRow[] = [{ label: 'Cash par Face', value: formatMoney(mission.montant_remuneration ?? 0) }]
+  const places = summary.ugc_places
+  if (places) rows.push({ label: 'Coût total par Face', value: formatMoney(places.cout_par_face) })
+  if (mission.status === 'draft') return { rows, status: { label: 'Non publiée', tone: 'mute' } }
+  if (!places) return { rows, status: { label: 'À l\'acceptation de chaque Face', tone: 'mute' } }
+
+  const wanted = summary.selection.faces_wanted
+  const paid = places.locked + places.released
+  rows.push({ label: 'Places réglées', value: `${paid} / ${wanted}` })
+  if (places.refunded > 0) rows.push({ label: 'Places remboursées', value: String(places.refunded) })
+  if (places.total_regle > 0) rows.push({ label: 'Total réglé', value: formatMoney(places.total_regle) })
+
+  if (places.locked > 0) return { rows, status: { label: 'En séquestre', tone: 'info' } }
+  if (places.released > 0) return { rows, status: { label: 'Versé aux Faces', tone: 'ok' } }
+
+  // Rien de réglé : une somme n'est annoncée que si une Face peut encore être acceptée.
+  const canStillAccept =
+    mission.status === 'published' && (mission.is_accepting_candidatures || summary.candidatures.pending > 0)
+  if (canStillAccept) {
+    rows.push({
+      label: `À régler pour ${wanted} ${plural(wanted, 'Face', 'Faces')}`,
+      value: formatMoney(places.cout_par_face * wanted),
+    })
+    return { rows, status: { label: 'À régler à l\'acceptation', tone: 'mute' } }
+  }
+  return { rows, status: { label: places.refunded > 0 ? 'Remboursé' : 'Aucune place réglée', tone: 'mute' } }
+}
+
 export function buildPaymentCard(mission: Mission, summary: MissionSummary): PaymentCardContent {
-  const isUgc = isUgcMissionType(mission)
   const rows: PaymentCardRow[] = []
 
-  if (isUgc) {
+  if (isUgcMissionType(mission)) {
+    if (mission.type_compensation === 'hybrid') return buildPaidUgcPaymentCard(mission, summary)
+
     const commission = mission.commission_ugc ?? 0
     if (commission > 0) rows.push({ label: 'Commission', value: formatMoney(commission) })
-    if ((mission.montant_remuneration ?? 0) > 0) {
-      rows.push({ label: 'Cash par Face', value: formatMoney(mission.montant_remuneration ?? 0) })
-    }
-    if (summary.payment.montant_total_producteur !== null) {
-      rows.push({ label: 'Total réglé', value: formatMoney(summary.payment.montant_total_producteur) })
-    }
+    // Demande retenue par l'admin ou refusée (#316) : la commission ne se règle qu'après la vérification.
+    if (isHeldForPriceReview(mission)) return { rows, status: { label: 'Après vérification', tone: 'mute' } }
+    if (isExpiredPriceReview(mission)) return { rows, status: { label: 'Aucun montant réglé', tone: 'mute' } }
     if (mission.status === 'draft') return { rows, status: { label: 'Non publiée', tone: 'mute' } }
+    if (mission.commission_refund === 'done') return { rows, status: { label: 'Commission remboursée', tone: 'mute' } }
+    if (mission.commission_refund === 'requested') {
+      return { rows, status: { label: 'Remboursement en cours', tone: 'info' } }
+    }
     return mission.commission_paid_at
       ? { rows, status: { label: 'Commission payée', tone: 'ok' } }
       : { rows, status: { label: 'Commission à régler', tone: 'warn' } }

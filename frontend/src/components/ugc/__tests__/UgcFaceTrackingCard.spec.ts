@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import UgcFaceTrackingCard from '../UgcFaceTrackingCard.vue'
+import UgcFaceUploadPanel from '../UgcFaceUploadPanel.vue'
 import StatusPill from '../StatusPill.vue'
 import ChronoRing from '../ChronoRing.vue'
-import type { Deliverable, Shipment, UgcUploadProgress } from '../ugc'
+import type { UgcDisputeReport } from '../ugcDispute'
+import { PAY_RETURNED_UPLOAD_TEXT, type Deliverable, type Shipment, type UgcUploadProgress } from '../ugc'
 
 function makeShipment(overrides: Partial<Shipment> = {}): Shipment {
   return {
@@ -39,6 +41,7 @@ function mountCard(
     isUploading?: boolean
     uploadProgress?: UgcUploadProgress | null
     deliverables?: Deliverable[]
+    unpaid?: boolean
   } = {},
 ) {
   return mount(UgcFaceTrackingCard, {
@@ -49,6 +52,7 @@ function mountCard(
       isUploading: extra.isUploading,
       uploadProgress: extra.uploadProgress ?? null,
       deliverables: extra.deliverables ?? [],
+      unpaid: extra.unpaid,
     },
   })
 }
@@ -136,7 +140,7 @@ describe('UgcFaceTrackingCard', () => {
     expect(btn.exists()).toBe(true)
     expect(btn.text()).toContain('Produit reçu')
     // Copy statique : « 7 jours » (UGC_UNBOXING_DAYS), jamais une date calculée.
-    expect(wrapper.find('[data-testid="ugc-receipt-cta-zone"]').text()).toContain('7 jours')
+    expect(wrapper.find('[data-testid="ugc-receipt-cta-zone"]').text()).toMatch(/7\sjours/)
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(false)
   })
 
@@ -163,7 +167,7 @@ describe('UgcFaceTrackingCard', () => {
     const wrapper = mountCard(receivedShipment(), { current: 5 })
     const section = wrapper.find('[data-testid="ugc-chrono-section"]')
     // La deadline affichée vient de unboxing_deadline_at (serveur), jamais d'un calcul front.
-    expect(section.text()).toContain('À envoyer avant le')
+    expect(section.text()).toContain('Avant le')
     expect(section.text()).toContain('19 juin 2026')
     expect(section.text()).toContain('automatiquement suspendu')
   })
@@ -175,8 +179,8 @@ describe('UgcFaceTrackingCard', () => {
     expect(section.find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(true)
     expect(section.find('[data-testid="ugc-upload-input"]').exists()).toBe(true)
     // Copy 8A réelle : « Uploade » (le placeholder « Prépare » de 3.4 est levé).
-    expect(section.text()).toContain('Uploadez votre vidéo Unboxing')
-    expect(section.text()).toContain('MP4, MOV ou AVI · max 200 Mo')
+    expect(section.text()).toContain('Envoyez votre vidéo Unboxing')
+    expect(section.text()).toContain('MP4, MOV ou AVI · 200\u00a0Mo au plus')
   })
 
   it('emits upload when a video file is selected', async () => {
@@ -220,12 +224,25 @@ describe('UgcFaceTrackingCard', () => {
     expect(overlay.text()).toContain('42%')
   })
 
+  it('« produit abîmé » : une seule espace, insécable, avant les deux-points', () => {
+    const wrapper = mount(UgcFaceTrackingCard, {
+      props: {
+        shipment: receivedShipment(),
+        current: 4,
+        damage: { allowed: true, blocked_reason: null, deadline_at: '2026-06-15T12:00:00+00:00' },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="ugc-damage-zone"] p').element.textContent).toMatch(/\S\u00A0: vos délais s'arrêteront\./)
+  })
+
   it('shows the awaiting-validation block once the deliverable is in review', () => {
     const wrapper = mountCard(inReviewShipment(), { current: 5 })
     const section = wrapper.find('[data-testid="ugc-deliverable-review-section"]')
     expect(section.exists()).toBe(true)
     expect(section.text()).toContain('Vidéo Unboxing déposée')
     expect(section.text()).toContain('En attente de validation du Producteur')
+    expect(section.text()).toContain('Vous recevrez une notification dès sa décision.')
     // Ni dropzone, ni ChronoRing : le chrono Unboxing est honoré (D-4.2.e).
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(false)
@@ -257,11 +274,11 @@ describe('UgcFaceTrackingCard', () => {
     expect(wrapper.findComponent(ChronoRing).exists()).toBe(true)
     expect(section.find('[data-testid="ugc-upload-dropzone"]').exists()).toBe(true)
     // Copy spécifique Avis (la phase Unboxing dit « Unboxing »).
-    expect(section.text()).toContain('Uploadez votre vidéo Avis')
-    expect(section.text()).not.toContain('Uploadez votre vidéo Unboxing')
+    expect(section.text()).toContain('Envoyez votre vidéo Avis')
+    expect(section.text()).not.toContain('Envoyez votre vidéo Unboxing')
     // La deadline rendue vient de avis_deadline_at (26 juin), JAMAIS d'unboxing_deadline_at
     // (19 juin) : verrouille la source de `activeDeadlineAt` en phase Avis (AC2 / D-4.6.d).
-    expect(section.text()).toContain('À envoyer avant le')
+    expect(section.text()).toContain('Avant le')
     expect(section.text()).toContain('26 juin 2026')
     expect(section.text()).not.toContain('19 juin')
     // Pas de bandeau de refus au premier dépôt Avis (AC7).
@@ -283,6 +300,7 @@ describe('UgcFaceTrackingCard', () => {
     expect(section.exists()).toBe(true)
     expect(section.text()).toContain('Vidéo Avis déposée')
     expect(section.text()).toContain('En attente de validation du Producteur')
+    expect(section.text()).toContain('Vous recevrez une notification dès sa décision.')
     // Ni dropzone, ni ChronoRing : le chrono Avis est honoré (calque D-4.2.e).
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(false)
     expect(wrapper.findComponent(ChronoRing).exists()).toBe(false)
@@ -334,5 +352,249 @@ describe('UgcFaceTrackingCard', () => {
     const wrapper = mountCard(receivedShipment(), { current: 5, deliverables: [] })
     expect(wrapper.find('[data-testid="ugc-chrono-section"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="ugc-rejection-banner"]').exists()).toBe(false)
+  })
+
+  it('unpaid : le panneau d\'envoi remplace l\'avertissement de suspension par « argent rendu au Producteur »', () => {
+    const wrapper = mountCard(receivedShipment(), { current: 5, unpaid: true })
+    const note = wrapper.get('[data-testid="ugc-upload-unpaid"]')
+    expect(note.text()).toBe(PAY_RETURNED_UPLOAD_TEXT)
+    expect(wrapper.text()).not.toContain('automatiquement suspendu')
+  })
+
+  it('sans unpaid : l\'avertissement de suspension reste, sans mention d\'argent rendu', () => {
+    const wrapper = mountCard(receivedShipment(), { current: 5 })
+    expect(wrapper.text()).toContain('automatiquement suspendu')
+    expect(wrapper.find('[data-testid="ugc-upload-unpaid"]').exists()).toBe(false)
+  })
+
+  it('panneau compact : l\'encart n\'apparaît qu\'avec unpaid', () => {
+    const compact = (unpaid: boolean) =>
+      mount(UgcFaceUploadPanel, { props: { shipment: receivedShipment(), compact: true, unpaid } })
+
+    expect(compact(true).get('[data-testid="ugc-upload-unpaid"]').text()).toBe(PAY_RETURNED_UPLOAD_TEXT)
+    expect(compact(false).find('[data-testid="ugc-upload-unpaid"]').exists()).toBe(false)
+    expect(compact(false).text()).not.toContain('automatiquement suspendu')
+  })
+
+  describe('signalement « produit non reçu » et litige déjà ouvert', () => {
+    const OPEN_TEXT =
+      "Un litige est déjà ouvert sur ce deal. Vous pourrez en ouvrir un autre une fois qu'il sera tranché ou retiré."
+    const mountReport = (report: UgcDisputeReport) =>
+      mount(UgcFaceTrackingCard, { props: { shipment: makeShipment(), current: 3, report } })
+
+    it('autre litige ouvert : le bouton reste visible mais désactivé, avec la phrase dessous', () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'ugc_dispute_already_open' })
+      const button = wrapper.get('[data-testid="ugc-report-btn"]')
+
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(wrapper.get('[data-testid="ugc-report-blocked"]').text()).toBe(OPEN_TEXT)
+      expect(button.attributes('aria-describedby')).toBe('ugc-report-blocked')
+    })
+
+    it('un clic sur le bouton désactivé n\'émet rien', async () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'ugc_dispute_already_open' })
+      await wrapper.get('[data-testid="ugc-report-btn"]').trigger('click')
+
+      expect(wrapper.emitted('report-not-received')).toBeUndefined()
+    })
+
+    it('signalement permis : bouton actif, aucune phrase de blocage', async () => {
+      const wrapper = mountReport({ allowed: true, available_at: null, blocked_reason: null })
+      const button = wrapper.get('[data-testid="ugc-report-btn"]')
+
+      expect(button.attributes('disabled')).toBeUndefined()
+      expect(wrapper.find('[data-testid="ugc-report-blocked"]').exists()).toBe(false)
+      await button.trigger('click')
+      expect(wrapper.emitted('report-not-received')).toHaveLength(1)
+    })
+
+    it('autre raison de blocage : pas de bouton', () => {
+      const wrapper = mountReport({ allowed: false, available_at: null, blocked_reason: 'already_used' })
+
+      expect(wrapper.find('[data-testid="ugc-report-btn"]').exists()).toBe(false)
+    })
+  })
+
+  it('délais arrêtés : la validation n’annonce plus « sous 48 h »', () => {
+    const inReview = { tunnel_status: 'unboxing_in_review', tunnel_status_label: 'Unboxing en validation', recu_le: '2026-06-12T12:00:00+00:00' }
+    const running = mountCard(makeShipment(inReview)).get('[data-testid="ugc-deliverable-review-section"]').text()
+    const paused = mountCard(makeShipment({ ...inReview, deadlines_paused: true })).get('[data-testid="ugc-deliverable-review-section"]').text()
+
+    expect(running.replace(/\s+/g, ' ')).toContain('(sous 48 h)')
+    expect(paused).not.toContain('48')
+    expect(paused).toContain('Les délais sont arrêtés')
+  })
+
+  describe('prestation (#320)', () => {
+    const awaitingVisit = () =>
+      makeShipment({
+        transporteur: null,
+        numero_suivi: null,
+        shipped_at: null,
+        destinataire: null,
+        tunnel_status: 'awaiting_visit',
+        tunnel_status_label: 'En attente de passage',
+      })
+
+    it('offers to confirm the visit, without any parcel information', async () => {
+      const wrapper = mount(UgcFaceTrackingCard, { props: { shipment: awaitingVisit(), current: 3, prestation: true } })
+      const text = wrapper.text()
+
+      expect(text).toContain('Suivi de la prestation')
+      expect(text).not.toContain('Suivi du colis')
+      expect(text).not.toContain('Transporteur')
+      expect(text).not.toContain('Numéro de suivi')
+      expect(text).toContain('3 jours pour envoyer la vidéo sur place')
+      expect(wrapper.find('[data-testid="confirm-receipt-btn"]').exists()).toBe(false)
+
+      await wrapper.get('[data-testid="confirm-visit-btn"]').trigger('click')
+      expect(wrapper.emitted('confirm-visit')).toHaveLength(1)
+    })
+
+    it('offers no visit to confirm on a closed deal', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: { shipment: awaitingVisit(), current: 3, prestation: true, closedLabel: 'Clos' },
+      })
+
+      expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+    })
+
+    describe('prestation non assurée (#321, maquette F6)', () => {
+      const right = (allowed: boolean, blockedReason: string | null) => ({
+        allowed,
+        deadline_at: '2027-01-05T22:59:59+00:00',
+        blocked_reason: blockedReason,
+      })
+      const mountWith = (notProvided: ReturnType<typeof right>, closedLabel: string | null = null) =>
+        mount(UgcFaceTrackingCard, { props: { shipment: awaitingVisit(), current: 3, prestation: true, notProvided, closedLabel } })
+
+      it('offers to report it next to the visit confirmation', async () => {
+        const wrapper = mountWith(right(true, null))
+        const button = wrapper.get('[data-testid="ugc-not-provided-btn"]')
+
+        expect(button.text()).toBe('Signaler une prestation non assurée')
+        expect(button.attributes('disabled')).toBeUndefined()
+        await button.trigger('click')
+        expect(wrapper.emitted('report-not-provided')).toHaveLength(1)
+      })
+
+      it('keeps the button disabled with its reason while another dispute is open', () => {
+        const wrapper = mountWith(right(false, 'ugc_dispute_already_open'))
+
+        expect(wrapper.get('[data-testid="ugc-not-provided-btn"]').attributes('disabled')).toBeDefined()
+        expect(wrapper.get('[data-testid="ugc-not-provided-blocked"]').text()).toContain('Un litige est déjà ouvert sur ce deal.')
+      })
+
+      it('greys the visit confirmation, with its reason, while her own report is open', async () => {
+        const wrapper = mount(UgcFaceTrackingCard, {
+          props: { shipment: awaitingVisit(), current: 3, prestation: true, notProvided: right(false, 'already_used'), visitBlocked: true },
+        })
+        const button = wrapper.get('[data-testid="confirm-visit-btn"]')
+
+        expect(button.attributes('disabled')).toBeDefined()
+        expect(button.attributes('aria-describedby')).toBe('ugc-visit-blocked')
+        expect(wrapper.get('#ugc-visit-blocked').text().replace(/\s+/g, ' ')).toBe(
+          'Votre signalement est ouvert : retirez-le pour confirmer votre passage, ou attendez la décision.',
+        )
+        expect(wrapper.text()).not.toContain('Confirmez une fois la prestation reçue')
+      })
+
+      it('offers nothing once the period is over, or on a closed deal', () => {
+        expect(mountWith(right(false, 'window_expired')).find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(false)
+        expect(mountWith(right(true, null), 'Clos').find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(false)
+      })
+    })
+
+    describe('avant, pendant et après la période de validité', () => {
+      const period = { startsOn: '2026-12-22', endsOn: '2026-12-28', closesAt: '2026-12-30T23:00:00+00:00' }
+      const right = (allowed: boolean) => ({ allowed, deadline_at: '2026-12-30T23:00:00+00:00', blocked_reason: allowed ? null : 'already_used' })
+      const mountAt = (now: string, extra: Record<string, unknown> = {}) =>
+        mount(UgcFaceTrackingCard, {
+          props: { shipment: awaitingVisit(), current: 3, prestation: true, period, now: Date.parse(now), notProvided: right(true), ...extra },
+        })
+      const flat = (text: string) => text.replace(/\s+/g, ' ')
+
+      it('avant le premier jour : bouton grisé, avec le jour où il s’ouvre', () => {
+        const wrapper = mountAt('2026-12-21T22:30:00Z')
+        const button = wrapper.get('[data-testid="confirm-visit-btn"]')
+
+        expect(button.attributes('disabled')).toBeDefined()
+        expect(button.attributes('aria-describedby')).toBe('ugc-visit-phase')
+        expect(flat(wrapper.get('#ugc-visit-phase').text())).toBe('Vous pourrez confirmer votre passage à partir du 22 décembre.')
+      })
+
+      it('le premier jour au Bénin : le bouton s’ouvre sans rechargement', async () => {
+        const wrapper = mountAt('2026-12-21T22:30:00Z')
+        await wrapper.setProps({ now: Date.parse('2026-12-21T23:00:00Z') })
+
+        expect(wrapper.get('[data-testid="confirm-visit-btn"]').attributes('disabled')).toBeUndefined()
+      })
+
+      it('après le dernier jour : plus de bouton, signaler ou booking clos et accès suspendu', () => {
+        const wrapper = mountAt('2026-12-28T23:30:00Z')
+
+        expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="ugc-not-provided-btn"]').exists()).toBe(true)
+        const text = flat(wrapper.get('[data-testid="ugc-visit-phase"]').text())
+        expect(text).toContain('La période de validité est terminée.')
+        expect(text).toContain("vous pouvez le signaler jusqu'au 30 décembre 2026")
+        expect(text).toContain("le booking sera clos et votre accès à l'UGC suspendu 7 jours")
+      })
+
+      it('signalement ouvert et période finie : attendre la décision, jamais le retrait', () => {
+        const wrapper = mountAt('2026-12-28T23:30:00Z', { notProvided: right(false), visitBlocked: true })
+
+        expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('retirez')
+        expect(flat(wrapper.get('[data-testid="ugc-visit-phase"]').text())).toBe(
+          'La période de validité est terminée. Votre signalement est ouvert : attendez la décision de l\'administrateur.',
+        )
+      })
+    })
+
+    it('after the visit, asks for the on-site video with its server deadline', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: {
+          shipment: makeShipment({
+            transporteur: null,
+            numero_suivi: null,
+            shipped_at: null,
+            destinataire: null,
+            tunnel_status: 'received',
+            tunnel_status_label: 'Passage confirmé',
+            recu_le: '2026-12-23T10:20:00+00:00',
+            unboxing_deadline_at: '2026-12-26T10:20:00+00:00',
+          }),
+          current: 5,
+          prestation: true,
+        },
+      })
+      const text = wrapper.text()
+
+      expect(text).toContain('Passage confirmé le')
+      expect(text).toContain('Envoyez votre vidéo sur place')
+      expect(text).not.toContain('Unboxing')
+      expect(wrapper.find('[data-testid="confirm-visit-btn"]').exists()).toBe(false)
+    })
+
+    it('names the on-site video while the Producer reviews it', () => {
+      const wrapper = mount(UgcFaceTrackingCard, {
+        props: {
+          shipment: makeShipment({
+            transporteur: null,
+            numero_suivi: null,
+            shipped_at: null,
+            destinataire: null,
+            tunnel_status: 'unboxing_in_review',
+            tunnel_status_label: 'Vidéo sur place en validation',
+            recu_le: '2026-12-23T10:20:00+00:00',
+          }),
+          current: 5,
+          prestation: true,
+        },
+      })
+
+      expect(wrapper.get('[data-testid="ugc-deliverable-review-section"]').text()).toContain('Vidéo sur place déposée')
+    })
   })
 })

@@ -229,6 +229,7 @@ export type AnalyticsPaymentType =
   | 'commission_mission'
   | 'sequestre_candidature'
   | 'selection_mission'
+  | 'complement_commission'
 export type AnalyticsTier = 'starter' | 'pro' | 'elite'
 
 export interface AnalyticsPaymentProps {

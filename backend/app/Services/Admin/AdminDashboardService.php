@@ -35,10 +35,10 @@ class AdminDashboardService
 
         return [
             'registrations' => [
-                'faces_7d' => Face::where('created_at', '>=', $sevenDaysAgo)->count(),
-                'faces_30d' => Face::where('created_at', '>=', $thirtyDaysAgo)->count(),
-                'producers_7d' => Producer::where('created_at', '>=', $sevenDaysAgo)->count(),
-                'producers_30d' => Producer::where('created_at', '>=', $thirtyDaysAgo)->count(),
+                'faces_7d' => Face::withoutDeletedAccounts()->where('created_at', '>=', $sevenDaysAgo)->count(),
+                'faces_30d' => Face::withoutDeletedAccounts()->where('created_at', '>=', $thirtyDaysAgo)->count(),
+                'producers_7d' => Producer::withoutDeletedAccounts()->where('created_at', '>=', $sevenDaysAgo)->count(),
+                'producers_30d' => Producer::withoutDeletedAccounts()->where('created_at', '>=', $thirtyDaysAgo)->count(),
             ],
             'missions' => [
                 'published_7d' => Mission::where('status', MissionStatus::Published)
@@ -106,7 +106,7 @@ class AdminDashboardService
         }
 
         // Latest user registrations
-        $recentUsers = User::with('userable')
+        $recentUsers = User::query()->withoutDeletedAccounts()->with('userable')
             ->whereNotNull('userable_type')
             ->orderBy('created_at', 'desc')
             ->limit(5)

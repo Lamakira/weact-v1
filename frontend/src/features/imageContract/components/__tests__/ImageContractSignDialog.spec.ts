@@ -709,12 +709,22 @@ describe('ImageContractSignDialog', () => {
     it.each([
       ['mission classique ou hybride', { flow: 'mission', role: 'face', candidatureId: 'c-1' }],
       ['booking', { role: 'face', bookingId: 'b-1' }],
-      ['booking avec productOnly', { role: 'face', bookingId: 'b-1', productOnly: true }],
     ])('dernière ligne inchangée : %s', (_name, props) => {
       const wrapper = mountDialog(props as never)
 
       const items = wrapper.findAll('[data-testid="image-contract-protected"] li').map((li) => li.text())
       expect(items.at(-1)).toBe('Pas d\'exploitation de votre image avant votre paiement.')
+    })
+
+    it.each([
+      ['booking produit seul', { productOnly: true }, 'Pas d\'exploitation de votre image avant la réception du produit.'],
+      ['booking prestation', { productOnly: true, prestation: true }, 'Pas d\'exploitation de votre image avant la confirmation de votre passage.'],
+    ])('Face, %s : dernière ligne protégée sur la prise d\'effet du contrat', (_name, extra, line) => {
+      const wrapper = mountDialog({ role: 'face', bookingId: 'b-1', ...extra } as never)
+
+      const items = wrapper.findAll('[data-testid="image-contract-protected"] li').map((li) => li.text())
+      expect(items.at(-1)).toBe(line)
+      expect(items).toHaveLength(4)
     })
 
     it('le parcours booking reste inchangé par défaut', async () => {

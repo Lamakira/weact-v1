@@ -55,6 +55,8 @@ export interface ConversationContextSummary {
   type_label: string
   title: string
   candidature_status: CandidatureStatusType
+  // Annulée par la décision d'un litige UGC : se lit « Clos par litige »
+  closed_by_dispute?: boolean
   // null quand la candidature est close (refusée / annulée)
   step: { key: ContextStepKey; label: string } | null
   date_tournage: string | null
@@ -224,4 +226,6 @@ export interface FaceResponseNotice {
   /** Médiane des délais de réponse sur 90 jours ; null sans assez d'historique. */
   typical_response_minutes: number | null
   overdue: boolean
+  /** Compte de la Face supprimé : plus personne ne lit, aucune ligne. */
+  face_is_deleted?: true
 }

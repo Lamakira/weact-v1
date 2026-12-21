@@ -69,6 +69,10 @@ class ProducerResource extends JsonResource
                 'email' => $this->user?->email,
                 'is_active' => $this->user?->is_active,
             ] : []),
+            // Compte supprimé : dit à l'admin seulement.
+            ...($request->user() instanceof Admin ? [
+                'anonymized_at' => $this->anonymized_at?->toIso8601String(),
+            ] : []),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

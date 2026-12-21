@@ -4,9 +4,15 @@ import { bookingApi } from '@/features/booking/services/bookingApi'
 import { candidatureApi } from '@/features/candidature/services/candidatureApi'
 import { faceApi } from '@/features/face/services/faceApi'
 import { getApiErrorMessage } from '@/features/auth/services/authApi'
-import type { ConfirmShipmentPayload, Shipment } from '@/components/ugc'
+import type { ConfirmShipmentPayload, PriceValueAnswer, Shipment, ShipmentResponse, UgcDisputeContext } from '@/components/ugc'
 
 export type UgcShipmentOwnerKind = 'booking' | 'candidature'
+
+/** Réception ou passage confirmé : l'envoi à jour, et les droits de litige que cette confirmation change. */
+export interface UgcConfirmation {
+  shipment: Shipment
+  dispute: UgcDisputeContext | null
+}
 
 interface UseUgcShipmentReturn {
   isSubmitting: Ref<boolean>
@@ -17,8 +23,13 @@ interface UseUgcShipmentReturn {
     ownerId: string,
     payload: ConfirmShipmentPayload,
   ) => Promise<Shipment | null>
-  confirmReceipt: (shipmentId: string, photos: File[]) => Promise<Shipment | null>
+  confirmReceipt: (shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer | null) => Promise<UgcConfirmation | null>
+  confirmVisit: (shipmentId: string, photos: File[], valueAnswer?: PriceValueAnswer | null) => Promise<UgcConfirmation | null>
   clearError: () => void
+}
+
+function toConfirmation(response: ShipmentResponse): UgcConfirmation {
+  return { shipment: response.data, dispute: response.ugc_dispute ?? null }
 }
 
 /**
@@ -70,13 +81,19 @@ export function useUgcShipment(): UseUgcShipmentReturn {
    * « Produit reçu » (3.4) — même état isSubmitting/error/errorCode que confirmShipment.
    * Les 1-2 photos de réception (spec réception) sont transmises en FormData par faceApi.
    */
-  async function confirmReceipt(shipmentId: string, photos: File[]): Promise<Shipment | null> {
+  async function confirmReceipt(
+    shipmentId: string,
+    photos: File[],
+    valueAnswer?: PriceValueAnswer | null,
+  ): Promise<UgcConfirmation | null> {
     isSubmitting.value = true
     clearError()
 
     try {
-      const response = await faceApi.confirmShipmentReceipt(shipmentId, photos)
-      return response.data
+      const response = valueAnswer
+        ? await faceApi.confirmShipmentReceipt(shipmentId, photos, valueAnswer)
+        : await faceApi.confirmShipmentReceipt(shipmentId, photos)
+      return toConfirmation(response)
     } catch (err) {
       error.value = getApiErrorMessage(err)
       errorCode.value = extractErrorCode(err)
@@ -86,5 +103,31 @@ export function useUgcShipment(): UseUgcShipmentReturn {
     }
   }
 
-  return { isSubmitting, error, errorCode, confirmShipment, confirmReceipt, clearError }
+  /**
+   * Confirmation de passage d'un booking prestation (#320) — même état que confirmReceipt. Codes
+   * d'erreur : VISIT_TOO_EARLY, VISIT_TOO_LATE, ALREADY_VISITED, INVALID_STATUS.
+   */
+  async function confirmVisit(
+    shipmentId: string,
+    photos: File[],
+    valueAnswer?: PriceValueAnswer | null,
+  ): Promise<UgcConfirmation | null> {
+    isSubmitting.value = true
+    clearError()
+
+    try {
+      const response = valueAnswer
+        ? await faceApi.confirmVisit(shipmentId, photos, valueAnswer)
+        : await faceApi.confirmVisit(shipmentId, photos)
+      return toConfirmation(response)
+    } catch (err) {
+      error.value = getApiErrorMessage(err)
+      errorCode.value = extractErrorCode(err)
+      return null
+    } finally {
+      isSubmitting.value = false
+    }
+  }
+
+  return { isSubmitting, error, errorCode, confirmShipment, confirmReceipt, confirmVisit, clearError }
 }

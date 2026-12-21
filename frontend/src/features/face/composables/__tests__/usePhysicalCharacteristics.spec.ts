@@ -21,6 +21,11 @@ describe('usePhysicalCharacteristics', () => {
   const mockPhysicalCharacteristicsInfo: PhysicalCharacteristicsInfo = {
     taille: 175,
     poids: 70,
+    taille_tshirt: null,
+    taille_veste: null,
+    taille_pantalon: null,
+    pointure: null,
+    size_options: { tshirt: ['S', 'M'], veste: ['S', 'M'], pantalon: [34, 36], pointure: [35, 36] },
   }
 
   const mockResponse: PhysicalCharacteristicsResponse = {
@@ -223,7 +228,7 @@ describe('usePhysicalCharacteristics', () => {
       const result = validateTaille(49)
 
       expect(result.valid).toBe(false)
-      expect(result.error).toBe('La taille doit être entre 50 et 300 cm')
+      expect(result.error).toBe('La stature doit être entre 50 et 300 cm')
     })
 
     it('rejects taille above maximum', () => {
@@ -232,7 +237,7 @@ describe('usePhysicalCharacteristics', () => {
       const result = validateTaille(301)
 
       expect(result.valid).toBe(false)
-      expect(result.error).toBe('La taille doit être entre 50 et 300 cm')
+      expect(result.error).toBe('La stature doit être entre 50 et 300 cm')
     })
 
     it('rejects non-integer taille', () => {
@@ -241,7 +246,7 @@ describe('usePhysicalCharacteristics', () => {
       const result = validateTaille(175.5)
 
       expect(result.valid).toBe(false)
-      expect(result.error).toBe('La taille doit être un nombre entier')
+      expect(result.error).toBe('La stature doit être un nombre entier')
     })
 
     it('rejects invalid taille before calling API', async () => {
@@ -250,8 +255,8 @@ describe('usePhysicalCharacteristics', () => {
       const result = await updatePhysicalCharacteristics({ taille: 49 })
 
       expect(result.success).toBe(false)
-      expect(result.message).toBe('La taille doit être entre 50 et 300 cm')
-      expect(error.value).toBe('La taille doit être entre 50 et 300 cm')
+      expect(result.message).toBe('La stature doit être entre 50 et 300 cm')
+      expect(error.value).toBe('La stature doit être entre 50 et 300 cm')
       expect(faceApi.updatePhysicalCharacteristics).not.toHaveBeenCalled()
     })
 

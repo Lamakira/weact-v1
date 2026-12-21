@@ -10,6 +10,9 @@ import type { DataTableColumn } from '@/components/data-table/dataTableFeatures'
 import type { Mission } from '../types'
 import { getMissionActionState } from '../composables/missionActionState'
 import MissionRowActions from './MissionRowActions.vue'
+import { RouterLink } from 'vue-router'
+import UgcPriceReviewNotice from '@/components/ugc/UgcPriceReviewNotice.vue'
+import { isHeldForPriceReview, PRICE_REVIEW_INTENT_QUERY, type PriceReviewIntent } from '@/components/ugc/priceReview'
 
 withDefaults(
   defineProps<{
@@ -119,6 +122,23 @@ function onRowClick(mission: Mission): void {
   emit('open', mission.id)
 }
 
+/** Mission UGC sans preuve de prix retenue par l'admin (#316) : ses actions s'ouvrent sur la page de la mission. */
+function priceReview(mission: Mission): 'pending' | 'refused' | null {
+  return isUgc(mission) && isHeldForPriceReview(mission) ? mission.price_review_status : null
+}
+
+function priceReviewLink(mission: Mission, intent: PriceReviewIntent) {
+  return { name: 'producer-mission-detail', params: { id: mission.id }, query: { [PRICE_REVIEW_INTENT_QUERY]: intent } }
+}
+
+function priceReviewLinks(mission: Mission) {
+  return {
+    addProof: priceReviewLink(mission, 'add-proof'),
+    resubmit: priceReviewLink(mission, 'resubmit'),
+    cancel: priceReviewLink(mission, 'cancel'),
+  }
+}
+
 function onCardClick(event: MouseEvent, mission: Mission): void {
   if ((event.target as HTMLElement).closest('a, button, input, select, textarea, label')) return
   emit('open', mission.id)
@@ -184,6 +204,15 @@ function onCardClick(event: MouseEvent, mission: Mission): void {
     </template>
 
     <template #cell-actions="{ row }">
+      <!-- Mission retenue par l'admin (#316) : son action mène à la page ; le menu garde « Supprimer ». -->
+      <RouterLink
+        v-if="priceReview(row)"
+        :to="priceReviewLink(row, priceReview(row) === 'refused' ? 'resubmit' : 'add-proof')"
+        class="mb-2 inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        data-testid="mission-price-review-action"
+      >
+        {{ priceReview(row) === 'refused' ? 'Corriger et renvoyer' : 'Ajouter une preuve de prix' }}
+      </RouterLink>
       <MissionRowActions
         :mission="row"
         :email-verified="emailVerified"
@@ -236,7 +265,19 @@ function onCardClick(event: MouseEvent, mission: Mission): void {
           </span>
         </div>
 
+        <UgcPriceReviewNotice
+          v-if="priceReview(row)"
+          class="mt-3 border-t border-border pt-3"
+          :status="priceReview(row) ?? 'pending'"
+          audience="Les Faces ne voient votre mission qu’après."
+          :note="row.price_review_note ?? null"
+          :expires-at="row.price_review_expires_at"
+          :can-cancel="getMissionActionState(row, emailVerified).canDelete"
+          :links="priceReviewLinks(row)"
+          hide-pill
+        />
         <MissionRowActions
+          v-else
           class="mt-3 border-t border-border pt-3"
           :mission="row"
           :email-verified="emailVerified"

@@ -6,7 +6,7 @@ namespace App\Services\Ugc;
 
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\BookingStatus;
-use App\Enums\CandidatureStatus;
+use App\Enums\CommissionSupplementStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
@@ -15,7 +15,15 @@ use App\Enums\WalletCreditMotif;
 use App\Events\UgcCommissionRefunded;
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Models\CommissionSupplement;
+use App\Models\Face;
+use App\Models\FinancialEvent;
 use App\Models\Mission;
+use App\Models\Producer;
+use App\Models\ReliabilityReport;
+use App\Models\Shipment;
+use App\Models\User;
+use App\Services\Account\ManualRefundLedger;
 use App\Services\WalletService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -98,9 +106,200 @@ class UgcRefundService
      * Producteur. Sous le lock booking de l'appelant, dans sa transaction ; l'appelant pose
      * commission_paid_at et dispatche UgcCommissionRefunded après le commit. NE catch PAS.
      */
-    public function settleLatePaymentOnExpiredBooking(Booking $locked): ?Booking
+    public function settleLatePaymentOnClosedBooking(Booking $locked, UgcRefundReason $reason): ?Booking
     {
-        return $this->settleLockedBooking($locked, UgcRefundReason::CommissionPaidAfterExpiry);
+        return $this->settleLockedBooking($locked, $reason);
+    }
+
+    /**
+     * Litige UGC tranché en faveur du Producteur sur un booking produit seul : la commission,
+     * seule somme payée, lui est rendue. Sous le lock booking de l'appelant, dans sa
+     * transaction. NE dispatche PAS UgcCommissionRefunded : le litige a ses propres messages.
+     * NE catch PAS.
+     *
+     * @return int Montant crédité MAINTENANT ; 0 sur garde déterministe (déjà réglé, non encaissé).
+     *
+     * @throws \LogicException sur un booking payant : ce règlement rendrait de nouveau un séquestre déjà
+     *                         rendu par une suspension (passer par settleDisputeOnPaidBooking).
+     */
+    public function settleDisputeOnProductOnlyBooking(Booking $locked, int $disputeId): int
+    {
+        if ($locked->montant_remuneration !== null || (int) $locked->montant_face_recoit > 0) {
+            throw new \LogicException("Booking {$locked->id} payant : règlement complet interdit pour un litige.");
+        }
+
+        $settled = $this->settleLockedBooking(
+            $locked,
+            UgcRefundReason::DisputeForProducer,
+            WalletCreditMotif::UgcDisputeRefund,
+            ['kind' => 'ugc_dispute', 'ugc_dispute_id' => $disputeId],
+        );
+
+        return $settled === null ? 0 : (int) $settled->montant_total_producteur;
+    }
+
+    /**
+     * Litige UGC tranché en faveur du Producteur sur un booking payant (décision du PO du 2026-12-19) :
+     * il récupère tout ce qu'il a payé. La part de la Face si elle est encore bloquée (une suspension a pu
+     * la rendre), puis la commission, en deux écritures. Même contrat que settleDisputeOnProductOnlyBooking :
+     * sous le verrou de l'appelant, sans UgcCommissionRefunded, NE catch PAS. Idempotent.
+     *
+     * @return int Montant crédité MAINTENANT ; 0 sur garde déterministe (déjà réglé, non encaissé).
+     *
+     * @throws \LogicException sur un booking produit seul
+     */
+    public function settleDisputeOnPaidBooking(Booking $locked, int $disputeId): int
+    {
+        if ($locked->montant_remuneration === null) {
+            throw new \LogicException("Booking {$locked->id} produit seul : règlement d'un booking payant interdit.");
+        }
+        if ($locked->type_contenu !== 'UGC'
+            || ! $this->guardSharedRefundPreconditions($locked, 'booking_id', UgcRefundReason::DisputeForProducer)) {
+            return 0;
+        }
+
+        $faceShare = $this->escrow->refundUgcDisputeToProducer($locked, $this->wallet, $disputeId)
+            ? (int) $locked->montant_face_recoit
+            : 0;
+        $locked->update($this->refundStampColumns($locked, UgcRefundReason::DisputeForProducer));
+        $this->settleSupplements($locked);
+
+        return $faceShare + $this->creditCommission(
+            $locked,
+            WalletCreditMotif::UgcDisputeRefund,
+            ['kind' => 'ugc_dispute', 'ugc_dispute_id' => $disputeId],
+        );
+    }
+
+    /**
+     * Commission d'un booking rendue en crédit, avec son audit. L'appelant a posé les colonnes
+     * commission_refund_* sous verrou : c'est ce qui la rend unique.
+     *
+     * @param  array<string, mixed>  $auditMetadata
+     * @return int Montant crédité
+     */
+    private function creditCommission(Booking $locked, WalletCreditMotif $motif, array $auditMetadata): int
+    {
+        $commission = (int) $locked->commission_ugc;
+
+        $this->wallet->credit((int) $locked->producer_id, $commission, $locked, $motif->label());
+        $this->recordFinancialEvent(
+            FinancialEventType::Refund,
+            $locked,
+            $commission,
+            ['fedapay_ref' => (string) $locked->fedapay_transaction_id, 'status' => 'refunded',
+                'metadata' => [...$auditMetadata, 'settlement' => 'wallet']],
+        );
+
+        return $commission;
+    }
+
+    /**
+     * Verrous d'une clôture « Face disparue », dans l'ordre des litiges : envoi, litige, puis booking.
+     * Dans la transaction de l'appelant. Null quand l'envoi verrouillé ne passe pas `$shipmentStillDue`,
+     * quand un litige est ouvert (même arrivé entre-temps : il gagne) ou quand le booking a disparu.
+     *
+     * @param  (\Closure(Shipment|null): bool)|null  $shipmentStillDue  relu sous le verrou de l'envoi
+     * @return array{shipment: Shipment|null, booking: Booking, face_id: int}|null booking verrouillé et
+     *                                                                             sa Face en faces.id
+     */
+    public function lockBookingOfGoneFace(Booking $booking, ?\Closure $shipmentStillDue = null): ?array
+    {
+        $shipment = Shipment::query()
+            ->where('owner_type', $booking->getMorphClass())
+            ->where('owner_id', $booking->getKey())
+            ->lockForUpdate()
+            ->first();
+
+        if (($shipmentStillDue !== null && ! $shipmentStillDue($shipment))
+            || $booking->ugcDisputes()->open()->lockForUpdate()->exists()) {
+            return null;
+        }
+
+        /** @var Booking|null $locked */
+        $locked = Booking::query()->lockForUpdate()->find($booking->getKey());
+        if ($locked === null) {
+            return null;
+        }
+
+        $faceId = (int) User::whereKey($locked->face_id)
+            ->where('userable_type', Face::class)
+            ->value('userable_id'); // booking.face_id = users.id → faces.id
+
+        return ['shipment' => $shipment, 'booking' => $locked, 'face_id' => $faceId];
+    }
+
+    /**
+     * closeBookingOfGoneFace rendrait-il quelque chose ? Mêmes gardes, sans journal : à lire avant un
+     * effet qui ne doit jamais exister sans la clôture (suspension d'une Face absente).
+     */
+    public function goneFaceClosureApplies(Booking $locked): bool
+    {
+        return $locked->type_contenu === 'UGC'
+            && $locked->status === BookingStatus::Accepted
+            && $locked->commission_refunded_at === null
+            && $locked->commission_paid_at !== null
+            && (int) $locked->commission_ugc > 0;
+    }
+
+    /**
+     * Montant que closeBookingOfGoneFace créditerait maintenant : la commission, plus le séquestre encore
+     * bloqué. Zéro quand la clôture ne s'applique pas. N'écrit rien.
+     */
+    public function goneFaceRefundAmount(Booking $booking): int
+    {
+        if (! $this->goneFaceClosureApplies($booking)) {
+            return 0;
+        }
+
+        return (int) $booking->commission_ugc
+            + ($this->escrow->holdsFaceShare($booking) ? (int) $booking->montant_face_recoit : 0);
+    }
+
+    /**
+     * Booking UGC payé dont la Face est partie sans finir son deal (décision 1 du PO, 2026-12-17) :
+     * suspendue sans reprise, ou compte supprimé. Dans les deux formules, produit envoyé ou non :
+     * - séquestre d'un UGC payant encore bloqué rendu au Producteur (déjà rendu : rien de plus) ;
+     * - commission rendue en crédit, avec la raison ;
+     * - booking clos en `cancelled_by_face`, motif Booking::FACE_GONE_CLOSURE_REASON, sans les effets
+     *   d'une annulation (ni 90 %, ni malus, ni événement d'annulation), comme un booking clos par litige.
+     * Le contrat d'image et les vidéos validées ne sont pas touchés. Ne lit aucune donnée d'expédition.
+     *
+     * Sous le verrou du booking de l'appelant, dans sa transaction. Idempotent : un booking déjà clos ou
+     * déjà remboursé ne rend rien. UgcCommissionRefunded part après le commit. NE catch PAS.
+     *
+     * @param  bool  $announcedByDispute  clôture par un litige, dont l'avis dit le montant au Producteur
+     * @return int Montant crédité au Producteur MAINTENANT ; 0 sur garde (déjà réglé, hors périmètre).
+     */
+    public function closeBookingOfGoneFace(Booking $locked, UgcRefundReason $reason, bool $announcedByDispute = false): int
+    {
+        if ($locked->type_contenu !== 'UGC'
+            || $locked->status !== BookingStatus::Accepted
+            || ! $this->guardSharedRefundPreconditions($locked, 'booking_id', $reason)) {
+            return 0;
+        }
+
+        $escrowCredited = $this->escrow->refundUgcFaceGoneToProducer($locked, $this->wallet, $reason)
+            ? (int) $locked->montant_face_recoit
+            : 0;
+
+        $locked->update([
+            ...$this->refundStampColumns($locked, $reason),
+            'status' => BookingStatus::CancelledByFace,
+            'cancellation_reason' => Booking::FACE_GONE_CLOSURE_REASON,
+        ]);
+        $this->settleSupplements($locked);
+        // Le service d'argent écrit sur sa propre instance : ne pas laisser l'ancienne aux listeners.
+        $locked->unsetRelation('escrowTransaction');
+
+        $credited = $escrowCredited + $this->creditCommission(
+            $locked,
+            WalletCreditMotif::UgcBookingClosedRefund,
+            ['kind' => 'ugc_face_gone', 'reason' => $reason->value],
+        );
+        DB::afterCommit(fn () => UgcCommissionRefunded::dispatch($locked->fresh() ?? $locked, $credited, $announcedByDispute));
+
+        return $credited;
     }
 
     /**
@@ -112,9 +311,15 @@ class UgcRefundService
      * pour que la transaction de l'appelant rollback — le chemin cron réessaiera alors
      * au tick suivant (settlement atomique avec le changement de statut, revue 2.6 #1).
      * Les points d'entrée publics (refuse, tinker) l'enrobent d'un try/no-throw.
+     *
+     * @param  array<string, mixed>  $auditMetadata
      */
-    private function settleLockedBooking(Booking $locked, UgcRefundReason $reason): ?Booking
-    {
+    private function settleLockedBooking(
+        Booking $locked,
+        UgcRefundReason $reason,
+        WalletCreditMotif $motif = WalletCreditMotif::UgcSettlementRefund,
+        array $auditMetadata = ['kind' => 'ugc_settlement'],
+    ): ?Booking {
         // Type-guard owner-spécifique + gardes déterministes partagées (D-2.6.b).
         if ($locked->type_contenu !== 'UGC'
             || ! $this->guardSharedRefundPreconditions($locked, 'booking_id', $reason)) {
@@ -122,6 +327,7 @@ class UgcRefundService
         }
 
         $locked->update($this->refundStampColumns($locked, $reason));
+        $this->settleSupplements($locked);
 
         // RH.2 : dénoue l'escrow du net Face de l'hybride (no-op produit-seul : aucun escrow).
         // Ne déplace pas d'argent ni n'enregistre de FinancialEvent (le crédit complet + l'audit
@@ -134,7 +340,7 @@ class UgcRefundService
             (int) $locked->producer_id,
             (int) $locked->montant_total_producteur,
             $locked,
-            WalletCreditMotif::UgcSettlementRefund->label(),
+            $motif->label(),
         );
 
         // Audit booking-scopé (D-2.6.g) ; ref = transaction d'origine (stable, 1/owner).
@@ -147,7 +353,7 @@ class UgcRefundService
             $locked,
             (int) $locked->montant_total_producteur,
             ['fedapay_ref' => $ref, 'status' => 'refunded',
-                'metadata' => ['kind' => 'ugc_settlement', 'settlement' => 'wallet']],
+                'metadata' => [...$auditMetadata, 'settlement' => 'wallet']],
         );
 
         return $locked->fresh();
@@ -256,6 +462,100 @@ class UgcRefundService
         ];
     }
 
+    /**
+     * Commission rendue : les compléments de ce booking (#318) la suivent, dans la même transaction. Encore dû,
+     * il n'a plus d'objet : annulé. Déjà payé, il est rendu au Producteur sur son portefeuille, une fois
+     * (décision du PO du 2026-12-21). Une mission n'en porte jamais (ReliabilityReportService::supplementApplies).
+     * Sous le verrou du booking, que ReliabilityReportService::decide() prend aussi avant d'en créer un.
+     *
+     * Le crédit ne porte pas de booking : les revenus retirent déjà tout crédit d'un booking arrêté
+     * (PlatformRevenueService::keptOnUnfinishedBookings), et le complément rendu sort seul des compléments
+     * payés. Les montants rendus par les appelants n'en tiennent pas compte : le complément a son propre avis.
+     */
+    private function settleSupplements(Booking $locked): void
+    {
+        // Deux requêtes : une sous-requête dans l'UPDATE verrouillerait le signalement, que decide() tient.
+        $reportIds = $this->reportIdsOf($locked);
+
+        CommissionSupplement::query()
+            ->pending()
+            ->whereIn('reliability_report_id', $reportIds)
+            ->update(['status' => CommissionSupplementStatus::Cancelled, 'cancelled_at' => now()]);
+
+        // Sans filtre de statut : un paiement réglé juste avant le verrou est relu sous verrou, pas manqué.
+        $supplementIds = CommissionSupplement::query()->whereIn('reliability_report_id', $reportIds)->pluck('id');
+        foreach ($supplementIds as $supplementId) {
+            /** @var CommissionSupplement|null $supplement */
+            $supplement = CommissionSupplement::query()->lockForUpdate()->find($supplementId);
+            if ($supplement === null || $supplement->status !== CommissionSupplementStatus::Paid) {
+                continue;
+            }
+
+            $this->refundPaidSupplement($supplement);
+        }
+    }
+
+    /** Complément payé rendu sous son verrou : statut, crédit sans booking, audit, avis après le commit. */
+    private function refundPaidSupplement(CommissionSupplement $supplement): void
+    {
+        $supplement->update(['status' => CommissionSupplementStatus::Refunded, 'refunded_at' => now()]);
+        $this->wallet->creditDirect(
+            $supplement->producer_user_id,
+            $supplement->amount,
+            WalletCreditMotif::CommissionSupplementRefund->label(),
+        );
+
+        $report = $supplement->reliabilityReport;
+        FinancialEvent::firstOrCreate(
+            ['idempotency_key' => CommissionSupplementPaymentService::REFUNDED_EVENT_KEY.$supplement->id],
+            [
+                'type' => FinancialEventType::Refund,
+                'booking_id' => null,
+                'amount' => $supplement->amount,
+                // Rien chez FedaPay : la transaction d'origine reste dans les métadonnées, jamais dans la colonne lue par les rapprochements.
+                'fedapay_ref' => null,
+                'status' => 'refunded',
+                'metadata' => [
+                    'kind' => 'commission_supplement_refund',
+                    'commission_supplement_id' => $supplement->id,
+                    'reliability_report_id' => $supplement->reliability_report_id,
+                    'producer_user_id' => $supplement->producer_user_id,
+                    'deal_type' => $report->owner_type,
+                    'deal_id' => $report->owner_id,
+                    'fedapay_transaction_id' => $supplement->fedapay_transaction_id,
+                    'settlement' => 'wallet',
+                ],
+            ],
+        );
+
+        DB::afterCommit(fn () => app(ReliabilitySanctionNotices::class)->supplementRefunded($supplement));
+    }
+
+    /**
+     * Signalements de fiabilité d'un booking.
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    private function reportIdsOf(Booking $booking): \Illuminate\Support\Collection
+    {
+        return ReliabilityReport::query()
+            ->where('owner_type', $booking->getMorphClass())
+            ->where('owner_id', $booking->getKey())
+            ->pluck('id');
+    }
+
+    /**
+     * Compléments payés que rendrait une remise de la commission de ce booking (settleSupplements). Lu par
+     * l'écran de décision d'un litige. N'écrit rien.
+     */
+    public function paidSupplementsAmount(Booking $booking): int
+    {
+        return (int) CommissionSupplement::query()
+            ->where('status', CommissionSupplementStatus::Paid)
+            ->whereIn('reliability_report_id', $this->reportIdsOf($booking))
+            ->sum('amount');
+    }
+
     public function expireBookingPastAcceptanceWindow(Booking $booking): bool
     {
         try {
@@ -301,41 +601,66 @@ class UgcRefundService
         }
     }
 
+    /**
+     * Mission produit seul dont la date limite est passée sans Face engagée ni confirmée : la mission
+     * se ferme si elle était publiée, et la commission de publication est rendue, une seule fois. Une
+     * mission déjà clôturée (à la main, ou pleine) est réglée de la même façon.
+     *
+     * @return bool la mission vient d'être fermée ou réglée
+     */
     public function closeMissionPastDeadlineWithoutEngagement(Mission $mission): bool
     {
         try {
             $settled = null;
 
             $closed = DB::transaction(function () use ($mission, &$settled): bool {
+                // Avant le verrou de la mission : la suppression du compte verrouille dans cet ordre.
+                $producerDeleted = User::isDeletedProfile(Producer::class, $mission->producer_id, lock: true);
+
                 /** @var Mission $locked */
                 $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);
 
                 if ($locked->type_mission !== MissionType::Ugc
-                    || $locked->status !== MissionStatus::Published
+                    || ! in_array($locked->status, [MissionStatus::Published, MissionStatus::Closed], true)
                     || $locked->commission_paid_at === null
-                    || $locked->commission_refunded_at !== null
-                    || $locked->isAcceptingCandidatures()) {
-                    // déjà réglée hors-cron → ne pas re-clôturer ni re-créditer (symétrie booking)
+                    || $locked->commissionGivenBack()
+                    || ! $locked->candidatureDeadlinePassed()) {
+                    // déjà réglée hors-cron, ou déjà notée à rembourser à la main → ne pas re-clôturer ni
+                    // re-créditer (symétrie booking)
                     return false;
                 }
 
-                // Mêmes états engagés que la capacité 2.4 ; re-compté sous lock mission
-                // (sérialisé avec Producer\CandidatureController::accept qui locke aussi ;
-                // ex-UgcEngagementController::accept, supprimé en ugc-8-2).
+                // États engagés, confirmations passées et places closes par litige ;
+                // re-compté sous lock mission (sérialisé avec Producer\CandidatureController::accept
+                // et avec la décision d'un litige, qui lockent aussi).
                 $engaged = Candidature::where('mission_id', $locked->id)
-                    ->whereIn('status', [
-                        CandidatureStatus::Accepted->value,    // ← AJOUT (D-8.2.c), jumeau de S5a (cf. commentaire :311)
-                        CandidatureStatus::Confirmed->value,
-                        CandidatureStatus::InProgress->value,
-                        CandidatureStatus::Completed->value,
-                    ])
+                    ->consumingUgcCommission()
                     ->count();
 
                 if ($engaged > 0) {
                     return false; // engagement partiel : commission consommée (D-2.5.d)
                 }
 
+                $wasPublished = $locked->status === MissionStatus::Published;
                 $locked->update(['status' => MissionStatus::Closed]);
+
+                // Portefeuille que plus personne ne lit : l'admin rembourse à la main (runbook § 8). La demande
+                // datée sans règlement sort la mission du cron et la commission des revenus.
+                if ($producerDeleted) {
+                    $locked->update([
+                        'commission_refund_requested_at' => now(),
+                        'commission_refund_reason' => UgcRefundReason::MissionDeadlineExpired,
+                    ]);
+                    app(ManualRefundLedger::class)->record(
+                        (string) ($locked->fedapay_transaction_id ?: "mission-{$locked->id}"),
+                        (int) $locked->commission_ugc,
+                        (string) $locked->fedapay_transaction_id,
+                        ['mission_id' => $locked->id],
+                        knownTransaction: (bool) $locked->fedapay_transaction_id,
+                    );
+
+                    return $wasPublished;
+                }
 
                 // Settlement ATOMIQUE dans la MÊME transaction (revue 2.6 #1) : si le
                 // crédit wallet jette, la clôture est annulée (rollback) → le cron
@@ -343,7 +668,7 @@ class UgcRefundService
                 // orphelin → null (clôture conservée, refund différé à la réconciliation, AC2).
                 $settled = $this->settleLockedMission($locked, UgcRefundReason::MissionDeadlineExpired);
 
-                return true;
+                return $wasPublished || $settled !== null;
             });
 
             if ($settled) {

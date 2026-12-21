@@ -2,7 +2,7 @@
  * Candidature feature types
  */
 
-import type { Shipment } from '@/components/ugc'
+import type { Deliverable, Shipment, UgcDisputeContext } from '@/components/ugc'
 import type { ImageContract } from '@/features/imageContract/types'
 import type { FaceVideoView } from '@/features/face/types'
 
@@ -209,6 +209,8 @@ export interface FaceCandidature {
   my_rating?: MissionRating | null
   /** Expédition UGC (whenLoaded — clé OMISE hors deal UGC expédié, 3.3 AC8). */
   shipment?: Shipment
+  /** Deal UGC expédié dont l'argent a été rendu au Producteur (retard) : la Face finit sans être payée. */
+  face_pay_returned?: boolean
 }
 
 // Paginated candidatures response for Face list view
@@ -244,6 +246,8 @@ export const CandidatureStatusColor: Record<CandidatureStatusType, string> = {
 export interface FaceSummary {
   id: string
   display_name: string
+  /** Compte supprimé : son nom de remplacement n'entre dans aucune phrase. */
+  is_deleted?: boolean
   profile_photo_url: string | null
   // 150px avatar variant — server falls back to the original while the
   // variant job is pending
@@ -289,6 +293,17 @@ export interface ProducerCandidature {
   face: FaceSummary
   // Expédition UGC (story 3.2) — `whenLoaded` backend : clé OMISE si absente.
   shipment?: Shipment
+  deliverables?: Deliverable[]
+  /** Ce que « Libérer la place » ferait ; null si le serveur refuserait (mission UGC). */
+  release?: CandidatureRelease | null
+  /** Litige UGC : clé absente hors deal expédié. */
+  ugc_dispute?: UgcDisputeContext
+}
+
+/** Annonce avant de libérer une place UGC. `amounts` : place payée seulement. */
+export interface CandidatureRelease {
+  reopens_mission: boolean
+  amounts: { paid: number; refunded: number; kept: number } | null
 }
 
 // Paginated candidatures response for Producer list view
@@ -354,6 +369,11 @@ export interface CandidateFullProfile {
   formatted_location: string | null
   taille: number | null
   poids: number | null
+  // Absents du profil invité : tailles de vêtement réservées aux Producteurs connectés
+  taille_tshirt?: string | null
+  taille_veste?: string | null
+  taille_pantalon?: number | null
+  pointure?: number | null
   categories: Array<{ value: string; label: string }>
   niches: Array<{ value: string; label: string }>
   tarif_horaire: number | null
@@ -370,6 +390,9 @@ export interface CandidateFullProfile {
   experiences: FaceExperience[]
   has_elite_badge: boolean
   photos: FacePhoto[]
+  // Préférence « UGC payants uniquement » (valeur effective) et son minimum en FCFA, fournis par l'API.
+  ugc_paid_only?: boolean
+  ugc_paid_only_min_amount?: number
 }
 
 // API response for candidate full profile

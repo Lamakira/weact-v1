@@ -314,6 +314,8 @@ class ImageContractService
         $producerProfile = $producerUser->userable;
         $isHybrid = $booking->type_compensation === CompensationType::Hybrid;
         $isUgc = $booking->type_contenu === 'UGC';
+        // Sans clé « prestation » : un produit, comme tous les contrats déjà signés.
+        $prestation = $booking->isPrestation() ? ['prestation' => true] : [];
 
         $contrepartie = match (true) {
             ! $isUgc => [
@@ -327,12 +329,12 @@ class ImageContractService
                 'valeur_produit' => (int) $booking->valeur_produit,
                 'cachet' => (int) $booking->montant_remuneration,
                 'montant_face_recoit' => (int) $booking->montant_face_recoit,
-            ],
+            ] + $prestation,
             default => [
                 'kind' => 'ugc_product',
                 'nom_produit' => $booking->nom_produit,
                 'valeur_produit' => (int) $booking->valeur_produit,
-            ],
+            ] + $prestation,
         };
 
         return [
@@ -431,7 +433,8 @@ class ImageContractService
      */
     public static function contrepartieLines(array $contrepartie): array
     {
-        $produit = 'Produit remis : '.($contrepartie['nom_produit'] ?? '').' (valeur '.Money::format((int) ($contrepartie['valeur_produit'] ?? 0)).')';
+        $libelle = empty($contrepartie['prestation']) ? 'Produit remis' : 'Prestation offerte';
+        $produit = $libelle.' : '.($contrepartie['nom_produit'] ?? '').' (valeur '.Money::format((int) ($contrepartie['valeur_produit'] ?? 0)).')';
         // Repli : les contrats déjà signés n'ont pas de clé « cachet », ils gardent leur ancienne ligne.
         $cash = array_key_exists('cachet', $contrepartie)
             ? 'Cachet : '.Money::format((int) $contrepartie['cachet']).', avant commission WeAct'
@@ -467,9 +470,13 @@ class ImageContractService
      */
     public static function effectiveMoment(array $contrepartie): string
     {
-        return ($contrepartie['kind'] ?? 'cash') === 'ugc_product'
+        if (($contrepartie['kind'] ?? 'cash') !== 'ugc_product') {
+            return 'après le paiement de la Face';
+        }
+
+        return empty($contrepartie['prestation'])
             ? 'à la réception du produit par la Face'
-            : 'après le paiement de la Face';
+            : 'à la confirmation du passage de la Face';
     }
 
     /**

@@ -19,6 +19,7 @@ function makeSummary(step: MissionSummaryStep, overrides: Partial<MissionSummary
     payment: { status: null, expires_at: null, paid_at: null, montant_total_producteur: null },
     attendance: null,
     ugc_deliverables: null,
+    ugc_shipments_to_send: 0,
     completion_blocker: null,
     faces_to_rate: 0,
     all_places_refunded: false,
@@ -58,15 +59,31 @@ function ctx(
 }
 
 describe('étapes', () => {
-  it('liste les étapes standard et UGC', () => {
-    expect(getMissionSteps(false).map((s) => s.label)).toEqual([
+  const STANDARD = makeMission()
+  const UGC_PRODUIT_SEUL = makeMission({ type_mission: 'ugc' as never, type_compensation: 'product' })
+  const UGC_PAYANT = makeMission({ type_mission: 'ugc' as never, type_compensation: 'hybrid' })
+
+  it('mission standard : cinq étapes', () => {
+    expect(getMissionSteps(STANDARD).map((s) => s.label)).toEqual([
       'Candidatures',
       'Paiement',
       'Confirmations',
       'Tournage',
       'Terminée',
     ])
-    expect(getMissionSteps(true).map((s) => s.label)).toEqual(['Commission', 'Candidatures', 'Tunnel', 'Terminée'])
+  })
+
+  it('UGC produit seul : la commission se règle avant la publication, elle reste une étape', () => {
+    expect(getMissionSteps(UGC_PRODUIT_SEUL).map((s) => s.label)).toEqual([
+      'Commission',
+      'Candidatures',
+      'Tunnel',
+      'Terminée',
+    ])
+  })
+
+  it('UGC payant : publiée sans commission, donc aucune étape « Commission »', () => {
+    expect(getMissionSteps(UGC_PAYANT).map((s) => s.label)).toEqual(['Candidatures', 'Tunnel', 'Terminée'])
   })
 
   it.each([
@@ -78,17 +95,29 @@ describe('étapes', () => {
     ['completed', 5],
     ['draft', -1],
   ] as const)('mission standard : summary.step %s -> index %i', (step, index) => {
-    expect(getCurrentStepIndex(step, false)).toBe(index)
+    expect(getCurrentStepIndex(step, getMissionSteps(STANDARD))).toBe(index)
   })
 
   it.each([
     ['commission', 0],
+    // Retenue par la vérification de prix (#316) : la barre reste sur la commission, pas encore payable.
+    ['price_review', 0],
     ['recruiting', 1],
     ['tunnel', 2],
     ['completed', 4],
+    ['closed', -1],
     ['draft', -1],
-  ] as const)('mission UGC : summary.step %s -> index %i', (step, index) => {
-    expect(getCurrentStepIndex(step, true)).toBe(index)
+  ] as const)('UGC produit seul : summary.step %s -> index %i', (step, index) => {
+    expect(getCurrentStepIndex(step, getMissionSteps(UGC_PRODUIT_SEUL))).toBe(index)
+  })
+
+  it.each([
+    ['recruiting', 0],
+    ['tunnel', 1],
+    ['completed', 3],
+    ['draft', -1],
+  ] as const)('UGC payant : summary.step %s -> index %i', (step, index) => {
+    expect(getCurrentStepIndex(step, getMissionSteps(UGC_PAYANT))).toBe(index)
   })
 })
 
@@ -356,8 +385,44 @@ describe('« Et ensuite ? »', () => {
     expect(runningBlock.who).toBe('Les Faces doivent agir')
   })
 
+  it.each(['recruiting', 'tunnel'] as const)('UGC, %s : une Face déjà engagée passe avant les candidatures', (step) => {
+    const mission = makeMission({ type_mission: 'ugc', type_compensation: 'hybrid' } as Partial<Mission>)
+    const withPending = { candidatures: { ...makeSummary(step).candidatures, pending: 4 } }
+    const toSend = buildNextBlock(ctx(mission, makeSummary(step, { ...withPending, ugc_shipments_to_send: 1 })))
+    expect(toSend.headline).toBe('1 produit à envoyer')
+    expect(toSend.text).toContain('la Face l\'attend pour commencer')
+    expect(toSend.who).toBe('À vous d\'agir')
+    expect(buildNextBlock(ctx(mission, makeSummary(step, { ugc_shipments_to_send: 2 }))).headline).toBe('2 produits à envoyer')
+
+    const review = makeSummary(step, {
+      ugc_shipments_to_send: 1,
+      ugc_deliverables: { to_review: 1, validated: 0, retouche_requested: 0 },
+    })
+    expect(buildNextBlock(ctx(mission, review)).headline).toBe('1 livrable à valider')
+    expect(resolvePrimaryAction(ctx(mission, review))?.key).toBe('review-deliverables')
+  })
+
+  it.each([
+    ['done', 'Commission remboursée'],
+    ['requested', 'Remboursement en cours'],
+    [null, 'Commission payée'],
+  ] as const)('UGC produit seul : statut de la commission (%s)', (commission_refund, label) => {
+    const mission = makeMission({
+      type_mission: 'ugc', type_compensation: 'product', commission_ugc: 2500, status: 'closed',
+      commission_paid_at: '2026-12-07T10:00:00+00:00', commission_refund,
+    } as Partial<Mission>)
+    expect(buildPaymentCard(mission, makeSummary('closed')).status.label).toBe(label)
+  })
+
   it('terminée', () => {
     expect(buildNextBlock(ctx(makeMission({ status: 'completed' }), makeSummary('completed'))).headline).toBe('Mission terminée')
+  })
+
+  it('terminée, tout est noté : « payées » en standard, jamais en UGC (une Face peut finir sans être payée)', () => {
+    const textOf = (overrides: Partial<Mission>) =>
+      buildNextBlock(ctx(makeMission({ status: 'completed', ...overrides }), makeSummary('completed'))).text
+    expect(textOf({})).toBe('La mission est terminée. Les Faces présentes ont été payées.')
+    expect(textOf({ type_mission: 'ugc', type_compensation: 'hybrid' } as Partial<Mission>)).toBe('La mission est terminée.')
   })
 
   it('toutes les places remboursées : « Et ensuite ? » l\'annonce et suggère de republier', () => {
@@ -375,6 +440,20 @@ describe('« Et ensuite ? »', () => {
     expect(block.text).toContain('noter vos 3 Faces')
     expect(block.text).toContain('facultatif')
     expect(block.who).toBe('Rien d\'obligatoire')
+  })
+})
+
+describe('mission UGC clôturée sans Face engagée (#290)', () => {
+  it("ne dit plus que le tunnel est en cours, ni que le Producteur l'a clôturée", () => {
+    const mission = makeMission({ status: 'closed', type_mission: 'ugc' as never })
+    const summary = makeSummary('closed')
+
+    expect(buildNextBlock(ctx(mission, summary))).toMatchObject({
+      headline: 'Mission clôturée',
+      text: "Elle ne reçoit plus de candidatures et aucune Face n'y est engagée.",
+      who: 'Rien à faire',
+    })
+    expect(resolvePrimaryAction(ctx(mission, summary))).toBeNull()
   })
 })
 
@@ -433,5 +512,133 @@ describe('carte Paiement', () => {
     expect(
       buildPaymentCard(makeMission({ ...base, commission_paid_at: '2026-10-19T10:00:00+00:00' }), makeSummary('recruiting')).status.label,
     ).toBe('Commission payée')
+  })
+
+  it.each(['pending', 'refused'] as const)('UGC retenue par la vérification de prix (%s) : rien à régler avant la validation', (review) => {
+    const base = { type_mission: 'ugc', type_compensation: 'product', commission_ugc: 2500 } as Partial<Mission>
+    const card = buildPaymentCard(makeMission({ ...base, status: 'pending_payment', price_review_status: review }), makeSummary('commission'))
+    expect(card.status).toEqual({ label: 'Après vérification', tone: 'mute' })
+  })
+
+  it.each([
+    ['pending', 'La vérification de votre mission n\'était pas terminée à temps.'],
+    ['refused', 'Votre mission refusée n\'a pas été corrigée et renvoyée à temps.'],
+  ] as const)('UGC clôturée pendant la vérification (%s) : la raison, ni « Après vérification » ni commission à régler', (review, reason) => {
+    const mission = makeMission({ type_mission: 'ugc', type_compensation: 'product', commission_ugc: 2500, status: 'closed', price_review_status: review } as unknown as Partial<Mission>)
+    const summary = makeSummary('closed')
+
+    expect(buildPaymentCard(mission, summary).status).toEqual({ label: 'Aucun montant réglé', tone: 'mute' })
+    const next = buildNextBlock(ctx(mission, summary))
+    expect(next.headline).toBe('Mission clôturée avant sa publication')
+    expect(next.text).toBe(`${reason} Aucun montant n'a été engagé. Vous pouvez publier une nouvelle mission.`)
+  })
+
+  it('UGC refusée : l’échéance pour renvoyer est annoncée', () => {
+    const mission = makeMission({ type_mission: 'ugc', status: 'pending_payment', price_review_status: 'refused', price_review_expires_at: '2099-01-02T10:00:00+00:00' } as unknown as Partial<Mission>)
+    expect(buildNextBlock(ctx(mission, makeSummary('commission'))).deadlineAt).toBe('2099-01-02T10:00:00+00:00')
+  })
+
+  it('UGC refusée : une échéance à minuit se lit par son dernier jour', () => {
+    const mission = makeMission({ type_mission: 'ugc', status: 'pending_payment', price_review_status: 'refused', price_review_expires_at: '2099-01-02T23:00:00+00:00' } as unknown as Partial<Mission>)
+    expect(buildNextBlock(ctx(mission, makeSummary('commission'))).deadlineLabel).toBe("jusqu'au 2 janvier 2099")
+  })
+
+  // Forme mesurée sur l'API : une mission UGC payante est publiée sans commission ni MissionPayment
+  // (`summary.payment` entièrement nul) ; chaque place se règle à l'acceptation d'une Face.
+  describe('UGC payant', () => {
+    const paidUgc = {
+      type_mission: 'ugc',
+      type_compensation: 'hybrid',
+      commission_ugc: null,
+      commission_paid_at: null,
+      montant_remuneration: 50000,
+      is_accepting_candidatures: true,
+    } as unknown as Partial<Mission>
+
+    function places(overrides: Partial<NonNullable<MissionSummary['ugc_places']>> = {}): NonNullable<MissionSummary['ugc_places']> {
+      return { locked: 0, released: 0, refunded: 0, cout_par_face: 55000, total_regle: 0, ...overrides }
+    }
+
+    function rowsOf(card: ReturnType<typeof buildPaymentCard>): Record<string, string> {
+      return Object.fromEntries(card.rows.map((r) => [r.label, r.value.replace(/\s/g, ' ')]))
+    }
+
+    it('une place réglée sur trois : en séquestre, total réglé, rien « à régler »', () => {
+      const card = buildPaymentCard(
+        makeMission(paidUgc),
+        makeSummary('recruiting', { ugc_places: places({ locked: 1, total_regle: 55000 }) }),
+      )
+
+      expect(card.status).toEqual({ label: 'En séquestre', tone: 'info' })
+      expect(rowsOf(card)).toEqual({
+        'Cash par Face': '50 000 F CFA',
+        'Coût total par Face': '55 000 F CFA',
+        'Places réglées': '1 / 3',
+        'Total réglé': '55 000 F CFA',
+      })
+      expect(JSON.stringify(card)).not.toMatch(/à régler/i)
+    })
+
+    it('aucune place réglée : dit ce qui sera à payer, à l\'acceptation', () => {
+      const card = buildPaymentCard(makeMission(paidUgc), makeSummary('recruiting', { ugc_places: places() }))
+
+      expect(card.status).toEqual({ label: 'À régler à l\'acceptation', tone: 'mute' })
+      expect(rowsOf(card)).toMatchObject({ 'Places réglées': '0 / 3', 'À régler pour 3 Faces': '165 000 F CFA' })
+      expect(card.rows.map((r) => r.label)).not.toContain('Total réglé')
+    })
+
+    it('candidatures fermées mais une candidature encore à examiner : la place reste à régler', () => {
+      const pending = { ...makeSummary('recruiting').candidatures, pending: 1 }
+      const mission = makeMission({ ...paidUgc, is_accepting_candidatures: false })
+
+      expect(
+        buildPaymentCard(mission, makeSummary('recruiting', { candidatures: pending, ugc_places: places() })).status.label,
+      ).toBe('À régler à l\'acceptation')
+    })
+
+    it('plus aucune Face à accepter et rien de réglé : aucune somme réclamée', () => {
+      for (const mission of [
+        makeMission({ ...paidUgc, is_accepting_candidatures: false }),
+        makeMission({ ...paidUgc, status: 'completed', is_accepting_candidatures: false }),
+      ]) {
+        const card = buildPaymentCard(mission, makeSummary('recruiting', { ugc_places: places() }))
+        expect(card.status).toEqual({ label: 'Aucune place réglée', tone: 'mute' })
+        expect(JSON.stringify(card)).not.toMatch(/à régler/i)
+      }
+    })
+
+    it('toutes les places versées : « Versé aux Faces » ; une seule encore bloquée : « En séquestre »', () => {
+      const mission = makeMission({ ...paidUgc, status: 'completed', is_accepting_candidatures: false })
+      const released = makeSummary('completed', { ugc_places: places({ released: 3, total_regle: 165000 }) })
+      const mixed = makeSummary('completed', { ugc_places: places({ released: 2, locked: 1, total_regle: 165000 }) })
+
+      expect(buildPaymentCard(mission, released).status).toEqual({ label: 'Versé aux Faces', tone: 'ok' })
+      expect(buildPaymentCard(mission, mixed).status).toEqual({ label: 'En séquestre', tone: 'info' })
+    })
+
+    it('place remboursée : elle n\'est plus comptée comme réglée, le total payé reste affiché', () => {
+      const summary = makeSummary('tunnel', { ugc_places: places({ refunded: 1, total_regle: 55000 }) })
+      const closed = buildPaymentCard(makeMission({ ...paidUgc, status: 'closed', is_accepting_candidatures: false }), summary)
+
+      expect(closed.status).toEqual({ label: 'Remboursé', tone: 'mute' })
+      expect(rowsOf(closed)).toMatchObject({ 'Places réglées': '0 / 3', 'Places remboursées': '1', 'Total réglé': '55 000 F CFA' })
+      expect(buildPaymentCard(makeMission(paidUgc), summary).status.label).toBe('À régler à l\'acceptation')
+    })
+
+    it('paiement arrivé trop tard et rendu en entier : remboursé, sans « Total réglé »', () => {
+      const summary = makeSummary('closed', { ugc_places: places({ refunded: 1, total_regle: 0 }) })
+      const card = buildPaymentCard(makeMission({ ...paidUgc, status: 'closed', is_accepting_candidatures: false }), summary)
+
+      expect(card.status).toEqual({ label: 'Remboursé', tone: 'mute' })
+      expect(rowsOf(card)).toMatchObject({ 'Places réglées': '0 / 3', 'Places remboursées': '1' })
+      expect(rowsOf(card)).not.toHaveProperty('Total réglé')
+    })
+
+    it('jamais « Commission à régler », même si l\'API ne renvoie pas encore `ugc_places`', () => {
+      const card = buildPaymentCard(makeMission(paidUgc), makeSummary('recruiting'))
+
+      expect(card.status).toEqual({ label: 'À l\'acceptation de chaque Face', tone: 'mute' })
+      expect(card.rows.map((r) => r.label)).toEqual(['Cash par Face'])
+    })
   })
 })

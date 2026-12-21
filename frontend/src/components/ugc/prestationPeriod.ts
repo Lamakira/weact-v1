@@ -1,0 +1,113 @@
+import { businessTodayIso, formatBusinessLastMoment, formatBusinessShortDateTime } from '@/lib/dates'
+
+/**
+ * Période de validité d'un booking prestation (#319). Miroir de CreateBookingRequest :
+ * de 7 à 60 jours, bornes comprises (du 22/12 au 28/12 = 7 jours). Le serveur reste autoritatif.
+ */
+
+export const PRESTATION_MIN_DAYS = 7
+export const PRESTATION_MAX_DAYS = 60
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function utcDay(iso: string): number | null {
+  const match = ISO_DAY.exec(iso)
+  if (!match) return null
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+}
+
+function isoFromUtc(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10)
+}
+
+/** `AAAA-MM-JJ` → `JJ/MM/AAAA`, comme les messages du serveur. */
+export function formatIsoDayFr(iso: string): string {
+  const [year, month, day] = iso.split('-')
+  return `${day}/${month}/${year}`
+}
+
+/** Nombre de jours de la période, bornes comprises ; null tant qu'une date manque ou que la fin précède le début. */
+export function prestationPeriodDays(start: string | null | undefined, end: string | null | undefined): number | null {
+  const from = start ? utcDay(start) : null
+  const to = end ? utcDay(end) : null
+  if (from === null || to === null || to < from) return null
+  return Math.round((to - from) / DAY_MS) + 1
+}
+
+/** Erreur de durée, au mot près celle du serveur ; null si la période est bonne ou incomplète. */
+export function prestationPeriodError(start: string | null | undefined, end: string | null | undefined): string | null {
+  const days = prestationPeriodDays(start, end)
+  if (days === null || !start) return null
+  const from = utcDay(start)!
+  if (days < PRESTATION_MIN_DAYS) {
+    const earliest = isoFromUtc(from + (PRESTATION_MIN_DAYS - 1) * DAY_MS)
+    return `Choisissez une période d’au moins ${PRESTATION_MIN_DAYS}\u00A0jours\u00A0: le ${formatIsoDayFr(earliest)} au plus tôt.`
+  }
+  if (days > PRESTATION_MAX_DAYS) {
+    const latest = isoFromUtc(from + (PRESTATION_MAX_DAYS - 1) * DAY_MS)
+    return `Choisissez une période de ${PRESTATION_MAX_DAYS}\u00A0jours au plus\u00A0: le ${formatIsoDayFr(latest)} au plus tard.`
+  }
+  return null
+}
+
+/** Période finie : le jour du Bénin est après le dernier jour, encore valable. Miroir de Booking::prestationPeriodIsOver. */
+export function isPrestationPeriodOver(endsOn: string | null | undefined, now: Date = new Date()): boolean {
+  return !!endsOn && businessTodayIso(now) > endsOn
+}
+
+const DAY_MONTH = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+
+/** « Du 22 décembre au 20 janvier » : dates calendaires, sans fuseau. */
+export function formatPrestationPeriod(start: string, end: string): string {
+  const from = utcDay(start)
+  const to = utcDay(end)
+  if (from === null || to === null) return ''
+  return `Du ${DAY_MONTH.format(new Date(from))} au ${DAY_MONTH.format(new Date(to))}`
+}
+
+/** « 22 décembre » : date calendaire, sans fuseau. */
+export function formatPrestationDay(iso: string): string {
+  const day = utcDay(iso)
+  return day === null ? '' : DAY_MONTH.format(new Date(day))
+}
+
+/** Période d'une prestation acceptée et clôture faute de passage (`no_show_closes_at`). */
+export interface PrestationVisitPeriod {
+  startsOn: string | null | undefined
+  endsOn: string | null | undefined
+  closesAt: string | null | undefined
+}
+
+/**
+ * Où en est le passage : pas encore ouvert, à confirmer, période finie (la Face peut encore signaler),
+ * ou clôture atteinte (elle ne le peut plus).
+ */
+export type PrestationVisitPhase = 'before' | 'open' | 'over' | 'closing'
+
+/** Jours du Bénin, bornes comprises. Une date inconnue ne ferme rien : le serveur tranche. */
+export function prestationVisitPhase(period: PrestationVisitPeriod, now: Date): PrestationVisitPhase {
+  if (isPrestationPeriodOver(period.endsOn, now)) {
+    return period.closesAt && now.getTime() >= new Date(period.closesAt).getTime() ? 'closing' : 'over'
+  }
+  return period.startsOn && businessTodayIso(now) < period.startsOn ? 'before' : 'open'
+}
+
+/** Avant le premier jour, les mêmes mots sur la page et la carte de suivi. */
+export function visitOpensText(startsOn: string): string {
+  return `Vous pourrez confirmer votre passage à partir du ${formatPrestationDay(startsOn)}.`
+}
+
+export const PRESTATION_PERIOD_OVER_TITLE = 'La période de validité est terminée'
+
+/** Période finie, vue par la Face : signaler tant que c'est possible, sinon la clôture et la suspension. */
+export function visitOverFaceText(producer: string, closesAt: string | null | undefined, canReport: boolean): string {
+  const until = closesAt ? ` jusqu'au ${formatBusinessLastMoment(closesAt)}` : ''
+  if (canReport) {
+    return `Si ${producer} n'a pas assuré la prestation, vous pouvez le signaler${until}. Sinon, le booking sera clos et votre accès à l'UGC suspendu 7\u00A0jours.`
+  }
+  return `Le booking sera clos${closesAt ? ` le ${formatBusinessShortDateTime(closesAt)}` : ''} et votre accès à l'UGC suspendu 7\u00A0jours.`
+}
+
+/** Clôture atteinte, pas encore enregistrée : plus rien à signaler. */
+export const VISIT_CLOSING_FACE_TEXT = "Le booking va être clos et votre accès à l'UGC suspendu 7\u00A0jours."

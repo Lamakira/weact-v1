@@ -52,7 +52,7 @@ describe('PushMomentCard', () => {
     const wrapper = await mountCard()
 
     const card = wrapper.get(CARD)
-    expect(card.text()).toContain('Ne ratez pas les messages de Agence Lumière')
+    expect(card.text()).toContain("Ne ratez pas les messages d'Agence Lumière")
     expect(card.text()).toContain(
       "Activez les notifications sur ce téléphone pour voir ses messages dès qu'ils arrivent.",
     )
@@ -67,7 +67,7 @@ describe('PushMomentCard', () => {
 
   it('formulation candidature, avec et sans nom', async () => {
     const named = await mountCard({ scope: 'candidature', scopeId: 'm-1' })
-    expect(named.get(CARD).text()).toContain('Suivez la réponse de Agence Lumière')
+    expect(named.get(CARD).text()).toContain("Suivez la réponse d'Agence Lumière")
     expect(named.get(CARD).text()).toContain(
       "Activez les notifications sur ce téléphone pour voir sa réponse dès qu'elle arrive.",
     )

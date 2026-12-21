@@ -67,7 +67,7 @@ const rows = computed(() => {
       class="text-ink-3"
       data-testid="context-closed"
     >
-      Candidature {{ context.candidature_status_label.toLowerCase() }}
+      Candidature {{ context.closed_by_dispute ? 'close par litige' : context.candidature_status_label.toLowerCase() }}
     </p>
 
     <ol class="space-y-2.5" aria-label="Avancement">

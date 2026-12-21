@@ -5,6 +5,15 @@ import { useAdminAuthStore, type AdminUser } from '@/stores/adminAuth'
 import { DashboardLayout, type SidebarItem } from '@/components/layout'
 import AdminLayout from '../AdminLayout.vue'
 
+vi.mock('@/features/admin/services/adminUgcDisputesApi', () => ({
+  adminUgcDisputesApi: { getOpenCount: () => Promise.resolve(0) },
+}))
+vi.mock('@/features/admin/services/adminUgcPriceReviewsApi', () => ({
+  adminUgcPriceReviewsApi: { getOpenCount: () => Promise.resolve(0) },
+}))
+vi.mock('@/features/admin/services/adminReliabilityReportsApi', () => ({
+  adminReliabilityReportsApi: { getOpenCount: () => Promise.resolve(0) },
+}))
 vi.mock('@/features/admin/composables/useAdminAuth', () => ({
   useAdminAuth: () => ({
     logout: vi.fn(),

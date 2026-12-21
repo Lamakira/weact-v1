@@ -14,19 +14,23 @@ use App\Services\WalletService;
 
 /**
  * Dispatch synchrone d'un webhook FedaPay vers HandleFedapayWebhook (dédup des tests UGC, ugc-3-5 Item 5).
- * Variante 4-arg, superset des appels 3-arg : le 4ᵉ paramètre injecte un `entity.status` optionnel.
+ * Superset des appels 3-arg : les paramètres suivants injectent un `entity.status` et un `entity.amount` optionnels.
  */
 trait DispatchesFedapayWebhooks
 {
     protected int $webhookSeq = 0;
 
-    protected function dispatchWebhook(string $eventName, int $transactionId, string $reference, ?string $transactionStatus = null): void
+    protected function dispatchWebhook(string $eventName, int $transactionId, string $reference, ?string $transactionStatus = null, ?int $amount = null): void
     {
         $this->webhookSeq++;
         $entity = ['id' => $transactionId, 'reference' => $reference];
 
         if ($transactionStatus !== null) {
             $entity['status'] = $transactionStatus;
+        }
+
+        if ($amount !== null) {
+            $entity['amount'] = $amount;
         }
 
         $payload = ['entity' => $entity];

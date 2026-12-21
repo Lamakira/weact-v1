@@ -54,6 +54,10 @@ export interface AdminFaceData {
   videos?: FaceVideoView[]
   taille: number | null
   poids: number | null
+  taille_tshirt: string | null
+  taille_veste: string | null
+  taille_pantalon: number | null
+  pointure: number | null
   tarif_horaire: number | null
   tarif_journalier: number | null
   formatted_tarif_horaire: string | null
@@ -67,6 +71,8 @@ export interface AdminFaceData {
   updated_at: string
   email?: string
   is_active?: boolean
+  /** Date de suppression du compte, null tant qu'il existe (admin seulement). */
+  anonymized_at?: string | null
 }
 
 /**
@@ -160,10 +166,10 @@ export const adminFacesApi = {
   },
 
   /**
-   * Delete a face and its associated user
+   * Delete an account: personal data is erased, payments are kept
    */
-  async deleteFace(id: string): Promise<{ message: string }> {
-    const response = await adminApiClient.delete<{ message: string }>(`/admin/faces/${id}`)
+  async deleteFace(id: string): Promise<{ message: string; warning: string | null }> {
+    const response = await adminApiClient.delete<{ message: string; warning: string | null }>(`/admin/faces/${id}`)
     return response.data
   },
 }

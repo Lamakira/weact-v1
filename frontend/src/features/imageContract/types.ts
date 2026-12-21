@@ -42,6 +42,8 @@ export interface ImageContract {
   guardian_name: string | null
   effective_at: string | null
   pdf_ready: boolean
+  /** Contrepartie signée : une prestation offerte (le contrat prend effet au passage de la Face). */
+  prestation: boolean
   /** Seulement pour la Face : elle a moins de 18 ans, un parent doit signer. */
   requires_guardian?: boolean
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
 import { contrepartieLines } from '@/features/imageContract/utils/contrepartie'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { createMissionSchema } from '../schemas/mission'
@@ -24,6 +24,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { FloatingField, FloatingTextarea, FloatingSelect } from '@/components/ui/form'
 import UgcDotationFields from './UgcDotationFields.vue'
+import UgcCreationBlockedNotice from '@/components/ugc/UgcCreationBlockedNotice.vue'
+import { ugcReliabilityApi, UGC_CREATION_BLOCKED } from '@/features/producer/services/ugcReliabilityApi'
 import ImageTermsFields from '@/features/imageContract/components/ImageTermsFields.vue'
 import ImageContractCodeNotice from '@/features/imageContract/components/ImageContractCodeNotice.vue'
 import ImageContractSignDialog from '@/features/imageContract/components/ImageContractSignDialog.vue'
@@ -208,8 +210,41 @@ const { value: montant_remuneration, errorMessage: montantRemunerationError } =
 // Hors vee-validate : fichiers locaux avec préviews, envoyés en FormData.
 const productPhotos = ref<File[]>([])
 const productPhotosError = ref<string>('')
+// Preuve de prix (#315) : fichiers et liens facultatifs, envoyés à la création.
+const priceProofFiles = ref<File[]>([])
+const priceProofLinks = ref<string[]>([])
+const priceProofError = ref<string>('')
+// Une erreur du serveur s'efface dès que le Producteur corrige ses preuves.
+watch([priceProofFiles, priceProofLinks], () => {
+  priceProofError.value = ''
+})
 
 const isUgc = computed(() => type_mission.value === 'ugc')
+
+// Sanctions de fiabilité (#318) : un Producteur bloqué voit pourquoi dès qu'il choisit l'UGC. Le
+// serveur reste le juge (refus `UGC_CREATION_BLOCKED`, clé `ugc`), lu aussi après un envoi.
+const ugcRefusal = ref<string | null>(null)
+const ugcRefusalNotice = ref<InstanceType<typeof UgcCreationBlockedNotice> | null>(null)
+
+function focusUgcRefusal(): void {
+  void nextTick(() => ugcRefusalNotice.value?.focus())
+}
+let ugcStandingRead = false
+
+watch(
+  isUgc,
+  async (ugc) => {
+    if (!ugc || props.mode !== 'create' || ugcStandingRead) return
+    ugcStandingRead = true
+    try {
+      const standing = await ugcReliabilityApi.getStanding()
+      ugcRefusal.value = standing.can_create ? null : standing.refusal
+    } catch {
+      ugcStandingRead = false
+    }
+  },
+  { immediate: true },
+)
 
 // Conditions d'image (flag serveur) : saisies ici, signature dans la fenêtre dédiée.
 const initialImageTerms = props.initialValues?.image_terms
@@ -289,7 +324,7 @@ watch([selectedDureePreset, customDureeJours], () => {
   }
 })
 
-const apiError = computed(() => error.value)
+const apiError = computed(() => (errorCode.value === UGC_CREATION_BLOCKED ? null : error.value))
 
 const pricingHint = computed(() => {
   const b = Number(budget.value) || 0
@@ -302,6 +337,12 @@ const pricingHint = computed(() => {
 })
 
 const onSubmit = handleSubmit(async (values) => {
+  // Sanctions de fiabilité (#318) : le refus est déjà affiché, l'envoi y ramène sans appeler le serveur.
+  if (values.type_mission === 'ugc' && props.mode === 'create' && ugcRefusal.value) {
+    focusUgcRefusal()
+    return
+  }
+
   // Garde photos produit UGC à la création : au moins une photo requise (le bouton est
   // déjà désactivé, garde défensive miroir du backend `product_photos.required`).
   if (values.type_mission === 'ugc' && props.mode === 'create' && productPhotos.value.length === 0) {
@@ -334,6 +375,8 @@ const onSubmit = handleSubmit(async (values) => {
     if (props.mode === 'create' && productPhotos.value.length > 0) {
       data.product_photos = productPhotos.value
     }
+    if (props.mode === 'create' && priceProofFiles.value.length > 0) data.price_proof_files = priceProofFiles.value
+    if (props.mode === 'create' && priceProofLinks.value.length > 0) data.price_proof_links = priceProofLinks.value
   } else {
     data.budget = values.budget as number // Validated by schema before submit
     data.date_tournage = values.date_tournage
@@ -400,6 +443,10 @@ type ValidField = (typeof validFields)[number]
 
 function applyServerErrors(errors: Record<string, string[]>): void {
   Object.entries(errors).forEach(([field, messages]) => {
+    if (messages && messages.length > 0 && field === 'ugc') {
+      ugcRefusal.value = messages[0] ?? null
+      focusUgcRefusal()
+    }
     if (messages && messages.length > 0 && validFields.includes(field as ValidField)) {
       setFieldError(field as ValidField, messages[0])
     }
@@ -407,6 +454,10 @@ function applyServerErrors(errors: Record<string, string[]>): void {
     // hors vee-validate, affichées sous l'uploader.
     if (messages && messages.length > 0 && field.startsWith('product_photos')) {
       productPhotosError.value = messages[0] ?? ''
+    }
+    // Preuve de prix : `price_proof_files.N`, `price_proof_links.N` ou `price_proofs` (plafond commun).
+    if (messages && messages.length > 0 && field.startsWith('price_proof')) {
+      priceProofError.value = messages[0] ?? ''
     }
     if (messages && messages.length > 0 && field.startsWith('image_terms')) {
       imageTermsError.value = messages[0] ?? null
@@ -649,6 +700,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
 
         <!-- Bloc Dotation UGC (création + type UGC) -->
         <div v-if="isUgc" class="md:col-span-2 space-y-4">
+          <UgcCreationBlockedNotice v-if="ugcRefusal && mode === 'create'" ref="ugcRefusalNotice" :message="ugcRefusal" />
           <UgcDotationFields
             v-model:compensation-type="type_compensation"
             v-model:nom-produit="nom_produit"
@@ -656,6 +708,8 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
             v-model:nombre-videos="nombre_videos"
             v-model:montant-remuneration="montant_remuneration"
             v-model:product-photos="productPhotos"
+            v-model:price-proof-files="priceProofFiles"
+            v-model:price-proof-links="priceProofLinks"
             :show-product-photos="mode === 'create'"
             :compensation-type-error="typeCompensationError"
             :nom-produit-error="nomProduitError"
@@ -663,6 +717,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
             :nombre-videos-error="nombreVideosError"
             :montant-remuneration-error="montantRemunerationError"
             :product-photos-error="productPhotosError || undefined"
+            :price-proof-error="priceProofError || undefined"
           />
           <CommissionBreakdown
             mode="mission"

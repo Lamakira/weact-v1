@@ -100,6 +100,7 @@ class FaceDashboardController extends Controller
         $userId = $request->user()->id;
 
         $counts = Booking::where('face_id', $userId)
+            ->notHeldForPriceReview()
             ->selectRaw('status, COUNT(*) as count')
             ->groupBy('status')
             ->pluck('count', 'status')
@@ -148,8 +149,11 @@ class FaceDashboardController extends Controller
         $sixMonthsAgo = $businessSince->copy()->utc();
         $months = $this->generateMonthsRange($businessSince);
 
-        // Bookings grouped by month and status bucket
-        $rawData = DB::table('bookings')
+        // Bookings grouped by month and status bucket ; une demande retenue par la vérification de prix
+        // (#316) reste invisible de la Face.
+        $rawData = Booking::query()
+            ->notHeldForPriceReview()
+            ->toBase()
             ->where('face_id', $userId)
             ->where('created_at', '>=', $sixMonthsAgo)
             ->selectRaw("DATE_FORMAT(CONVERT_TZ(created_at, '+00:00', ?), '%Y-%m') as month, status, COUNT(*) as count", [$offset])

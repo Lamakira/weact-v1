@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Listeners\Ugc;
 
 use App\Enums\EscrowStatus;
+use App\Enums\UgcSuspensionReason;
 use App\Enums\WalletCreditMotif;
 use App\Events\FaceUgcSuspended;
 use App\Mail\WalletCreditedMail;
@@ -28,6 +29,12 @@ final class SendWalletCreditedEmailOnFaceUgcSuspended
     public function handle(FaceUgcSuspended $event): void
     {
         try {
+            // Prestation sans passage (#322) : le séquestre est rendu par la clôture du booking, dont
+            // l'e-mail (UgcCommissionRefunded) porte déjà le montant total.
+            if ($event->reason === UgcSuspensionReason::VisitNotConfirmed) {
+                return;
+            }
+
             $owner = $event->shipment->owner;
             if (! $owner instanceof Booking) {
                 return; // mission (Candidature) : aucun refund escrow Producteur
@@ -36,7 +43,9 @@ final class SendWalletCreditedEmailOnFaceUgcSuspended
             // Garde « refund réellement eu lieu » (D-7.5.c) : refundUgcSuspensionToProducer
             // a posé l'escrow à Refunded + crédité montant_face_recoit. Produit-seul (pas
             // d'escrow) ou pas de net Face ⇒ pas d'email "0 XOF remboursés".
-            $escrowRefunded = $owner->escrowTransaction()
+            // Le service dit si cette suspension a rendu le séquestre : un deal repris qui rate de
+            // nouveau son délai n'a plus rien à rendre. À défaut, l'état du séquestre.
+            $escrowRefunded = $event->moneyReturned ?? $owner->escrowTransaction()
                 ->where('status', EscrowStatus::Refunded->value)
                 ->exists();
             if (! $escrowRefunded || (int) ($owner->montant_face_recoit ?? 0) <= 0) {

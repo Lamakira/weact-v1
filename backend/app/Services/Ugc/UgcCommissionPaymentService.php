@@ -7,18 +7,24 @@ namespace App\Services\Ugc;
 use App\Concerns\RecordsFinancialEvent;
 use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
+use App\Enums\ErrorCodes;
 use App\Enums\EscrowStatus;
 use App\Enums\FinancialEventType;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PriceReviewStatus;
 use App\Enums\UgcRefundReason;
 use App\Events\BookingCommissionPaid;
 use App\Events\UgcCommissionRefunded;
+use App\Exceptions\CodedValidationException;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\Mission;
 use App\Models\MissionPaymentCandidature;
+use App\Models\Producer;
+use App\Models\User;
+use App\Services\Account\ManualRefundLedger;
 use App\Services\FaceEntitlementService;
 use App\Services\FedapayService;
 use App\Support\FedapayPollCache;
@@ -73,6 +79,7 @@ class UgcCommissionPaymentService
         private readonly \App\Services\EscrowService $escrowService,
         private readonly FaceEntitlementService $faceEntitlementService,
         private readonly UgcRefundService $ugcRefundService,
+        private readonly ManualRefundLedger $manualRefunds,
     ) {}
 
     // -------------------------------------------------------------------------
@@ -173,12 +180,41 @@ class UgcCommissionPaymentService
                 return $booking; // idempotent
             }
 
-            // Lot B10 : demande expirée faute de commission à 48 h alors qu'un paiement était
-            // en vol. L'encaissement est enregistré puis crédité au wallet du Producteur
-            // (jamais d'escrow : le deal est mort). Idempotent : un second webhook trouve
-            // commission_paid_at posé et retombe dans le log ci-dessous sans re-créditer.
-            if ($booking->status === BookingStatus::Expired
-                && $booking->type_contenu === 'UGC'
+            // Compte du Producteur supprimé : rien ne s'ouvre, rien n'est crédité, l'admin rembourse.
+            if ($booking->commission_paid_at === null && User::isDeletedAccount($booking->producer_id, lock: true)) {
+                $this->manualRefunds->record(
+                    (string) $booking->fedapay_transaction_id,
+                    (int) $booking->montant_total_producteur,
+                    $fedapayRef,
+                    [],
+                    $booking->id,
+                );
+
+                if ($booking->status === BookingStatus::Pending) {
+                    $booking->update([
+                        'status' => BookingStatus::CancelledByProducer,
+                        'cancellation_reason' => Booking::ACCOUNT_DELETED_REASON,
+                    ]);
+                }
+
+                return $booking->fresh();
+            }
+
+            // Compte de la Face supprimé : la demande s'annule, le paiement revient au Producteur plus bas.
+            if ($booking->status === BookingStatus::Pending && User::isDeletedAccount($booking->face_id)) {
+                $booking->update([
+                    'status' => BookingStatus::CancelledByFace,
+                    'cancellation_reason' => Booking::ACCOUNT_DELETED_REASON,
+                ]);
+            }
+
+            $lateReason = $this->lateCreditReason($booking);
+
+            // Lot B10 : demande expirée faute de commission à 48 h (ou annulée par la suppression du
+            // compte de la Face) alors qu'un paiement était en vol. L'encaissement est enregistré puis
+            // crédité au wallet du Producteur (jamais d'escrow : le deal est mort). Idempotent : un
+            // second webhook trouve commission_paid_at posé et retombe dans le log ci-dessous.
+            if ($lateReason !== null
                 && $booking->commission_paid_at === null
                 && $booking->commission_refunded_at === null
                 && ! $this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)) {
@@ -189,12 +225,12 @@ class UgcCommissionPaymentService
                     FinancialEventType::PaymentConfirmed,
                     $fresh,
                     (int) $fresh->montant_total_producteur,
-                    ['fedapay_ref' => $fedapayRef, 'status' => 'confirmed', 'metadata' => ['kind' => 'ugc_commission', 'late_after_expiry' => true]],
+                    ['fedapay_ref' => $fedapayRef, 'status' => 'confirmed', 'metadata' => ['kind' => 'ugc_commission', $booking->status === BookingStatus::Expired ? 'late_after_expiry' : 'late_after_cancellation' => true]],
                 );
 
-                $lateSettled = $this->ugcRefundService->settleLatePaymentOnExpiredBooking($fresh);
+                $lateSettled = $this->ugcRefundService->settleLatePaymentOnClosedBooking($fresh, $lateReason);
 
-                Log::warning('UGC: commission réglée après expiration de la demande — créditée au wallet du Producteur', [
+                Log::warning('UGC: commission réglée après la fermeture de la demande — créditée au wallet du Producteur', [
                     'booking_id' => $fresh->id,
                     'fedapay_ref' => $fedapayRef,
                     'amount' => (int) $fresh->montant_total_producteur,
@@ -203,17 +239,22 @@ class UgcCommissionPaymentService
                 return $lateSettled ?? $fresh;
             }
 
-            // Second webhook (ou poll) d'une commission déjà créditée après expiration : no-op
+            // Second webhook (ou poll) d'une commission déjà créditée après fermeture : no-op
             // idempotent, ce n'est PAS un paiement orphelin à rembourser par les ops.
-            if ($booking->status === BookingStatus::Expired
-                && $booking->type_contenu === 'UGC'
+            if ($lateReason !== null
                 && $booking->commission_paid_at !== null
-                && $booking->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry) {
-                Log::info('UGC: commission déjà créditée après expiration — webhook ignoré', [
+                && $booking->commission_refund_reason === $lateReason) {
+                Log::info('UGC: commission déjà créditée après fermeture — webhook ignoré', [
                     'booking_id' => $booking->id,
                     'fedapay_ref' => $fedapayRef,
                 ]);
 
+                return $booking;
+            }
+
+            // Commission déjà enregistrée : `transferred` arrive après `approved`, quand le deal a pu avancer.
+            // Ce n'est pas un second paiement à rembourser.
+            if ($booking->commission_paid_at !== null && $booking->status !== BookingStatus::Pending) {
                 return $booking;
             }
 
@@ -234,6 +275,19 @@ class UgcCommissionPaymentService
 
             if ($this->hasExistingFinancialEvent($booking->id, FinancialEventType::PaymentConfirmed)) {
                 return $booking; // guard double event
+            }
+
+            // Demande retenue par la vérification de prix (#316) : l'initiation est refusée, un paiement
+            // ne devrait jamais arriver. Comme un paiement sur un booking non payable : rien ne s'ouvre,
+            // jamais d'exception (webhook), journalisé pour un remboursement par l'ops.
+            if ($booking->isHeldForPriceReview()) {
+                Log::critical('UGC: paiement reçu sur une demande en vérification de prix — remboursement ops requis', [
+                    'booking_id' => $booking->id,
+                    'price_review_status' => $booking->price_review_status?->value,
+                    'fedapay_ref' => $fedapayRef,
+                ]);
+
+                return $booking;
             }
 
             $booking->update(['status' => BookingStatus::CommissionPaid, 'commission_paid_at' => now()]);
@@ -310,10 +364,8 @@ class UgcCommissionPaymentService
             return $booking;
         }
 
-        if ($booking->status === BookingStatus::Expired
-            && $booking->type_contenu === 'UGC'
-            && $booking->fedapay_transaction_id) {
-            return $this->reconcileLatePaymentOnExpiredBooking($booking);
+        if ($this->lateCreditReason($booking) !== null && $booking->fedapay_transaction_id) {
+            return $this->reconcileLatePaymentOnClosedBooking($booking);
         }
 
         if ($booking->status !== BookingStatus::Pending || ! $booking->fedapay_transaction_id) {
@@ -327,7 +379,7 @@ class UgcCommissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $booking->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $this->lastCommissionPaymentStatus = 'paid';
 
             return $this->markBookingCommissionPaid($booking, (string) ($transaction->reference ?? 'fedapay_poll'));
@@ -341,14 +393,34 @@ class UgcCommissionPaymentService
     }
 
     /**
+     * Demande UGC fermée avant tout encaissement, dont une commission payée en retard revient au
+     * wallet du Producteur : la raison de ce crédit. Null : ce n'est pas ce cas.
+     */
+    private function lateCreditReason(Booking $booking): ?UgcRefundReason
+    {
+        if ($booking->type_contenu !== 'UGC') {
+            return null;
+        }
+
+        return match (true) {
+            $booking->status === BookingStatus::Expired => UgcRefundReason::CommissionPaidAfterExpiry,
+            $booking->status === BookingStatus::CancelledByFace
+                && $booking->cancellation_reason === Booking::ACCOUNT_DELETED_REASON => UgcRefundReason::FaceAccountDeleted,
+            default => null,
+        };
+    }
+
+    /**
      * Lot B10 : demande expirée à 48 h dont le paiement approuvé arrive tard. Le polling suit le
      * même chemin que le webhook (markBookingCommissionPaid, idempotent) et expose le statut
      * 'credited' (montant crédité sur le wallet) que la page de retour affiche, au lieu de
      * rester sur 'pending' tant que le webhook n'est pas arrivé.
      */
-    private function reconcileLatePaymentOnExpiredBooking(Booking $booking): Booking
+    private function reconcileLatePaymentOnClosedBooking(Booking $booking): Booking
     {
-        if ($booking->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry) {
+        $lateReason = $this->lateCreditReason($booking);
+
+        if ($booking->commission_refund_reason === $lateReason) {
             $this->lastCommissionPaymentStatus = 'credited';
 
             return $booking;
@@ -366,10 +438,10 @@ class UgcCommissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $booking->fedapay_transaction_id),
         );
 
-        if (in_array($transaction->status, ['approved', 'transferred'], true)) {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $settled = $this->markBookingCommissionPaid($booking, (string) ($transaction->reference ?? 'fedapay_poll'));
 
-            if ($settled->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry) {
+            if ($settled->commission_refund_reason === $lateReason) {
                 $this->lastCommissionPaymentStatus = 'credited';
             }
 
@@ -403,10 +475,11 @@ class UgcCommissionPaymentService
      * Outcomes (the controller maps them, calque produit-seul accept) :
      *  - 'initiated' → 200 with checkout_url ;
      *  - 'full'      → 422 MISSION_FULL (capacité engagés + in-flight atteinte) ;
-     *  - 'already'   → 422 (candidature plus pending ou déjà réglée).
+     *  - 'already'   → 422 (candidature plus pending ou déjà réglée) ;
+     *  - 'commission_given_back' → 422 (commission rendue : la mission ne recrute plus).
      *
      * @return array{outcome: 'initiated', candidature: Candidature, checkout_url: string}
-     *                                                                                     |array{outcome: 'full'|'already'}
+     *                                                                                     |array{outcome: 'full'|'already'|'commission_given_back'}
      *
      * @throws ValidationException
      */
@@ -434,6 +507,10 @@ class UgcCommissionPaymentService
             $locked = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
             if ($locked->status !== CandidatureStatus::Pending) {
                 return ['outcome' => 'already'];
+            }
+
+            if ($lockedMission->commissionGivenBack()) {
+                return ['outcome' => 'commission_given_back'];
             }
 
             // Ré-initiation idempotente (double-clic avant le webhook) : la candidature a
@@ -653,6 +730,9 @@ class UgcCommissionPaymentService
     public function markMissionCommissionPaid(Mission $mission, string $fedapayRef): Mission
     {
         return DB::transaction(function () use ($mission, $fedapayRef) {
+            // Avant le verrou de la mission : la suppression du compte verrouille dans cet ordre.
+            $producerDeleted = User::isDeletedProfile(Producer::class, $mission->producer_id, lock: true);
+
             /** @var Mission $mission */
             $mission = Mission::query()->lockForUpdate()->findOrFail($mission->id);
 
@@ -671,6 +751,38 @@ class UgcCommissionPaymentService
 
             if ($mission->status === MissionStatus::Published) {
                 return $mission; // idempotent
+            }
+
+            // Compte du Producteur supprimé : la mission ne sort pas, l'admin rembourse. `commission_paid_at`
+            // reste vide, sinon la commission compterait dans le revenu.
+            if ($producerDeleted && $mission->commission_paid_at === null) {
+                $this->manualRefunds->record(
+                    (string) $mission->fedapay_transaction_id,
+                    (int) $mission->commission_ugc,
+                    $fedapayRef,
+                    ['mission_id' => $mission->id],
+                );
+                $mission->update(['status' => MissionStatus::Closed]);
+
+                return $mission;
+            }
+
+            // Commission déjà enregistrée : `transferred` arrive après `approved`, quand la mission a pu avancer.
+            // Ce n'est pas un second paiement à rembourser.
+            if ($mission->commission_paid_at !== null && $mission->status !== MissionStatus::PendingPayment) {
+                return $mission;
+            }
+
+            // Mission retenue par la vérification de prix (#316) : jamais publiée avant la validation.
+            // Même traitement qu'un paiement sur une mission non publiable, jamais d'exception (webhook).
+            if ($mission->isHeldForPriceReview()) {
+                Log::critical('UGC: paiement reçu sur une mission en vérification de prix — remboursement ops requis', [
+                    'mission_id' => $mission->id,
+                    'price_review_status' => $mission->price_review_status?->value,
+                    'fedapay_ref' => $fedapayRef,
+                ]);
+
+                return $mission;
             }
 
             if ($mission->status !== MissionStatus::PendingPayment) {
@@ -735,7 +847,7 @@ class UgcCommissionPaymentService
             fn () => $this->fedapayService->retrieveTransaction((int) $mission->fedapay_transaction_id),
         );
 
-        if ($transaction->status === 'approved') {
+        if (FedapayService::isPaid((string) $transaction->status)) {
             $this->lastCommissionPaymentStatus = 'paid';
 
             return $this->markMissionCommissionPaid($mission, (string) ($transaction->reference ?? 'fedapay_poll'));
@@ -777,6 +889,15 @@ class UgcCommissionPaymentService
             ]);
         }
 
+        if ($booking->hasDeletedParty()) {
+            throw ValidationException::withMessages([
+                'status' => ["L'autre personne a supprimé son compte\u{00A0}: cette commission ne peut plus être payée."],
+            ]);
+        }
+
+        $this->assertNotHeldForPriceReview($booking);
+        $booking->assertPrestationPeriodNotOver('la commission ne peut plus être réglée.');
+
         // Fenêtre de 48 h (lot B10) appliquée dès le checkout : tant que le cron n'est pas
         // passé la demande est encore Pending, mais plus payable.
         $deadline = $booking->ugcCommissionPaymentDeadline();
@@ -799,10 +920,34 @@ class UgcCommissionPaymentService
             ]);
         }
 
+        $this->assertNotHeldForPriceReview($mission);
+
         if ($mission->status !== MissionStatus::PendingPayment) {
             throw ValidationException::withMessages([
                 'status' => ['La commission de cette mission ne peut pas être payée dans son état actuel.'],
             ]);
         }
+
+        // Date limite de candidature passée : plus aucune Face ne pourrait candidater après la publication.
+        $mission->assertCandidatureDeadlineNotPassed('la commission ne peut plus être réglée.');
+    }
+
+    /**
+     * Demande sans preuve de prix, en attente de l'admin ou refusée (#316) : rien ne se paie avant la
+     * validation, un refus ne déplace donc aucun argent (contrat C9).
+     *
+     * @throws CodedValidationException
+     */
+    private function assertNotHeldForPriceReview(Booking|Mission $owner): void
+    {
+        if (! $owner->isHeldForPriceReview()) {
+            return;
+        }
+
+        throw CodedValidationException::withCode(ErrorCodes::PriceReviewPending, [
+            'status' => [$owner->price_review_status === PriceReviewStatus::Refused
+                ? "Un administrateur a refusé cette demande\u{00A0}: corrigez-la et renvoyez-la avant de régler la commission."
+                : "Un administrateur vérifie la valeur déclarée\u{00A0}: vous pourrez régler la commission dès qu'il aura validé la demande."],
+        ]);
     }
 }
