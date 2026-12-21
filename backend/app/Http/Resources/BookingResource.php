@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Enums\BookingStatus;
 use App\Models\Admin;
 use App\Models\Face;
+use App\Models\User;
 use App\Policies\BookingPolicy;
 use App\Services\Ugc\PriceReviewService;
 use App\Services\Ugc\UgcFacePay;
@@ -158,20 +159,23 @@ class BookingResource extends JsonResource
     }
 
     /**
-     * Jamais d'e-mail complet ni de user agent : seulement les noms, dates et conditions.
-     *
-     * @return array<string, mixed>|null
+     * La Face du booking attend l'ouverture du chat ; tout autre lecteur garde le comportement d'origine.
+     * Un admin n'est jamais la Face, même si son identifiant (autre table) tombe sur le sien.
      */
-    /** La Face du booking attend l'ouverture du chat ; tout autre lecteur garde le comportement d'origine. */
     private function priceProofsVisibleTo(?object $user): bool
     {
-        if (! $user || $user->id !== $this->face_id) {
+        if (! $user instanceof User || $user->id !== $this->face_id) {
             return true;
         }
 
         return in_array($this->status, BookingPolicy::chatReadableStatuses($this->type_contenu === 'UGC'), true);
     }
 
+    /**
+     * Jamais d'e-mail complet ni de user agent : seulement les noms, dates et conditions.
+     *
+     * @return array<string, mixed>|null
+     */
     private function imageContractPayload(?object $user): ?array
     {
         if (! config('image_contracts.enabled') || ! $this->resource->relationLoaded('imageContract')) {
