@@ -186,14 +186,14 @@ class ExpireUnpaidUgcBookingsCommandTest extends TestCase
         Mail::assertQueued(
             WalletCreditedMail::class,
             fn (WalletCreditedMail $m): bool => $m->motif === WalletCreditMotif::UgcCommissionPaidAfterExpiry
-                && $m->motif->label() === "Commission réglée après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct.",
+                && $m->motif->label() === "Paiement reçu après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct.",
         );
         $message = Notification::query()
             ->where('user_id', $this->producerUser->id)
             ->where('type', 'ugc_commission_refunded')
             ->sole()
             ->data['message'];
-        $this->assertStringContainsString("Commission réglée après l'expiration de votre demande", $message);
+        $this->assertStringContainsString("Paiement reçu après l'expiration de votre demande", $message);
         $this->assertStringNotContainsString('remboursé', $message);
 
         $this->assertSame(1, FinancialEvent::query()->where('booking_id', $booking->id)->where('type', FinancialEventType::PaymentConfirmed->value)->count());

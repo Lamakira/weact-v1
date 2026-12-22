@@ -67,7 +67,9 @@ class NotifyPartiesOnBookingExpired
     private function expiryReason(\App\Models\Booking $booking): string
     {
         return match (BookingExpiredMail::kindFor($booking)) {
-            BookingExpiredMail::KIND_UGC_COMMISSION => "la commission n'a pas été réglée dans les 48 h",
+            BookingExpiredMail::KIND_UGC_COMMISSION => $booking->hasUgcPay()
+                ? "le paiement n'a pas été réglé dans les 48 h"
+                : "la commission n'a pas été réglée dans les 48 h",
             BookingExpiredMail::KIND_FACE_NO_RESPONSE => "la Face n'a pas répondu dans le délai imparti",
             default => "le paiement n'a pas été effectué dans les 24h",
         };

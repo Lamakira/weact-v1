@@ -88,7 +88,6 @@ export interface BookingView {
 }
 
 const CASH_STEPS = ['Demande', 'Acceptation', 'Paiement', 'Tournage', 'Terminé']
-const UGC_STEPS = ['Demande', 'Commission', 'Acceptation', 'Livraison', 'Terminé']
 
 const YOU_ACT = "À vous d'agir"
 const FACE_ACTS = 'La Face doit agir'
@@ -190,12 +189,25 @@ export function hasUgcPay(booking: Booking): boolean {
 /** Ce que le Producteur règle avant que la Face puisse accepter une demande UGC. */
 export function ugcDue(booking: Booking) {
   return hasUgcPay(booking)
-    ? { the: 'le paiement', toSettle: 'Paiement à régler', waiting: 'En attente du paiement', settled: 'le paiement est réglé' }
+    ? {
+        step: 'Paiement',
+        the: 'le paiement',
+        toSettle: 'Paiement à régler',
+        waiting: 'En attente du paiement',
+        settled: 'le paiement est réglé',
+        done: 'Paiement réglé',
+        credited: 'le paiement est crédité sur votre portefeuille WeAct',
+        payCta: 'Payer',
+      }
     : {
+        step: 'Commission',
         the: 'la commission',
         toSettle: 'Commission à régler',
         waiting: 'En attente de la commission',
         settled: 'la commission est réglée',
+        done: 'Commission réglée',
+        credited: 'la commission est créditée sur votre portefeuille WeAct',
+        payCta: 'Payer la commission',
       }
 }
 
@@ -236,7 +248,7 @@ function validityPeriodSuffix(booking: Booking): string {
 
 function stepsFor(booking: Booking): BookingSteps {
   const ugc = isUgc(booking)
-  const labels = ugc ? UGC_STEPS : CASH_STEPS
+  const labels = ugc ? ['Demande', ugcDue(booking).step, 'Acceptation', 'Livraison', 'Terminé'] : CASH_STEPS
   const status = booking.status
 
   if (DEAD_STATUSES.includes(status)) {
@@ -438,7 +450,7 @@ function titleFor(booking: Booking, role: BookingRole, now: number): string {
       if (producer) return ugc ? `Demande à ${other} : ${ugcDue(booking).toSettle.toLowerCase()}` : `Demande envoyée à ${other}`
       return `Nouvelle demande ${ofName(other)}`
     case BookingStatus.COMMISSION_PAID:
-      return producer ? `Commission réglée : en attente ${ofName(other)}` : `Nouvelle demande ${ofName(other)}`
+      return producer ? `${ugcDue(booking).done} : en attente ${ofName(other)}` : `Nouvelle demande ${ofName(other)}`
     case BookingStatus.ACCEPTED:
       if (ugc) {
         if (booking.shipment) return ugcDeliveryTitle(booking, role, now)
@@ -495,7 +507,7 @@ function pillFor(booking: Booking, role: BookingRole, now: number): BookingPill 
       if (producer) return { tone: 'warn', label: ugc ? ugcDue(booking).toSettle : 'En attente de réponse' }
       return { tone: 'warn', label: 'Réponse attendue' }
     case BookingStatus.COMMISSION_PAID:
-      return producer ? { tone: 'info', label: 'Commission réglée' } : { tone: 'warn', label: 'Réponse attendue' }
+      return producer ? { tone: 'info', label: ugcDue(booking).done } : { tone: 'warn', label: 'Réponse attendue' }
     case BookingStatus.ACCEPTED:
       if (ugc) return { tone: 'info', label: ugcAcceptedLabel(booking) }
       if (isPaymentLate(booking, now)) return { tone: 'mute', label: 'Délai dépassé' }
@@ -601,8 +613,8 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
     case BookingStatus.COMMISSION_PAID:
       if (producer) {
         return none(
-          'Commission réglée : la Face doit répondre',
-          'Vous recevrez une notification dès sa décision. Si la Face refuse, la commission vous est remboursée.',
+          `${ugcDue(booking).done} : la Face doit répondre`,
+          `Vous recevrez une notification dès sa décision. Si la Face refuse, ${ugcDue(booking).credited}.`,
           FACE_ACTS,
         )
       }
@@ -759,7 +771,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
       return producer
         ? none(
             `${cap(other)} a refusé la demande`,
-            ugc ? 'Si vous aviez réglé la commission, elle vous est remboursée. Vous pouvez contacter d\'autres Faces.' : "Aucun paiement n'a été prélevé. Vous pouvez contacter d'autres Faces.",
+            ugc ? `Si vous l'aviez réglé${hasUgcPay(booking) ? '' : 'e'}, ${ugcDue(booking).credited}. Vous pouvez contacter d'autres Faces.` : "Aucun paiement n'a été prélevé. Vous pouvez contacter d'autres Faces.",
             'Demande close',
           )
         : none('Vous avez refusé cette demande', 'Rien d\'autre à faire.', 'Demande close')
@@ -950,7 +962,7 @@ export function bookingListStatusLabel(booking: Booking, role: BookingRole, now:
       if (producer) return ugc ? ugcDue(booking).toSettle : 'En attente de réponse'
       return ugc ? ugcDue(booking).waiting : 'À répondre par vous'
     case BookingStatus.COMMISSION_PAID:
-      return producer ? 'Commission réglée' : 'À répondre par vous'
+      return producer ? ugcDue(booking).done : 'À répondre par vous'
     case BookingStatus.ACCEPTED:
       if (ugc) return ugcAcceptedLabel(booking)
       if (isPaymentLate(booking, now)) return 'Délai dépassé'
@@ -1051,7 +1063,8 @@ export function bookingListAction(booking: Booking, role: BookingRole, now: numb
   switch (booking.status) {
     case BookingStatus.PENDING:
       if (producer && ugc) {
-        return act('Payer la commission', 'Payer la commission avant le', booking.ugc_commission_payment_deadline)
+        const { payCta } = ugcDue(booking)
+        return act(payCta, `${payCta} avant le`, booking.ugc_commission_payment_deadline)
       }
       if (!producer && !ugc && booking.can_accept) {
         return act('Répondre', 'Répondre avant le', booking.face_response_deadline)

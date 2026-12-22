@@ -11,7 +11,7 @@
             @if($kind === 'face_no_response')
                 <strong>{{ $faceName }}</strong> n'a pas répondu à votre demande de booking dans le délai imparti : elle a expiré. Aucun paiement n'a été prélevé, vous pouvez proposer votre booking à une autre Face.
             @elseif($kind === 'ugc_commission')
-                La commission de votre demande UGC auprès de <strong>{{ $faceName }}</strong> n'a pas été réglée dans les 48 h : la demande a expiré. Vous pouvez en créer une nouvelle.
+                {{ $ugcHasPay ? 'Le paiement' : 'La commission' }} de votre demande UGC auprès de <strong>{{ $faceName }}</strong> n'a pas été {{ $ugcHasPay ? 'réglé' : 'réglée' }} dans les 48 h : la demande a expiré. Vous pouvez en créer une nouvelle.
             @else
                 Votre booking avec <strong>{{ $faceName }}</strong> n'a pas été payé dans le délai prévu après son acceptation : il a expiré. Vous pouvez refaire une demande si vous le souhaitez.
             @endif
@@ -19,7 +19,7 @@
             @if($kind === 'face_no_response')
                 La demande de booking de <strong>{{ $producerName }}</strong> a expiré, faute de réponse de votre part dans le délai imparti. Pensez à répondre plus vite aux prochaines demandes pour ne pas les manquer.
             @elseif($kind === 'ugc_commission')
-                La demande UGC de <strong>{{ $producerName }}</strong> a expiré : le Producteur n'a pas réglé la commission dans les 48 h. Vous n'avez rien à faire.
+                La demande UGC de <strong>{{ $producerName }}</strong> a expiré : le Producteur n'a pas réglé {{ $ugcHasPay ? 'le paiement' : 'la commission' }} dans les 48 h. Vous n'avez rien à faire.
             @else
                 Le booking avec <strong>{{ $producerName }}</strong> a expiré : le Producteur n'a pas payé dans le délai prévu après votre acceptation. Vous êtes de nouveau disponible pour ces dates.
             @endif

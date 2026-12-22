@@ -1,13 +1,13 @@
 @extends('emails.layouts.base')
 
-@section('title', 'Commission réglée : acceptez votre deal')
+@section('title', 'C\'est réglé : acceptez votre deal')
 
 @section('content')
     <h2 style="margin: 0 0 16px; color: #111827; font-size: 20px; font-weight: 700; line-height: 1.3;">
         Bonne nouvelle{{ $faceName !== '' ? ', '.$faceName : '' }} !
     </h2>
     <p style="margin: 0 0 20px; color: #374151; font-size: 15px; line-height: 1.6;">
-        <strong>{{ $producerName !== '' ? $producerName : 'Le Producteur' }}</strong> a réglé la commission de votre deal UGC
+        <strong>{{ $producerName !== '' ? $producerName : 'Le Producteur' }}</strong> a réglé {{ $due }} de votre deal UGC
         @if($productName !== '')pour « <strong>{{ $productName }}</strong> »@endif.
         @if($prestation)
         Dernière étape&nbsp;: <strong>acceptez le deal</strong>, puis fixez votre passage avec le Producteur dans la conversation.

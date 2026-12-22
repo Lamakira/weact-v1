@@ -309,6 +309,23 @@ describe('MissionForm : drapeau image_contracts_enabled vrai (création)', () =>
     expect(wrapper.find('[data-testid="image-duree-5"]').attributes('aria-pressed')).toBe('true')
   })
 
+  it('édition, ancienne durée en texte libre : la première saisie est enregistrée', async () => {
+    const wrapper = mountForm({ mode: 'edit', initialValues: { ...standardValues(), duree: 'quelques heures' } })
+
+    await wrapper.get('#duree_custom_jours').setValue('10')
+    await submitForm(wrapper)
+
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ duree: '10 jours (max 80h)' })
+  })
+
+  it('édition, ancienne durée en texte libre : non touchée, elle reste telle quelle', async () => {
+    const wrapper = mountForm({ mode: 'edit', initialValues: { ...standardValues(), duree: 'quelques heures' } })
+
+    await submitForm(wrapper)
+
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ duree: 'quelques heures' })
+  })
+
   it.each(['', '3'])('durée personnalisée refusée (%j) : la mission ne part pas, le champ reçoit le focus', async (days) => {
     createMissionMock.mockResolvedValue({ success: true, data: { id: 'm-1', status: 'published' } })
     const wrapper = mountForm({ attachTo: document.body, flag: false })

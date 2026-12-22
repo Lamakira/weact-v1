@@ -337,6 +337,29 @@ describe('bookingListAction (lot D7)', () => {
     })
   })
 
+  it('Producteur, UGC avec rémunération : « Payer », jamais « la commission »', () => {
+    const paid = { type_contenu: 'UGC', type_compensation: 'hybrid', montant_remuneration: 20000 }
+    expect(
+      action({ ...paid, status: 'pending', ugc_commission_payment_deadline: '2026-10-22T09:30:00Z' }, 'producer'),
+    ).toEqual({ label: 'Payer', deadline: 'Payer avant le jeu. 22 oct. à 10h30' })
+
+    for (const status of ['pending', 'commission_paid', 'refused']) {
+      for (const role of ['producer', 'face'] as const) {
+        const booking = makeBooking({ ...paid, status })
+        const view = JSON.stringify(buildBookingView(booking, role, now)) + bookingListStatusLabel(booking, role)
+        expect(view, `${status} vu par ${role}`).not.toMatch(/commission/i)
+      }
+    }
+  })
+
+  it('Producteur, UGC sans rémunération : une commission rendue est un crédit sur le portefeuille', () => {
+    for (const status of ['commission_paid', 'refused']) {
+      const { next } = buildBookingView(makeBooking({ status, type_contenu: 'UGC' }), 'producer', now)
+      expect(next.text).toContain('la commission')
+      expect(next.text).toContain('créditée sur votre portefeuille WeAct')
+    }
+  })
+
   it('Face : répondre à une demande cash, avec son échéance', () => {
     expect(action({ status: 'pending', can_accept: true, face_response_deadline: '2026-10-23T13:00:00Z' }, 'face')).toEqual({
       label: 'Répondre',

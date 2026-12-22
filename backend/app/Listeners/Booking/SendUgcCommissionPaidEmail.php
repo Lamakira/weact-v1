@@ -38,6 +38,7 @@ final class SendUgcCommissionPaidEmail
                 productName: $this->productNameFor($owner),
                 dealUrl: $this->faceDealUrlFor($owner),
                 prestation: $owner->isPrestation(),
+                hasPay: $owner->hasUgcPay(),
             ));
         } catch (\Throwable $e) {
             Log::warning('UgcCommissionPaidMail queue failed', [

@@ -18,6 +18,7 @@ final class UgcCommissionPaidMail extends BaseMail
         public readonly string $productName,
         public readonly string $dealUrl,
         public readonly bool $prestation = false,
+        public readonly bool $hasPay = false,
     ) {}
 
     protected function subjectLine(): string
@@ -35,6 +36,7 @@ final class UgcCommissionPaidMail extends BaseMail
                 'productName' => $this->productName,
                 'dealUrl' => $this->dealUrl,
                 'prestation' => $this->prestation,
+                'due' => $this->hasPay ? 'le paiement' : 'la commission',
             ],
         );
     }

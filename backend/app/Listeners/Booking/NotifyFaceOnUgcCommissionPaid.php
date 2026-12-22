@@ -32,13 +32,15 @@ class NotifyFaceOnUgcCommissionPaid
             $booking->loadMissing('producer.userable');
             $producerName = (string) data_get($booking, 'producer.userable.display_name', 'Le producteur');
 
+            // Phrase connue de DeletedNameInNotifications, qui en retire le nom d'un compte supprimé.
+            $due = $booking->hasUgcPay() ? 'le paiement' : 'la commission WeAct';
+
             Notification::create([
                 'user_id' => $faceUser->id,
                 'type' => 'ugc_commission_paid',
                 'data' => [
-                    'message' => $booking->isPrestation()
-                        ? "{$producerName} a réglé la commission WeAct\u{00A0}: acceptez le deal UGC pour profiter de la prestation."
-                        : "{$producerName} a réglé la commission WeAct — acceptez le deal UGC pour recevoir le produit.",
+                    'message' => "{$producerName} a réglé {$due}\u{00A0}: acceptez le deal UGC pour "
+                        .($booking->isPrestation() ? 'profiter de la prestation.' : 'recevoir le produit.'),
                     'booking_id' => $booking->id,
                     'url' => "/face/bookings/{$booking->uuid}",
                 ],

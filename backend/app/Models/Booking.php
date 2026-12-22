@@ -795,6 +795,20 @@ class Booking extends Model
         return $this->type_contenu === 'UGC' && $this->ugc_nature === UgcNature::Prestation;
     }
 
+    /** Booking UGC avec rémunération : le Producteur règle le total, pas la seule commission. */
+    public function hasUgcPay(): bool
+    {
+        return $this->type_contenu === 'UGC'
+            && $this->type_compensation === CompensationType::Hybrid
+            && (int) $this->montant_remuneration > 0;
+    }
+
+    /** Ce que le Producteur règle pour lancer une demande UGC, tel que les textes le nomment. */
+    public function ugcDueLabel(): string
+    {
+        return $this->hasUgcPay() ? 'le paiement' : 'la commission';
+    }
+
     /** Heures laissées à la Face après la période de validité pour signaler une prestation non assurée (#322). */
     public const PRESTATION_NO_SHOW_GRACE_HOURS = 48;
 
