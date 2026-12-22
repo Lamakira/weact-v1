@@ -891,12 +891,16 @@ class UgcCommissionPaymentService
 
         if ($booking->hasDeletedParty()) {
             throw ValidationException::withMessages([
-                'status' => ["L'autre personne a supprimé son compte\u{00A0}: cette commission ne peut plus être payée."],
+                'status' => [$booking->hasUgcPay()
+                    ? "L'autre personne a supprimé son compte\u{00A0}: ce paiement n'est plus possible."
+                    : "L'autre personne a supprimé son compte\u{00A0}: cette commission ne peut plus être payée."],
             ]);
         }
 
         $this->assertNotHeldForPriceReview($booking);
-        $booking->assertPrestationPeriodNotOver('la commission ne peut plus être réglée.');
+        $booking->assertPrestationPeriodNotOver($booking->hasUgcPay()
+            ? "le paiement n'est plus possible."
+            : 'la commission ne peut plus être réglée.');
 
         // Fenêtre de 48 h (lot B10) appliquée dès le checkout : tant que le cron n'est pas
         // passé la demande est encore Pending, mais plus payable.
@@ -904,7 +908,7 @@ class UgcCommissionPaymentService
 
         if ($deadline !== null && now()->greaterThanOrEqualTo($deadline)) {
             throw ValidationException::withMessages([
-                'status' => ['Le délai de 48 h pour régler la commission est dépassé : cette demande a expiré.'],
+                'status' => ["Le délai de 48 h pour régler {$booking->ugcDueLabel()} est dépassé : cette demande a expiré."],
             ]);
         }
     }
@@ -944,10 +948,12 @@ class UgcCommissionPaymentService
             return;
         }
 
+        $due = $owner instanceof Booking ? $owner->ugcDueLabel() : 'la commission';
+
         throw CodedValidationException::withCode(ErrorCodes::PriceReviewPending, [
             'status' => [$owner->price_review_status === PriceReviewStatus::Refused
-                ? "Un administrateur a refusé cette demande\u{00A0}: corrigez-la et renvoyez-la avant de régler la commission."
-                : "Un administrateur vérifie la valeur déclarée\u{00A0}: vous pourrez régler la commission dès qu'il aura validé la demande."],
+                ? "Un administrateur a refusé cette demande\u{00A0}: corrigez-la et renvoyez-la avant de régler {$due}."
+                : "Un administrateur vérifie la valeur déclarée\u{00A0}: vous pourrez régler {$due} dès qu'il aura validé la demande."],
         ]);
     }
 }

@@ -65,6 +65,7 @@ final class BookingExpiredMail extends BaseMail
             with: [
                 'forProducer' => $this->forProducer,
                 'kind' => $this->kind,
+                'ugcHasPay' => $this->booking->hasUgcPay(),
                 'faceName' => $this->faceName(),
                 'producerName' => $this->producerName(),
                 'bookingDate' => $this->bookingDateLabel(),

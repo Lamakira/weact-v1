@@ -315,11 +315,8 @@ const isCustomDureeValid = (): boolean => {
   return Number.isInteger(days) && days > 5
 }
 watch([selectedDureePreset, customDureeJours], () => {
-  // Clear legacy flag on first user interaction — preserve original value until then
-  if (isLegacyDuree.value) {
-    isLegacyDuree.value = false
-    return
-  }
+  // Ancienne durée en texte libre : gardée telle quelle tant que personne n'y touche.
+  isLegacyDuree.value = false
   if (selectedDureePreset.value === 'custom') {
     if (!isCustomDureeValid()) {
       customDureeError.value = CUSTOM_DAYS_MESSAGE

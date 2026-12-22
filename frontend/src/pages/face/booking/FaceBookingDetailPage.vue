@@ -680,7 +680,7 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
   if (canPayUgcCommission.value) {
     return {
       key: 'pay-commission',
-      label: `${ugcHasPay.value ? 'Payer' : 'Payer la commission'} · ${formatMoney(ugcPayableAmount.value)}`,
+      label: `${ugcDue(current).payCta} · ${formatMoney(ugcPayableAmount.value)}`,
       icon: Wallet,
       testid: 'ugc-pay-commission-cta',
     }
