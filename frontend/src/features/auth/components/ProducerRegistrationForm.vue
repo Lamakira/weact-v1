@@ -9,6 +9,7 @@ import { useAuth } from '../composables/useAuth'
 import { captureAnalyticsEvent, isFormFieldTarget } from '@/lib/analytics'
 import type { ProducerRegistrationForm as FormData, ProducerType } from '../types'
 import { FloatingField } from '@/components/ui/form'
+import { focusFirstError } from '@/lib/formErrors'
 import GoogleSignInButton from './GoogleSignInButton.vue'
 import { Mail, Lock, Building } from 'lucide-vue-next'
 
@@ -27,6 +28,7 @@ const selectedType = ref<ProducerType>('agency')
 
 // API error message (general)
 const apiError = ref<string | null>(null)
+const formRef = ref<HTMLFormElement | null>(null)
 
 const validationSchema = computed(() => producerRegistrationValidationSchema(selectedType.value))
 
@@ -120,12 +122,15 @@ const onSubmit = handleSubmit(async () => {
     if (!result.errors || Object.keys(result.errors).length === 0) {
       apiError.value = result.message ?? 'Une erreur est survenue'
     }
+    void focusFirstError(formRef.value)
   }
+}, () => {
+  void focusFirstError(formRef.value)
 })
 </script>
 
 <template>
-  <form @submit="onSubmit" @focusin="handleFocusIn" class="space-y-6" data-testid="producer-registration-form">
+  <form ref="formRef" novalidate @submit="onSubmit" @focusin="handleFocusIn" class="space-y-6" data-testid="producer-registration-form">
     <!-- General API error -->
     <div
       v-if="apiError"

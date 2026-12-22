@@ -44,7 +44,11 @@ final class PriceReviewNotices
                 'text' => self::approvedText($owner, $title),
                 'reason' => '',
                 'url' => $url,
-                'cta' => $owner instanceof Booking || $owner->type_compensation?->value === 'product' ? 'Régler la commission' : 'Voir la mission',
+                'cta' => match (true) {
+                    $owner instanceof Booking => 'Régler '.$owner->ugcDueLabel(),
+                    $owner->type_compensation?->value === 'product' => 'Régler la commission',
+                    default => 'Voir la mission',
+                },
             ],
             PriceReviewStatus::Refused => [
                 'recipient' => $recipient,
@@ -132,7 +136,7 @@ final class PriceReviewNotices
         $hours = Booking::UGC_COMMISSION_PAYMENT_WINDOW_HOURS;
 
         if ($owner instanceof Booking) {
-            return "Un administrateur a validé votre demande «\u{00A0}{$title}\u{00A0}». Réglez la commission sous {$hours}\u{00A0}h pour lancer la demande.";
+            return "Un administrateur a validé votre demande «\u{00A0}{$title}\u{00A0}». Réglez {$owner->ugcDueLabel()} sous {$hours}\u{00A0}h pour lancer la demande.";
         }
 
         return $owner->type_compensation?->value === 'product'

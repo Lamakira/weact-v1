@@ -288,7 +288,7 @@ class ProducerDashboardTodoService
                 $entries[] = $this->entry(
                     category: 'bookings',
                     type: 'ugc_booking_commission',
-                    title: "Régler la commission de la demande UGC pour {$faceName}",
+                    title: "Régler {$booking->ugcDueLabel()} de la demande UGC pour {$faceName}",
                     baseMeta: [$booking->nom_produit],
                     deadline: $commissionDeadline,
                     urgentWording: 'reste',

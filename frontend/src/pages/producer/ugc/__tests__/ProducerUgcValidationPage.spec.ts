@@ -153,6 +153,34 @@ describe('ProducerUgcValidationPage', () => {
     expect(detail).toContain('Mention WeAct visible')
   })
 
+  it('présente les points de conformité comme à vérifier, sans coche déjà faite', async () => {
+    itemsRef.value = [makeReviewItem()]
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const list = wrapper.get('[data-testid="ugc-review-checklist"]')
+    expect(list.text()).toContain('À vérifier avant de valider')
+    expect(list.findAll('li')).toHaveLength(4)
+    expect(list.find('svg').exists()).toBe(false)
+  })
+
+  // Sur téléphone, « Valider » se retrouvait à droite de l'écran, dans une colonne inatteignable.
+  it('empile la liste, la vidéo et les actions sous les grands écrans', async () => {
+    itemsRef.value = [makeReviewItem()]
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const grids = [
+      wrapper.get('[data-testid="ugc-review-panes"]'),
+      wrapper.get('[data-testid="ugc-review-detail-panes"]'),
+    ]
+    for (const grid of grids) {
+      const columns = grid.classes().filter((name) => name.includes('grid-cols-'))
+      expect(columns).toContain('grid-cols-1')
+      expect(columns.filter((name) => !name.includes(':'))).toEqual(['grid-cols-1'])
+    }
+  })
+
   it('validates the selected deliverable then refetches (item leaves the list)', async () => {
     itemsRef.value = [makeReviewItem(), item2]
     const wrapper = mountPage()

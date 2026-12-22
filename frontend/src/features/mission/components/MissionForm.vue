@@ -67,6 +67,7 @@ import {
 import { authApi } from '@/features/auth/services/authApi'
 import { useToast } from '@/composables/useToast'
 import { addDaysIso, tomorrowIso } from '@/lib/dates'
+import { focusFirstError } from '@/lib/formErrors'
 
 const props = withDefaults(defineProps<{
   mode?: 'create' | 'edit'
@@ -210,6 +211,10 @@ const { value: montant_remuneration, errorMessage: montantRemunerationError } =
 // Hors vee-validate : fichiers locaux avec préviews, envoyés en FormData.
 const productPhotos = ref<File[]>([])
 const productPhotosError = ref<string>('')
+const PHOTOS_REQUIRED_MESSAGE = 'Au moins une photo du produit est requise.'
+watch(productPhotos, (photos) => {
+  if (photos.length > 0) productPhotosError.value = ''
+})
 // Preuve de prix (#315) : fichiers et liens facultatifs, envoyés à la création.
 const priceProofFiles = ref<File[]>([])
 const priceProofLinks = ref<string[]>([])
@@ -304,20 +309,21 @@ const submitLabel = computed(() => {
 })
 
 // Sync duration preset / custom days → duree field
+const CUSTOM_DAYS_MESSAGE = 'Entrez un nombre de jours entier supérieur à 5'
+const isCustomDureeValid = (): boolean => {
+  const days = Number(customDureeJours.value)
+  return Number.isInteger(days) && days > 5
+}
 watch([selectedDureePreset, customDureeJours], () => {
-  // Clear legacy flag on first user interaction — preserve original value until then
-  if (isLegacyDuree.value) {
-    isLegacyDuree.value = false
-    return
-  }
+  // Ancienne durée en texte libre : gardée telle quelle tant que personne n'y touche.
+  isLegacyDuree.value = false
   if (selectedDureePreset.value === 'custom') {
-    const days = Number(customDureeJours.value)
-    if (!Number.isInteger(days) || days <= 5) {
-      customDureeError.value = 'Entrez un nombre de jours entier supérieur à 5'
+    if (!isCustomDureeValid()) {
+      customDureeError.value = CUSTOM_DAYS_MESSAGE
       return
     }
     customDureeError.value = ''
-    duree.value = formatCustomDuration(days)
+    duree.value = formatCustomDuration(Number(customDureeJours.value))
   } else {
     customDureeError.value = ''
     duree.value = selectedDureePreset.value
@@ -336,6 +342,24 @@ const pricingHint = computed(() => {
   return { total, n }
 })
 
+const formRef = ref<HTMLFormElement | null>(null)
+
+/** Le fieldset est désactivé tant que la page envoie : le focus attend sa réactivation. */
+function showFirstError(): void {
+  if (!props.isSubmitting) {
+    void focusFirstError(formRef.value)
+    return
+  }
+  const stop = watch(
+    () => props.isSubmitting,
+    (busy) => {
+      if (busy) return
+      stop()
+      void focusFirstError(formRef.value)
+    },
+  )
+}
+
 const onSubmit = handleSubmit(async (values) => {
   // Sanctions de fiabilité (#318) : le refus est déjà affiché, l'envoi y ramène sans appeler le serveur.
   if (values.type_mission === 'ugc' && props.mode === 'create' && ugcRefusal.value) {
@@ -343,10 +367,18 @@ const onSubmit = handleSubmit(async (values) => {
     return
   }
 
-  // Garde photos produit UGC à la création : au moins une photo requise (le bouton est
-  // déjà désactivé, garde défensive miroir du backend `product_photos.required`).
+  // Nombre de jours refusé : `duree` garde l'ancienne valeur, la mission partirait avec elle.
+  if (values.type_mission !== 'ugc' && selectedDureePreset.value === 'custom' && !isLegacyDuree.value && !isCustomDureeValid()) {
+    customDureeError.value = CUSTOM_DAYS_MESSAGE
+    showFirstError()
+    return
+  }
+
+  // Garde photos produit UGC à la création : au moins une photo requise (miroir du
+  // backend `product_photos.required`).
   if (values.type_mission === 'ugc' && props.mode === 'create' && productPhotos.value.length === 0) {
-    productPhotosError.value = 'Au moins une photo du produit est requise.'
+    productPhotosError.value = PHOTOS_REQUIRED_MESSAGE
+    showFirstError()
     return
   }
 
@@ -392,7 +424,10 @@ const onSubmit = handleSubmit(async (values) => {
 
   // Autorisation d'image : la mission part depuis la fenêtre de signature.
   if (showImageTerms.value) {
-    if (!validateImageTerms()) return
+    if (!validateImageTerms()) {
+      showFirstError()
+      return
+    }
     pendingData.value = data
     showSignDialog.value = true
     return
@@ -403,21 +438,29 @@ const onSubmit = handleSubmit(async (values) => {
 
   if (result.success && result.data) {
     emit('success', result.data)
-  } else if (result.errors) {
-    // Seuls image_terms / signature eux-mêmes réclamés (absents) trahissent un formulaire périmé ;
-    // `signature.name` etc. sont de vraies erreurs de saisie traitées dans la fenêtre de signature.
-    const staleForm = Object.keys(result.errors).some(
-      (key) => key.startsWith('image_terms') || key === 'signature',
-    )
-    if (staleForm) {
-      // Formulaire resté ouvert à l'activation : relire le compte fait apparaître la section.
-      await authStore.refreshUser?.()
-      imageTermsError.value = STALE_FORM_MESSAGE
-      toast.error(STALE_FORM_MESSAGE)
-      return
+  } else {
+    if (result.errors) {
+      // Seuls image_terms / signature eux-mêmes réclamés (absents) trahissent un formulaire périmé ;
+      // `signature.name` etc. sont de vraies erreurs de saisie traitées dans la fenêtre de signature.
+      const staleForm = Object.keys(result.errors).some(
+        (key) => key.startsWith('image_terms') || key === 'signature',
+      )
+      if (staleForm) {
+        // Formulaire resté ouvert à l'activation : relire le compte fait apparaître la section.
+        await authStore.refreshUser?.()
+        imageTermsError.value = STALE_FORM_MESSAGE
+        toast.error(STALE_FORM_MESSAGE)
+        showFirstError()
+        return
+      }
+      applyServerErrors(result.errors)
     }
-    applyServerErrors(result.errors)
+    // Le refus de fiabilité (clé `ugc`) a déjà son focus.
+    if (!result.errors?.ugc?.length) showFirstError()
   }
+}, () => {
+  if (ugcPhotosMissing.value) productPhotosError.value = PHOTOS_REQUIRED_MESSAGE
+  showFirstError()
 })
 
 const validFields = [
@@ -535,6 +578,7 @@ async function submitSigned(signature: ImageSignature): Promise<SignatureSubmitO
     // Erreur sur un champ de la mission : retour au formulaire pour la corriger.
     showSignDialog.value = false
     applyServerErrors(result.errors)
+    if (!result.errors.ugc?.length) showFirstError()
   }
   return { ok: false, code: result.errorCode, message: result.message }
 }
@@ -549,12 +593,13 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
 </script>
 
 <template>
-  <form @submit.prevent="onSubmit" class="pb-24" data-testid="mission-form">
+  <form ref="formRef" novalidate @submit.prevent="onSubmit" class="pb-24" data-testid="mission-form">
     <fieldset :disabled="isSubmitting" class="contents">
 
     <!-- Email Not Verified Error -->
     <div
       v-if="isEmailNotVerified"
+      role="alert"
       class="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4"
       data-testid="email-not-verified-alert"
     >
@@ -904,7 +949,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
         </Button>
         <Button
           type="submit"
-          :disabled="isProcessing || ugcPhotosMissing"
+          :disabled="isProcessing"
           class="min-w-[180px] bg-weact hover:bg-weact/90 text-white shadow-lg shadow-weact/20"
           data-testid="submit-button"
         >

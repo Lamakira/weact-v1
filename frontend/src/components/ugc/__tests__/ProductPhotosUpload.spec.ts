@@ -107,4 +107,25 @@ describe('ProductPhotosUpload', () => {
       'Chaque photo du produit ne doit pas dépasser 8 Mo.',
     )
   })
+
+  it('dit que la photo est trop lourde même si le parent demandait déjà une photo', async () => {
+    const wrapper = mount(ProductPhotosUpload, {
+      props: { modelValue: [], error: 'Ajoutez au moins une photo de votre passage.' },
+    })
+
+    await selectFiles(wrapper, [makeFile('big.jpg', 'image/jpeg', 9 * 1024 * 1024)])
+
+    expect(wrapper.find('[data-testid="product-photos-error"]').text()).toBe('Chaque photo ne doit pas dépasser 8 Mo.')
+  })
+
+  it('montre un nouveau refus du parent à la place du refus précédent', async () => {
+    const wrapper = mount(ProductPhotosUpload, { props: { modelValue: [] } })
+    await selectFiles(wrapper, [makeFile('big.jpg', 'image/jpeg', 9 * 1024 * 1024)])
+
+    await wrapper.setProps({ error: 'Ajoutez au moins une photo de votre passage.' })
+
+    expect(wrapper.find('[data-testid="product-photos-error"]').text()).toBe(
+      'Ajoutez au moins une photo de votre passage.',
+    )
+  })
 })

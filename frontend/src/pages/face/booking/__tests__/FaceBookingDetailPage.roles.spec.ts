@@ -652,7 +652,7 @@ describe('Barre du téléphone : le titre et le bouton parlent de la même actio
     ['annulé par le Producteur', () => makeBooking({ status: 'cancelled_by_producer' }), null, null],
     ['annulé par la Face', () => makeBooking({ status: 'cancelled_by_face' }), null, null],
     ['absence signalée', () => makeBooking({ status: 'no_show' }), null, null],
-    ['UGC, commission à régler', () => ugc('pending', { commission_ugc: 2500 }),
+    ['UGC, commission à régler', () => ugc('pending', { commission_ugc: 2500, montant_total_producteur: 2500 }),
       null,
       ['Réglez la commission', 'Payer la commission · 2 500 F CFA']],
     ['UGC, commission réglée', (role) => ugc('commission_paid', { can_accept: role === 'face' }),

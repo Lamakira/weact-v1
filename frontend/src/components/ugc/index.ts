@@ -62,6 +62,7 @@ export {
   closedByDisputeLabel,
   ugcTunnelStep,
   activeUpload,
+  uploadMessages,
   ugcCandidatureTunnelStep,
   type ProductPhoto,
   type PriceProof,

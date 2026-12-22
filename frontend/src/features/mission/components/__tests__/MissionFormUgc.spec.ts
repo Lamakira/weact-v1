@@ -82,8 +82,10 @@ const iso = (daysAhead: number): string => {
 function mountForm({
   mode = 'create',
   initialValues = {},
-}: { mode?: 'create' | 'edit'; initialValues?: Record<string, unknown> } = {}) {
+  attachTo,
+}: { mode?: 'create' | 'edit'; initialValues?: Record<string, unknown>; attachTo?: HTMLElement } = {}) {
   return mount(MissionForm, {
+    attachTo,
     props: { mode, initialValues },
     global: {
       plugins: [router, createTestingPinia({ createSpy: vi.fn })],
@@ -204,8 +206,8 @@ describe('MissionForm — UGC integration', () => {
     expect(wrapper.find('#montant_remuneration').exists()).toBe(true)
   })
 
-  it('5b. UGC création : le bouton reste désactivé tant qu\'aucune photo produit n\'est jointe', async () => {
-    const wrapper = mountForm({ mode: 'create' })
+  it('5b. UGC création sans photo : bouton actif, focus sur l’ajout, erreur effacée par une photo', async () => {
+    const wrapper = mountForm({ mode: 'create', attachTo: document.body })
 
     await setSelectValue(wrapper, '#type_mission', 'ugc')
     await flushPromises()
@@ -214,13 +216,60 @@ describe('MissionForm — UGC integration', () => {
     await wrapper.find('#valeur_produit').setValue('25000')
     await flushPromises()
 
-    // Sans photo → soumission bloquée (miroir de la garde confirm-disabled réception).
-    expect(wrapper.find('[data-testid="submit-button"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="submit-button"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createMissionMock).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="add-product-photo"]').element)
 
     await attachProductPhoto(wrapper)
 
-    // Une photo jointe → bouton actif.
-    expect(wrapper.find('[data-testid="submit-button"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-testid="product-photos-error"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('5d. champs invalides et aucune photo : l’erreur photo s’affiche aussi', async () => {
+    const wrapper = mountForm({ mode: 'create', attachTo: document.body })
+    await setSelectValue(wrapper, '#type_mission', 'ugc')
+    await flushPromises()
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createMissionMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="product-photos-error"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get('#titre').element)
+    wrapper.unmount()
+  })
+
+  it('5e. erreur de champ renvoyée par le serveur : focus sur ce champ', async () => {
+    createMissionMock.mockResolvedValue({ success: false, errors: { valeur_produit: ['Valeur refusée'] } })
+    const wrapper = mountForm({ mode: 'create', attachTo: document.body })
+    await fillValidUgcForm(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createMissionMock).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(wrapper.get('#valeur_produit').element)
+    wrapper.unmount()
+  })
+
+  it('5f. pendant l’envoi par la page (champs désactivés) : le focus attend leur réactivation', async () => {
+    const wrapper = mountForm({ mode: 'edit', attachTo: document.body })
+    await wrapper.setProps({ isSubmitting: true })
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+    expect(document.activeElement).toBe(document.body)
+
+    await wrapper.setProps({ isSubmitting: false })
+    await flushPromises()
+
+    expect(document.activeElement).toBe(wrapper.get('#titre').element)
+    wrapper.unmount()
   })
 
   it('5c. UGC création sans photo : soumission bloquée + erreur française sous l\'uploader', async () => {

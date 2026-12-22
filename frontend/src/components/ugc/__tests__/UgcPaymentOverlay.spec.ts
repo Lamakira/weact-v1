@@ -28,6 +28,7 @@ type OverlayProps = {
   kind?: 'booking' | 'mission'
   ownerId?: string
   amount?: number
+  hasPay?: boolean
 }
 
 function mountOverlay(props: OverlayProps = {}) {
@@ -55,7 +56,7 @@ describe('UgcPaymentOverlay', () => {
   })
 
   it('renders the booking select step with the règlement title, amount, escrow copy and 3 pay tiles', () => {
-    const wrapper = mountOverlay({ amount: 4500 })
+    const wrapper = mountOverlay({ amount: 4500, hasPay: true })
     expect(wrapper.text()).toContain('Paiement du règlement')
     expect(wrapper.text().replace(/\s/g, ' ')).toContain('4 500 F CFA')
     expect(wrapper.text()).toContain('séquestrée par WeAct')
@@ -63,10 +64,22 @@ describe('UgcPaymentOverlay', () => {
     expect(wrapper.text()).toContain('Payer via FedaPay')
   })
 
+  it('parle de la commission seule pour un booking sans rémunération', () => {
+    const wrapper = mountOverlay()
+    expect(wrapper.find('h2').text()).toBe('Paiement de la commission')
+    expect(wrapper.text()).toContain(
+      'Paiement sécurisé par FedaPay. WeAct ne facture que sa commission, créditée sur votre portefeuille WeAct si la Face refuse.',
+    )
+    expect(wrapper.text()).not.toContain('séquestrée')
+  })
+
   it('renders the mission select step with the commission title and commission copy (unchanged)', () => {
     const wrapper = mountOverlay({ kind: 'mission', ownerId: 'm1', amount: 4500 })
     expect(wrapper.text()).toContain('Paiement de la commission')
-    expect(wrapper.text()).toContain("La commission n'est encaissée")
+    expect(wrapper.text()).toContain(
+      'La commission est créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite.',
+    )
+    expect(wrapper.text()).not.toContain('encaissée')
   })
 
   it('pays by redirecting the same tab to FedaPay and shows « Redirection vers FedaPay… » (booking)', async () => {

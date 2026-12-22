@@ -60,7 +60,7 @@ describe('UgcBookingTimeline', () => {
 
     expect(wrapper.find('[data-testid="ugc-timeline-v"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="ugc-timeline-h"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Commission WeAct payée')
+    expect(wrapper.text()).toContain('Paiement du Producteur reçu')
     expect(wrapper.text()).toContain('Produit reçu, le chrono démarre')
     expect(wrapper.text()).toContain('Vidéo 2 sous 14 jours')
   })

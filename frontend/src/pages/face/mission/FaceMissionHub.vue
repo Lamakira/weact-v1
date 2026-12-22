@@ -10,7 +10,7 @@ import { formatMoney } from '@/utils/money'
  * Mouvement (principes Emil Kowalski) : uniquement transform / opacity / filter, ease-out fort,
  * supprimé ou réduit sous prefers-reduced-motion. Le CSS de mouvement est scopé ici.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Calendar, MapPin, Wallet, MessageCircle, Lock, Clock, Check, ShieldCheck, Star, Loader2, UploadCloud } from 'lucide-vue-next'
 import {
   PriceProofList,
@@ -25,6 +25,7 @@ import {
 } from '@/components/ugc'
 import type { Shipment, UgcUploadProgress } from '@/components/ugc'
 import { useDealDispute } from '@/composables/useDealDispute'
+import { useSharedNow } from '@/composables/useSharedNow'
 import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
 import MissionAbsenceContestBlock from '@/features/candidature/components/MissionAbsenceContestBlock.vue'
@@ -163,16 +164,8 @@ function onRated(rating: MissionRating): void {
 }
 
 // Compte à rebours : recalculé chaque minute, sans animation.
-const now = ref(new Date())
-let timer: ReturnType<typeof setInterval> | null = null
-onMounted(() => {
-  timer = setInterval(() => {
-    now.value = new Date()
-  }, 60_000)
-})
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer)
-})
+const sharedNow = useSharedNow()
+const now = computed(() => new Date(sharedNow.value))
 
 // Changement de date : la Face voit sa ligne de réponse ; le montant est celui que la page connaît déjà.
 const dateChange = computed<FaceMissionDateChange | null>(() => {

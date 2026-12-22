@@ -17,7 +17,7 @@ const props = withDefaults(
 
 // Étapes du tunnel UGC — reprises STRICTEMENT de shared.jsx:392-399.
 const PRODUCT_STEPS = [
-  { id: 1, short: 'Paiement', desc: 'Commission WeAct payée' },
+  { id: 1, short: 'Paiement', desc: 'Paiement du Producteur reçu' },
   { id: 2, short: 'Acceptation', desc: 'La Face accepte le deal' },
   { id: 3, short: 'Expédition', desc: 'Produit envoyé, numéro de suivi' },
   { id: 4, short: 'Réception', desc: 'Produit reçu, le chrono démarre' },
@@ -27,7 +27,7 @@ const PRODUCT_STEPS = [
 
 // Prestation (#320) : cinq étapes, sans expédition.
 const PRESTATION_STEPS = [
-  { id: 1, short: 'Paiement', desc: 'Commission WeAct payée' },
+  { id: 1, short: 'Paiement', desc: 'Paiement du Producteur reçu' },
   { id: 2, short: 'Acceptation', desc: 'La Face accepte le deal' },
   { id: 3, short: 'Passage', desc: 'Passage confirmé avec photos, le délai démarre' },
   { id: 4, short: 'Sur place', desc: `Vidéo sur place sous ${UGC_PRESTATION_ON_SITE_DAYS}\u00A0jours` },

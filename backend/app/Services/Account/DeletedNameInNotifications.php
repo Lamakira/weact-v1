@@ -50,7 +50,7 @@ final class DeletedNameInNotifications
         'booking_date_change_withdrawn' => [['', ' a retiré sa proposition']],
         'booking_date_change_accepted' => [['', ' a accepté la nouvelle date']],
         'booking_date_change_kept' => [['', ' a refusé la nouvelle date']],
-        'ugc_commission_paid' => [['', ' a réglé la commission ']],
+        'ugc_commission_paid' => [['', ' a réglé la commission '], ['', ' a réglé le paiement\x{a0}:']],
         'ugc_shipment_confirmed' => [['', ' a expédié votre produit ']],
         'ugc_product_received' => [['', ' a confirmé la réception ']],
         'ugc_visit_confirmed' => [['', ' a confirmé son passage ']],

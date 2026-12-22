@@ -114,7 +114,7 @@ export const PAYMENT_RETURN_MESSAGES = {
 
 const SUCCESS_MESSAGES: Record<PaymentReturnKind, string> = {
   booking: 'Paiement confirmé. Votre booking est payé.',
-  booking_commission: 'Commission payée. La Face va recevoir votre demande.',
+  booking_commission: 'Paiement confirmé. La Face va recevoir votre demande.',
   mission_commission: 'Commission payée. Votre mission est publiée.',
   candidature_escrow: 'Paiement confirmé. La candidature est acceptée.',
   mission_selection: 'Paiement confirmé. Votre sélection est validée.',
@@ -133,7 +133,7 @@ const ANALYTICS_PAYMENT_TYPES: Record<PaymentReturnKind, AnalyticsPaymentType> =
 }
 
 const LATE_CREDIT_MESSAGE =
-  "Commission réglée après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct."
+  "Paiement reçu après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct."
 
 const BOOKING_DEAD_STATUSES: string[] = [
   BookingStatus.REFUSED,

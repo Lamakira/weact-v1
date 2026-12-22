@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 import { ref, nextTick } from 'vue'
 import BookingFormSheet from '../BookingFormSheet.vue'
 import { addDaysIso, bookingMinStartDateIso } from '@/lib/dates'
 import { setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
 import { formatMoney } from '@/utils/money'
+import { focusFirstError } from '@/lib/formErrors'
 
 // #318 : le formulaire lit les sanctions de fiabilité au choix de l'UGC ; aucune ici.
 vi.mock('@/features/producer/services/ugcReliabilityApi', async (importOriginal) => ({
@@ -74,10 +75,16 @@ vi.mock('@/features/imageContract/services/imageContractApi', () => ({
   imageContractApi: { requestCode: requestCodeMock, getTemplate: vi.fn() },
 }))
 
+vi.mock('@/lib/formErrors', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/formErrors')>()
+  return { focusFirstError: vi.fn(actual.focusFirstError) }
+})
+
 const FACE_UUID = '550e8400-e29b-41d4-a716-446655440000'
 
-const mountForm = (propsOverride: Record<string, unknown> = {}) =>
+const mountForm = (propsOverride: Record<string, unknown> = {}, attachTo?: HTMLElement) =>
   mount(BookingFormSheet, {
+    attachTo,
     props: {
       isOpen: true,
       faceId: FACE_UUID,
@@ -153,6 +160,23 @@ describe('BookingFormSheet : drapeau image_contracts_enabled faux', () => {
     expect(payload).not.toHaveProperty('signature')
     expect(wrapper.emitted('success')).toBeTruthy()
   })
+
+  it.each(['', '3'])('durée personnalisée refusée (%j) : la demande ne part pas, le champ reçoit le focus', async (days) => {
+    setFlag(false)
+    createBookingMock.mockResolvedValue({ success: true, data: { id: 'abc' } })
+    const wrapper = mountForm({}, document.body)
+
+    await fillValidCashForm(wrapper)
+    // Plage assez longue pour que seule la durée soit en cause.
+    await wrapper.find('#date_fin').setValue(addDaysIso(bookingMinStartDateIso(), 12))
+    await setSelectValue(wrapper, '#duree_preset', 'custom')
+    await wrapper.get('#custom_days').setValue(days)
+    await submitForm(wrapper)
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(wrapper.get('#custom_days').element)
+    wrapper.unmount()
+  })
 })
 
 describe('BookingFormSheet : relecture du compte à l\'ouverture', () => {
@@ -180,12 +204,13 @@ describe('BookingFormSheet : relecture du compte à l\'ouverture', () => {
       success: false,
       errors: { 'image_terms.finalite': ['La finalité est obligatoire.'] },
     })
-    const wrapper = mountForm()
+    const wrapper = mountForm({}, document.body)
 
     await fillValidCashForm(wrapper)
     await submitForm(wrapper)
 
     expect(refreshUserMock).toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="image-terms-section"]').element.contains(document.activeElement)).toBe(true)
     authState.refreshUser = undefined
     expect(wrapper.find('[data-testid="image-terms-error"]').text()).toBe(
       "Une nouvelle étape est nécessaire : renseignez l'utilisation de l'image.",
@@ -231,6 +256,42 @@ describe('BookingFormSheet : drapeau image_contracts_enabled vrai', () => {
     expect(html.indexOf('image-contract-code-notice')).toBeLessThan(html.indexOf('submit-booking'))
   })
 
+  it('sous-titre selon le moment où les droits démarrent, suivi en direct', async () => {
+    const wrapper = mountForm()
+    const intro = () => wrapper.get('[data-testid="image-terms-intro"]').text()
+    const AFTER_PAYMENT =
+      "La Face verra ces conditions avant d'accepter. Les droits démarrent une fois la Face payée."
+
+    // UGC produit seul : réception du produit.
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+    expect(intro()).toBe(
+      "La Face verra ces conditions avant d'accepter. Les droits démarrent à la réception du produit par la Face.",
+    )
+
+    // Produit + argent : après le paiement.
+    await wrapper.find('[data-testid="compensation-hybrid"]').trigger('click')
+    await flushPromises()
+    expect(intro()).toBe(AFTER_PAYMENT)
+
+    // Prestation + argent : après le paiement.
+    await wrapper.find('[data-testid="ugc-nature-prestation"]').setValue(true)
+    await flushPromises()
+    expect(intro()).toBe(AFTER_PAYMENT)
+
+    // Prestation seule : confirmation du passage.
+    await wrapper.find('[data-testid="compensation-product"]').trigger('click')
+    await flushPromises()
+    expect(intro()).toBe(
+      "La Face verra ces conditions avant d'accepter. Les droits démarrent à la confirmation du passage de la Face.",
+    )
+
+    // Retour au cash : le moment du paiement.
+    await setSelectValue(wrapper, '#type_contenu', 'Publicité')
+    await flushPromises()
+    expect(intro()).toBe(AFTER_PAYMENT)
+  })
+
   it('« Tous supports » est exclusif', async () => {
     const wrapper = mountForm()
 
@@ -249,8 +310,20 @@ describe('BookingFormSheet : drapeau image_contracts_enabled vrai', () => {
     expect(wrapper.find('[data-testid="image-support-tv"]').attributes('aria-pressed')).toBe('true')
   })
 
+  it('sans finalité, l\'envoi ramène au champ Finalité', async () => {
+    const wrapper = mountForm({}, document.body)
+
+    await fillValidCashForm(wrapper)
+    await wrapper.get('[data-testid="image-finalite"]').setValue('')
+    await submitForm(wrapper)
+
+    expect(wrapper.find('[data-testid="image-terms-error"]').text()).toBe("Indiquez la finalité de l'utilisation de l'image.")
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="image-finalite"]').element)
+    wrapper.unmount()
+  })
+
   it('refuse d\'ouvrir la signature sans support choisi', async () => {
-    const wrapper = mountForm()
+    const wrapper = mountForm({}, document.body)
 
     await fillValidCashForm(wrapper)
     await submitForm(wrapper)
@@ -258,6 +331,9 @@ describe('BookingFormSheet : drapeau image_contracts_enabled vrai', () => {
     expect(wrapper.find('[data-testid="image-terms-error"]').text()).toBe('Choisissez au moins un support.')
     expect(wrapper.find('[data-testid="image-contract-dialog"]').exists()).toBe(false)
     expect(createBookingMock).not.toHaveBeenCalled()
+    // Le champ fautif, pas la pastille voisine du message.
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="image-supports"] button').element)
+    wrapper.unmount()
   })
 
   it('refuse d\'ouvrir la signature avec une finalité vide', async () => {
@@ -366,7 +442,8 @@ describe('BookingFormSheet : drapeau image_contracts_enabled vrai', () => {
       message: 'Invalide',
       errors: { 'signature.name': ['Le nom ne doit pas contenir de numéro ni de lien.'] },
     })
-    const wrapper = mountForm()
+    vi.mocked(focusFirstError).mockClear()
+    const wrapper = mountForm({}, document.body)
 
     await fillValidCashForm(wrapper)
     await pickSupport(wrapper, 'social')
@@ -386,6 +463,9 @@ describe('BookingFormSheet : drapeau image_contracts_enabled vrai', () => {
       'Le nom ne doit pas contenir de numéro ni de lien.',
     )
     expect(wrapper.find('[data-testid="image-contract-edit-name"]').exists()).toBe(true)
+    // La fenêtre reste ouverte : le formulaire derrière ne vole pas le focus.
+    expect(focusFirstError).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('erreur de champ du booking : ferme la fenêtre et l\'affiche sur le formulaire', async () => {
@@ -413,6 +493,46 @@ describe('BookingFormSheet : drapeau image_contracts_enabled vrai', () => {
 
     expect(wrapper.find('[data-testid="image-contract-dialog"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Date refusée par le serveur')
+  })
+
+  // Vrai Teleport : le stub ci-dessus remonte le formulaire à chaque changement de fenêtre,
+  // alors que la prise de focus vise le formulaire resté en place.
+  it('erreur de champ après signature : focus sur ce champ une fois la fenêtre fermée', async () => {
+    requestCodeMock.mockResolvedValue({ data: { sent_to: 'j•••@gmail.com', expires_at: 'x', retry_after: 60 } })
+    createBookingMock.mockResolvedValue({
+      success: false,
+      errorCode: 'VALIDATION_ERROR',
+      message: 'Invalide',
+      errors: { date_debut: ['Date refusée par le serveur'] },
+    })
+    const wrapper = mount(BookingFormSheet, {
+      props: { isOpen: true, faceId: FACE_UUID, faceName: 'Jane Doe', tarifHoraire: 5000, tarifJournalier: 30000 },
+      attachTo: document.body,
+    })
+    const get = (selector: string) => new DOMWrapper(document.querySelector<HTMLElement>(selector)!)
+    const day = addDaysIso(bookingMinStartDateIso(), 5)
+    await get('#date_debut').setValue(day)
+    await get('#date_fin').setValue(day)
+    await setSelectValue(wrapper, '#lieu', 'Cotonou')
+    await get('[data-testid="image-support-social"]').trigger('click')
+    // Comme au clic : le bouton a le focus, c'est à lui que la fenêtre le rendra en se fermant.
+    await flushPromises()
+    ;(get('[data-testid="submit-booking"]').element as HTMLElement).focus()
+    await get('form').trigger('submit')
+    await waitForValidation()
+    await get('[data-testid="image-contract-accept"]').setValue(true)
+    await get('[data-testid="image-contract-send"]').trigger('click')
+    await flushPromises()
+    const paste = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown }
+    paste.clipboardData = { getData: () => '123456' }
+    get('[data-testid="code-digit-0"]').element.dispatchEvent(paste)
+    await flushPromises()
+    await get('[data-testid="image-contract-confirm"]').trigger('click')
+    await waitForValidation()
+
+    expect(document.querySelector('[data-testid="image-contract-dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('input#date_debut'))
+    wrapper.unmount()
   })
 })
 

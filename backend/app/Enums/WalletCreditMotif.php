@@ -28,7 +28,7 @@ enum WalletCreditMotif: string
             self::UgcCommissionRefund => 'Remboursement de la commission — deal UGC non abouti',
             self::UgcSettlementRefund => 'Remboursement du règlement UGC — deal non abouti',
             self::UgcSuspensionRefund => 'Remboursement : vidéo UGC non livrée dans les délais',
-            self::UgcCommissionPaidAfterExpiry => "Commission réglée après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct.",
+            self::UgcCommissionPaidAfterExpiry => "Paiement reçu après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct.",
             self::UgcDisputeRefund => 'Remboursement suite à un litige UGC',
             self::UgcBookingClosedRefund => 'Remboursement : booking UGC clos sans les vidéos',
             self::CommissionSupplementRefund => 'Remboursement du complément de commission : commission du deal rendue',

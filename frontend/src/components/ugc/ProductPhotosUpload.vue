@@ -64,7 +64,14 @@ onBeforeUnmount(() => {
 })
 
 const isFull = computed(() => props.modelValue.length >= props.maxPhotos)
-const displayedError = computed(() => props.error || localError.value)
+// Le refus du dernier fichier choisi passe devant la demande du parent, qui reprend la main quand elle change.
+const displayedError = computed(() => localError.value || props.error)
+watch(
+  () => props.error,
+  (error) => {
+    if (error) localError.value = null
+  },
+)
 
 function triggerFileInput(): void {
   if (!isFull.value) {

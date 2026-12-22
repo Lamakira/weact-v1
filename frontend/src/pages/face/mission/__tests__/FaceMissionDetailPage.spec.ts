@@ -1304,9 +1304,42 @@ describe('FaceMissionDetailPage', () => {
       await flushPromises()
 
       expect(mockUploadDeliverable).toHaveBeenCalledWith('shipment-uuid-1', expect.any(File))
-      expect(mockToast.success).toHaveBeenCalledWith('Vidéo Unboxing déposée — en attente de validation')
+      expect(mockToast.success).toHaveBeenCalledWith('Vidéo Unboxing déposée\u00A0: en attente de validation')
       // D-4.2.d : le 201 porte la DeliverableResource, PAS le shipment → refetch via fetchMission.
       expect(mockFetchMission).toHaveBeenCalledWith('1')
+    })
+
+    it('nomme la vidéo Avis après le dépôt, et quand l’envoi échoue', async () => {
+      mockMission.value = createUgcMission({ genre_voulu: 'tous', genre_voulu_label: 'Homme et Femme' })
+      mockCandidature.value = makeEngagedCandidature({
+        shipment: makeShipment({
+          tunnel_status: 'avis_pending',
+          avis_deadline_at: '2099-01-01T12:00:00+00:00',
+        }) as unknown as MissionCandidature['shipment'],
+        deliverables: [
+          { id: 'd1', kind: 'unboxing', validation_status: 'validated', validated_at: '2026-06-15T10:00:00+00:00' },
+        ] as unknown as MissionCandidature['deliverables'],
+      })
+      mockUploadDeliverable.mockResolvedValueOnce({ id: 'deliverable-uuid-2', kind: 'avis' }).mockResolvedValue(null)
+
+      const wrapper = mountTrackingPage()
+      await flushPromises()
+      const upload = async () => {
+        await wrapper.find('[data-testid="face-tracking-upload-stub"]').trigger('click')
+        await flushPromises()
+      }
+
+      await upload()
+      expect(mockToast.success).toHaveBeenCalledWith('Vidéo Avis déposée\u00A0: en attente de validation')
+
+      mockDeliverableError.value = null
+      mockDeliverableErrorCode.value = 'ALREADY_UPLOADED'
+      await upload()
+      expect(mockToast.info).toHaveBeenCalledWith('Votre vidéo Avis a déjà été déposée.')
+
+      mockDeliverableErrorCode.value = null
+      await upload()
+      expect(mockToast.error).toHaveBeenCalledWith("La vidéo Avis n'a pas pu être envoyée. Réessayez.")
     })
 
     it('refetches the mission when the upload reports ALREADY_UPLOADED', async () => {

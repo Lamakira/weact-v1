@@ -1,4 +1,6 @@
 import type { ImageDuree, ImageSupport, ImageTerritoire } from './types'
+import type { UgcNature } from '@/features/booking/types'
+import type { UgcCompensationType } from '@/components/ugc'
 
 export const SUPPORT_OPTIONS: { value: ImageSupport; label: string }[] = [
   { value: 'social', label: 'Réseaux sociaux' },
@@ -49,4 +51,19 @@ const FINALITE_BY_CONTENT_TYPE: Record<string, string> = {
 
 export function defaultFinalite(contentType: string): string {
   return FINALITE_BY_CONTENT_TYPE[contentType] ?? ''
+}
+
+/**
+ * Sous-titre des conditions d'image d'un booking sans rémunération, calqué sur
+ * ImageContractService::effectiveMoment ; `undefined` : formulation par défaut (après paiement).
+ */
+export function bookingImageTermsIntro(
+  isUgc: boolean,
+  compensation: UgcCompensationType,
+  nature: UgcNature,
+): string | undefined {
+  if (!isUgc || compensation !== 'product') return undefined
+  const moment =
+    nature === 'prestation' ? 'à la confirmation du passage de la Face' : 'à la réception du produit par la Face'
+  return `La Face verra ces conditions avant d'accepter. Les droits démarrent ${moment}.`
 }
