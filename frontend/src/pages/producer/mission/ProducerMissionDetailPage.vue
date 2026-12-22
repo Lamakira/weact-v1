@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertCircle,
@@ -45,6 +45,7 @@ import UgcDeliverableReviewInbox from '@/components/ugc/UgcDeliverableReviewInbo
 import { ProducerCandidaturesSection } from '@/features/candidature/components'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
+import { useSharedNow } from '@/composables/useSharedNow'
 import { useMissionPaymentFlow } from '@/features/mission/composables/useMissionPaymentFlow'
 import { useDeleteMission } from '@/features/mission/composables/useDeleteMission'
 import { useCloseMission } from '@/features/mission/composables/useCloseMission'
@@ -125,16 +126,8 @@ const {
 // ---------------------------------------------------------------------------
 // Compte à rebours : un tic par minute, sans animation
 // ---------------------------------------------------------------------------
-const now = ref(new Date())
-let clockTimer: ReturnType<typeof setInterval> | null = null
-onMounted(() => {
-  clockTimer = setInterval(() => {
-    now.value = new Date()
-  }, 60_000)
-})
-onBeforeUnmount(() => {
-  if (clockTimer !== null) clearInterval(clockTimer)
-})
+const sharedNow = useSharedNow()
+const now = computed(() => new Date(sharedNow.value))
 
 // ---------------------------------------------------------------------------
 // Modèle de la page

@@ -35,8 +35,9 @@ describe('ProducerRegistrationForm', () => {
     mockIsLoading.value = false
   })
 
-  const mountComponent = (props: Record<string, unknown> = {}) => {
+  const mountComponent = (props: Record<string, unknown> = {}, attachTo?: HTMLElement) => {
     return mount(ProducerRegistrationForm, {
+      attachTo,
       props,
       global: {
         plugins: [router],
@@ -257,6 +258,29 @@ describe('ProducerRegistrationForm', () => {
         wrapper.find('[data-testid="google-sign-in-button"]').attributes('disabled')
       ).toBeUndefined()
     })
+  })
+
+  it('envoi vide : focus sur le premier champ en erreur', async () => {
+    const wrapper = mountComponent({}, document.body)
+
+    await wrapper.find('form').trigger('submit')
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.get('#nom').element))
+    wrapper.unmount()
+  })
+
+  it('erreur de champ renvoyée par le serveur : focus sur ce champ', async () => {
+    mockRegisterProducer.mockResolvedValue({ success: false, errors: { email: ['Adresse déjà utilisée'] } })
+    const wrapper = mountComponent({}, document.body)
+
+    await wrapper.find('#nom').setValue('Studio Pro')
+    await wrapper.find('#email').setValue('agency@example.com')
+    await wrapper.find('#password').setValue('Password123')
+    await wrapper.find('[data-testid="accept-cgu-checkbox"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.get('#email').element))
+    wrapper.unmount()
   })
 
   it('maps the per-type server error key onto the shared name input', async () => {

@@ -107,6 +107,24 @@ beforeEach(() => {
 })
 
 describe('MissionForm — sanctions de fiabilité', () => {
+  it('adresse e-mail non vérifiée : focus sur le renvoi de l’e-mail', async () => {
+    getStandingMock.mockResolvedValue(standing())
+    createMissionMock.mockImplementation(async () => {
+      failure.set('Vérifiez votre adresse e-mail', 'EMAIL_NOT_VERIFIED')
+      return { success: false, message: 'Vérifiez votre adresse e-mail', errorCode: 'EMAIL_NOT_VERIFIED' }
+    })
+    const wrapper = mountForm()
+    await setSelectValue(wrapper, '#type_mission', 'ugc')
+    await flushPromises()
+    await fillValidUgc(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await settle()
+
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="resend-verification-button"]').element)
+    wrapper.unmount()
+  })
+
   it('Producteur bloqué : le refus s’affiche au choix de l’UGC ; la publication reste active et y ramène le focus', async () => {
     getStandingMock.mockResolvedValue(standing({ can_create: false, refusal: REFUSAL }))
     const wrapper = mountForm()

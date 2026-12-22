@@ -22,7 +22,12 @@ import ImageTermsFields from '@/features/imageContract/components/ImageTermsFiel
 import ImageContractCodeNotice from '@/features/imageContract/components/ImageContractCodeNotice.vue'
 import ImageContractSignDialog from '@/features/imageContract/components/ImageContractSignDialog.vue'
 import { useImageContractsEnabled } from '@/features/imageContract/composables/useImageContractsEnabled'
-import { defaultFinalite, supportLabel, territoireLabel } from '@/features/imageContract/constants'
+import {
+  bookingImageTermsIntro,
+  defaultFinalite,
+  supportLabel,
+  territoireLabel,
+} from '@/features/imageContract/constants'
 import type {
   ImageDuree,
   ImageSignature,
@@ -43,6 +48,7 @@ import { Button } from '@/components/ui/button'
 import { BENIN_CITY_OPTIONS } from '@/shared/constants/beninCities'
 import { useToast } from '@/composables/useToast'
 import { captureAnalyticsEvent } from '@/lib/analytics'
+import { focusFirstError } from '@/lib/formErrors'
 import { useFaceAvailability } from '@/features/agenda/composables/useFaceAvailability'
 import {
   firstUnavailableIn,
@@ -142,6 +148,7 @@ async function readUgcStanding(): Promise<void> {
 
 // Focus trap
 const dialogRef = ref<HTMLElement | null>(null)
+const formRef = ref<HTMLFormElement | null>(null)
 let previouslyFocused: HTMLElement | null = null
 
 // Duration presets (½ journée → 5 journées, puis custom)
@@ -237,6 +244,10 @@ const { value: validity_ends_on, errorMessage: validityEndsOnError } = useField<
 // fichiers locaux avec préviews, envoyés en FormData à la création.
 const productPhotos = ref<File[]>([])
 const productPhotosError = ref<string>('')
+const PHOTOS_REQUIRED_MESSAGE = 'Au moins une photo du produit est requise.'
+watch(productPhotos, (photos) => {
+  if (photos.length > 0) productPhotosError.value = ''
+})
 // Preuve de prix (#315) : fichiers et liens facultatifs, envoyés à la création.
 const priceProofFiles = ref<File[]>([])
 const priceProofLinks = ref<string[]>([])
@@ -338,6 +349,10 @@ const imageDuree = ref<ImageDuree>(1)
 const imageTermsError = ref<string | null>(null)
 const showSignDialog = ref(false)
 const pendingData = ref<CreateBookingData | null>(null)
+
+const imageTermsIntro = computed(() =>
+  bookingImageTermsIntro(isUgc.value, type_compensation.value, ugc_nature.value),
+)
 
 // Finalité préremplie d'après le type de contenu tant que le Producteur n'y a pas touché.
 watch(
@@ -558,14 +573,24 @@ const onSubmit = handleSubmit(async (values) => {
     return
   }
 
-  // Plage touchant un jour indisponible : l'erreur est déjà affichée sous la date de début.
-  if (values.type_contenu !== 'UGC' && unavailableConflictDay.value) return
+  // Nombre de jours refusé : `duree_heures` garde l'ancienne valeur, la demande partirait avec elle.
+  if (values.type_contenu !== 'UGC' && customDaysError.value) {
+    void focusFirstError(formRef.value)
+    return
+  }
 
-  // Garde photos produit UGC : au moins une photo requise (le bouton est déjà
-  // désactivé, garde défensive miroir du backend `product_photos.required`).
+  // Plage touchant un jour indisponible : l'erreur est déjà affichée sous la date de début.
+  if (values.type_contenu !== 'UGC' && unavailableConflictDay.value) {
+    void focusFirstError(formRef.value)
+    return
+  }
+
+  // Garde photos produit UGC : au moins une photo requise (miroir du backend
+  // `product_photos.required`).
   const prestation = values.type_contenu === 'UGC' && values.ugc_nature === 'prestation'
   if (values.type_contenu === 'UGC' && !prestation && productPhotos.value.length === 0) {
-    productPhotosError.value = 'Au moins une photo du produit est requise.'
+    productPhotosError.value = PHOTOS_REQUIRED_MESSAGE
+    void focusFirstError(formRef.value)
     return
   }
 
@@ -610,7 +635,10 @@ const onSubmit = handleSubmit(async (values) => {
 
   // Autorisation d'image : le booking part depuis la fenêtre de signature.
   if (imageContractsEnabled.value) {
-    if (!validateImageTerms()) return
+    if (!validateImageTerms()) {
+      void focusFirstError(formRef.value)
+      return
+    }
     pendingData.value = data
     showSignDialog.value = true
     return
@@ -620,19 +648,27 @@ const onSubmit = handleSubmit(async (values) => {
 
   if (result.success && result.data) {
     onSuccess(result.data)
-  } else if (result.errors) {
-    const staleForm = Object.keys(result.errors).some(
-      (key) => key.startsWith('image_terms') || key === 'signature',
-    )
-    if (staleForm) {
-      // Formulaire resté ouvert à l'activation : relire le compte fait apparaître la section.
-      await authStore.refreshUser?.()
-      imageTermsError.value = STALE_FORM_MESSAGE
-      toast.error(STALE_FORM_MESSAGE)
-      return
+  } else {
+    if (result.errors) {
+      const staleForm = Object.keys(result.errors).some(
+        (key) => key.startsWith('image_terms') || key === 'signature',
+      )
+      if (staleForm) {
+        // Formulaire resté ouvert à l'activation : relire le compte fait apparaître la section.
+        await authStore.refreshUser?.()
+        imageTermsError.value = STALE_FORM_MESSAGE
+        toast.error(STALE_FORM_MESSAGE)
+        void focusFirstError(formRef.value)
+        return
+      }
+      applyServerErrors(result.errors)
     }
-    applyServerErrors(result.errors)
+    // Le refus de fiabilité (clé `ugc`) a déjà son focus.
+    if (!result.errors?.ugc?.length) void focusFirstError(formRef.value)
   }
+}, () => {
+  if (ugcPhotosMissing.value) productPhotosError.value = PHOTOS_REQUIRED_MESSAGE
+  void focusFirstError(formRef.value)
 })
 
 // Contrepartie : cachet brut avant commission, ou produit (+ cachet en hybride). Pas de net côté Producteur.
@@ -690,6 +726,7 @@ async function submitSigned(signature: ImageSignature): Promise<SignatureSubmitO
     // Erreur sur un champ de la demande : retour au formulaire pour la corriger.
     showSignDialog.value = false
     applyServerErrors(result.errors)
+    if (!result.errors.ugc?.length) void focusFirstError(formRef.value)
   }
   return { ok: false, code: result.errorCode, message: result.message }
 }
@@ -755,7 +792,7 @@ function closeSignDialog(): void {
             </div>
 
             <!-- Form -->
-            <form class="p-6 space-y-5" @submit="onSubmit">
+            <form ref="formRef" novalidate class="p-6 space-y-5" @submit="onSubmit">
               <!-- API Error -->
               <div
                 v-if="error && errorCode !== UGC_CREATION_BLOCKED"
@@ -942,6 +979,7 @@ function closeSignDialog(): void {
                 :territoire="imageTerritoire"
                 :duree-annees="imageDuree"
                 :error="imageTermsError"
+                :intro="imageTermsIntro"
                 @update:finalite="updateImageFinalite"
                 @update:supports="imageSupports = $event"
                 @update:territoire="imageTerritoire = $event"
@@ -954,7 +992,7 @@ function closeSignDialog(): void {
                 <Button
                   type="submit"
                   class="w-full"
-                  :disabled="isSubmitting || ugcPhotosMissing || !!unavailableConflictDay"
+                  :disabled="isSubmitting"
                   data-testid="submit-booking"
                 >
                   <Loader2 v-if="isSubmitting" :size="18" class="animate-spin mr-2" />

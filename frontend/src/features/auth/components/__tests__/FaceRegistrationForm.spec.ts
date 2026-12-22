@@ -44,8 +44,9 @@ describe('FaceRegistrationForm', () => {
     vi.clearAllMocks()
   })
 
-  const mountComponent = (props: Record<string, unknown> = {}) => {
+  const mountComponent = (props: Record<string, unknown> = {}, attachTo?: HTMLElement) => {
     return mount(FaceRegistrationForm, {
+      attachTo,
       props,
       global: {
         plugins: [
@@ -103,6 +104,33 @@ describe('FaceRegistrationForm', () => {
     expect(wrapper.find('[data-testid="date_naissance-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="password-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="accept-cgu-error"]').exists()).toBe(true)
+  })
+
+  it('envoi vide : focus sur le premier champ en erreur', async () => {
+    const wrapper = mountComponent({}, document.body)
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(document.activeElement).toBe(wrapper.get('#nom').element)
+    wrapper.unmount()
+  })
+
+  it('refus du serveur sans champ fautif : focus sur la bannière', async () => {
+    vi.mocked(authApi.registerFace).mockRejectedValue(new Error('500'))
+    const wrapper = mountComponent({}, document.body)
+
+    await wrapper.find('#nom').setValue('Doe')
+    await wrapper.find('#prenom').setValue('John')
+    await wrapper.find('#email').setValue('john@example.com')
+    await wrapper.find('#date_naissance').setValue('1995-06-15')
+    await wrapper.find('#password').setValue('Password123')
+    await wrapper.find('[data-testid="accept-cgu-checkbox"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="api-error"]').element)
+    wrapper.unmount()
   })
 
   it('displays password validation error for weak password', async () => {

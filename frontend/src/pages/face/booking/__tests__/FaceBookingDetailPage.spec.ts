@@ -1248,10 +1248,38 @@ describe('FaceBookingDetailPage — carte de suivi Face & réception (story 3.4)
     await flushPromises()
 
     expect(mockUploadDeliverable).toHaveBeenCalledWith('shipment-uuid-1', expect.any(File))
-    expect(mockToastSuccess).toHaveBeenCalledWith('Vidéo Unboxing déposée — en attente de validation')
+    expect(mockToastSuccess).toHaveBeenCalledWith('Vidéo Unboxing déposée\u00A0: en attente de validation')
     // D-4.2.d : le 201 porte la DeliverableResource, PAS le shipment → refetch.
     expect(mockFetchBooking).toHaveBeenCalledTimes(2) // mount + refetch
     expect(mockFetchBooking).toHaveBeenLastCalledWith('booking-uuid-1')
+  })
+
+  const received = { tunnel_status: 'received', recu_le: '2026-06-14T10:00:00+00:00', unboxing_deadline_at: '2099-01-01T12:00:00+00:00' }
+  const avisPending = { tunnel_status: 'avis_pending', avis_deadline_at: '2099-01-01T12:00:00+00:00' }
+  const validatedUnboxing = [{ id: 'd1', kind: 'unboxing', validation_status: 'validated', validated_at: '2026-06-15T10:00:00+00:00' }]
+
+  it.each([
+    ['sur place', { ugc_nature: 'prestation', shipment: makeShipment(received) }, 'unboxing'],
+    ['Avis', { shipment: makeShipment(avisPending), deliverables: validatedUnboxing }, 'avis'],
+  ])('nomme la vidéo %s après le dépôt, et quand l’envoi échoue', async (label, overrides, kind) => {
+    mockUploadDeliverable.mockResolvedValueOnce({ id: 'deliverable-uuid-2', kind }).mockResolvedValue(null)
+    const wrapper = await mountPage(makeUgcBooking(overrides))
+    const upload = async () => {
+      await wrapper.find('[data-testid="face-tracking-upload-stub"]').trigger('click')
+      await flushPromises()
+    }
+
+    await upload()
+    expect(mockToastSuccess).toHaveBeenCalledWith(`Vidéo ${label} déposée\u00A0: en attente de validation`)
+
+    mockDeliverableError.value = null
+    mockDeliverableErrorCode.value = 'ALREADY_UPLOADED'
+    await upload()
+    expect(mockToastInfo).toHaveBeenCalledWith(`Votre vidéo ${label} a déjà été déposée.`)
+
+    mockDeliverableErrorCode.value = null
+    await upload()
+    expect(mockToastError).toHaveBeenCalledWith(`La vidéo ${label} n'a pas pu être envoyée. Réessayez.`)
   })
 
   it('refetches the booking when the upload reports ALREADY_UPLOADED', async () => {

@@ -10,12 +10,17 @@ import { X, Loader2, AlertCircle, ShieldCheck, ExternalLink } from 'lucide-vue-n
 import PayTile from './PayTile.vue'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 
-const props = defineProps<{
-  modelValue: boolean
-  kind: UgcPaymentOwnerKind
-  ownerId: string
-  amount: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    kind: UgcPaymentOwnerKind
+    ownerId: string
+    amount: number
+    /** Booking avec une rémunération versée à la Face. */
+    hasPay?: boolean
+  }>(),
+  { hasPay: false },
+)
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -40,16 +45,19 @@ const step = computed((): 'select' | 'waiting' | 'failed' => {
   }
 })
 
-// RH.2 : le booking règle le total (cash + frais service, séquestré) ; la mission paie sa commission.
+// RH.2 : un booking avec rémunération règle le total (séquestré) ; sinon seule la commission est payée.
 const title = computed((): string =>
-  props.kind === 'booking' ? 'Paiement du règlement' : 'Paiement de la commission',
+  props.kind === 'booking' && props.hasPay ? 'Paiement du règlement' : 'Paiement de la commission',
 )
 
-const reassurance = computed((): string =>
-  props.kind === 'booking'
+const reassurance = computed((): string => {
+  if (props.kind === 'mission') {
+    return 'Paiement sécurisé par FedaPay. La commission est créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite.'
+  }
+  return props.hasPay
     ? 'Paiement sécurisé par FedaPay. La rémunération est séquestrée par WeAct et versée à la Face après validation des vidéos.'
-    : "Paiement sécurisé par FedaPay. La commission n'est encaissée qu'après acceptation par la Face.",
-)
+    : 'Paiement sécurisé par FedaPay. WeAct ne facture que sa commission, créditée sur votre portefeuille WeAct si la Face refuse.'
+})
 
 async function handlePay(): Promise<void> {
   await initiate(props.kind, props.ownerId)

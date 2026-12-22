@@ -420,6 +420,16 @@ export function videoLabel(kind: 'unboxing' | 'avis', prestation: boolean): stri
   return prestation && kind === 'unboxing' ? 'sur place' : VIDEO_LABELS[kind]
 }
 
+/** Messages du dépôt d'une vidéo, communs aux pages booking et mission de la Face. */
+export function uploadMessages(kind: 'unboxing' | 'avis', prestation: boolean) {
+  const label = videoLabel(kind, prestation)
+  return {
+    uploaded: `Vidéo ${label} déposée\u00A0: en attente de validation`,
+    alreadyUploaded: `Votre vidéo ${label} a déjà été déposée.`,
+    failed: `La vidéo ${label} n'a pas pu être envoyée. Réessayez.`,
+  }
+}
+
 export function activeUpload(shipment: Shipment | null | undefined, deliverables: Deliverable[] = []): ActiveUpload | null {
   // Délais arrêtés (#314) : aucun chrono ne court, la carte du litige dit le temps qui attend la Face.
   if (shipment?.deadlines_paused) return null

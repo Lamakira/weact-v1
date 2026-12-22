@@ -57,6 +57,9 @@ describe('bookingListStatusLabel — statut du point de vue de la personne qui l
   it('une demande UGC en attente : le Producteur règle la commission, la Face attend', () => {
     expect(label('pending', 'producer', { type_contenu: 'UGC' })).toBe('Commission à régler')
     expect(label('pending', 'face', { type_contenu: 'UGC' })).toBe('En attente de la commission')
+    const paid = { type_contenu: 'UGC', type_compensation: 'hybrid', montant_remuneration: 20000 } as const
+    expect(label('pending', 'producer', paid)).toBe('Paiement à régler')
+    expect(label('pending', 'face', paid)).toBe('En attente du paiement')
     expect(label('accepted', 'face', { type_contenu: 'UGC' })).toBe('Livraison en cours')
   })
 

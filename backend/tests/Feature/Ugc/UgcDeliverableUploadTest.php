@@ -791,6 +791,24 @@ class UgcDeliverableUploadTest extends TestCase
         $this->assertStringContainsString('Tenue Shade Fit', (string) data_get($notification->data, 'message'));
     }
 
+    public function test_avis_upload_names_the_avis_in_the_producer_notification(): void
+    {
+        [, $shipment] = $this->makeAvisPendingBooking();
+        $this->mockDeliverableService();
+
+        $this->actingAs($this->faceUser)
+            ->postJson("/api/v1/face/shipments/{$shipment->uuid}/deliverables", ['video' => $this->fakeVideo('avis.mp4')])
+            ->assertCreated();
+
+        $message = (string) data_get(
+            Notification::where('user_id', $this->producerUser->id)->where('type', 'ugc_deliverable_uploaded')->latest('id')->firstOrFail()->data,
+            'message',
+        );
+
+        $this->assertStringContainsString('vidéo Avis', $message);
+        $this->assertStringNotContainsString('Unboxing', $message);
+    }
+
     public function test_upload_notifies_producer_for_candidature(): void
     {
         [$mission, , $shipment] = $this->makeReceivedCandidature();
