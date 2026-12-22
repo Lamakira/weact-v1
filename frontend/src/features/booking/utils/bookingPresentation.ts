@@ -182,6 +182,23 @@ function isUgc(booking: Booking): boolean {
   return booking.type_contenu === 'UGC'
 }
 
+/** Booking UGC avec rémunération : le Producteur règle le total, pas la seule commission. */
+export function hasUgcPay(booking: Booking): boolean {
+  return isUgc(booking) && booking.type_compensation === 'hybrid' && (booking.montant_remuneration ?? 0) > 0
+}
+
+/** Ce que le Producteur règle avant que la Face puisse accepter une demande UGC. */
+export function ugcDue(booking: Booking) {
+  return hasUgcPay(booking)
+    ? { the: 'le paiement', toSettle: 'Paiement à régler', waiting: 'En attente du paiement', settled: 'le paiement est réglé' }
+    : {
+        the: 'la commission',
+        toSettle: 'Commission à régler',
+        waiting: 'En attente de la commission',
+        settled: 'la commission est réglée',
+      }
+}
+
 /** Booking prestation (#319) : la Face passe chez le Producteur ou le reçoit, rien n'est expédié. */
 function isPrestationDeal(booking: Booking): boolean {
   return booking.ugc_nature === 'prestation'
@@ -418,7 +435,7 @@ function titleFor(booking: Booking, role: BookingRole, now: number): string {
 
   switch (booking.status) {
     case BookingStatus.PENDING:
-      if (producer) return ugc ? `Demande à ${other} : commission à régler` : `Demande envoyée à ${other}`
+      if (producer) return ugc ? `Demande à ${other} : ${ugcDue(booking).toSettle.toLowerCase()}` : `Demande envoyée à ${other}`
       return `Nouvelle demande ${ofName(other)}`
     case BookingStatus.COMMISSION_PAID:
       return producer ? `Commission réglée : en attente ${ofName(other)}` : `Nouvelle demande ${ofName(other)}`
@@ -475,7 +492,7 @@ function pillFor(booking: Booking, role: BookingRole, now: number): BookingPill 
 
   switch (booking.status) {
     case BookingStatus.PENDING:
-      if (producer) return { tone: 'warn', label: ugc ? 'Commission à régler' : 'En attente de réponse' }
+      if (producer) return { tone: 'warn', label: ugc ? ugcDue(booking).toSettle : 'En attente de réponse' }
       return { tone: 'warn', label: 'Réponse attendue' }
     case BookingStatus.COMMISSION_PAID:
       return producer ? { tone: 'info', label: 'Commission réglée' } : { tone: 'warn', label: 'Réponse attendue' }
@@ -546,18 +563,19 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
     case BookingStatus.PENDING: {
       if (ugc) {
         const deadlineAt = booking.ugc_commission_payment_deadline ?? null
+        const due = ugcDue(booking)
         if (producer) {
           return {
-            headline: 'Réglez la commission pour lancer la demande',
-            shortHeadline: 'Réglez la commission',
-            text: "La Face pourra accepter dès que la commission est réglée. Sans règlement avant l'échéance, la demande expire.",
+            headline: `Réglez ${due.the} pour lancer la demande`,
+            shortHeadline: `Réglez ${due.the}`,
+            text: `La Face pourra accepter dès que ${due.settled}. Sans règlement avant l'échéance, la demande expire.`,
             who: YOU_ACT,
             deadlineAt,
           }
         }
         return {
-          headline: 'Le Producteur doit d\'abord régler la commission',
-          text: 'Vous pourrez accepter dès que la commission est réglée. Vous recevrez une notification dès que la demande est prête.',
+          headline: `Le Producteur doit d'abord régler ${due.the}`,
+          text: `Vous pourrez accepter dès que ${due.settled}. Vous recevrez une notification dès que la demande est prête.`,
           who: PRODUCER_ACTS,
           deadlineAt,
         }
@@ -840,7 +858,7 @@ export function buildBookingView(booking: Booking, role: BookingRole, now: numbe
       next: review === 'pending'
         ? {
             headline: 'Un administrateur vérifie votre demande',
-            text: 'Vous serez prévenu par e-mail dès qu’il a tranché. Ensuite seulement, vous réglez la commission.',
+            text: `Vous serez prévenu par e-mail dès qu’il a tranché. Ensuite seulement, vous réglez ${ugcDue(booking).the}.`,
             who: 'Vérification en cours',
             deadlineAt: null,
           }
@@ -881,7 +899,7 @@ export function bookingListSubtitle(booking: Booking, role: BookingRole, now: nu
 
   switch (booking.status) {
     case BookingStatus.PENDING:
-      if (ugc) return producer ? 'Commission à régler' : 'En attente de la commission'
+      if (ugc) return producer ? ugcDue(booking).toSettle : ugcDue(booking).waiting
       return producer ? 'En attente de sa réponse' : 'À vous de répondre'
     case BookingStatus.COMMISSION_PAID:
       return producer ? 'En attente de sa réponse' : 'À vous de répondre'
@@ -929,8 +947,8 @@ export function bookingListStatusLabel(booking: Booking, role: BookingRole, now:
 
   switch (booking.status) {
     case BookingStatus.PENDING:
-      if (producer) return ugc ? 'Commission à régler' : 'En attente de réponse'
-      return ugc ? 'En attente de la commission' : 'À répondre par vous'
+      if (producer) return ugc ? ugcDue(booking).toSettle : 'En attente de réponse'
+      return ugc ? ugcDue(booking).waiting : 'À répondre par vous'
     case BookingStatus.COMMISSION_PAID:
       return producer ? 'Commission réglée' : 'À répondre par vous'
     case BookingStatus.ACCEPTED:

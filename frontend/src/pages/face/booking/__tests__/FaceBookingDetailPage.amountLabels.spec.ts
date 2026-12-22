@@ -250,6 +250,67 @@ describe('fiche booking : libellés du montant selon le statut', () => {
   })
 })
 
+describe('fiche booking : paiement d’un booking UGC en attente', () => {
+  const hybrid = {
+    type_contenu: 'UGC',
+    type_compensation: 'hybrid',
+    ugc_nature: 'prestation',
+    montant_remuneration: 20000,
+    commission_ugc: 4000,
+    montant_total_producteur: 22000,
+  }
+  const cta = (wrapper: Mounted) => wrapper.find('[data-testid="ugc-pay-commission-cta"]').text().replace(/\s+/g, ' ')
+  const overlay = (wrapper: Mounted) => wrapper.findComponent({ name: 'UgcPaymentOverlay' })
+
+  it('hybride avec argent : le bouton annonce le montant que le paiement demande', async () => {
+    const wrapper = await mountAs('producer', makeBooking(hybrid))
+
+    expect(cta(wrapper)).toBe('Payer · 22 000 F CFA')
+    expect(cta(wrapper)).not.toContain('4 000')
+    expect(overlay(wrapper).props('amount')).toBe(22000)
+    expect(overlay(wrapper).props('hasPay')).toBe(true)
+    // Rien à l'écran ne parle de commission seule alors que la rémunération est prélevée aussi.
+    expect(wrapper.text()).toContain('Réglez le paiement')
+    expect(wrapper.text()).not.toMatch(/commission à régler|(réglez|régler) la commission/i)
+    wrapper.unmount()
+  })
+
+  it('produit et argent : le bouton annonce le total', async () => {
+    const wrapper = await mountAs('producer', makeBooking({ ...hybrid, ugc_nature: 'product' }))
+
+    expect(cta(wrapper)).toBe('Payer · 22 000 F CFA')
+    wrapper.unmount()
+  })
+
+  it('prestation seule : « Payer la commission »', async () => {
+    const wrapper = await mountAs('producer', makeBooking({
+      ...hybrid,
+      type_compensation: 'product',
+      montant_remuneration: null,
+      montant_total_producteur: 4000,
+    }))
+
+    expect(cta(wrapper)).toBe('Payer la commission · 4 000 F CFA')
+    expect(wrapper.text()).toContain('Réglez la commission')
+    wrapper.unmount()
+  })
+
+  it('produit seul : « Payer la commission », sans rémunération', async () => {
+    const wrapper = await mountAs('producer', makeBooking({
+      type_contenu: 'UGC',
+      type_compensation: 'product',
+      montant_remuneration: null,
+      commission_ugc: 2500,
+      montant_total_producteur: 2500,
+    }))
+
+    expect(cta(wrapper)).toBe('Payer la commission · 2 500 F CFA')
+    expect(overlay(wrapper).props('amount')).toBe(2500)
+    expect(overlay(wrapper).props('hasPay')).toBe(false)
+    wrapper.unmount()
+  })
+})
+
 describe('garde-fou : aucun libellé « à payer » écrit en dur dans la fiche booking', () => {
   it('FaceBookingDetailPage.vue ne contient ni « Total à payer » ni « À payer » hors commentaires', () => {
     const source = readFileSync(resolve(__dirname, '../FaceBookingDetailPage.vue'), 'utf8')

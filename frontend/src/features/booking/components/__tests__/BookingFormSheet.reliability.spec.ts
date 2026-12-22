@@ -144,6 +144,23 @@ describe('BookingFormSheet — sanctions de fiabilité', () => {
     expect(wrapper.find('[data-testid="ugc-creation-blocked"]').exists()).toBe(false)
   })
 
+  it('envoi refusé sans champ fautif : focus sur la bannière d’erreur', async () => {
+    getStandingMock.mockResolvedValue(standing())
+    createBookingMock.mockImplementation(async () => {
+      failure.set('Une erreur est survenue', null)
+      return { success: false, message: 'Une erreur est survenue' }
+    })
+    const wrapper = mountForm()
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+    await fillValidUgc(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await settle()
+
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="api-error"]').element)
+  })
+
   it('le refus du serveur à l’envoi s’affiche au même endroit, sans message générique', async () => {
     getStandingMock.mockResolvedValue(standing())
     createBookingMock.mockImplementation(async () => {

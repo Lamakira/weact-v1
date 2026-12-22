@@ -371,9 +371,9 @@ describe('« Et ensuite ? »', () => {
 
   it('UGC : commission, livrables à valider, tunnel en cours', () => {
     const base = { type_mission: 'ugc', type_compensation: 'product', commission_ugc: 2500 } as Partial<Mission>
-    expect(buildNextBlock(ctx(makeMission({ ...base, status: 'pending_payment' }), makeSummary('commission'))).headline).toBe(
-      'Réglez la commission pour publier',
-    )
+    const toPay = buildNextBlock(ctx(makeMission({ ...base, status: 'pending_payment' }), makeSummary('commission')))
+    expect(toPay.headline).toBe('Réglez la commission pour publier')
+    expect(toPay.text).toContain('créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite')
     const review = makeSummary('tunnel', { ugc_deliverables: { to_review: 1, validated: 0, retouche_requested: 0 } })
     const reviewBlock = buildNextBlock(ctx(makeMission({ ...base, status: 'closed' }), review))
     expect(reviewBlock.headline).toBe('1 livrable à valider')

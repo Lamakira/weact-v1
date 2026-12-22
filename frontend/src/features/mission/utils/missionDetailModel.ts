@@ -330,7 +330,7 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
       return block(
         'Réglez la commission pour publier',
         commission > 0
-          ? `Votre mission sera visible des Faces dès le paiement de la commission (${formatMoney(commission)}). Elle n'est encaissée qu'après acceptation par la Face.`
+          ? `Votre mission sera visible des Faces dès le paiement de la commission (${formatMoney(commission)}). Elle est créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite.`
           : 'Votre mission sera visible des Faces dès le paiement de la commission.',
         WHO_YOU,
       )

@@ -69,8 +69,9 @@ async function attachProductPhoto(wrapper: ReturnType<typeof mountForm>): Promis
   await flushPromises()
 }
 
-const mountForm = (propsOverride: Record<string, unknown> = {}) =>
+const mountForm = (propsOverride: Record<string, unknown> = {}, attachTo?: HTMLElement) =>
   mount(BookingFormSheet, {
+    attachTo,
     props: {
       isOpen: true,
       faceId: '1',
@@ -226,17 +227,18 @@ describe('BookingFormSheet — disponibilité de la Face', () => {
 
   it('affiche une erreur en ligne sous date_debut et bloque la soumission quand la plage touche un jour indisponible', async () => {
     mockUnavailable(['2026-11-12'])
-    const wrapper = mountForm({ faceId: FACE_UUID })
+    const wrapper = mountForm({ faceId: FACE_UUID }, document.body)
     await fillDates(wrapper, '2026-11-11', '2026-11-13')
     await setSelectValue(wrapper, '#lieu', 'Cotonou')
     await flushPromises()
 
     expect(wrapper.text()).toContain('Cette Face est indisponible le 12 novembre. Choisissez d\'autres dates.')
-    expect(wrapper.find('[data-testid="submit-booking"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="submit-booking"]').attributes('disabled')).toBeUndefined()
 
     await wrapper.find('form').trigger('submit')
-    await flushPromises()
+    await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.get('input#date_debut').element))
     expect(createBookingMock).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('lève le blocage quand la plage évite les jours indisponibles', async () => {
@@ -398,8 +400,8 @@ describe('BookingFormSheet — UGC', () => {
     createBookingMock.mockReset()
   })
 
-  it('disables the submit button until a product photo is attached (UGC)', async () => {
-    const wrapper = mountForm({ faceId: FACE_UUID })
+  it('sans photo (UGC) : le bouton reste actif, le clic montre l’erreur et y place le focus', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID }, document.body)
 
     await setSelectValue(wrapper, '#type_contenu', 'UGC')
     await flushPromises()
@@ -407,13 +409,76 @@ describe('BookingFormSheet — UGC', () => {
     await wrapper.find('#valeur_produit').setValue('45000')
     await flushPromises()
 
-    // Sans photo → soumission bloquée (miroir de la garde confirm-disabled réception).
-    expect(wrapper.find('[data-testid="submit-booking"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="submit-booking"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="product-photos-error"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="add-product-photo"]').element)
 
     await attachProductPhoto(wrapper)
 
-    // Une photo jointe → bouton actif.
-    expect(wrapper.find('[data-testid="submit-booking"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-testid="product-photos-error"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('champs invalides et aucune photo : l’erreur photo s’affiche aussi, focus sur le premier champ', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID }, document.body)
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="product-photos-error"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get('#nom_produit').element)
+    wrapper.unmount()
+  })
+
+  it('formulaire cash vide : focus sur la première erreur', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID }, document.body)
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(wrapper.get('input#date_debut').element)
+    wrapper.unmount()
+  })
+
+  it('liste non choisie (lieu) : focus sur son déclencheur', async () => {
+    const wrapper = mountForm({ faceId: FACE_UUID }, document.body)
+    const day = addDaysIso(bookingMinStartDateIso(), 5)
+    await wrapper.find('input#date_debut').setValue(day)
+    await wrapper.find('input#date_fin').setValue(day)
+    await flushPromises()
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(wrapper.get('#lieu').element)
+    wrapper.unmount()
+  })
+
+  it('erreur de champ renvoyée par le serveur : focus sur ce champ', async () => {
+    createBookingMock.mockResolvedValue({ success: false, errors: { valeur_produit: ['Valeur refusée'] } })
+    const wrapper = mountForm({ faceId: FACE_UUID }, document.body)
+    await setSelectValue(wrapper, '#type_contenu', 'UGC')
+    await flushPromises()
+    await wrapper.find('#nom_produit').setValue('Tenue Shade Fit M')
+    await wrapper.find('#valeur_produit').setValue('45000')
+    await attachProductPhoto(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await waitForValidation()
+
+    expect(createBookingMock).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(wrapper.get('#valeur_produit').element)
+    wrapper.unmount()
   })
 
   it('blocks submission and shows a French error when UGC is submitted without a photo', async () => {

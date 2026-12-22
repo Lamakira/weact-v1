@@ -100,6 +100,7 @@ import {
   UGC_PRESTATION_ON_SITE_DAYS,
   ugcTunnelStep,
   activeUpload,
+  uploadMessages,
   UGC_UNBOXING_DAYS,
   type ConfirmShipmentPayload,
 } from '@/components/ugc'
@@ -113,6 +114,7 @@ import ImageContractCard from '@/features/imageContract/components/ImageContract
 import type { ContractSummary, ImageSignature, SignatureSubmitOutcome } from '@/features/imageContract/types'
 import { contrepartieLines, netLine } from '@/features/imageContract/utils/contrepartie'
 import { useToast } from '@/composables/useToast'
+import { useSharedNow } from '@/composables/useSharedNow'
 import { usePaymentReturn } from '@/composables/usePaymentReturn'
 import PaymentReturnBanner from '@/components/payment/PaymentReturnBanner.vue'
 import { useUgcShipment, type UgcConfirmation } from '@/composables/useUgcShipment'
@@ -128,6 +130,8 @@ import { formatBookingDeadline } from '@/features/booking/utils/formatBookingDea
 import {
   bookingAmountLabels,
   buildBookingView,
+  hasUgcPay,
+  ugcDue,
   nextCountdownLabel,
   isOtherDeleted,
   isPrestationOver,
@@ -181,6 +185,11 @@ const canPayUgcCommission = computed<boolean>(
     && booking.value?.status === BookingStatus.PENDING
     && !isHeldForPriceReview(booking.value),
 )
+/** Montant demandé par le paiement, annoncé à l'identique par le bouton. */
+const ugcPayableAmount = computed<number>(
+  () => booking.value?.montant_total_producteur ?? booking.value?.commission_ugc ?? 0,
+)
+const ugcHasPay = computed<boolean>(() => booking.value !== null && hasUgcPay(booking.value))
 
 // Demande sans preuve de prix retenue par l'admin (#316) : pas de commission tant qu'elle n'est
 // pas validée ; le Producteur joint une preuve, corrige et renvoie, ou annule.
@@ -212,7 +221,7 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
     toast.success(
       isHeldForPriceReview(updated)
         ? 'Demande renvoyée. Un administrateur la vérifie avant de l’envoyer.'
-        : 'Demande renvoyée. Vous pouvez régler la commission.',
+        : `Demande renvoyée. Vous pouvez régler ${ugcDue(updated).the}.`,
     )
   } catch (error) {
     const refusal = splitResubmitError(error, 'La demande n’a pas pu être renvoyée. Réessayez.')
@@ -362,8 +371,7 @@ const showContestDialog = ref(false)
 const contestMessage = ref('')
 const CONTEST_MIN_LENGTH = 10
 const CONTEST_MAX_LENGTH = 1000
-const nowTimestamp = ref(Date.now())
-let countdownTicker: ReturnType<typeof setInterval> | null = null
+const nowTimestamp = useSharedNow()
 
 // Booking route param uses the public UUID (legacy numeric IDs remain supported by the API).
 const bookingId = computed(() => {
@@ -586,9 +594,10 @@ const ugcCommissionDeadlineText = computed<string | null>(() => {
   if (!raw || booking.value?.status !== BookingStatus.PENDING) return null
   if (new Date(raw).getTime() <= nowTimestamp.value) return null
   const label = formatBookingDeadline(raw)
+  const due = ugcDue(booking.value).the
   return isFace.value
-    ? `Le Producteur doit régler la commission avant le ${label}, sinon la demande expire.`
-    : `Réglez la commission avant le ${label}, sinon la demande expire.`
+    ? `Le Producteur doit régler ${due} avant le ${label}, sinon la demande expire.`
+    : `Réglez ${due} avant le ${label}, sinon la demande expire.`
 })
 
 const isBeforeShootingDate = computed<boolean>(() => {
@@ -671,7 +680,7 @@ const primaryAction = computed<BookingPrimaryActionModel | null>(() => {
   if (canPayUgcCommission.value) {
     return {
       key: 'pay-commission',
-      label: `Payer la commission · ${formatMoney(current.commission_ugc)}`,
+      label: `${ugcHasPay.value ? 'Payer' : 'Payer la commission'} · ${formatMoney(ugcPayableAmount.value)}`,
       icon: Wallet,
       testid: 'ugc-pay-commission-cta',
     }
@@ -1281,15 +1290,19 @@ async function handleConfirmVisit(payload: { photos: File[]; valueAnswer: PriceV
 async function handleUploadDeliverable(file: File): Promise<void> {
   if (!booking.value?.shipment) return
 
+  // Lu avant l'envoi : c'est la vidéo attendue à ce moment qui est nommée.
+  const expectedKind = activeUpload(booking.value.shipment, booking.value.deliverables ?? [])?.kind ?? 'unboxing'
+  const prestation = isPrestation.value
+  const messages = uploadMessages(expectedKind, prestation)
   const deliverable = await uploadDeliverable(booking.value.shipment.id, file)
   if (deliverable) {
-    toast.success('Vidéo Unboxing déposée — en attente de validation')
+    toast.success(uploadMessages(deliverable.kind === 'avis' ? 'avis' : 'unboxing', prestation).uploaded)
     // D-4.2.d : le 201 porte la DeliverableResource, PAS le shipment → refetch.
     if (bookingId.value) await fetchBooking(bookingId.value)
     return
   }
   if (deliverableErrorCode.value === 'ALREADY_UPLOADED') {
-    toast.info(deliverableError.value || 'Votre vidéo Unboxing a déjà été déposée.')
+    toast.info(deliverableError.value || messages.alreadyUploaded)
     if (bookingId.value) await fetchBooking(bookingId.value)
     return
   }
@@ -1298,7 +1311,7 @@ async function handleUploadDeliverable(file: File): Promise<void> {
     if (bookingId.value) await fetchBooking(bookingId.value)
     return
   }
-  toast.error(deliverableError.value || "Erreur lors de l'envoi de la vidéo Unboxing")
+  toast.error(deliverableError.value || messages.failed)
 }
 
 // Litige UGC : contestation de la réception et retrait par le Producteur (#272), signalement d'un
@@ -1474,18 +1487,10 @@ onMounted(async () => {
     delete query.pay
     void router.replace({ query })
   }
-
-  countdownTicker = setInterval(() => {
-    nowTimestamp.value = Date.now()
-  }, 60000)
 })
 
 onUnmounted(() => {
   clearPaymentDeadlineTimer()
-  if (countdownTicker !== null) {
-    clearInterval(countdownTicker)
-    countdownTicker = null
-  }
 })
 </script>
 
@@ -2368,7 +2373,8 @@ onUnmounted(() => {
       v-model="showUgcPaymentOverlay"
       kind="booking"
       :owner-id="booking.id"
-      :amount="booking.montant_total_producteur ?? 0"
+      :amount="ugcPayableAmount"
+      :has-pay="ugcHasPay"
     />
 
     <DateChangeDialog

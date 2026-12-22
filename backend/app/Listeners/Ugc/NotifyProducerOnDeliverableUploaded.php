@@ -19,7 +19,7 @@ class NotifyProducerOnDeliverableUploaded
     use ResolvesUgcOwnerRecipients;
 
     /**
-     * Notifie le Producteur qu'une vidéo Unboxing a été déposée — à valider.
+     * Notifie le Producteur qu'une vidéo (Unboxing, sur place ou Avis) attend sa validation.
      * Non-fatal : l'upload est déjà persisté, une notif ratée ne doit pas
      * faire échouer le flux (try/catch + Log::warning, calque
      * NotifyProducerOnProductReceived ; leçon webhook no-throw + post-commit).
@@ -52,13 +52,16 @@ class NotifyProducerOnDeliverableUploaded
                 return;
             }
 
+            // Prestation (#320) : l'Unboxing est la vidéo sur place.
+            $videoName = $owner instanceof Booking && $owner->isPrestation() && $deliverable->kind === DeliverableKind::Unboxing
+                ? 'sur place'
+                : $deliverable->kind->label();
+
             Notification::create([
                 'user_id' => $producerUser->id,
                 'type' => 'ugc_deliverable_uploaded',
                 'data' => [
-                    'message' => $owner instanceof Booking && $owner->isPrestation() && $deliverable->kind === DeliverableKind::Unboxing
-                        ? "Une nouvelle vidéo sur place a été déposée pour « {$productName} »\u{00A0}: à valider sous 48\u{00A0}h"
-                        : "Une nouvelle vidéo Unboxing a été déposée pour « {$productName} » — à valider sous 48 h",
+                    'message' => "Une nouvelle vidéo {$videoName} a été déposée pour « {$productName} »\u{00A0}: à valider sous 48\u{00A0}h",
                     'deliverable_id' => $deliverable->uuid,
                     'kind' => $deliverable->kind->value,
                     'url' => $url,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
-import { BadgeCheck, Check, Lock } from 'lucide-vue-next'
+import { BadgeCheck, Lock } from 'lucide-vue-next'
 import { ChronoBadge, DISPUTE_ANCHOR, candidatureDisputeAnchor } from '@/components/ugc'
 import { useUgcDeliverableReview } from '@/composables/useUgcDeliverableReview'
 import { useUgcValidationCountStore } from '@/stores/ugcValidationCount'
@@ -9,7 +9,8 @@ import { useToast } from '@/composables/useToast'
 
 /**
  * Inbox de validation Producteur (design 5A). Deux usages :
- * - page « Validation des livrables » (global, 2 volets) : aucune prop ;
+ * - page « Validation des livrables » (globale) : aucune prop ; volets empilés sous 1024 px,
+ *   vidéo et actions côte à côte à partir de 1280 px ;
  * - onglet Livrables du détail mission : `missionId` restreint la liste à la mission,
  *   `compact` empile les volets, et `changed` prévient le parent après une décision.
  */
@@ -76,9 +77,8 @@ const disputeLink = computed<RouteLocationRaw | null>(() => {
   return null
 })
 
-// Checklist de conformité STATIQUE (D-4.4.h) : aide-mémoire visuel neutre, non
-// interactive/persistée. Le Producteur fait un jugement holistique.
-const CHECKLIST = ['Format vertical 9:16', 'Durée ≤ 60s', 'Hashtags présents', 'Mention WeAct visible']
+// Aide-mémoire STATIQUE (D-4.4.h) : rien n'est contrôlé, donc aucune coche. Le Producteur juge.
+const CHECKLIST = ['Format vertical 9:16', '60\u00A0secondes au plus', 'Hashtags présents', 'Mention WeAct visible']
 
 function selectFirst(): void {
   selectedId.value = items.value[0]?.id ?? null
@@ -182,8 +182,13 @@ async function onRetouche(): Promise<void> {
       <p class="text-xs text-gray-500">Les vidéos déposées par les Faces apparaîtront ici pour validation.</p>
     </div>
 
-    <!-- 2 panes (design 5A) -->
-    <div v-else class="grid gap-5" :class="compact ? 'grid-cols-1' : 'h-full grid-cols-[320px_1fr]'">
+    <!-- 2 panes (design 5A), empilés sur petit écran -->
+    <div
+      v-else
+      class="grid grid-cols-1 gap-5"
+      :class="compact ? '' : 'lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start xl:h-full xl:items-stretch'"
+      data-testid="ugc-review-panes"
+    >
       <!-- Pane gauche : liste -->
       <div
         class="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white"
@@ -198,7 +203,7 @@ async function onRetouche(): Promise<void> {
             <span v-if="hasRunningReview" class="text-[11px] text-gray-500">SLA : 48 h</span>
           </div>
         </div>
-        <div class="flex-1 divide-y divide-gray-100 overflow-auto" :class="compact ? 'max-h-72' : ''">
+        <div class="flex-1 divide-y divide-gray-100 overflow-auto" :class="compact ? 'max-h-72' : 'max-h-72 lg:max-h-none'">
           <button
             v-for="d in items"
             :key="d.id"
@@ -241,8 +246,8 @@ async function onRetouche(): Promise<void> {
         class="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white"
         data-testid="ugc-review-detail"
       >
-        <div class="flex items-center justify-between border-b border-gray-100 p-4">
-          <div>
+        <div class="flex items-center justify-between gap-3 border-b border-gray-100 p-4">
+          <div class="min-w-0">
             <div class="text-[10px] font-bold uppercase tracking-widest text-[#198496]">
               Livrable · {{ selected.kind_label }}
             </div>
@@ -250,17 +255,22 @@ async function onRetouche(): Promise<void> {
               {{ selected.face_name ?? '—' }} · {{ selected.product_name ?? '—' }}
             </div>
           </div>
-          <ChronoBadge size="lg" :start-at="selected.submitted_at" :deadline-at="selected.review_due_at" />
+          <ChronoBadge class="shrink-0" size="lg" :start-at="selected.submitted_at" :deadline-at="selected.review_due_at" />
         </div>
 
-        <div class="grid flex-1 overflow-hidden" :class="compact ? 'grid-cols-1' : 'grid-cols-[1fr_300px]'">
+        <div
+          class="grid flex-1 grid-cols-1"
+          :class="compact ? '' : 'xl:grid-cols-[minmax(0,1fr)_300px] xl:overflow-hidden'"
+          data-testid="ugc-review-detail-panes"
+        >
           <!-- Lecteur vidéo -->
           <div class="flex items-center justify-center bg-black p-4">
             <video
               :key="selected.id"
               :src="selected.video_url"
               controls
-              class="w-auto rounded-md bg-black" :class="compact ? 'max-h-[60vh]' : 'max-h-full'"
+              class="max-h-[60vh] w-auto max-w-full rounded-md bg-black"
+              :class="compact ? '' : 'xl:max-h-[70vh]'"
               data-testid="ugc-review-video"
             >
               Votre navigateur ne supporte pas la lecture vidéo.
@@ -268,7 +278,7 @@ async function onRetouche(): Promise<void> {
           </div>
 
           <!-- Panneau latéral -->
-          <div class="overflow-auto border-gray-100 p-5" :class="compact ? 'border-t' : 'border-l'">
+          <div class="overflow-auto border-gray-100 p-5" :class="compact ? 'border-t' : 'border-t xl:border-l xl:border-t-0'">
             <div class="mb-2 text-[10px] font-bold uppercase tracking-widest text-gray-400">Brief original</div>
             <p class="text-xs leading-relaxed text-gray-700" data-testid="ugc-review-brief">
               <template v-if="selected.nature === 'prestation'">
@@ -277,17 +287,14 @@ async function onRetouche(): Promise<void> {
               <template v-else>Déballage 30-60 s · format vertical · mise en avant de la texture et de l’ambiance du produit.</template>
             </p>
 
-            <div class="mb-2 mt-5 text-[10px] font-bold uppercase tracking-widest text-gray-400">
-              Points de conformité
+            <div data-testid="ugc-review-checklist">
+              <div class="mb-2 mt-5 text-[10px] font-bold uppercase tracking-widest text-gray-400">
+                À vérifier avant de valider
+              </div>
+              <ul class="list-disc space-y-1.5 pl-4 text-xs text-gray-700 marker:text-gray-400">
+                <li v-for="item in CHECKLIST" :key="item">{{ item }}</li>
+              </ul>
             </div>
-            <ul class="space-y-2">
-              <li v-for="item in CHECKLIST" :key="item" class="flex items-center gap-2 text-xs text-gray-700">
-                <span class="flex h-4 w-4 items-center justify-center rounded bg-[rgba(25,132,150,0.12)]">
-                  <Check class="h-2.5 w-2.5 text-[#198496]" />
-                </span>
-                {{ item }}
-              </li>
-            </ul>
 
             <div
               v-if="validationBlock"
@@ -325,7 +332,7 @@ async function onRetouche(): Promise<void> {
               <!-- aria-disabled plutôt que disabled : le bouton reste atteignable au clavier, avec sa raison -->
               <button
                 type="button"
-                class="w-full rounded-md border px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                class="w-full rounded-md border px-3 py-2 text-xs font-semibold max-lg:min-h-11 max-lg:text-sm disabled:cursor-not-allowed disabled:opacity-50"
                 :class="[
                   validationBlock
                     ? 'mt-3 cursor-not-allowed border-gray-200 bg-gray-100 text-gray-500'
@@ -348,7 +355,7 @@ async function onRetouche(): Promise<void> {
                   id="ugc-review-note"
                   v-model="reviewNote"
                   rows="3"
-                  class="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-xs focus:border-[#198496] focus:outline-none focus:ring-2 focus:ring-[#198496]/20"
+                  class="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-xs max-lg:text-base focus:border-[#198496] focus:outline-none focus:ring-2 focus:ring-[#198496]/20"
                   aria-describedby="ugc-review-note-hint"
                   data-testid="ugc-review-note"
                 />
@@ -363,7 +370,7 @@ async function onRetouche(): Promise<void> {
               <div class="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 max-lg:min-h-11 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                   :disabled="isSubmitting"
                   data-testid="ugc-review-retouche"
                   @click="onRetouche"
@@ -372,7 +379,7 @@ async function onRetouche(): Promise<void> {
                 </button>
                 <button
                   type="button"
-                  class="w-full rounded-md border border-red-300 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  class="w-full rounded-md border border-red-300 px-3 py-2 text-xs font-medium text-red-600 max-lg:min-h-11 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                   :disabled="isSubmitting"
                   data-testid="ugc-review-reject"
                   @click="onReject"

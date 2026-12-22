@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, DOMWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createTestingPinia } from '@pinia/testing'
 import { createRouter, createWebHistory } from 'vue-router'
@@ -7,6 +7,7 @@ import MissionForm from '../MissionForm.vue'
 import { useAuthStore } from '@/stores/auth'
 import { setSelectValue } from '@/components/ui/__tests__/selectTestUtils'
 import { formatMoney } from '@/utils/money'
+import { focusFirstError } from '@/lib/formErrors'
 
 // #318 : le formulaire lit les sanctions de fiabilité au choix de l'UGC ; aucune ici.
 vi.mock('@/features/producer/services/ugcReliabilityApi', async (importOriginal) => ({
@@ -56,6 +57,11 @@ vi.mock('@/features/imageContract/services/imageContractApi', () => ({
   imageContractApi: { requestCode: requestCodeMock, getTemplate: vi.fn() },
 }))
 
+vi.mock('@/lib/formErrors', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/formErrors')>()
+  return { focusFirstError: vi.fn(actual.focusFirstError) }
+})
+
 global.URL.createObjectURL = vi.fn(() => 'blob:mock-url')
 global.URL.revokeObjectURL = vi.fn()
 
@@ -94,8 +100,17 @@ function mountForm({
   mode = 'create',
   flag = true,
   initialValues = standardValues() as Record<string, unknown>,
-}: { mode?: 'create' | 'edit'; flag?: boolean | null; initialValues?: Record<string, unknown> } = {}) {
+  attachTo,
+  realTeleport = false,
+}: {
+  mode?: 'create' | 'edit'
+  flag?: boolean | null
+  initialValues?: Record<string, unknown>
+  attachTo?: HTMLElement
+  realTeleport?: boolean
+} = {}) {
   return mount(MissionForm, {
+    attachTo,
     props: { mode, initialValues },
     global: {
       plugins: [
@@ -113,7 +128,8 @@ function mountForm({
           },
         }),
       ],
-      stubs: { NotificationBell: true, Teleport: { template: '<slot />' } },
+      // Le stub de Teleport remonte le contenu à chaque changement de fenêtre.
+      stubs: { NotificationBell: true, ...(realTeleport ? {} : { Teleport: { template: '<slot />' } }) },
     },
   })
 }
@@ -143,6 +159,19 @@ async function signWithCode(wrapper: Wrapper, code: string) {
   await flushPromises()
   await wrapper.find('[data-testid="image-contract-confirm"]').trigger('click')
   await flushPromises()
+}
+
+async function signWithCodeInBody(code: string) {
+  const get = (selector: string) => new DOMWrapper(document.querySelector<HTMLElement>(selector)!)
+  await get('[data-testid="image-contract-accept"]').setValue(true)
+  await get('[data-testid="image-contract-send"]').trigger('click')
+  await flushPromises()
+  const paste = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown }
+  paste.clipboardData = { getData: () => code }
+  get('[data-testid="code-digit-0"]').element.dispatchEvent(paste)
+  await flushPromises()
+  await get('[data-testid="image-contract-confirm"]').trigger('click')
+  await waitForValidation()
 }
 
 describe('MissionForm : drapeau image_contracts_enabled faux ou section absente', () => {
@@ -196,7 +225,7 @@ describe('MissionForm : drapeau image_contracts_enabled faux ou section absente'
       success: false,
       errors: { 'image_terms.finalite': ['La finalité est obligatoire.'] },
     })
-    const wrapper = mountForm({ flag: false })
+    const wrapper = mountForm({ flag: false, attachTo: document.body })
     const auth = useAuthStore()
     vi.mocked(auth.refreshUser).mockImplementation(async () => {
       auth.user = { ...(auth.user as object), image_contracts_enabled: true } as never
@@ -210,7 +239,10 @@ describe('MissionForm : drapeau image_contracts_enabled faux ou section absente'
     expect(wrapper.find('[data-testid="image-terms-error"]').text()).toBe(
       "Une nouvelle étape est nécessaire : renseignez l'utilisation de l'image.",
     )
+    expect(wrapper.get('[data-testid="image-terms-section"]').element.contains(document.activeElement)).toBe(true)
+    wrapper.unmount()
   })
+
 })
 
 describe('MissionForm : drapeau image_contracts_enabled vrai (création)', () => {
@@ -277,14 +309,29 @@ describe('MissionForm : drapeau image_contracts_enabled vrai (création)', () =>
     expect(wrapper.find('[data-testid="image-duree-5"]').attributes('aria-pressed')).toBe('true')
   })
 
+  it.each(['', '3'])('durée personnalisée refusée (%j) : la mission ne part pas, le champ reçoit le focus', async (days) => {
+    createMissionMock.mockResolvedValue({ success: true, data: { id: 'm-1', status: 'published' } })
+    const wrapper = mountForm({ attachTo: document.body, flag: false })
+
+    await setSelectValue(wrapper, '[data-testid="duree-select"]', 'custom')
+    await wrapper.get('#duree_custom_jours').setValue(days)
+    await submitForm(wrapper)
+
+    expect(createMissionMock).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(wrapper.get('#duree_custom_jours').element)
+    wrapper.unmount()
+  })
+
   it('refuse d\'ouvrir la signature sans support choisi', async () => {
-    const wrapper = mountForm()
+    const wrapper = mountForm({ attachTo: document.body })
 
     await submitForm(wrapper)
 
     expect(wrapper.find('[data-testid="image-terms-error"]').text()).toBe('Choisissez au moins un support.')
     expect(wrapper.find('[data-testid="image-contract-dialog"]').exists()).toBe(false)
     expect(createMissionMock).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="image-supports"] button').element)
+    wrapper.unmount()
   })
 
   it('refuse d\'ouvrir la signature avec une finalité vide', async () => {
@@ -413,13 +460,16 @@ describe('MissionForm : drapeau image_contracts_enabled vrai (création)', () =>
       message: 'Invalide',
       errors: { titre: ['Titre refusé par le serveur'] },
     })
-    const wrapper = mountForm()
+    const wrapper = mountForm({ attachTo: document.body, realTeleport: true })
 
     await openSignDialog(wrapper)
-    await signWithCode(wrapper, '123456')
+    // Vrai Teleport : la fenêtre est hors du wrapper.
+    await signWithCodeInBody('123456')
 
-    expect(wrapper.find('[data-testid="image-contract-dialog"]').exists()).toBe(false)
+    expect(document.querySelector('[data-testid="image-contract-dialog"]')).toBeNull()
     expect(wrapper.text()).toContain('Titre refusé par le serveur')
+    expect(document.activeElement).toBe(wrapper.get('#titre').element)
+    wrapper.unmount()
   })
 
   it('nom de signature refusé (signature.name) : fenêtre ouverte, message dans la fenêtre, retour possible au nom', async () => {
@@ -430,7 +480,8 @@ describe('MissionForm : drapeau image_contracts_enabled vrai (création)', () =>
       message: 'Invalide',
       errors: { 'signature.name': ['Le nom ne doit pas contenir de numéro ni de lien.'] },
     })
-    const wrapper = mountForm()
+    vi.mocked(focusFirstError).mockClear()
+    const wrapper = mountForm({ attachTo: document.body })
 
     await openSignDialog(wrapper)
     await signWithCode(wrapper, '123456')
@@ -446,6 +497,9 @@ describe('MissionForm : drapeau image_contracts_enabled vrai (création)', () =>
     expect(wrapper.find('[data-testid="image-contract-send"]').exists()).toBe(true)
     expect((wrapper.get('[data-testid="image-contract-name"]').element as HTMLInputElement).value).toBe('Jean Producteur')
     expect(wrapper.find('[data-testid="image-contract-error"]').exists()).toBe(false)
+    // La fenêtre reste ouverte : le formulaire derrière ne vole pas le focus.
+    expect(focusFirstError).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('autre clé signature.* : fenêtre ouverte avec le message, sans lien de nom', async () => {
@@ -490,13 +544,15 @@ describe('MissionForm : drapeau image_contracts_enabled vrai (création)', () =>
       message: 'Invalide',
       errors: { 'image_terms.supports': ['Support invalide.'] },
     })
-    const wrapper = mountForm()
+    const wrapper = mountForm({ attachTo: document.body })
 
     await openSignDialog(wrapper)
     await signWithCode(wrapper, '123456')
 
     expect(wrapper.find('[data-testid="image-contract-dialog"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="image-terms-error"]').text()).toBe('Support invalide.')
+    expect(wrapper.get('[data-testid="image-terms-section"]').element.contains(document.activeElement)).toBe(true)
+    wrapper.unmount()
   })
 
   it('mission UGC produit seul : même bouton, photos jointes avec image_terms et signature', async () => {

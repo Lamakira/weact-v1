@@ -49,6 +49,7 @@ import {
   UgcDisputeFormDialog,
   UgcDamageReportDialog,
   activeUpload,
+  uploadMessages,
   type UgcReportPayload,
 } from '@/components/ugc'
 import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
@@ -583,14 +584,17 @@ async function handleUploadDeliverable(file: File): Promise<void> {
   const shipment = candidatureShipment.value
   if (!shipment) return
 
+  // Lu avant l'envoi : c'est la vidéo attendue à ce moment qui est nommée.
+  const expectedKind = activeUpload(shipment, candidature.value?.deliverables ?? [])?.kind ?? 'unboxing'
+  const messages = uploadMessages(expectedKind, false)
   const deliverable = await uploadDeliverable(shipment.id, file)
   if (deliverable) {
-    toast.success('Vidéo Unboxing déposée — en attente de validation')
+    toast.success(uploadMessages(deliverable.kind === 'avis' ? 'avis' : 'unboxing', false).uploaded)
     if (missionId.value) await fetchMission(missionId.value) // D-4.2.d
     return
   }
   if (deliverableErrorCode.value === 'ALREADY_UPLOADED') {
-    toast.info(deliverableError.value || 'Votre vidéo Unboxing a déjà été déposée.')
+    toast.info(deliverableError.value || messages.alreadyUploaded)
     if (missionId.value) await fetchMission(missionId.value)
     return
   }
@@ -599,7 +603,7 @@ async function handleUploadDeliverable(file: File): Promise<void> {
     if (missionId.value) await fetchMission(missionId.value)
     return
   }
-  toast.error(deliverableError.value || "Erreur lors de l'envoi de la vidéo Unboxing")
+  toast.error(deliverableError.value || messages.failed)
 }
 
 /**
