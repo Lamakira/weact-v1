@@ -7,6 +7,8 @@ namespace Tests\Feature\Ugc;
 use App\Enums\CandidatureStatus;
 use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
+use App\Enums\EscrowStatus;
+use App\Enums\FaceSubscriptionPlan;
 use App\Enums\MissionStatus;
 use App\Enums\PriceReviewStatus;
 use App\Enums\UgcDisputeType;
@@ -17,6 +19,7 @@ use App\Events\DeliverableRejected;
 use App\Events\DeliverableRetoucheRequested;
 use App\Events\DeliverableUploaded;
 use App\Events\DeliverableValidated;
+use App\Mail\NewMissionAvailableMail;
 use App\Mail\UgcDeliverableRetoucheRequestedMail;
 use App\Models\Admin;
 use App\Models\Candidature;
@@ -29,7 +32,9 @@ use App\Models\UgcSuspension;
 use App\Models\User;
 use App\Services\ImageContract\ImageContractService;
 use App\Services\Ugc\PriceReviewService;
+use App\Services\Ugc\UgcDisputeAmounts;
 use App\Services\Ugc\UgcDisputeEligibility;
+use App\Support\MissionAnnouncement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -303,6 +308,42 @@ class UgcPrestationPlaceWordingTest extends TestCase
 
         $this->assertStringContainsString('Vidéo sur place', $html);
         $this->assertStringNotContainsString('Unboxing', $html);
+    }
+
+    // ===================================================================
+    // Annonce d'une nouvelle mission aux Faces
+    // ===================================================================
+
+    /** Push et e-mail d'annonce : la contrepartie est une prestation, jamais « Produit offert ». */
+    public function test_the_announcement_of_a_prestation_mission_never_speaks_of_a_product(): void
+    {
+        $only = $this->makePrestationMission('prestation_only', $this->producer);
+        $paid = $this->makePrestationMission('paid_prestation', $this->producer);
+
+        $this->assertStringEndsWith('Haie Vive, Cotonou · Prestation offerte', MissionAnnouncement::pushBody($only));
+        $this->assertStringEndsWith('Prestation + '.MissionAnnouncement::money(40000), MissionAnnouncement::pushBody($paid));
+        $html = (new NewMissionAvailableMail($only, $this->face, FaceSubscriptionPlan::Pro))->render();
+        $this->assertStringContainsString('Prestation offerte', $html);
+        $this->assertStringNotContainsString('Produit offert', $html);
+
+        $product = $this->makeReceivedDeal('product_mission')->mission;
+        $this->assertStringEndsWith('Produit offert', MissionAnnouncement::pushBody($product));
+    }
+
+    // ===================================================================
+    // Argent de la place de test, lu par le code des litiges
+    // ===================================================================
+
+    public function test_the_paid_test_place_reads_the_amounts_of_the_spec(): void
+    {
+        $amounts = app(UgcDisputeAmounts::class);
+        $paid = $this->makeVisitedPrestationPlace('paid_prestation', $this->producer, $this->face);
+
+        $this->assertSame(44000, $amounts->paid($paid));
+        $this->assertSame(0, $amounts->returned($paid));
+        $this->assertSame(36000, $amounts->escrow($paid)['amount'] ?? null);
+        $this->assertSame(EscrowStatus::Locked, $amounts->escrow($paid)['status'] ?? null);
+        $this->assertNull($amounts->escrow($this->makeVisitedPrestationPlace('prestation_only', $this->producer, $this->face)));
     }
 
     // ===================================================================
