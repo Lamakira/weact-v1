@@ -160,11 +160,25 @@ export const UGC_FALSE_VISIT_REASONS = [
   { value: 'other', label: 'Autre', named: null },
 ] as const
 
+/** Les mêmes à domicile, où le Producteur se déplace (miroir de UgcDisputeReason::label). */
+export const UGC_FALSE_VISIT_HOME_REASONS = [
+  { value: 'face_did_not_come', label: 'Le passage n’a pas eu lieu', named: null },
+  { value: 'photos_not_from_us', label: 'Ces photos ne viennent pas de notre prestation', named: null },
+  { value: 'other', label: 'Autre', named: null },
+] as const
+
 /** Motifs d'une prestation non assurée (#321, maquette F6). */
 export const UGC_NOT_PROVIDED_REASONS = [
   { value: 'producer_could_not_receive', label: 'Le Producteur n’a pas pu me recevoir', named: null },
   { value: 'producer_unreachable', label: 'Le Producteur ne répond plus pour fixer un créneau', named: null },
   { value: 'place_closed', label: 'L’établissement était fermé', named: null },
+  { value: 'other', label: 'Autre', named: null },
+] as const
+
+/** À domicile, aucun établissement à trouver fermé. */
+export const UGC_NOT_PROVIDED_HOME_REASONS = [
+  { value: 'producer_could_not_receive', label: 'Le Producteur n’est pas venu', named: null },
+  { value: 'producer_unreachable', label: 'Le Producteur ne répond plus pour fixer un créneau', named: null },
   { value: 'other', label: 'Autre', named: null },
 ] as const
 

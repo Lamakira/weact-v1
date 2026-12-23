@@ -25,6 +25,7 @@ import {
   candidatureDisputeAnchor,
   isClosedByDispute,
   isNotProvidedReported,
+  verifiedProducerText,
 } from '@/components/ugc'
 import type { Shipment, UgcUploadProgress } from '@/components/ugc'
 import { useDealDispute } from '@/composables/useDealDispute'
@@ -43,11 +44,9 @@ import { deriveFaceHubState, formatRemaining, formatShortDate } from '@/features
 import type { HubActionKey, HubTone } from '@/features/candidature/utils/faceMissionHub'
 import { isPrestationMission, type Mission, type MissionCandidature } from '@/features/mission/types'
 import {
-  VISIT_REPORTED_FACE_TEXT,
   isPrestationPeriodOver,
   prestationVisitPhase,
-  visitClosingFaceText,
-  visitOverFaceText,
+  visitAfterPeriodText,
 } from '@/components/ugc/prestationPeriod'
 import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
 import PrestationConfirmCard from '@/features/candidature/components/PrestationConfirmCard.vue'
@@ -166,13 +165,15 @@ const { dispute, isRecordedUploadDue, isDisputeLeading, isReportOpen, isUploadIn
 const isVisitBlocked = computed(() => isNotProvidedReported(dispute.value))
 /** Période finie : ce qui attend la Face ; null tant que le passage peut encore se confirmer. */
 const visitOverText = computed<string | null>(() => {
-  if (visitPhase.value !== 'over' && visitPhase.value !== 'closing') return null
-  if (isVisitBlocked.value) return VISIT_REPORTED_FACE_TEXT
   // Sans ses droits, la page ne sait pas si elle peut encore signaler : elle n'annonce rien.
-  if (notProvided.value === null) return null
-  if (visitPhase.value === 'closing') return visitClosingFaceText('place')
-  const producer = producerInSentence(props.producerName) ?? 'le Producteur'
-  return visitOverFaceText('place', producer, notProvided.value.deadline_at, notProvided.value.allowed)
+  if (notProvided.value === null && !isVisitBlocked.value) return null
+  return visitAfterPeriodText(visitPhase.value, {
+    kind: 'place',
+    producer: producerInSentence(props.producerName) ?? 'le Producteur',
+    closesAt: notProvided.value?.deadline_at,
+    canReport: notProvided.value?.allowed === true,
+    isReported: isVisitBlocked.value,
+  })
 })
 const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.id))
 const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
@@ -616,7 +617,7 @@ const chatTarget = computed(() =>
             Discuter avec le producteur
           </router-link>
           <div
-            v-else-if="!isClosedByDispute(candidatureShipment)"
+            v-else-if="!isClosedByDispute(candidatureShipment) && !(isPrestation && hub.stopped)"
             class="flex items-start gap-2.5 rounded-[9px] border border-dashed border-border bg-muted p-3 text-[13px] text-muted-foreground"
             data-testid="hub-chat-locked"
           >
@@ -728,7 +729,7 @@ const chatTarget = computed(() =>
           </component>
           <p v-if="isUgc" class="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary">
             <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
-            Producteur vérifié — dotation réglée via WeAct
+            {{ verifiedProducerText(isPrestation) }}
           </p>
         </section>
       </aside>

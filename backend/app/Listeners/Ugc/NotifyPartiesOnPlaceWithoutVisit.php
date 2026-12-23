@@ -16,7 +16,9 @@ use App\Models\Notification;
 use App\Models\Producer;
 use App\Models\UgcSuspension;
 use App\Models\User;
+use App\Support\FrenchText;
 use App\Support\Money;
+use App\Support\PrestationPlaceClosure;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -76,7 +78,7 @@ final class NotifyPartiesOnPlaceWithoutVisit
                 ? new WalletCreditedMail(
                     producer: $producer,
                     amount: $event->returnedAmount,
-                    motif: WalletCreditMotif::UgcFaceDidNotCome,
+                    motif: WalletCreditMotif::forPlaceWithoutVisit($mission),
                     newBalance: (int) User::query()->whereKey($user->id)->value('balance'),
                     outcomeNote: $closed,
                 )
@@ -97,9 +99,7 @@ final class NotifyPartiesOnPlaceWithoutVisit
             return;
         }
 
-        $producer = $this->producerNameFor($place) ?: 'le Producteur';
-        $lastDay = $mission->validity_ends_on?->locale('fr')->translatedFormat('j F');
-        $closed = "Vous n'avez pas confirmé de passage chez {$producer} avant le {$lastDay}, fin de la période de validité. Votre place est fermée.";
+        $closed = PrestationPlaceClosure::missedVisit($mission, $this->producerNameFor($place)).' Votre place est fermée.';
 
         $keys = ['mission_id' => $mission->id, 'candidature_id' => $place->id];
 
@@ -137,11 +137,11 @@ final class NotifyPartiesOnPlaceWithoutVisit
     /** Jour du Bénin où la suspension se lève toute seule : « 15 janvier 2027 ». */
     private function suspendedUntil(FaceUgcSuspended $event): string
     {
-        return UgcSuspension::query()->where('shipment_id', $event->shipment->id)->latest('suspended_at')->firstOrFail()
+        $lift = UgcSuspension::query()->where('shipment_id', $event->shipment->id)->latest('suspended_at')->firstOrFail()
             ->resumeDeadline()
-            ->setTimezone((string) config('app.business_timezone'))
-            ->locale('fr')
-            ->translatedFormat('j F Y');
+            ->setTimezone((string) config('app.business_timezone'));
+
+        return FrenchText::day($lift).' '.$lift->year;
     }
 
     private function mail(User $user, UgcVisitMissedMail|WalletCreditedMail $mail): void

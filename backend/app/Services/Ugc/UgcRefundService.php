@@ -407,7 +407,7 @@ class UgcRefundService
         $this->wallet->creditDirect(
             (int) $producerUser->getKey(),
             (int) $locked->commission_ugc,
-            WalletCreditMotif::forMissionCommission($reason)->label(),
+            WalletCreditMotif::forMissionCommission($reason, $locked)->label(),
         );
 
         if ($locked->isPrestation()) {

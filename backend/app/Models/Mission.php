@@ -1309,11 +1309,40 @@ class Mission extends Model
         return User::isDeletedProfile(Producer::class, $this->producer_id);
     }
 
-    /** Précharge ce que lit freePlaceOpenUntil, pour une liste. */
+    /**
+     * Mission prestation seule : pourquoi WeAct garde déjà la commission de publication, quoi qu'on décide des
+     * places encore en jeu. Null tant qu'elle peut être rendue. Un passage contesté ne compte pas encore.
+     *
+     * Sans requête si la mission vient de withFreePlaceFacts.
+     */
+    public function keptCommissionReason(): ?string
+    {
+        $fact = fn (string $name): bool => (bool) ($this->getAttributes()[$name]
+            ?? $this->candidatures()->tap(self::keptCommissionFacts()["candidatures as {$name}"])->exists());
+
+        return match (true) {
+            $fact('has_settled_visit') => 'un autre passage est déjà confirmé sur cette mission',
+            $fact('has_earned_commission') => "une autre prestation de cette mission n'a pas été assurée",
+            default => null,
+        };
+    }
+
+    /** @return array<string, \Closure> */
+    private static function keptCommissionFacts(): array
+    {
+        $undisputed = fn ($q) => $q->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->open());
+
+        return [
+            'candidatures as has_settled_visit' => fn ($q) => $q->scopes('visitedByUgcFace')->tap($undisputed),
+            'candidatures as has_earned_commission' => fn ($q) => $q->scopes('earningUgcCommission')->tap($undisputed),
+        ];
+    }
+
+    /** Précharge ce que lisent freePlaceOpenUntil et keptCommissionReason, pour une liste. */
     public function scopeWithFreePlaceFacts(Builder $query): Builder
     {
         return $query->with(['payment', 'producer.user'])->withCount([
             'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
-        ]);
+        ])->withExists(self::keptCommissionFacts());
     }
 }

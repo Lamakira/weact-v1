@@ -365,6 +365,63 @@ class AdminUgcPrestationPlaceDisputeTest extends TestCase
         $this->assertSame('Clore la place', $option['confirm']['submit_label']);
     }
 
+    /** Une autre Face est déjà venue : la commission est gardée, l'écran et l'avis ne la promettent plus. */
+    public function test_nobody_is_promised_a_commission_another_visit_already_earned(): void
+    {
+        $place = $this->visited('prestation_only');
+        $this->otherPlace($place->mission, ['tunnel_status' => UgcTunnelStatus::Received, 'recu_le' => '2026-12-25 09:00:00']);
+        $dispute = $this->makeDispute($place, UgcDisputeType::FalseVisitConfirmation);
+
+        $option = $this->readable($this->option('favor_producer'));
+        $this->assertSame(['fee', null, 'WeAct garde 3 000 F CFA de commission de publication'], $option['summary'][1]);
+        $this->assertSame(
+            'WeAct garde les 3 000 F CFA de commission de publication : un autre passage est déjà confirmé sur cette mission.',
+            $option['confirm']['consequences'][1][2],
+        );
+
+        $this->resolve($dispute, 0)->assertOk();
+        $this->assertStringContainsString('WeAct garde la commission de publication : un autre passage est déjà confirmé sur cette mission.', $this->told($this->producerUser));
+    }
+
+    /** Même chose quand une autre prestation n'a pas été assurée : la commission est gardée, pour cette raison-là. */
+    public function test_nobody_is_promised_a_commission_kept_by_another_dispute(): void
+    {
+        $place = $this->visited('prestation_only');
+        $other = $this->otherPlace($place->mission);
+        $this->resolve($this->makeDispute($other, UgcDisputeType::PrestationNotProvided), 0, 'favor_face')->assertOk();
+        $this->makeDispute($place, UgcDisputeType::FalseVisitConfirmation);
+
+        $this->assertSame(
+            'WeAct garde les 3 000 F CFA de commission de publication : une autre prestation de cette mission n\'a pas été assurée.',
+            $this->readable($this->option('favor_producer'))['confirm']['consequences'][1][2],
+        );
+    }
+
+    /** Le passage de l'autre Face est lui-même contesté : rien n'est encore acquis. */
+    public function test_a_contested_visit_does_not_keep_the_commission_yet(): void
+    {
+        $place = $this->visited('prestation_only');
+        $other = $this->otherPlace($place->mission, ['tunnel_status' => UgcTunnelStatus::Received, 'recu_le' => '2026-12-25 09:00:00']);
+        $this->makeDispute($other, UgcDisputeType::FalseVisitConfirmation);
+        $dispute = $this->makeDispute($place, UgcDisputeType::FalseVisitConfirmation);
+
+        $this->resolve($dispute, 0)->assertOk();
+        $this->assertStringContainsString('vous sera rendue si aucune Face n\'est venue', $this->told($this->producerUser));
+    }
+
+    /** Prestation non assurée, raison au Producteur : la suite ne promet pas non plus une commission gardée. */
+    public function test_the_missed_visit_that_follows_does_not_promise_a_kept_commission(): void
+    {
+        $place = $this->awaited('prestation_only');
+        $this->otherPlace($place->mission, ['tunnel_status' => UgcTunnelStatus::Received, 'recu_le' => '2026-12-25 09:00:00']);
+        $this->makeDispute($place, UgcDisputeType::PrestationNotProvided);
+
+        $this->assertSame(
+            'Sans passage confirmé 48 h après la fin de la période, la place est close et Aïcha Dossou est suspendue 7 jours. WeAct garde la commission de publication : un autre passage est déjà confirmé sur cette mission.',
+            $this->readable($this->option('favor_producer'))['confirm']['consequences'][3][2],
+        );
+    }
+
     /** Écran admin, notifications et e-mails, avec ou sans nom de prestation : que des mots d'une place prestation. */
     #[DataProvider('allDecisions')]
     public function test_no_product_or_booking_word_appears(UgcDisputeType $type, string $form, string $outcome, bool $afterPeriod): void

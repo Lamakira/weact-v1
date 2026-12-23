@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Check, Clock, Info } from 'lucide-vue-next'
 import { businessTodayIso, formatBusinessDay } from '@/lib/dates'
+import { otherParty } from './ugcDisputeText'
 import { formatPrestationDay } from './prestationPeriod'
 
 /**
@@ -12,6 +13,8 @@ import { formatPrestationDay } from './prestationPeriod'
 const props = defineProps<{
   /** Vide si le Producteur n'a pas de nom affichable. */
   producerName: string
+  /** Prestation à domicile : c'est le Producteur qui passe. */
+  atHome?: boolean
   /** Dernier jour de la période, `AAAA-MM-JJ`. */
   validityEndsOn: string
   suspendedAt: string
@@ -23,6 +26,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const days = computed(() =>
   Math.round((new Date(props.reactivationDeadline).getTime() - new Date(props.suspendedAt).getTime()) / DAY_MS),
 )
+const visit = computed(() => {
+  const producer = otherParty({ role: 'face', otherName: props.producerName || null })
+  return props.atHome ? `le passage ${producer.of}` : `de passage chez ${producer.inline}`
+})
 const liftDay = computed(() => formatPrestationDay(businessTodayIso(new Date(props.reactivationDeadline))))
 const points = computed(() => [
   { icon: Info, text: 'Vos candidatures UGC en attente sont retirées.' },
@@ -50,7 +57,7 @@ const points = computed(() => [
     </div>
 
     <p class="text-sm leading-5 text-pretty wrap-anywhere text-gray-700">
-      Vous n’avez pas confirmé de passage chez {{ producerName || 'le Producteur' }} avant le {{ formatPrestationDay(validityEndsOn) }}, fin de la période de validité. Votre place est fermée.
+      Vous n’avez pas confirmé {{ visit }} avant le {{ formatPrestationDay(validityEndsOn) }}, fin de la période de validité. Votre place est fermée.
     </p>
 
     <ul class="flex flex-col gap-2 text-sm leading-5 text-gray-700">

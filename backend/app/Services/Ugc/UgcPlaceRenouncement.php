@@ -6,6 +6,7 @@ namespace App\Services\Ugc;
 
 use App\Enums\CandidatureStatus;
 use App\Enums\ErrorCodes;
+use App\Enums\PlaceClosedReason;
 use App\Enums\WalletCreditMotif;
 use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Mail\UgcPlaceRenouncedMail;
@@ -62,7 +63,7 @@ class UgcPlaceRenouncement
 
             $credited = $this->payments->closeUgcCandidatureSlot(
                 $place,
-                'ugc_face_renounced',
+                PlaceClosedReason::FaceRenounced,
                 onlyIfNotStarted: true,
                 fullRefundMotif: WalletCreditMotif::UgcFaceRenounced,
                 notify: false,

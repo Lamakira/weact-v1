@@ -13,6 +13,7 @@ use App\Enums\FinancialEventType;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
 use App\Enums\WalletCreditMotif;
 use App\Exceptions\MissionPaymentInitiationException;
 use App\Exceptions\UgcPlaceRefundFailed;
@@ -2026,7 +2027,11 @@ class MissionPaymentService
                 $entry,
                 $mission,
                 $reason,
-                walletLabel: $reason === 'ugc_suspension' ? WalletCreditMotif::UgcSuspensionRefund->label() : null,
+                walletLabel: match (true) {
+                    $reason === 'ugc_suspension' => WalletCreditMotif::UgcSuspensionRefund->label(),
+                    $mission->isPrestation() => WalletCreditMotif::UgcPlaceReleased->label(),
+                    default => null,
+                },
             );
         }
 
@@ -2207,7 +2212,7 @@ class MissionPaymentService
      */
     public function unwindUgcCandidatureSlot(
         Candidature $candidature,
-        string $reason,
+        PlaceClosedReason $reason,
         ?int $ugcDisputeId = null,
         bool $onlyBeforeShipment = false,
         bool $onlyIfNotStarted = false,
@@ -2228,7 +2233,7 @@ class MissionPaymentService
      */
     public function closeUgcCandidatureSlot(
         Candidature $candidature,
-        string $reason,
+        PlaceClosedReason $reason,
         ?int $ugcDisputeId = null,
         bool $onlyBeforeShipment = false,
         bool $onlyIfNotStarted = false,
@@ -2266,7 +2271,7 @@ class MissionPaymentService
                 || ($entry !== null && $entry->mission_payment_id !== null)) {
                 Log::warning('MissionPaymentService::unwindUgcCandidatureSlot — candidature non UGC ignorée', [
                     'candidature_id' => $locked->id,
-                    'reason' => $reason,
+                    'reason' => $reason->value,
                 ]);
 
                 return null;
@@ -2279,25 +2284,25 @@ class MissionPaymentService
 
             if ($fullRefundMotif !== null && $entry !== null && $entry->escrow_status !== EscrowStatus::Pending) {
                 // Tout le reste dû, séquestre bloqué ou déjà rendu.
-                $refundedAmount = $this->refundUgcPlaceInFull($locked, $reason, $fullRefundMotif, $ugcDisputeId);
+                $refundedAmount = $this->refundUgcPlaceInFull($locked, $reason->value, $fullRefundMotif, $ugcDisputeId);
             } elseif ($entry !== null && $entry->escrow_status === EscrowStatus::Locked) {
                 // Hybride réglé : crédite le Producteur du net escrow, escrow Refunded.
-                if ($this->refundUgcCandidatureEscrow($locked, $reason, $ugcDisputeId)) {
+                if ($this->refundUgcCandidatureEscrow($locked, $reason->value, $ugcDisputeId)) {
                     $refundedAmount = (int) $entry->montant_face_recoit;
                 }
             } elseif ($entry !== null && $entry->escrow_status === EscrowStatus::Pending) {
                 // Hybride in-flight : supprime l'entry → libère le slot in-flight.
-                $this->markUgcMissionCandidatureFailed($entry, $reason);
+                $this->markUgcMissionCandidatureFailed($entry, $reason->value);
             }
             // Sinon (produit-seul / pas d'entry) : aucun mouvement d'argent.
             if ($entry !== null) {
-                $this->assertUgcPlaceMoneyReturned($locked, $mission, $reason, $fullRefundMotif !== null);
+                $this->assertUgcPlaceMoneyReturned($locked, $mission, $reason->value, $fullRefundMotif !== null);
             }
 
             // La raison reste avec la place : son état seul ne dit pas si la Face a renoncé ou n'est pas venue (#341).
             $locked->update([
                 'status' => CandidatureStatus::Cancelled,
-                'place_closed_reason' => $reason,
+                'place_closed_reason' => $reason->value,
                 'place_closed_at' => now(),
             ]);
 
@@ -2306,6 +2311,9 @@ class MissionPaymentService
             if ($ugcDisputeId !== null || ! $notify) {
                 return $refundedAmount;
             }
+
+            // Une place prestation dit pourquoi elle est close par ses propres phrases (PrestationPlaceClosure).
+            $rawReason = $lockedMission->isPrestation() ? [] : ['reason' => $reason->value];
 
             // Notifs (D-9.1.m). Ne PAS réutiliser candidature_reset_from_accepted (cash-only).
             $this->notifySafely(
@@ -2316,8 +2324,7 @@ class MissionPaymentService
                     'mission_id' => $lockedMission->id,
                     'candidature_id' => $locked->id,
                     'url' => "/face/missions/{$lockedMission->uuid}",
-                    'reason' => $reason,
-                ],
+                ] + $rawReason,
             );
 
             if ($refundedAmount > 0) {
@@ -2330,8 +2337,7 @@ class MissionPaymentService
                         'mission_id' => $lockedMission->id,
                         'candidature_id' => $locked->id,
                         'montant' => $refundedAmount,
-                        'reason' => $reason,
-                    ],
+                    ] + $rawReason,
                 );
             }
 

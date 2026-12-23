@@ -10,6 +10,7 @@ use App\Enums\ErrorCodes;
 use App\Enums\MissionGender;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Producer\IndexMissionCandidaturesRequest;
 use App\Http\Resources\CandidatureResource;
@@ -424,7 +425,7 @@ class CandidatureController extends Controller
             return $this->releaseRefused($candidature);
         }
 
-        $released = $this->missionPayments->unwindUgcCandidatureSlot($candidature, 'producer_released', onlyBeforeShipment: true);
+        $released = $this->missionPayments->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::ProducerReleased, onlyBeforeShipment: true);
 
         $fresh = $candidature->fresh() ?? $candidature;
 

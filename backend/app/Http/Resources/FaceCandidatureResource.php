@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Enums\MissionType;
 use App\Services\Ugc\UgcFacePay;
+use App\Support\PrestationPlaceClosure;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Str;
@@ -53,6 +54,11 @@ class FaceCandidatureResource extends JsonResource
             'prestation_address' => $this->when(
                 $this->relationLoaded('mission') && $this->revealsPrestationAddress(),
                 fn () => $this->mission?->prestation_address,
+            ),
+            // Place prestation close (#341) : pourquoi, dans les mots de la Face. Clé absente sinon, jamais la raison brute.
+            'place_closed' => $this->when(
+                $this->relationLoaded('mission') && PrestationPlaceClosure::forFace($this->resource) !== null,
+                fn () => PrestationPlaceClosure::forFace($this->resource),
             ),
             // Absence mission contestable (fenêtre 72 h) — clé omise si paymentEntry non chargée.
             'attendance_dispute' => $this->when(

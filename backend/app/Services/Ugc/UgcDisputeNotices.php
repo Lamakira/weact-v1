@@ -18,6 +18,7 @@ use App\Models\Mission;
 use App\Models\UgcDispute;
 use App\Support\FrenchText;
 use App\Support\Money;
+use App\Support\PrestationRenounceText;
 use App\Support\UgcDealFace;
 use App\Support\UgcPrestation;
 use App\ValueObjects\UgcDisputeNotice;
@@ -406,8 +407,8 @@ class UgcDisputeNotices
         if (Mission::businessToday() > $lastDay->toDateString()) {
             return "La période de validité est terminée sans passage confirmé\u{00A0}: ".match (true) {
                 ! $toFace => $this->willCloseWithoutVisit($deal),
-                $deal instanceof Booking => "le booking sera clos et votre accès à l'UGC suspendu 7\u{00A0}jours.",
-                default => "la place sera close et votre accès à l'UGC suspendu 7\u{00A0}jours.",
+                $deal instanceof Booking => "le booking sera clos et votre accès à l'UGC suspendu ".PrestationRenounceText::suspensionDays().'.',
+                default => "la place sera close et votre accès à l'UGC suspendu ".PrestationRenounceText::suspensionDays().'.',
             };
         }
         $until = $lastDay->copy()->locale('fr')->translatedFormat('j F Y');
@@ -471,9 +472,12 @@ class UgcDisputeNotices
             return '';
         }
         if ($balance['paid'] === null) {
+            $kept = $deal instanceof Candidature ? $deal->mission?->keptCommissionReason() : null;
+
             return match (true) {
                 ! UgcPrestation::is($deal) => 'La commission de la mission couvre toutes les places, elle n\'est donc pas rendue.',
                 $dispute->type->closesInFavorOfFace() => "WeAct garde la commission de publication\u{00A0}: la prestation n'a pas été assurée.",
+                $kept !== null => "WeAct garde la commission de publication\u{00A0}: {$kept}.",
                 // Rendue par le contrôle horaire de #339, une fois toutes les places closes.
                 default => 'La commission de publication vous sera rendue si aucune Face n\'est venue sur cette mission.',
             };

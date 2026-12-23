@@ -5,15 +5,16 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Enums\CandidatureStatus;
-use App\Enums\UgcSuspensionReason;
+use App\Enums\PlaceClosedReason;
 use App\Models\Candidature;
 use App\Models\Mission;
-use App\Services\MissionPaymentService;
+use App\Models\Producer;
 
 /**
- * Ce que le Producteur lit d'une place prestation close (#341), d'après la raison enregistrée à sa clôture
- * (`candidatures.place_closed_reason`). Sa propre phrase par raison, jamais la raison brute : il n'apprend ni
- * qu'une Face est suspendue, ni qu'elle a supprimé son compte.
+ * Ce que le Producteur et la Face lisent d'une place prestation close (#341), d'après la raison enregistrée à sa
+ * clôture (PlaceClosedReason). Chacun sa phrase par raison, jamais la raison brute : le Producteur n'apprend ni
+ * qu'une Face est suspendue, ni qu'elle a supprimé son compte. Une raison sans phrase fait échouer
+ * PrestationPlaceClosureTest.
  */
 final class PrestationPlaceClosure
 {
@@ -26,22 +27,25 @@ final class PrestationPlaceClosure
      */
     public static function for(Candidature $candidature): ?array
     {
-        if ($candidature->status !== CandidatureStatus::Cancelled
-            || ($candidature->accepted_at === null && $candidature->place_closed_reason === null)) {
+        $reason = self::reason($candidature);
+        if ($candidature->status !== CandidatureStatus::Cancelled || ($candidature->accepted_at === null && $reason === null)) {
             return null;
         }
 
         $on = $candidature->place_closed_at === null ? '' : ' le '.FrenchText::businessDay($candidature->place_closed_at);
-        [$kind, $text] = match ($candidature->place_closed_reason) {
-            'ugc_face_renounced' => ['renounced', "A renoncé{$on}"],
-            UgcSuspensionReason::VisitNotConfirmed->value => ['no_visit', "N'a pas confirmé de passage avant la fin de la période"],
-            'producer_released' => ['released', "Vous avez libéré cette place{$on}"],
-            'reconfirm_window_expired' => ['not_confirmed', "N'a pas confirmé sa place à temps"],
-            'ugc_face_declined' => ['declined', "A refusé la place{$on}"],
-            'late_completion_window_passed' => ['videos_missing', "N'a pas terminé ses vidéos"],
-            MissionPaymentService::FACE_ACCOUNT_DELETED => ['unavailable', "N'est plus disponible"],
-            'ugc_dispute' => ['dispute', "Fermée après un litige{$on}"],
-            default => ['other', null],
+        [$kind, $text] = match ($reason) {
+            PlaceClosedReason::FaceRenounced => ['renounced', "A renoncé{$on}"],
+            PlaceClosedReason::VisitNotConfirmed => ['no_visit', "N'a pas confirmé de passage avant la fin de la période"],
+            PlaceClosedReason::ProducerReleased => ['released', "Vous avez libéré cette place{$on}"],
+            PlaceClosedReason::ReconfirmExpired => ['not_confirmed', "N'a pas confirmé sa place à temps"],
+            PlaceClosedReason::FaceDeclined => ['declined', "A refusé la place{$on}"],
+            PlaceClosedReason::VideosNeverFinished => ['videos_missing', "N'a pas terminé ses vidéos"],
+            PlaceClosedReason::FaceAccountDeleted => ['unavailable', "N'est plus disponible"],
+            PlaceClosedReason::UgcDispute => ['dispute', "Fermée après un litige{$on}"],
+            // Personne ne la lit : ce compte n'existe plus.
+            PlaceClosedReason::ProducerAccountDeleted => ['other', 'Fermée avec votre compte'],
+            // Place close avant l'enregistrement des raisons.
+            null => ['other', null],
         };
 
         /** @var array{text: string, is_open: bool}|null $reopening */
@@ -55,6 +59,62 @@ final class PrestationPlaceClosure
             'reopening' => $kind === 'dispute' ? null : $reopening['text'] ?? null,
             'is_open' => $reopening['is_open'] ?? false,
         ];
+    }
+
+    /**
+     * Pourquoi la Face n'a plus sa place, avec ses propres mots. Null hors place prestation close, ou sans raison
+     * enregistrée. Demande la relation `mission` ; `mission.producer` pour nommer le Producteur.
+     *
+     * @return array{title: string, text: string}|null
+     */
+    public static function forFace(Candidature $candidature): ?array
+    {
+        $reason = self::reason($candidature);
+        $mission = $candidature->mission;
+        if ($reason === null || $candidature->status !== CandidatureStatus::Cancelled || $mission?->isPrestation() !== true) {
+            return null;
+        }
+
+        $closed = 'Votre place est fermée';
+        $since = $candidature->place_closed_at === null ? '' : ' depuis le '.FrenchText::businessDay($candidature->place_closed_at);
+        $noPenalty = "Aucune sanction ne s'applique à votre compte.";
+        [$title, $text] = match ($reason) {
+            PlaceClosedReason::FaceRenounced => ['Vous avez renoncé à votre place', "{$closed}{$since}. {$noPenalty}"],
+            PlaceClosedReason::VisitNotConfirmed => [$closed, self::missedVisit($mission, self::producerName($mission->producer))],
+            PlaceClosedReason::ProducerReleased => ['Le Producteur a libéré votre place', "{$closed}{$since}. {$noPenalty}"],
+            PlaceClosedReason::ReconfirmExpired => ["Vous n'avez pas confirmé à temps", "{$closed}{$since}. {$noPenalty}"],
+            PlaceClosedReason::FaceDeclined => ['Vous avez refusé cette place', "{$closed}{$since}. {$noPenalty}"],
+            PlaceClosedReason::VideosNeverFinished => [$closed, 'Le délai pour envoyer vos vidéos est passé.'],
+            // Personne ne la lit : ce compte n'existe plus.
+            PlaceClosedReason::FaceAccountDeleted => [$closed, 'Votre compte est supprimé.'],
+            PlaceClosedReason::ProducerAccountDeleted => [$closed, "Le Producteur a supprimé son compte. {$noPenalty}"],
+            PlaceClosedReason::UgcDispute => [$closed, 'Un administrateur a tranché le litige.'],
+        };
+
+        return ['title' => $title, 'text' => $text];
+    }
+
+    /** « Vous n'avez pas confirmé de passage chez Nala avant le 5 janvier, fin de la période de validité. » */
+    public static function missedVisit(Mission $mission, string $producer): string
+    {
+        // À domicile, c'est le Producteur qui passe.
+        $visit = UgcPrestation::isAtFaceHome($mission)
+            ? 'le passage '.($producer !== '' ? FrenchText::of($producer) : 'du Producteur')
+            : 'de passage chez '.($producer ?: 'le Producteur');
+        $lastDay = $mission->validity_ends_on === null ? '' : FrenchText::day($mission->validity_ends_on);
+
+        return "Vous n'avez pas confirmé {$visit} avant le {$lastDay}, fin de la période de validité.";
+    }
+
+    /** Vide pour un compte supprimé : la phrase nomme alors le rôle. */
+    private static function producerName(?Producer $producer): string
+    {
+        return $producer === null || $producer->anonymized_at !== null ? '' : trim((string) $producer->display_name);
+    }
+
+    private static function reason(Candidature $candidature): ?PlaceClosedReason
+    {
+        return PlaceClosedReason::tryFrom((string) $candidature->place_closed_reason);
     }
 
     /**

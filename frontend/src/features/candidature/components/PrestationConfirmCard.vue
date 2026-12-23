@@ -3,10 +3,10 @@ import { computed } from 'vue'
 import { Camera, Clock, Info, MapPin, TriangleAlert } from 'lucide-vue-next'
 import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
 import { UGC_PRESTATION_ON_SITE_DAYS } from '@/components/ugc/ugc'
-import { formatPrestationDay } from '@/components/ugc/prestationPeriod'
+import { UGC_SUSPENDED_FOR, formatPrestationDay } from '@/components/ugc/prestationPeriod'
 import { formatBusinessShortDateTime } from '@/lib/dates'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
-import { lateRenounceText, prestationConfirmText } from '../utils/prestationPlace'
+import { absenceText, lateRenounceText, prestationConfirmText } from '../utils/prestationPlace'
 
 /**
  * Face retenue sur une mission prestation (#335, maquette F2) : ce qu'elle lit AVANT de confirmer sa place,
@@ -78,7 +78,7 @@ const deadline = computed(() =>
       <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div class="min-w-0">
         <p class="font-semibold">Plus de renoncement sans sanction</p>
-        <p class="text-pretty">{{ lateRenounceText(renounce.until, mission.validity_ends_on, 'Si vous confirmez et ne venez pas') }}</p>
+        <p class="text-pretty">{{ lateRenounceText(renounce.until, mission.validity_ends_on, absenceText(mission, true)) }}</p>
       </div>
     </div>
     <div
@@ -88,8 +88,7 @@ const deadline = computed(() =>
     >
       <Info class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
       <p class="min-w-0 text-pretty">
-        Vous pouvez renoncer sans sanction jusqu’au {{ formatPrestationDay(renounce.until) }}. Après cette date, ne pas venir est
-        une absence&nbsp;: votre accès aux missions UGC est suspendu 7&nbsp;jours.
+        Vous pouvez renoncer sans sanction jusqu’au {{ formatPrestationDay(renounce.until) }}. Après cette date, {{ isOnSite ? 'ne pas venir est une absence' : 'un passage non confirmé est une absence' }}&nbsp;: votre accès aux missions UGC est {{ UGC_SUSPENDED_FOR }}.
       </p>
     </div>
   </section>

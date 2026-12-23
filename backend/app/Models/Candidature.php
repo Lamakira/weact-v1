@@ -508,7 +508,7 @@ class Candidature extends Model
                 ->whereNull('commission_refund_requested_at')
                 ->whereNull('commission_refunded_at'))
             ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
-            ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->where('status', UgcDisputeStatus::Open->value));
+            ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->scopes('open'));
     }
 
     /**

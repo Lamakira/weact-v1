@@ -7,6 +7,7 @@ namespace Tests\Feature\Ugc;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
+use App\Enums\PlaceClosedReason;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
@@ -26,6 +27,7 @@ use App\Services\Ugc\UgcDisputeAmounts;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Ugc\Concerns\BuildsPrestationPlaces;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
 use Tests\Feature\Ugc\Concerns\DecidesUgcDisputes;
 use Tests\TestCase;
@@ -36,6 +38,7 @@ use Tests\TestCase;
  */
 class UgcPlaceRefundedInFullTest extends TestCase
 {
+    use BuildsPrestationPlaces;
     use BuildsUgcDisputes;
     use DecidesUgcDisputes;
     use RefreshDatabase;
@@ -215,7 +218,7 @@ class UgcPlaceRefundedInFullTest extends TestCase
         }
         Notification::query()->delete();
 
-        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($place, 'visit_not_confirmed', fullRefundMotif: $motif));
+        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($place, PlaceClosedReason::VisitNotConfirmed, fullRefundMotif: $motif));
 
         $this->assertBalances(producer: 44000, face: 0);
         $credit = WalletTransaction::query()->latest('id')->firstOrFail();
@@ -229,7 +232,7 @@ class UgcPlaceRefundedInFullTest extends TestCase
         $this->assertStringContainsString('ont été crédités sur votre portefeuille WeAct', $told->data['message']);
 
         $before = $this->moneyAndStates($place);
-        $this->assertFalse($this->payments()->unwindUgcCandidatureSlot($place, 'visit_not_confirmed', fullRefundMotif: $motif));
+        $this->assertFalse($this->payments()->unwindUgcCandidatureSlot($place, PlaceClosedReason::VisitNotConfirmed, fullRefundMotif: $motif));
         $this->assertSame($before, $this->moneyAndStates($place));
         $this->assertSame(2, Notification::query()->count());
     }
@@ -252,7 +255,7 @@ class UgcPlaceRefundedInFullTest extends TestCase
         $place = $this->awaitedPlace();
         $place->shipment()->delete();
 
-        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($place, 'producer_released', onlyBeforeShipment: true));
+        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($place, PlaceClosedReason::ProducerReleased, onlyBeforeShipment: true));
 
         $this->assertBalances(producer: 36000, face: 0);
         $this->assertRefundEvents($place, ['mission_attendance_refund:' => 36000]);
@@ -260,9 +263,32 @@ class UgcPlaceRefundedInFullTest extends TestCase
         $this->assertSame(8000, $this->revenue());
         $this->assertSame(44000, $this->totalPaid($place));
 
-        $this->assertFalse($this->payments()->unwindUgcCandidatureSlot($place, 'producer_released', onlyBeforeShipment: true));
+        $this->assertFalse($this->payments()->unwindUgcCandidatureSlot($place, PlaceClosedReason::ProducerReleased, onlyBeforeShipment: true));
         $this->assertProducerReceived([[36000, 'Mission : remboursement absence Face — Appel UGC : coffret karité']]);
         $this->assertRefundEvents($place, ['mission_attendance_refund:' => 36000]);
+    }
+
+    /** Place prestation : la Face n'était pas absente, sa place a été libérée. Le produit garde son libellé. */
+    #[DataProvider('escrowOnlyReleases')]
+    public function test_a_released_prestation_place_has_its_own_wallet_label(string $reason): void
+    {
+        $this->travelTo('2026-12-23 10:00:00');
+        $place = $this->makePrestationPlace('paid_prestation', $this->producer, $this->face);
+
+        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($place, PlaceClosedReason::from($reason)));
+
+        $this->assertProducerReceived([[36000, "Remboursement sur votre portefeuille WeAct\u{00A0}: place libérée"]]);
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function escrowOnlyReleases(): array
+    {
+        return [
+            'par le Producteur' => ['producer_released'],
+            'jamais confirmée' => ['reconfirm_window_expired'],
+            'refusée par la Face' => ['ugc_face_declined'],
+            'compte de la Face supprimé' => ['face_account_deleted'],
+        ];
     }
 
     /** L'appelant envoie ses propres messages : il reçoit le montant crédité, et rien ne part ici. */
@@ -270,7 +296,7 @@ class UgcPlaceRefundedInFullTest extends TestCase
     {
         $place = $this->awaitedPlace();
         $close = fn (): ?int => $this->payments()->closeUgcCandidatureSlot(
-            $place, 'visit_not_confirmed', fullRefundMotif: WalletCreditMotif::UgcFaceDidNotCome, notify: false);
+            $place, PlaceClosedReason::VisitNotConfirmed, fullRefundMotif: WalletCreditMotif::UgcFaceDidNotCome, notify: false);
 
         $this->assertSame(44000, $close());
         $this->assertNull($close());
@@ -293,7 +319,7 @@ class UgcPlaceRefundedInFullTest extends TestCase
         $before = $this->moneyAndStates($place);
 
         try {
-            $this->payments()->closeUgcCandidatureSlot($place, 'visit_not_confirmed', fullRefundMotif: $motif);
+            $this->payments()->closeUgcCandidatureSlot($place, PlaceClosedReason::VisitNotConfirmed, fullRefundMotif: $motif);
             $this->fail('La place a été close sans rendre son argent.');
         } catch (UgcPlaceRefundFailed) {
         }
@@ -321,11 +347,11 @@ class UgcPlaceRefundedInFullTest extends TestCase
         $started = $this->makeShippedDeal('paid_mission');
         assert($started instanceof Candidature);
         $before = $this->moneyAndStates($started);
-        $this->assertFalse($this->payments()->unwindUgcCandidatureSlot($started, 'face_account_deleted', onlyIfNotStarted: true));
+        $this->assertFalse($this->payments()->unwindUgcCandidatureSlot($started, PlaceClosedReason::FaceAccountDeleted, onlyIfNotStarted: true));
         $this->assertSame($before, $this->moneyAndStates($started));
 
         $started->shipment()->delete();
-        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($started, 'face_account_deleted', onlyIfNotStarted: true));
+        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($started, PlaceClosedReason::FaceAccountDeleted, onlyIfNotStarted: true));
         $this->assertBalances(producer: 36000, face: 0);
     }
 

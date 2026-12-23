@@ -9,7 +9,9 @@ import { formatNumber } from '@/utils/money'
 import type { Shipment } from './ugc'
 import {
   UGC_DISPUTE_REASONS,
+  UGC_FALSE_VISIT_HOME_REASONS,
   UGC_FALSE_VISIT_REASONS,
+  UGC_NOT_PROVIDED_HOME_REASONS,
   UGC_NOT_PROVIDED_REASONS,
   type UgcContestPayload,
   type UgcDisputeReasonCode,
@@ -39,9 +41,9 @@ const props = defineProps<{
   /**
    * Litige d'une prestation : `otherName`, l'autre partie dans une phrase (« Aïcha », « Spa Lumière ») ;
    * `deadlineAt`, fin du droit, 48 h après la période de validité (prestation non assurée) ; `isPlace`, place
-   * d'une mission et non booking.
+   * d'une mission et non booking ; `atHome`, prestation à domicile.
    */
-  prestation?: { kind: UgcPrestationDisputeKind; otherName: string; deadlineAt: string | null; isPlace?: boolean } | null
+  prestation?: { kind: UgcPrestationDisputeKind; otherName: string; deadlineAt: string | null; isPlace?: boolean; atHome?: boolean } | null
   isSubmitting: boolean
   /** Saisie refusée par le serveur, champ par champ. */
   serverErrors: UgcContestErrors
@@ -71,7 +73,9 @@ const title = computed(() => {
 const reasons = computed(() => {
   if (!props.prestation) return UGC_DISPUTE_REASONS.map(({ value, label }) => ({ value, label }))
   const name = props.prestation.otherName.replace(/^./u, (letter) => letter.toUpperCase())
-  const list = isFalseVisit.value ? UGC_FALSE_VISIT_REASONS : UGC_NOT_PROVIDED_REASONS
+  const list = props.prestation.atHome
+    ? isFalseVisit.value ? UGC_FALSE_VISIT_HOME_REASONS : UGC_NOT_PROVIDED_HOME_REASONS
+    : isFalseVisit.value ? UGC_FALSE_VISIT_REASONS : UGC_NOT_PROVIDED_REASONS
   return list.map((option) => ({ value: option.value, label: option.named ? option.named(name) : option.label }))
 })
 

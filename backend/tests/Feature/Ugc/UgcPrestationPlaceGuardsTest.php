@@ -7,6 +7,7 @@ namespace Tests\Feature\Ugc;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
+use App\Enums\PlaceClosedReason;
 use App\Enums\PrestationLocation;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Candidature;
@@ -165,7 +166,7 @@ class UgcPrestationPlaceGuardsTest extends TestCase
     public function test_a_freed_waiting_place_does_not_tell_the_face_its_pay_was_returned(): void
     {
         $place = $this->makePrestationPlace('paid_prestation', $this->producer, $this->face);
-        app(MissionPaymentService::class)->unwindUgcCandidatureSlot($place, 'producer_released', onlyBeforeShipment: true);
+        app(MissionPaymentService::class)->unwindUgcCandidatureSlot($place, PlaceClosedReason::ProducerReleased, onlyBeforeShipment: true);
 
         $freed = $place->fresh();
         $this->assertSame(EscrowStatus::Refunded, $freed->paymentEntry->escrow_status);

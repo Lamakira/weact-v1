@@ -1,5 +1,6 @@
 import {
   PRESTATION_PERIOD_OVER_TITLE,
+  UGC_SUSPENDED_FOR,
   formatPrestationDay,
   isPrestationPeriodOver,
   prestationVisitPhase,
@@ -8,6 +9,9 @@ import {
 import type { Mission, MissionCandidature } from '@/features/mission/types'
 
 /** Textes d'une place de mission prestation vue par la Face (#335), partagés par la page et ses cartes. */
+
+/** Même mot que le Producteur (maquette P2). */
+export const CLOSED_PLACE_LABEL = 'Place fermée'
 
 type PrestationMission = Pick<Mission, 'validity_ends_on' | 'prestation_location'>
 
@@ -26,7 +30,18 @@ export function prestationConfirmText(mission: PrestationMission, candidature: P
 /** Date de renoncement passée : ce que risque la Face si elle ne vient pas. */
 export function lateRenounceText(until: string, endsOn: string | null | undefined, absence: string): string {
   const before = endsOn ? ` avant le ${formatPrestationDay(endsOn)}` : ''
-  return `La date pour renoncer sans sanction était le ${formatPrestationDay(until)}. ${absence}${before}, votre accès aux missions UGC est suspendu 7\u00A0jours.`
+  return `La date pour renoncer sans sanction était le ${formatPrestationDay(until)}. ${absence}${before}, votre accès aux missions UGC est ${UGC_SUSPENDED_FOR}.`
+}
+
+/**
+ * Ce qu'est une absence, avant la date où elle survient. À domicile, c'est le Producteur qui se déplace : la Face ne
+ * lit jamais « si vous ne venez pas » (miroir de PrestationRenounceText côté serveur).
+ */
+export function absenceText(mission: Pick<Mission, 'prestation_location'>, isConfirming: boolean): string {
+  if (mission.prestation_location === 'at_face_home') {
+    return isConfirming ? 'Si vous confirmez votre place et qu’aucun passage n’est confirmé' : 'Si aucun passage n’est confirmé'
+  }
+  return isConfirming ? 'Si vous confirmez et ne venez pas' : 'Si vous ne venez pas'
 }
 
 /** Où en est la période pour confirmer son passage (jours du Bénin, bornes comprises). */
@@ -52,7 +67,7 @@ export function prestationWaiting(mission: PrestationMission, producerName: stri
       isOver: true,
     }
   }
-  const producer = producerInSentence(producerName) ?? 'le producteur'
+  const producer = producerInSentence(producerName) ?? 'le Producteur'
   const atHome = mission.prestation_location === 'at_face_home'
   return {
     headline: atHome ? 'Fixez votre créneau' : 'Confirmez votre passage sur place',

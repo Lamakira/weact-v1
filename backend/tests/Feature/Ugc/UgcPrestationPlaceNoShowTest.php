@@ -53,6 +53,8 @@ class UgcPrestationPlaceNoShowTest extends TestCase
 
     private const LAST_SECOND_BEFORE = '2027-01-07 22:59:59';
 
+    private const AT_HOME = ['prestation_location' => 'at_face_home', 'prestation_address' => null];
+
     private const THRESHOLD = '2027-01-07 23:00:00';
 
     protected function setUp(): void
@@ -540,6 +542,55 @@ class UgcPrestationPlaceNoShowTest extends TestCase
         $this->assertSame($expected, Notification::query()->where('user_id', $reader->id)->sole()->data['message']);
     }
 
+    /** À domicile, c'est le Producteur qui se déplace : personne ne lit que la Face devait venir chez lui. */
+    public function test_at_home_nobody_reads_that_the_face_did_not_come(): void
+    {
+        $this->makePrestationPlace('paid_prestation', $this->producer, $this->face, mission: self::AT_HOME);
+
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $told = fn (): string => Notification::query()->where('user_id', $this->faceUser->id)->sole()->data['message'];
+        $text = "Vous n'avez pas confirmé le passage de Nala Cosmétiques avant le 5 janvier, fin de la période de validité. Votre place est fermée.";
+        $this->assertStringContainsString($text, $told());
+        Mail::assertQueued(UgcVisitMissedMail::class, function (UgcVisitMissedMail $mail) use ($text): bool {
+            $mail->assertSeeInHtml($text);
+
+            return $mail->hasTo($this->faceUser->email);
+        });
+        $label = "Remboursement sur votre portefeuille WeAct\u{00A0}: aucun passage n'a été confirmé";
+        $this->assertSame([$label], WalletTransaction::query()->where('user_id', $this->producerUser->id)->pluck('description')->all());
+        Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail): bool => $mail->motif->label() === $label);
+        $this->actingAs($this->faceUser)->getJson('/api/v1/face/ugc/suspension')->assertJsonPath('data.suspension.deal.prestation_location', 'at_face_home');
+
+        // Son compte supprimé ensuite, le Producteur n'est plus nommé.
+        app(DeletedNameInNotifications::class)->replace($this->producerUser);
+        $this->assertStringContainsString('le passage de Utilisateur supprimé avant le 5 janvier', $told());
+    }
+
+    /** Un nom qui commence par une voyelle, ou aucun nom : la phrase s'accorde. */
+    public function test_at_home_the_sentence_agrees_with_the_name(): void
+    {
+        $this->producer->update(['agency_name' => 'Institut Lumière']);
+        $this->makePrestationPlace('prestation_only', $this->producer, $this->face, mission: self::AT_HOME);
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $this->assertStringContainsString("pas confirmé le passage d'Institut Lumière avant", Notification::query()->where('user_id', $this->faceUser->id)->sole()->data['message']);
+    }
+
+    /** Période finie le 1er : « 1er janvier », pas « 1 janvier ». */
+    public function test_the_first_of_the_month_is_written_in_french(): void
+    {
+        $this->makePrestationPlace('prestation_only', $this->producer, $this->face, mission: ['validity_ends_on' => '2027-01-01', 'date_limite_candidature' => '2026-12-25']);
+        $this->travelTo('2027-01-03 23:00:00');
+        $this->processDeadlines();
+
+        $message = Notification::query()->where('user_id', $this->faceUser->id)->sole()->data['message'];
+        $this->assertStringContainsString('avant le 1er janvier, fin de la période', $message);
+        $this->assertStringContainsString("suspendu jusqu'au 11 janvier 2027", $message);
+    }
+
     /** La page de suspension a de quoi nommer le Producteur et la période ; aucune reprise en retard. */
     public function test_the_suspension_page_describes_the_missed_place(): void
     {
@@ -554,7 +605,8 @@ class UgcPrestationPlaceNoShowTest extends TestCase
             ->assertJsonPath('data.suspension.deal.owner_kind', 'candidature')
             ->assertJsonPath('data.suspension.deal.owner_uuid', $place->mission->uuid)
             ->assertJsonPath('data.suspension.deal.producer_name', 'Nala Cosmétiques')
-            ->assertJsonPath('data.suspension.deal.validity_ends_on', '2027-01-05');
+            ->assertJsonPath('data.suspension.deal.validity_ends_on', '2027-01-05')
+            ->assertJsonPath('data.suspension.deal.prestation_location', 'on_site');
 
         $this->actingAs($this->faceUser)->postJson('/api/v1/face/ugc/suspension/resume')->assertStatus(422);
         $this->assertSame(CandidatureStatus::Cancelled, $place->fresh()->status);

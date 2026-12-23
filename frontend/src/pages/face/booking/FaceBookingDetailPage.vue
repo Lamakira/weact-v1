@@ -1961,6 +1961,7 @@ onUnmounted(() => {
               :prestation-name="booking.nom_produit ?? null"
               :closed-label="isClosedWithoutVideos(booking) ? 'Clos' : null"
               :false-visit="booking.ugc_dispute?.false_visit"
+              :at-home="booking.prestation_location === 'at_face_home'"
               @report-false-visit="showFalseVisitDialog = true"
             />
 
@@ -2282,6 +2283,7 @@ onUnmounted(() => {
         kind: 'false_visit',
         otherName: otherParty({ role: 'producer', otherName: otherKnownName(booking, role) }).inline,
         deadlineAt: booking.ugc_dispute?.false_visit?.deadline_at ?? null,
+        atHome: booking.prestation_location === 'at_face_home',
       }"
       :is-submitting="isReportingPrestation"
       :server-errors="prestationErrors"
@@ -2299,6 +2301,7 @@ onUnmounted(() => {
         kind: 'not_provided',
         otherName: otherParty({ role: 'face', otherName: otherKnownName(booking, role) }).inline,
         deadlineAt: booking.ugc_dispute?.not_provided?.deadline_at ?? null,
+        atHome: booking.prestation_location === 'at_face_home',
       }"
       :is-submitting="isReportingPrestation"
       :server-errors="prestationErrors"

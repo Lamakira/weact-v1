@@ -30,6 +30,8 @@ const props = defineProps<{
   isPrestation?: boolean
   /** Dernier jour de sa période de validité (AAAA-MM-JJ). */
   prestationEndsOn?: string | null
+  /** Prestation à domicile : le Producteur se déplace. */
+  isAtFaceHome?: boolean
   ugcProductName?: string | null
   /** Lot B4 : une place libérée peut être proposée à cette candidature non retenue. */
   canOfferFreedPlace?: boolean
@@ -562,6 +564,7 @@ const categoryLabel = computed(() => {
       v-if="candidature.release_period_started"
       :period="candidature.release_period_started"
       :face-name="candidature.face.display_name"
+      :at-home="isAtFaceHome"
     />
 
     <!-- Actions -->
@@ -730,6 +733,7 @@ const categoryLabel = computed(() => {
       :right="candidature.ugc_dispute?.false_visit"
       :who="candidateFirstName(candidature.face) || 'La Face'"
       :photos-shown="!placeView || isVisitOpen"
+      :at-home="isAtFaceHome"
       @report="emit('report-false-visit', candidature.id)"
     />
 

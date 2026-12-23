@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Support;
 
-use App\Enums\PrestationLocation;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Mission;
@@ -45,7 +44,7 @@ final class PrestationRenounceText
 
         return $terms['without_penalty']
             ? "Vous pouvez renoncer sans sanction jusqu'au ".self::lastDay($mission).'. '
-                ."Après cette date, sans passage confirmé, votre accès aux missions UGC est suspendu ".self::suspensionDays().'.'
+                .'Après cette date, sans passage confirmé, votre accès aux missions UGC est suspendu '.self::suspensionDays().'.'
             : self::tooLate($mission, confirming: true);
     }
 
@@ -58,7 +57,7 @@ final class PrestationRenounceText
     public static function tooLate(Mission $mission, bool $confirming = false): string
     {
         $absence = match (true) {
-            $mission->prestation_location === PrestationLocation::AtFaceHome => $confirming
+            UgcPrestation::isAtFaceHome($mission) => $confirming
                 ? "Si vous confirmez votre place et qu'aucun passage n'est confirmé"
                 : "Si aucun passage n'est confirmé",
             $confirming => 'Si vous confirmez et ne venez pas',

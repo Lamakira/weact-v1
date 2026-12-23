@@ -89,6 +89,24 @@ class UgcPrestationCommissionRefundTest extends TestCase
         $this->assertGivenBack($mission, UgcRefundReason::NoFaceCame);
     }
 
+    /** À domicile, aucune Face ne devait venir : les textes parlent du passage. */
+    public function test_at_home_the_commission_comes_back_without_saying_that_no_face_came(): void
+    {
+        $mission = $this->missionWithPlaces(1);
+        $mission->update(['prestation_location' => 'at_face_home', 'prestation_address' => null]);
+
+        $this->travelTo(self::AFTER_PERIOD);
+        $this->closeAbsences();
+        $this->control();
+
+        $label = "Remboursement sur votre portefeuille WeAct\u{00A0}: aucun passage n'a été confirmé";
+        $text = "Aucun passage n'a été confirmé pour « ".self::TITLE.' ».';
+        $this->assertSame([$label], WalletTransaction::query()->pluck('description')->all());
+        $this->assertStringStartsWith($text, Notification::query()->where('type', 'ugc_commission_refunded')->sole()->data['message']);
+        Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail): bool => $mail->motif->label() === $label
+            && str_starts_with((string) $mail->outcomeNote, $text));
+    }
+
     /** Personne n'a jamais postulé : rendue le lendemain de la date limite, avec l'événement financier. */
     public function test_a_mission_without_any_candidature_gives_the_commission_back_the_day_after_the_deadline(): void
     {

@@ -204,6 +204,14 @@ describe('CandidatureCard', () => {
   })
 
   describe('reconfirmation deadline label (9-2)', () => {
+    it('prestation : la Face confirme sa place, elle ne reconfirme rien (#330)', () => {
+      const base = makeCandidature({ status: 'accepted', status_label: 'Acceptée', reconfirm_deadline: '2026-06-29T10:00:00+00:00' })
+      const wrapper = mountCard({ ...base, mission: { ...base.mission, type_compensation: 'product', ugc_nature: 'prestation' } })
+
+      expect(wrapper.get('[data-testid="reconfirm-deadline-label"]').text().replace(/\s/g, ' ')).toMatch(/^Confirmez votre place avant le 29 juin 2026.*, sinon elle sera libérée\.$/)
+      expect(wrapper.get('[data-testid="candidature-confirm"]').attributes('aria-label')).toBe('Confirmer ma place')
+    })
+
     it('renders the deadline label for an accepted candidature with a reconfirm_deadline', () => {
       const wrapper = mountCard(
         makeCandidature({
@@ -323,7 +331,7 @@ describe('CandidatureCard — libellé / valeur et pied de carte (lot F4)', () =
 
     expect(factText(wrapper, 'producer')).toBe('ProducteurShade Fit')
     expect(factText(wrapper, 'type')).toBe('TypeUGC · 2 vidéos')
-    expect(factText(wrapper, 'receives')).toBe('Vous recevezProduit : crème Jolyderm')
+    expect(factText(wrapper, 'receives')).toBe('Vous recevezProduit\u00A0: crème Jolyderm')
     expect(factText(wrapper, 'next')).toBe('Prochaine étapeExpédition du produit')
     // Ni date, ni lieu, ni « 0 F CFA » pour une mission sans tournage ni argent.
     expect(wrapper.find('[data-testid="candidature-fact-shoot"]').exists()).toBe(false)

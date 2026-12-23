@@ -345,7 +345,7 @@ describe('MissionsListPage — table (md and up)', () => {
     const row = wrapper.get('tbody tr')
 
     expect(row.text()).toContain('Prestation : Soin visage éclat 60 min · 2 vidéos')
-    expect(row.get('[data-testid="mission-table-budget"]').text()).toBe('Prestation seule')
+    expect(row.get('[data-testid="mission-table-budget"]').text()).toBe('UGC prestation seule')
     expect(row.text()).not.toContain('Produit')
   })
 

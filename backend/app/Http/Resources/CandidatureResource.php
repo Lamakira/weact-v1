@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Services\Ugc\UgcFacePay;
 use App\Support\ImageContractPayload;
+use App\Support\PrestationPlaceClosure;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -49,6 +50,11 @@ class CandidatureResource extends JsonResource
             'prestation_address' => $this->when(
                 $this->relationLoaded('mission') && $this->revealsPrestationAddress(),
                 fn () => $this->mission?->prestation_address,
+            ),
+            // Place prestation close (#341) : pourquoi, dans les mots de la Face. Clé absente sinon, jamais la raison brute.
+            'place_closed' => $this->when(
+                $this->relationLoaded('mission') && PrestationPlaceClosure::forFace($this->resource) !== null,
+                fn () => PrestationPlaceClosure::forFace($this->resource),
             ),
             // Net reçu par la Face une fois sa place payée (entrée d'escrow) ; null avant sélection payée.
             'montant_face_recoit' => $this->when(

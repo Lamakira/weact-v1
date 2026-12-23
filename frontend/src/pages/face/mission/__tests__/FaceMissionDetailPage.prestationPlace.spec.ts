@@ -175,7 +175,7 @@ describe('Face retenue sur une mission prestation (F2)', () => {
       'Plus de renoncement sans sanction La date pour renoncer sans sanction était le 2 février. Si vous confirmez et ne venez pas avant le 9 février, votre accès aux missions UGC est suspendu 7 jours.',
     )
     expect(has(wrapper, 'prestation-renounce-until')).toBe(false)
-    expect(textOf(wrapper, 'hub-action-desktop')).toContain('Reconfirmer ma participation')
+    expect(textOf(wrapper, 'hub-action-desktop')).toContain('Confirmer ma place')
   })
 
   it('période finie : plus de confirmation proposée', () => {
@@ -206,6 +206,16 @@ describe('Face retenue sur une mission prestation (F2)', () => {
 
     expect(candidatureApi.reconfirmCandidature).toHaveBeenCalledWith('c-1', undefined)
     expect(toast.success).toHaveBeenCalledExactlyOnceWith('Place confirmée. Fixez votre créneau dans la conversation.')
+  })
+
+  it('confirmer échoue sans message : la phrase parle de la place', async () => {
+    vi.mocked(candidatureApi.reconfirmCandidature).mockRejectedValue(new Error(''))
+    const wrapper = mountPage()
+
+    await wrapper.get('[data-testid="hub-action-desktop"]').trigger('click')
+    await flushPromises()
+
+    expect(String(toast.error.mock.calls[0]?.[0])).not.toMatch(/reconfirm/i)
   })
 
   it('contrat à signer : la fenêtre parle de la prestation et du passage', async () => {
@@ -302,6 +312,33 @@ describe('place prestation en attente de passage (F3)', () => {
     expect(textOf(wrapper, 'hub-pill')).toBe('Annulée')
     expect(has(wrapper, 'ugc-face-tracking-card')).toBe(false)
     expect(wrapper.text()).not.toMatch(PRODUCT_WORDS)
+  })
+})
+
+describe('Place prestation fermée (#330)', () => {
+  const closed = (place_closed: MissionCandidature['place_closed'], overrides: Partial<MissionCandidature> = {}) =>
+    waiting({ status: 'cancelled', status_label: 'Annulée', prestation_address: undefined, renounce: undefined, place_closed, ...overrides })
+
+  it('dit pourquoi, avec les mots du serveur, et la frise garde l’étape atteinte', () => {
+    candidature.value = closed({
+      title: 'Votre place est fermée',
+      text: 'Vous n\'avez pas confirmé de passage chez Spa Lumière avant le 9 février, fin de la période de validité.',
+    })
+    const wrapper = mountPage()
+
+    expect(textOf(wrapper, 'hub-pill')).toBe('Place fermée')
+    expect(plain(wrapper.text())).toContain('Vous n\'avez pas confirmé de passage chez Spa Lumière avant le 9 février')
+    expect(wrapper.text()).not.toContain('Cette candidature n’est plus active')
+    expect(wrapper.text()).not.toContain('s’ouvre quand votre place est payée')
+    expect(textOf(wrapper, 'hub-steps')).toContain('Passage')
+  })
+
+  it('« Producteur vérifié » sans parler d’une dotation, au Brief comme avant de postuler', () => {
+    candidature.value = waiting()
+    const text = mountPage().text()
+
+    expect(text).toContain('Producteur vérifié')
+    expect(text).not.toMatch(/dotation/i)
   })
 })
 

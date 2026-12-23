@@ -20,6 +20,7 @@ use App\Models\UgcSuspension;
 use App\Services\FaceEntitlementService;
 use App\Support\FrenchText;
 use App\Support\Money;
+use App\Support\PrestationRenounceText;
 use App\Support\UgcDealFace;
 use App\Support\UgcPrestation;
 use Carbon\CarbonInterface;
@@ -406,12 +407,14 @@ class UgcDisputeOptions
     {
         $producer = $this->producerWords($deal);
         $face = $this->faceWords($deal)['inline'];
+        $kept = $deal instanceof Candidature ? $deal->mission?->keptCommissionReason() : null;
         $start = 'Sans passage confirmé '.Booking::PRESTATION_NO_SHOW_GRACE_HOURS.self::NBSP.'h après la fin de la période, ';
-        $suspended = "{$face} est suspendue 7".self::NBSP.'jours';
+        $suspended = "{$face} est suspendue ".PrestationRenounceText::suspensionDays();
 
         return $start.match (true) {
             $deal instanceof Booking => "le booking est clos, {$suspended} et {$producer['inline']} est remboursé de tout ce qu'il a payé.",
             $this->amounts->isPaidFormula($deal) => "la place est close, {$suspended} et {$producer['inline']} est remboursé de tout ce qu'il a payé pour cette place.",
+            $kept !== null => "la place est close et {$suspended}. WeAct garde la commission de publication".self::NBSP.": {$kept}.",
             default => "la place est close et {$suspended}. La commission de publication n'est rendue {$producer['to']} que si aucune Face n'est venue.",
         };
     }
@@ -563,7 +566,7 @@ class UgcDisputeOptions
 
     /**
      * Mission prestation seule : la place ne porte aucun argent, il reste à dire ce que devient la commission de
-     * publication. Gardée quand la prestation n'a pas été assurée ; sinon rendue par le contrôle horaire de #339,
+     * publication. Gardée quand la prestation n'a pas été assurée ou qu'une autre Face est venue ; sinon rendue par le contrôle horaire de #339,
      * une seule fois et seulement si aucune Face n'est venue : rien n'est rendu par la décision.
      *
      * @param  Consequence  $closed
@@ -574,10 +577,14 @@ class UgcDisputeOptions
         $commission = Money::format($deal->mission?->commission_ugc);
         $producer = $this->producerWords($deal);
 
-        [$short, $long] = $forFace
+        $kept = $forFace
+            ? "la prestation n'a pas été assurée par {$producer['inline']}"
+            : $deal->mission?->keptCommissionReason();
+
+        [$short, $long] = $kept !== null
             ? [
                 "WeAct garde {$commission} de commission de publication",
-                "WeAct garde les {$commission} de commission de publication".self::NBSP.": la prestation n'a pas été assurée par {$producer['inline']}.",
+                "WeAct garde les {$commission} de commission de publication".self::NBSP.": {$kept}.",
             ]
             : [
                 'Commission de publication rendue plus tard, si aucune Face n\'est venue',

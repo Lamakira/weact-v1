@@ -92,6 +92,7 @@ export {
   type UgcSuspensionStatus,
   type UgcSuspensionStatusResponse,
   type UgcSuspensionActionResponse,
+  verifiedProducerText,
 } from './ugc'
 export {
   DISPUTE_ANCHOR,

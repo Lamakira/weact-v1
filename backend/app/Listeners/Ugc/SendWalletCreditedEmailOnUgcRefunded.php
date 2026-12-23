@@ -40,9 +40,9 @@ final class SendWalletCreditedEmailOnUgcRefunded
                 $producer = $owner->producer;
                 $producerUserId = $producer?->user?->getKey();
                 $amount = (int) $owner->commission_ugc;
-                $motif = WalletCreditMotif::forMissionCommission($owner->commission_refund_reason);
+                $motif = WalletCreditMotif::forMissionCommission($owner->commission_refund_reason, $owner);
                 if ($owner->commission_refund_reason === UgcRefundReason::NoFaceCame) {
-                    $outcomeNote = "Aucune Face n'est venue pour « {$owner->titre} ». La mission est clôturée.";
+                    $outcomeNote = NotifyProducerOnUgcRefunded::nobodyCame($owner).' La mission est clôturée.';
                 }
             } else {
                 // bookings.producer_id = users.id → producer() renvoie le User ; .userable = Producer.

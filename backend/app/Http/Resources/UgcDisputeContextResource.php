@@ -47,6 +47,12 @@ class UgcDisputeContextResource extends JsonResource
         parent::__construct($deal);
     }
 
+    /** Ce que `forViewer` lit : l'envoi, les litiges, et la mission d'une place (son Producteur, sa nature). */
+    public static function loadDeal(Booking|Candidature $deal): Booking|Candidature
+    {
+        return $deal->load($deal instanceof Candidature ? ['shipment', 'ugcDisputes', 'mission'] : ['shipment', 'ugcDisputes']);
+    }
+
     /**
      * Le bloc, ou une clé absente : lecteur hors du deal, produit pas encore expédié, deal sans suivi, ou
      * relations `shipment` et `ugcDisputes` non préchargées (jamais de chargement à la demande, une
@@ -187,7 +193,7 @@ class UgcDisputeContextResource extends JsonResource
             'opened_by' => $dispute->type->openedBy(),
             'is_author' => $isAuthor,
             'reason' => $dispute->reason?->value,
-            'reason_label' => $dispute->reasonLabel(),
+            'reason_label' => $dispute->reasonLabel($this->resource),
             ...($isAuthor ? ['message' => $dispute->message] : []),
             'opened_at' => $dispute->opened_at->toIso8601String(),
             'withdrawn_at' => $dispute->withdrawn_at?->toIso8601String(),

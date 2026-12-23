@@ -7,6 +7,7 @@ namespace App\Services\Ugc;
 use App\Enums\BookingStatus;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
+use App\Enums\PlaceClosedReason;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
@@ -126,7 +127,7 @@ class UgcDisputeSettlement
         $due = $plan['case'] === self::DUE;
         $credited = $deal instanceof Booking
             ? $this->closeBooking($deal, $dispute, $due)
-            : $this->closePlace($deal, $dispute);
+            : $this->closePlace($deal, $dispute, $plan['refund']);
         if ($credited !== $plan['refund']) {
             throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : {$plan['refund']} F annoncés, {$credited} F crédités.");
         }
@@ -202,14 +203,14 @@ class UgcDisputeSettlement
      *
      * @return int Montant réellement crédité par cette décision, sans ce qui était déjà rendu.
      */
-    private function closePlace(Candidature $deal, UgcDispute $dispute): int
+    private function closePlace(Candidature $deal, UgcDispute $dispute, int $announced): int
     {
         $before = $this->amounts->returned($deal);
         $motif = $this->returnsWholePlace($dispute->type) ? WalletCreditMotif::UgcDisputeRefund : null;
         try {
-            $closed = $this->missions->unwindUgcCandidatureSlot($deal, 'ugc_dispute', $dispute->id, fullRefundMotif: $motif);
+            $closed = $this->missions->unwindUgcCandidatureSlot($deal, PlaceClosedReason::UgcDispute, $dispute->id, fullRefundMotif: $motif);
         } catch (UgcPlaceRefundFailed $e) {
-            throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : {$e->getMessage()}", previous: $e);
+            throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : {$announced} F annoncés, 0 F crédités. {$e->getMessage()}", previous: $e);
         }
         if (! $closed) {
             throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : la place (candidature {$deal->id}) n'a pas été libérée.");

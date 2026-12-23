@@ -8,7 +8,7 @@ use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
-use App\Enums\UgcDisputeStatus;
+use App\Enums\PlaceClosedReason;
 use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcSuspensionAppealStatus;
@@ -391,7 +391,7 @@ class UgcSuspensionService
             ->whereHasMorph('owner', [Candidature::class], fn ($place) => $place
                 ->whereIn('status', Mission::UGC_ACTIVE_CANDIDATURE_STATUSES)
                 ->whereHas('mission', fn ($mission) => $mission->where('type_mission', MissionType::Ugc->value))
-                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value)))
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->scopes('open')))
             ->get();
     }
 
@@ -426,7 +426,7 @@ class UgcSuspensionService
                 return null;
             }
 
-            return $this->missionPaymentService->unwindUgcCandidatureSlot($place, 'late_completion_window_passed') ? $place : null;
+            return $this->missionPaymentService->unwindUgcCandidatureSlot($place, PlaceClosedReason::VideosNeverFinished) ? $place : null;
         }, 3);
 
         if ($released === null) {
@@ -454,7 +454,7 @@ class UgcSuspensionService
                 ->where('status', BookingStatus::Accepted->value)
                 ->whereNotNull('commission_paid_at')
                 ->whereNull('commission_refunded_at')
-                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value)))
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->scopes('open')))
             ->get();
     }
 
@@ -500,7 +500,7 @@ class UgcSuspensionService
         $lastDayClosedBy = (string) Carbon::createFromFormat('!Y-m-d', Mission::businessToday())
             ?->subDays(1 + intdiv(Booking::PRESTATION_NO_SHOW_GRACE_HOURS, 24))
             ->toDateString();
-        $withoutOpenDispute = fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value);
+        $withoutOpenDispute = fn ($dispute) => $dispute->scopes('open');
 
         return Shipment::query()
             ->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value)
@@ -624,8 +624,8 @@ class UgcSuspensionService
             $faceNewlySuspended = $this->suspendForMissedVisit($lockedPlace->face_id, $locked);
             $returned = $this->missionPaymentService->closeUgcCandidatureSlot(
                 $lockedPlace,
-                UgcSuspensionReason::VisitNotConfirmed->value,
-                fullRefundMotif: WalletCreditMotif::UgcFaceDidNotCome,
+                PlaceClosedReason::VisitNotConfirmed,
+                fullRefundMotif: WalletCreditMotif::forPlaceWithoutVisit($mission),
                 notify: false,
             );
             if ($returned === null) {

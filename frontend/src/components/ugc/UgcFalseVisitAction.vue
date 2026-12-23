@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import { ShieldAlert } from 'lucide-vue-next'
 import { formatBusinessShortDateTime } from '@/lib/dates'
 import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputePrestationRight } from './ugcDispute'
@@ -9,17 +9,25 @@ import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisput
  * (#321, maquette P3) et carte d'une place de mission (#340), où il reste visible quand le passage est replié.
  * Le droit vient de l'API ; sans lui, rien n'est affiché.
  */
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   right?: UgcDisputePrestationRight | null
   /** « Aïcha » ou « La Face ». */
   who: string
   /** Les photos du passage sont affichées juste au-dessus. */
   photosShown?: boolean
-}>(), { right: null, photosShown: true })
+  /** Prestation à domicile : le Producteur s'est déplacé, pas la Face. */
+  atHome?: boolean
+}>(), { right: null, photosShown: true, atHome: false })
 const emit = defineEmits<{ report: [] }>()
 
 // Une page de mission montre une action par place.
 const blockedId = useId()
+const question = computed(() => {
+  const photos = props.photosShown ? 'ces photos' : 'les photos du passage'
+  return props.atHome
+    ? `Le passage n’a pas eu lieu, ou ${photos} ne viennent pas de votre prestation\u00A0?`
+    : `${props.who} n’est pas venue, ou ${photos} ne viennent pas de chez vous\u00A0?`
+})
 </script>
 
 <template>
@@ -29,7 +37,7 @@ const blockedId = useId()
     data-testid="ugc-false-visit-zone"
   >
     <p class="text-sm leading-5 text-pretty text-gray-700">
-      {{ who }} n’est pas venue, ou {{ photosShown ? 'ces photos' : 'les photos du passage' }} ne viennent pas de chez vous&nbsp;?
+      {{ question }}
       <template v-if="right.deadline_at">
         Vous pouvez le signaler jusqu’au
         <strong class="font-semibold text-gray-900">{{ formatBusinessShortDateTime(right.deadline_at) }}</strong>.
