@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $candidature_id
  * @property int $face_id
  * @property int $montant_face_recoit
+ * @property int|null $refunded_total Total rendu au Producteur, part de WeAct comprise. Null : ancienne règle, séquestre seul.
  * @property \App\Enums\EscrowStatus $escrow_status
  * @property \App\Enums\AttendanceStatus $attendance_status
  * @property \Carbon\Carbon|null $notified_at
@@ -39,6 +40,7 @@ class MissionPaymentCandidature extends Model
         'candidature_id',
         'face_id',
         'montant_face_recoit',
+        'refunded_total',
         'escrow_status',
         'attendance_status',
         'locked_at',
@@ -81,6 +83,7 @@ class MissionPaymentCandidature extends Model
             'attendance_status' => AttendanceStatus::class,
             'notified_at' => 'datetime',
             'montant_face_recoit' => 'integer',
+            'refunded_total' => 'integer',
             'locked_at' => 'datetime',
             'released_at' => 'datetime',
             'refunded_at' => 'datetime',

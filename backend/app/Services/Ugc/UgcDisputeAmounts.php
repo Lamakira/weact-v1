@@ -41,7 +41,8 @@ class UgcDisputeAmounts
 
     /**
      * Total déjà revenu au Producteur pour ce deal, quelle qu'en soit la cause (suspension,
-     * litige) : tout ce qu'il a payé si le règlement a été remboursé, sinon le séquestre rendu.
+     * litige) : tout ce qu'il a payé si le règlement a été remboursé, le total noté sur une place de
+     * mission rendue en entier (#330), sinon le séquestre rendu.
      */
     public function returned(Booking|Candidature $deal): int
     {
@@ -50,8 +51,11 @@ class UgcDisputeAmounts
         }
 
         $escrow = $this->escrow($deal);
+        if ($escrow === null || $escrow['status'] !== EscrowStatus::Refunded) {
+            return 0;
+        }
 
-        return $escrow !== null && $escrow['status'] === EscrowStatus::Refunded ? $escrow['amount'] : 0;
+        return ($deal instanceof Candidature ? $deal->paymentEntry?->refunded_total : null) ?? $escrow['amount'];
     }
 
     /**

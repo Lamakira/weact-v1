@@ -192,6 +192,15 @@ class Candidature extends Model
     }
 
     /**
+     * Le deal de cette place UGC n'a pas commencé : rien n'est parti. Autre question que
+     * canBeReleasedByProducer, relue sous verrou par MissionPaymentService::unwindUgcCandidatureSlot.
+     */
+    public function dealHasNotStarted(): bool
+    {
+        return $this->shipment === null;
+    }
+
+    /**
      * Le règlement de la place permet-il d'envoyer et de valider les vidéos UGC ?
      *
      * Produit seul : commission de publication payée. UGC payant : séquestre bloqué, ou déjà rendu
