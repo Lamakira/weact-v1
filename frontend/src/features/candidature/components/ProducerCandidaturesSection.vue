@@ -48,6 +48,8 @@ const props = defineProps<{
   isUgcMission?: boolean
   ugcProductName?: string | null
   ugcCompensationType?: string | null
+  /** Mission prestation (#336) : les places montrent le passage de la Face. */
+  isPrestation?: boolean
   /** Cash par-Face d'une mission UGC hybride (aperçu pricing overlay, D-8.5.i/j). */
   missionMontantRemuneration?: number | null
   /** Lot B4 : une place libérée peut être proposée aux candidatures non retenues. */
@@ -673,6 +675,8 @@ watch(
           :is-selected="isSelected(candidature.id)"
           :is-ugc-mission="isUgcMission"
           :ugc-compensation-type="ugcCompensationType"
+          :is-prestation="isPrestation"
+          :ugc-product-name="ugcProductName"
           :can-offer-freed-place="canReplaceFreedPlace"
           :image-terms="imageTerms"
           :is-withdrawing-dispute="isWithdrawing && withdrawnId === candidature.id"

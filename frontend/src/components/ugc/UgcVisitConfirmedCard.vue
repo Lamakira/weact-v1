@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { ShieldAlert } from 'lucide-vue-next'
 import { formatBusinessDateTime, formatBusinessShortDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
@@ -8,11 +8,11 @@ import { UGC_PRESTATION_AVIS_DAYS, tunnelStatusToPillKind, type Shipment } from 
 import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputePrestationRight } from './ugcDispute'
 
 /**
- * Passage confirmé, côté Producteur (#320, maquette P3) : quand la Face est passée, ses photos et les
+ * Passage confirmé, côté Producteur, sur un booking (#320, maquette P3) ou une place de mission (#336, R3) : quand la Face est passée, ses photos et les
  * échéances des vidéos. Le Producteur ne voit jamais la réponse de la Face à la question de valeur.
  * Les dates viennent du serveur. Sous 72 h, il peut signaler une fausse confirmation (#321).
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   shipment: Shipment
   /** « Aïcha » ; null : « La Face ». */
   faceName: string | null
@@ -21,7 +21,14 @@ const props = defineProps<{
   closedLabel?: string | null
   /** Droit de signaler une fausse confirmation de passage (#321), tel que l'API le donne. */
   falseVisit?: UgcDisputePrestationRight | null
-}>()
+  /** Nature du deal, après le nom de la prestation. */
+  dealLabel?: string
+  /** Posée dans une carte qui a déjà son cadre (place de mission) : ni bordure ni marge. */
+  embedded?: boolean
+}>(), { closedLabel: null, falseVisit: null, dealLabel: 'Booking prestation', embedded: false })
+
+// Une page de mission montre une carte par place : le titre de chacune a son identifiant.
+const titleId = useId()
 
 const emit = defineEmits<{ 'report-false-visit': [] }>()
 
@@ -56,17 +63,18 @@ const avisLine = computed(() => {
 <template>
   <section
     v-if="shipment.recu_le"
-    class="flex min-w-0 flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5"
-    aria-labelledby="ugc-visit-confirmed-title"
+    class="flex min-w-0 flex-col gap-4"
+    :class="{ 'rounded-xl border border-gray-200 bg-white p-5': !embedded }"
+    :aria-labelledby="titleId"
     data-testid="ugc-visit-confirmed-card"
   >
-    <div class="flex min-w-0 items-start gap-3">
-      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h2 id="ugc-visit-confirmed-title" class="text-[15px] font-semibold leading-5 text-gray-900">
+    <div class="flex min-w-0 items-start gap-3" :class="{ 'flex-wrap': embedded }">
+      <div class="flex min-w-0 flex-col gap-0.5" :class="embedded ? 'flex-[1_1_180px]' : 'flex-1'">
+        <component :is="embedded ? 'h4' : 'h2'" :id="titleId" class="text-[15px] font-semibold leading-5 text-gray-900">
           {{ who }} a confirmé son passage le {{ formatBusinessDateTime(shipment.recu_le, 'long') }}
-        </h2>
+        </component>
         <p class="text-sm leading-5 text-pretty text-gray-500">
-          <template v-if="prestationName">{{ prestationName }} · </template>Booking prestation
+          <template v-if="prestationName">{{ prestationName }} · </template>{{ dealLabel }}
         </p>
       </div>
       <StatusPill class="shrink-0" :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>

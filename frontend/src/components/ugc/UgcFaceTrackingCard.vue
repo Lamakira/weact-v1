@@ -5,15 +5,15 @@ import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcFaceUploadPanel from './UgcFaceUploadPanel.vue'
 import UgcBookingTimeline from './UgcBookingTimeline.vue'
+import UgcVisitAction from './UgcVisitAction.vue'
 import {
   PRESTATION_PERIOD_OVER_TITLE,
   VISIT_CLOSING_FACE_TEXT,
   prestationVisitPhase,
-  visitOpensText,
   visitOverFaceText,
   type PrestationVisitPeriod,
 } from './prestationPeriod'
-import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_PRESTATION_ON_SITE_DAYS, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
+import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
 import {
   UGC_DISPUTE_ALREADY_OPEN,
   UGC_DISPUTE_ALREADY_OPEN_TEXT,
@@ -48,7 +48,7 @@ const props = withDefaults(
     unpaid?: boolean
     /** Deal clos hors litige (booking clos sans les vidéos) : ce libellé, neutre, remplace l'état de l'envoi. */
     closedLabel?: string | null
-    /** Booking prestation (#320) : ni colis ni transporteur, la Face confirme son passage. */
+    /** Prestation, booking (#320) ou place de mission (#336) : ni colis ni transporteur, la Face confirme son passage. */
     prestation?: boolean
     /** Droit de signaler une prestation non assurée (#321), tel que l'API le donne. */
     notProvided?: UgcDisputePrestationRight | null
@@ -104,22 +104,13 @@ const isNotProvidedBlocked = computed(() => props.notProvided?.blocked_reason ==
 const showNotProvided = computed(() => props.notProvided?.allowed === true || isNotProvidedBlocked.value)
 
 const visitPhase = computed(() => (props.period ? prestationVisitPhase(props.period, new Date(props.now)) : 'open'))
-const isVisitOver = computed(() => visitPhase.value === 'over' || visitPhase.value === 'closing')
-/** Pourquoi le passage ne se confirme pas maintenant ; null quand il se confirme. */
-const visitPhaseText = computed<string | null>(() => {
-  if (isVisitOver.value) {
-    if (props.visitBlocked) return "Votre signalement est ouvert\u00A0: attendez la décision de l'administrateur."
-    if (visitPhase.value === 'closing') return VISIT_CLOSING_FACE_TEXT
-    return visitOverFaceText(props.producerName, props.period?.closesAt, props.notProvided?.allowed === true)
-  }
-  return visitPhase.value === 'before' && props.period?.startsOn ? visitOpensText(props.period.startsOn) : null
+/** Période finie : ce qui attend la Face ; null tant que le passage peut encore se confirmer. */
+const visitOverText = computed<string | null>(() => {
+  if (visitPhase.value !== 'over' && visitPhase.value !== 'closing') return null
+  if (props.visitBlocked) return "Votre signalement est ouvert\u00A0: attendez la décision de l'administrateur."
+  if (visitPhase.value === 'closing') return VISIT_CLOSING_FACE_TEXT
+  return visitOverFaceText(props.producerName, props.period?.closesAt, props.notProvided?.allowed === true)
 })
-const isVisitDisabled = computed(() => props.visitBlocked || visitPhase.value === 'before')
-const visitReasonIds = computed(() =>
-  [visitPhase.value === 'before' ? 'ugc-visit-phase' : null, props.visitBlocked ? 'ugc-visit-blocked' : null]
-    .filter(Boolean)
-    .join(' ') || undefined,
-)
 
 /** Un autre litige est ouvert : le bouton reste là, grisé, avec la raison dessous. */
 const isReportBlockedByOpenDispute = computed(() => props.report?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
@@ -232,42 +223,18 @@ const reviewTitle = computed(() => {
 
         <!-- Prestation (#320) : la Face confirme son passage, avec 1 ou 2 photos -->
         <div v-if="isAwaitingVisit && !isClosed" data-testid="ugc-visit-cta-zone">
-          <p
-            v-if="visitPhaseText"
-            id="ugc-visit-phase"
-            class="text-pretty"
-            :class="isVisitOver ? 'text-sm leading-5 text-gray-700' : 'mb-3 text-[13px] leading-[18px] text-gray-600'"
-            data-testid="ugc-visit-phase"
-          >
-            <strong v-if="isVisitOver" class="font-semibold text-gray-900">{{ PRESTATION_PERIOD_OVER_TITLE }}.</strong>
-            {{ visitPhaseText }}
+          <p v-if="visitOverText" class="text-sm leading-5 text-pretty text-gray-700" data-testid="ugc-visit-phase">
+            <strong class="font-semibold text-gray-900">{{ PRESTATION_PERIOD_OVER_TITLE }}.</strong>
+            {{ visitOverText }}
           </p>
-          <p v-else-if="!visitBlocked" class="mb-3 text-[13px] leading-[18px] text-pretty text-gray-600">
-            Confirmez une fois la prestation reçue, pendant la période de validité&nbsp;: vous aurez ensuite
-            {{ UGC_PRESTATION_ON_SITE_DAYS }}&nbsp;jours pour envoyer la vidéo sur place.
-          </p>
-          <button
-            v-if="!isVisitOver"
-            type="button"
-            class="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-weact-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-weact-700 active:bg-weact-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 pointer-coarse:min-h-11"
-            :class="isVisitDisabled ? 'disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500' : 'disabled:cursor-progress'"
-            :disabled="isSubmitting || isVisitDisabled"
-            :aria-describedby="visitReasonIds"
-            data-testid="confirm-visit-btn"
-            @click="emit('confirm-visit')"
-          >
-            <Loader2 v-if="isSubmitting" class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <MapPinCheck v-else class="h-4 w-4" aria-hidden="true" />
-            Confirmer mon passage
-          </button>
-          <p
-            v-if="visitBlocked && !isVisitOver"
-            id="ugc-visit-blocked"
-            class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
-            data-testid="ugc-visit-blocked"
-          >
-            Votre signalement est ouvert&nbsp;: retirez-le pour confirmer votre passage, ou attendez la décision.
-          </p>
+          <UgcVisitAction
+            v-if="visitPhase === 'before' || visitPhase === 'open'"
+            :phase="visitPhase"
+            :starts-on="period?.startsOn"
+            :is-submitting="isSubmitting"
+            :blocked="visitBlocked"
+            @confirm="emit('confirm-visit')"
+          />
           <button
             v-if="showNotProvided"
             type="button"

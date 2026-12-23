@@ -19,6 +19,7 @@ import {
   UgcFaceTrackingCard,
   UgcFaceUploadPanel,
   UgcLateReceipt,
+  UgcVisitAction,
   PAY_RETURNED_LABEL,
   candidatureDisputeAnchor,
   isClosedByDispute,
@@ -43,6 +44,7 @@ import { isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
 import PrestationConfirmCard from '@/features/candidature/components/PrestationConfirmCard.vue'
 import PrestationWaitingCard from '@/features/candidature/components/PrestationWaitingCard.vue'
+import { placeVisitPhase } from '@/features/candidature/utils/prestationPlace'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
 import { isFaceDateChange, type FaceMissionDateChange, type MissionDateDecision } from '@/features/dateChange/types'
 
@@ -69,6 +71,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   action: [key: HubActionKey]
   'confirm-receipt': []
+  /** Prestation (#336) : la Face ouvre la confirmation de son passage. */
+  'confirm-visit': []
   'report-not-received': []
   'report-damaged': []
   'withdraw-dispute': []
@@ -101,6 +105,7 @@ const showPrestationWaiting = computed(
     && props.candidature.status === 'confirmed'
     && props.candidatureShipment?.tunnel_status === 'awaiting_visit',
 )
+const visitPhase = computed(() => placeVisitPhase(props.mission, now.value))
 const hasPrestationCard = computed(() => showPrestationConfirm.value || showPrestationWaiting.value)
 
 const hub = computed(() =>
@@ -160,7 +165,7 @@ const barAction = computed(() => hub.value.barAction ?? hub.value.action)
 function isBusy(key: HubActionKey): boolean {
   return props.busy
     || (key === 'upload' && props.isUploadingDeliverable)
-    || (key === 'receipt' && props.isSubmittingReceipt)
+    || ((key === 'receipt' || key === 'visit') && props.isSubmittingReceipt)
 }
 
 function onAction(key: HubActionKey): void {
@@ -170,6 +175,10 @@ function onAction(key: HubActionKey): void {
   }
   if (key === 'receipt') {
     emit('confirm-receipt')
+    return
+  }
+  if (key === 'visit') {
+    emit('confirm-visit')
     return
   }
   if (key === 'rate') {
@@ -416,6 +425,7 @@ const chatTarget = computed(() =>
               :deliverables="candidature.deliverables ?? []"
               :is-uploading="isUploadingDeliverable"
               :upload-progress="uploadProgress"
+              :prestation="isPrestation"
               @upload="(file: File) => emit('upload', file)"
             />
           </template>
@@ -447,9 +457,18 @@ const chatTarget = computed(() =>
           :candidature="candidature"
           :producer-name="producerName"
           :now="now"
-        />
+        >
+          <template v-if="visitPhase === 'before' || visitPhase === 'open'" #visit>
+            <UgcVisitAction
+              :phase="visitPhase"
+              :starts-on="mission.validity_starts_on"
+              :is-submitting="isSubmittingReceipt"
+              @confirm="emit('confirm-visit')"
+            />
+          </template>
+        </PrestationWaitingCard>
 
-        <!-- Suivi du colis : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
+        <!-- Suivi du colis ou de la prestation : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
         <UgcFaceTrackingCard
           v-else-if="showFaceTrackingCard && candidatureShipment"
           ref="trackingCard"
@@ -464,6 +483,7 @@ const chatTarget = computed(() =>
           :is-uploading="isUploadingDeliverable"
           :upload-progress="uploadProgress"
           :deliverables="candidature.deliverables ?? []"
+          :prestation="isPrestation"
           @confirm-receipt="emit('confirm-receipt')"
           @report-not-received="emit('report-not-received')"
           @report-damaged="emit('report-damaged')"

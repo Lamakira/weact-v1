@@ -25,6 +25,8 @@ const props = defineProps<{
   shipment: Shipment
   isWithdrawing: boolean
   withdrawFailure: string | null
+  /** Photos déjà montrées par la carte du passage (prestation, #336). */
+  hidePhotos?: boolean
 }>()
 
 const emit = defineEmits<{ contest: []; withdraw: [disputeId: string] }>()
@@ -89,7 +91,7 @@ defineExpose({ focus, reveal })
     />
     <!-- Preuve « produit reçu » : photos jointes par la Face ; aucune sur les envois antérieurs. -->
     <ProductPhotoGallery
-      v-else
+      v-else-if="!hidePhotos"
       title="Photos du produit reçu"
       photo-label="Photo du produit reçu"
       :photos="photos"

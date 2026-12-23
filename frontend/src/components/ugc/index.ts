@@ -41,6 +41,7 @@ export {
   type PriceReviewResubmitPayload,
   type PriceReviewStatus,
 } from './priceReview'
+export { default as UgcVisitAction } from './UgcVisitAction.vue'
 export { default as UgcVisitConfirmDialog } from './UgcVisitConfirmDialog.vue'
 export { default as UgcVisitConfirmedCard } from './UgcVisitConfirmedCard.vue'
 export { default as UgcReceptionNextSteps } from './UgcReceptionNextSteps.vue'

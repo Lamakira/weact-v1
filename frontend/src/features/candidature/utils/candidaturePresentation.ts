@@ -76,7 +76,7 @@ export function candidatureNextStep(candidature: FaceCandidature): string | null
       if (!ugc) return display === 'confirmed' ? 'Tournage' : 'Fin du tournage'
       switch (candidature.shipment?.tunnel_status) {
         case undefined:
-          return 'Expédition du produit'
+          return candidature.mission.ugc_nature === 'prestation' ? 'Votre passage' : 'Expédition du produit'
         // Prestation (#335) : rien n'est expédié, la Face doit venir.
         case 'awaiting_visit':
           return 'Votre passage'
