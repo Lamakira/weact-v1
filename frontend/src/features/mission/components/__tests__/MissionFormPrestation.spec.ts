@@ -154,6 +154,8 @@ describe('MissionForm : mission UGC prestation', () => {
       'Description de la prestation',
       'Ce que chaque Face reçoit, en quelques phrases.',
       'UGC prestation seule',
+      'La Face est payée par la prestation offerte',
+      'La Face reçoit aussi une rémunération',
       '1. Vidéo sur place3 jours après le passage',
       '2. Vidéo Avis7 jours après la validation de la première',
       'Lieu et dates',
@@ -178,6 +180,7 @@ describe('MissionForm : mission UGC prestation', () => {
     await form.find('#nombre_videos').setValue('2')
     await form.find('#montant_remuneration').setValue('40000')
 
+    expect(text(form)).toContain('Montant de la rémunération par Face')
     expect(text(form)).toContain('132 000 F CFA')
     expect(text(form)).toContain('Si une Face renonce ou ne vient pas, les 44 000 F CFA payés pour elle vous sont rendus en crédit sur votre portefeuille WeAct.')
     await submit(form)

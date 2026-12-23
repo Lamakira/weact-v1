@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature\Ugc;
 
 use App\Enums\AdminRole;
-use App\Enums\FaceSubscriptionPlan;
 use App\Enums\MissionStatus;
 use App\Enums\PriceReviewStatus;
 use App\Enums\ReliabilityReportStatus;
+use App\Events\MissionPublished;
+use App\Jobs\SendWebPush;
+use App\Listeners\Mission\NotifyFacesOfNewMission;
 use App\Mail\NewMissionAvailableMail;
 use App\Models\Admin;
 use App\Models\Booking;
@@ -19,8 +21,8 @@ use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\User;
 use App\Services\Ugc\PriceReviewService;
-use App\Support\MissionAnnouncement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -308,12 +310,24 @@ class UgcPrestationMissionLifecycleTest extends TestCase
 
     public function test_the_announcement_of_a_new_mission_carries_no_address(): void
     {
+        config(['webpush.vapid.public_key' => 'public-key-test', 'webpush.vapid.private_key' => 'private-key-test']);
+        $this->faceUser->updatePushSubscription('https://fcm.googleapis.com/fcm/send/face', 'k', 'a');
         $mission = $this->publishedMission();
 
-        $this->assertStringNotContainsString(self::ADDRESS, MissionAnnouncement::pushBody($mission));
-        $this->assertStringNotContainsString(self::ADDRESS, (new NewMissionAvailableMail($mission, $this->face, FaceSubscriptionPlan::Pro))->render());
-        // Notification dans l'application et charge des tâches en file : aucune ne porte le modèle déplié.
-        $this->assertStringNotContainsString(self::ADDRESS, (string) json_encode($mission));
+        app(NotifyFacesOfNewMission::class)->handle(new MissionPublished($mission));
+
+        // Les deux envois sont bien partis : l'absence d'adresse prouve quelque chose.
+        Queue::assertPushed(SendWebPush::class, function (SendWebPush $job): bool {
+            $payload = (string) json_encode($job->payload, JSON_UNESCAPED_UNICODE);
+            $this->assertStringContainsString('Cotonou, Haie Vive', $payload);
+
+            return ! str_contains($payload, self::ADDRESS);
+        });
+        Mail::assertQueued(NewMissionAvailableMail::class, fn (NewMissionAvailableMail $mail): bool => str_contains($mail->render(), 'Soin visage')
+            && ! str_contains($mail->render(), self::ADDRESS));
+        $this->assertStringNotContainsString(self::ADDRESS, (string) json_encode(DB::table('notifications')->get(), JSON_UNESCAPED_UNICODE));
+        // Le modèle déplié (charge d'un événement) la cache aussi.
+        $this->assertStringNotContainsString(self::ADDRESS, (string) json_encode($mission, JSON_UNESCAPED_UNICODE));
     }
 
     public function test_another_producer_never_reads_the_mission(): void

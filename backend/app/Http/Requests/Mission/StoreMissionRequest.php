@@ -201,7 +201,7 @@ class StoreMissionRequest extends FormRequest
         if (Mission::latestPrestationDeadline($endsOn)->toDateString() <= now()->toDateString()) {
             if (! $errors->has('validity_ends_on')) {
                 $margin = Mission::prestationApplicationMarginDays();
-                $earliest = CarbonImmutable::parse(Mission::businessToday())->addDays(1 + $margin)->format('d/m/Y');
+                $earliest = CarbonImmutable::today()->addDays(1 + $margin)->format('d/m/Y');
                 $errors->add('validity_ends_on', "Choisissez une fin au plus tôt le {$earliest}\u{00A0}: les candidatures se clôturent au moins {$margin}\u{00A0}jours avant.");
             }
 

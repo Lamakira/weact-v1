@@ -60,6 +60,11 @@ const props = withDefaults(
 
 const [DefineCompensationBlock, CompensationBlock] = createReusableTemplate()
 
+const PRESTATION_SUBTITLES: Record<UgcCompensationType, string> = {
+  product: 'La Face est payée par la prestation offerte',
+  hybrid: 'La Face reçoit aussi une rémunération',
+}
+
 const isPrestation = computed(() => props.nature === 'prestation')
 
 const emit = defineEmits<{
@@ -83,6 +88,7 @@ const emit = defineEmits<{
       <p class="mb-1.5 text-xs font-medium text-gray-600">Type de compensation</p>
       <CompensationToggle
         :prestation="isPrestation"
+        :subtitles="isPrestation ? PRESTATION_SUBTITLES : undefined"
         aria-label="Type de compensation"
         :model-value="compensationType"
         :aria-invalid="compensationTypeError ? 'true' : undefined"
@@ -199,7 +205,7 @@ const emit = defineEmits<{
       id="montant_remuneration"
       :model-value="montantRemuneration ?? ''"
       type="number"
-      label="Montant de la rémunération par face"
+      :label="isPrestation ? 'Montant de la rémunération par Face' : 'Montant de la rémunération par face'"
       :icon="Wallet"
       :error="montantRemunerationError"
       required
