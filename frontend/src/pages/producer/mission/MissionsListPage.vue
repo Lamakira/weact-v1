@@ -11,7 +11,7 @@ import { missionApi } from '@/features/mission/services/missionApi'
 import { buildListQuery, parseListQuery, type ListQueryState } from '@/components/data-table/listQuery'
 import { useIsDesktop } from '@/composables/useMediaQuery'
 import { UgcPaymentOverlay } from '@/components/ugc'
-import { MissionStatus, MISSION_SORT_KEYS, MISSION_TO_PROCESS_FILTER, MISSION_ACTIVE_FILTER, type MissionFilterStatus, type MissionSortKey, type MissionListParams } from '@/features/mission/types'
+import { isPrestationMission, MissionStatus, MISSION_SORT_KEYS, MISSION_TO_PROCESS_FILTER, MISSION_ACTIVE_FILTER, type MissionFilterStatus, type MissionSortKey, type MissionListParams } from '@/features/mission/types'
 import type { Mission } from '@/features/mission/types'
 import { useRefreshOnReturn } from '@/composables/useRefreshOnReturn'
 import { usePaymentReturn } from '@/composables/usePaymentReturn'
@@ -517,6 +517,7 @@ async function confirmComplete(): Promise<void> {
       kind="mission"
       :owner-id="payingMission.id"
       :amount="payingMission.commission_ugc ?? 0"
+      :prestation="isPrestationMission(payingMission)"
     />
   </div>
 </template>

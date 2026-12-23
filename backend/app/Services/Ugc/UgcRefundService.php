@@ -40,8 +40,8 @@ use Illuminate\Support\Facades\Log;
  * TOUTES les méthodes sont no-throw sur les états métier inattendus
  * (Log::critical + no-op) : appelées depuis un post-commit d'API et un cron,
  * aucune ne doit propager (project_fedapay_webhook_no_throw).
- * FinancialEvent Refund : booking uniquement (trait booking-scopé, D-2.6.g) ;
- * la mission est auditée par ses colonnes commission_refund*.
+ * FinancialEvent Refund : booking (trait booking-scopé, D-2.6.g) et mission prestation, un par mission
+ * (#339) ; la mission produit est auditée par ses colonnes commission_refund*.
  */
 class UgcRefundService
 {
@@ -402,13 +402,35 @@ class UgcRefundService
 
         $locked->update($update);
 
-        // Crédit wallet direct (pas de Booking pour une mission). Pas de
-        // FinancialEvent : audit mission par colonnes (D-2.6.g / D-1.5.g).
+        // Crédit wallet direct (pas de Booking pour une mission). Mission produit : pas de
+        // FinancialEvent, audit par colonnes (D-2.6.g / D-1.5.g). Mission prestation : un seul (#339).
         $this->wallet->creditDirect(
             (int) $producerUser->getKey(),
             (int) $locked->commission_ugc,
-            WalletCreditMotif::UgcCommissionRefund->label(),
+            WalletCreditMotif::forMissionCommission($reason)->label(),
         );
+
+        if ($locked->isPrestation()) {
+            FinancialEvent::firstOrCreate(
+                ['idempotency_key' => FinancialEvent::missionCommissionRefundKey($locked->id)],
+                [
+                    'type' => FinancialEventType::Refund,
+                    'booking_id' => null,
+                    'amount' => (int) $locked->commission_ugc,
+                    // Rien chez FedaPay : la transaction d'origine reste dans les métadonnées, jamais dans la colonne lue par les rapprochements.
+                    'fedapay_ref' => null,
+                    'status' => 'refunded',
+                    'metadata' => [
+                        'kind' => 'mission_commission_refund',
+                        'mission_id' => $locked->id,
+                        'reason' => $reason->value,
+                        'producer_user_id' => (int) $producerUser->getKey(),
+                        'fedapay_transaction_id' => $locked->fedapay_transaction_id,
+                        'settlement' => 'wallet',
+                    ],
+                ],
+            );
+        }
 
         return $locked->fresh();
     }
@@ -602,9 +624,10 @@ class UgcRefundService
     }
 
     /**
-     * Mission produit seul dont la date limite est passée sans Face engagée ni confirmée : la mission
-     * se ferme si elle était publiée, et la commission de publication est rendue, une seule fois. Une
-     * mission déjà clôturée (à la main, ou pleine) est réglée de la même façon.
+     * Mission sans rémunération dont la date limite est passée sans Face engagée ni confirmée (produit), ou
+     * sans place vivante ni Face venue (prestation, #339) : la mission se ferme si elle était publiée, et la
+     * commission de publication est rendue, une seule fois. Une mission déjà clôturée (à la main, pleine, ou
+     * par la fin des missions UGC) est réglée de la même façon.
      *
      * @return bool la mission vient d'être fermée ou réglée
      */
@@ -630,7 +653,7 @@ class UgcRefundService
                     return false;
                 }
 
-                // États engagés, confirmations passées et places closes par litige ;
+                // Places qui empêchent de rendre la commission (Candidature::scopeConsumingUgcCommission) ;
                 // re-compté sous lock mission (sérialisé avec Producer\CandidatureController::accept
                 // et avec la décision d'un litige, qui lockent aussi).
                 $engaged = Candidature::where('mission_id', $locked->id)
@@ -641,6 +664,11 @@ class UgcRefundService
                     return false; // engagement partiel : commission consommée (D-2.5.d)
                 }
 
+                // Des Faces avaient confirmé et aucune n'est venue : le Producteur lit pourquoi.
+                $reason = $locked->isPrestation() && $locked->candidatures()->whereNotNull('confirmed_at')->exists()
+                    ? UgcRefundReason::NoFaceCame
+                    : UgcRefundReason::MissionDeadlineExpired;
+
                 $wasPublished = $locked->status === MissionStatus::Published;
                 $locked->update(['status' => MissionStatus::Closed]);
 
@@ -649,7 +677,7 @@ class UgcRefundService
                 if ($producerDeleted) {
                     $locked->update([
                         'commission_refund_requested_at' => now(),
-                        'commission_refund_reason' => UgcRefundReason::MissionDeadlineExpired,
+                        'commission_refund_reason' => $reason,
                     ]);
                     app(ManualRefundLedger::class)->record(
                         (string) ($locked->fedapay_transaction_id ?: "mission-{$locked->id}"),
@@ -666,7 +694,7 @@ class UgcRefundService
                 // crédit wallet jette, la clôture est annulée (rollback) → le cron
                 // réessaiera au tick suivant (la mission reste published). Producteur
                 // orphelin → null (clôture conservée, refund différé à la réconciliation, AC2).
-                $settled = $this->settleLockedMission($locked, UgcRefundReason::MissionDeadlineExpired);
+                $settled = $this->settleLockedMission($locked, $reason);
 
                 return $wasPublished || $settled !== null;
             });

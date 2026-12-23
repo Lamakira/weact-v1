@@ -1040,6 +1040,7 @@ function goToEdit(): void {
       kind="mission"
       :owner-id="mission.id"
       :amount="mission.commission_ugc ?? 0"
+      :prestation="isPrestationMission(mission)"
     />
   </div>
 </template>

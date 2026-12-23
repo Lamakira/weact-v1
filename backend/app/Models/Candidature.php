@@ -8,10 +8,12 @@ use App\Concerns\HasRouteUuid;
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
+use App\Enums\DisputeResolutionOutcome;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcDisputeType;
 use App\Enums\UgcNature;
 use App\Enums\UgcTunnelStatus;
 use App\Services\MissionPaymentService;
@@ -584,22 +586,66 @@ class Candidature extends Model
     }
 
     /**
-     * Candidatures qui ont consommé la commission de publication d'une mission UGC : une Face engagée,
-     * ou qui a confirmé (quelle que soit la suite : place libérée, annulée), ou une place close par
-     * litige. Son produit a été expédié et reçu : la candidature est annulée, mais la mission n'est
-     * pas pour autant « terminée sans participant ».
+     * Candidatures qui empêchent la date limite de rendre la commission de publication d'une mission UGC.
+     *
+     * Produit : une Face engagée, ou qui a confirmé (quelle que soit la suite : place libérée, annulée), ou
+     * une place close par litige. Son produit a été expédié et reçu : la candidature est annulée, mais la
+     * mission n'est pas pour autant « terminée sans participant ».
+     *
+     * Prestation (#339) : une place encore vivante (un litige ouvert la laisse vivante), ou une commission
+     * acquise. Une place confirmée puis renoncée, libérée ou close pour absence n'empêche plus rien.
      *
      * @param  Builder<Candidature>  $query
      */
     public function scopeConsumingUgcCommission(Builder $query): Builder
     {
         return $query->where(fn (Builder $any) => $any
-            ->where('status', CandidatureStatus::Accepted->value)
-            ->orWhere(fn (Builder $confirmed) => $confirmed->scopes('confirmedByUgcFace')));
+            ->whereIn('status', CandidatureStatus::engaged())
+            ->orWhere(fn (Builder $earned) => $earned->scopes('earningUgcCommission')));
     }
 
     /**
-     * Candidatures UGC qu'une Face a confirmées un jour : la commission de publication est acquise.
+     * Candidatures qui font gagner à WeAct la commission de publication, quoi qu'il arrive ensuite.
+     * Produit : une Face a confirmé sa place. Prestation (#339) : une Face est venue, ou n'a pas pu venir par la
+     * faute du Producteur (prestation non assurée tranchée pour elle).
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeEarningUgcCommission(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $any) => $any
+            ->where(fn (Builder $product) => $product
+                ->whereDoesntHave('mission', fn (Builder $mission) => $mission->scopes('offersPrestation'))
+                ->scopes('confirmedByUgcFace'))
+            ->orWhere(fn (Builder $prestation) => $prestation
+                ->whereHas('mission', fn (Builder $mission) => $mission->scopes('offersPrestation'))
+                ->where(fn (Builder $earned) => $earned
+                    ->scopes('visitedByUgcFace')
+                    ->orWhereHas('ugcDisputes', fn (Builder $dispute) => $dispute
+                        ->where('type', UgcDisputeType::PrestationNotProvided->value)
+                        ->where('status', UgcDisputeStatus::Resolved->value)
+                        ->where('outcome', DisputeResolutionOutcome::FavorFace->value)))));
+    }
+
+    /**
+     * Places prestation dont la Face est venue : passage confirmé, sauf fausse confirmation tranchée pour
+     * le Producteur. Seule règle de « une Face est venue » (#339).
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeVisitedByUgcFace(Builder $query): Builder
+    {
+        return $query
+            ->whereHas('shipment', fn (Builder $shipment) => $shipment->whereNotNull('recu_le'))
+            ->whereDoesntHave('ugcDisputes', fn (Builder $dispute) => $dispute
+                ->where('type', UgcDisputeType::FalseVisitConfirmation->value)
+                ->where('status', UgcDisputeStatus::Resolved->value)
+                ->where('outcome', DisputeResolutionOutcome::FavorProducer->value));
+    }
+
+    /**
+     * Candidatures UGC qu'une Face a confirmées un jour. Mission produit : la commission de publication est
+     * acquise ; mission prestation, pas encore (scopeEarningUgcCommission).
      *
      * @param  Builder<Candidature>  $query
      */

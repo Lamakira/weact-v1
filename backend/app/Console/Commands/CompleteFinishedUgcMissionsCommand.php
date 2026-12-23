@@ -22,8 +22,9 @@ use Illuminate\Support\Facades\Log;
  *     sont terminales (au moins une livraison terminée) → completed (Mission::completionBlocker) ;
  *  3. mission UGC dont la date limite est passée et dont toutes les places engagées ont fini en
  *     litige, ou libérées après une suspension jamais reprise, ou mission prestation où aucune Face
- *     n'est venue (#338) → closed (Mission::scopeUgcEndedInDispute). La commission de publication reste consommée.
- * Aucun argent ne bouge : chaque candidature est déjà réglée.
+ *     n'est venue (#338) → closed (Mission::scopeUgcEndedInDispute).
+ * Aucun argent ne bouge ici : chaque candidature est déjà réglée. La commission de publication d'une mission
+ * produit reste acquise ; celle d'une prestation où personne n'est venu est rendue par ugc:expire-unaccepted-deals (#339).
  */
 class CompleteFinishedUgcMissionsCommand extends Command
 {
