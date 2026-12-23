@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import { AlertCircle, Loader2 } from 'lucide-vue-next'
 import { CLOSED_BY_DISPUTE_LABEL, StatusPill } from '@/components/ugc'
 import Pagination from '@/components/ui/pagination/Pagination.vue'
-import type { AdminUgcSuspension } from '../services/adminUgcSuspensionsApi'
+import { formatPrestationPeriodShort } from '@/components/ugc/prestationPeriod'
+import type { AdminUgcSuspension, AdminUgcSuspensionDeal } from '../services/adminUgcSuspensionsApi'
 import type { PaginationMeta } from '../services/adminFinanceApi'
 
 defineProps<{
@@ -32,6 +33,15 @@ const modalTitle = computed(() =>
 function faceName(suspension: AdminUgcSuspension): string {
   if (!suspension.face) return '—'
   return `${suspension.face.prenom} ${suspension.face.nom}`.trim()
+}
+
+/** « Mission · Prestation · Du 11 janv. au 9 févr. » ; un produit garde son libellé. */
+function dealLine(deal: AdminUgcSuspensionDeal): string {
+  if (deal.nature !== 'prestation') return deal.owner_kind
+  const period = deal.validity_starts_on && deal.validity_ends_on
+    ? formatPrestationPeriodShort(deal.validity_starts_on, deal.validity_ends_on)
+    : ''
+  return [deal.owner_kind === 'booking' ? 'Booking' : 'Mission', 'Prestation', period].filter(Boolean).join(' · ')
 }
 
 function formatDate(iso: string | null): string {
@@ -119,8 +129,8 @@ function confirm(): void {
             </td>
             <td class="px-4 py-3 align-top">
               <div class="text-gray-900">{{ suspension.deal?.product_name || '—' }}</div>
-              <div v-if="suspension.deal" class="text-xs text-gray-500">
-                {{ suspension.deal.owner_kind }}
+              <div v-if="suspension.deal" class="text-xs text-gray-500" data-testid="ugc-suspension-deal">
+                {{ dealLine(suspension.deal) }}
               </div>
               <StatusPill v-if="suspension.deal?.closed_by_dispute" kind="closed" class="mt-1">{{ CLOSED_BY_DISPUTE_LABEL }}</StatusPill>
             </td>

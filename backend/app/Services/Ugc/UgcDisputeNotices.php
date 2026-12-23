@@ -16,6 +16,7 @@ use App\Models\Candidature;
 use App\Models\Deliverable;
 use App\Models\Mission;
 use App\Models\UgcDispute;
+use App\Support\FrenchText;
 use App\Support\Money;
 use App\Support\UgcDealFace;
 use App\Support\UgcPrestation;
@@ -546,7 +547,7 @@ class UgcDisputeNotices
             return 'de la Face';
         }
 
-        return (preg_match('/^[aàâäeéèêëiîïoôöuùûüœæ]/iu', $name) === 1 ? "d'" : 'de ').$name;
+        return FrenchText::of($name);
     }
 
     private function pathFor(Booking|Candidature $deal, bool $toFace): string

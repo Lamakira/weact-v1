@@ -60,6 +60,9 @@ import CompleteMissionDialog from '@/features/mission/components/CompleteMission
 import AttendanceValidationPanel from '@/features/mission/components/AttendanceValidationPanel.vue'
 import MissionStepBar from '@/features/mission/components/MissionStepBar.vue'
 import MissionNextBlock from '@/features/mission/components/MissionNextBlock.vue'
+import PrestationMissionSummary from '@/features/mission/components/PrestationMissionSummary.vue'
+import PrestationPeriodIntro from '@/features/mission/components/PrestationPeriodIntro.vue'
+import { prestationIntro } from '@/features/mission/utils/prestationMissionView'
 import MissionPaymentCard from '@/features/mission/components/MissionPaymentCard.vue'
 import MissionPaymentBanners from '@/features/mission/components/MissionPaymentBanners.vue'
 import MissionDetailTabs, { type MissionTab } from '@/features/mission/components/MissionDetailTabs.vue'
@@ -173,6 +176,12 @@ const stepWhens = computed<(string | null)[]>(() => {
     null,
   ]
 })
+
+// Mission prestation (#341) : période, places et commission au-dessus des onglets.
+const isPrestation = computed(() => !!mission.value && isPrestationMission(mission.value))
+const periodIntro = computed(() =>
+  isPrestation.value && mission.value && summary.value ? prestationIntro(mission.value, summary.value, now.value) : null,
+)
 
 const nextBlock = computed(() => (detailContext.value ? buildNextBlock(detailContext.value) : null))
 const primaryAction = computed<PrimaryAction | null>(() =>
@@ -413,7 +422,7 @@ const missionFull = computed(
   () => canAddPlaces.value && takenPlaces.value >= (mission.value?.nombre_faces_voulu ?? 0),
 )
 const showFullBanner = computed(() => isUgc.value && missionFull.value && pendingCount.value > 0)
-const showPlacesLine = computed(() => isUgc.value && canAddPlaces.value && !showFullBanner.value)
+const showPlacesLine = computed(() => isUgc.value && !isPrestation.value && canAddPlaces.value && !showFullBanner.value)
 
 const isAddPlacesOpen = ref(false)
 // Mode carte : id de la candidature à accepter une fois la place ajoutée.
@@ -589,6 +598,13 @@ function goToEdit(): void {
             <span v-else-if="mission.nom_produit" class="inline-flex items-center gap-1.5">
               <Coins class="size-3.5" aria-hidden="true" />
               {{ mission.nom_produit }}
+            </span>
+            <span v-if="isPrestation" class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700" data-testid="mission-prestation-pill">
+              {{ mission.type_compensation === 'hybrid' ? 'UGC payant' : 'UGC prestation seule' }}
+            </span>
+            <span v-if="isPrestation && mission.lieu" class="inline-flex items-center gap-1.5">
+              <MapPin class="size-3.5" aria-hidden="true" />
+              {{ mission.lieu }}
             </span>
           </div>
         </div>
@@ -775,6 +791,8 @@ function goToEdit(): void {
       <!-- Étapes -->
       <MissionStepBar v-if="summary && currentStep >= 0" :steps="steps" :current="currentStep" :whens="stepWhens" />
 
+      <PrestationMissionSummary v-if="isPrestation && summary" :mission="mission" :summary="summary" />
+
       <!-- Réponses des Faces au changement de date -->
       <MissionDateChangeResponses
         v-if="dateChangeResponses"
@@ -831,6 +849,7 @@ function goToEdit(): void {
                   {{ mission.nombre_faces_voulu }} · {{ freePlaces }}
                   {{ freePlaces > 1 ? 'places libres' : 'place libre' }}
                 </p>
+                <PrestationPeriodIntro v-if="periodIntro" :intro="periodIntro" />
                 <ProducerCandidaturesSection
                   v-if="!isLoading && !error && visitedTabs.has('candidatures')"
                   ref="sectionRef"
@@ -842,7 +861,7 @@ function goToEdit(): void {
                   :is-ugc-mission="isUgcMission(mission)"
                   :ugc-compensation-type="mission.type_compensation"
                   :ugc-product-name="mission.nom_produit"
-                  :is-prestation="isPrestationMission(mission)"
+                  :is-prestation="isPrestation"
                   :prestation-ends-on="mission.validity_ends_on"
                   :mission-montant-remuneration="mission.montant_remuneration"
                   :can-replace-freed-place="mission.can_replace_freed_place === true"

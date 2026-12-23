@@ -38,6 +38,8 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property \App\Enums\CandidatureStatus $status
  * @property \Illuminate\Support\Carbon|null $accepted_at
  * @property \Illuminate\Support\Carbon|null $confirmed_at Mission UGC : confirmation de la Face, jamais effacée ensuite
+ * @property string|null $place_closed_reason Place UGC close : raison interne, jamais montrée telle quelle (PrestationPlaceClosure)
+ * @property \Illuminate\Support\Carbon|null $place_closed_at
  * @property \Illuminate\Support\Carbon|null $confirmation_reminder_sent_at
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property-read \App\Models\Face|null $face
@@ -75,6 +77,17 @@ class Candidature extends Model
         'accepted_at',
         'confirmed_at',
         'confirmation_reminder_sent_at',
+        'place_closed_reason',
+        'place_closed_at',
+    ];
+
+    /**
+     * La raison brute peut dire qu'une Face ne s'est pas présentée ou a supprimé son compte.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'place_closed_reason',
     ];
 
     /**
@@ -89,6 +102,7 @@ class Candidature extends Model
             'accepted_at' => 'datetime',
             'confirmed_at' => 'datetime',
             'confirmation_reminder_sent_at' => 'datetime',
+            'place_closed_at' => 'datetime',
         ];
     }
 
@@ -473,7 +487,28 @@ class Candidature extends Model
     {
         return $query->where(fn (Builder $root) => $root
             ->where(fn (Builder $b) => $b->toProcessSelection())
-            ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo()));
+            ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo())
+            ->orWhere(fn (Builder $b) => $b->awaitingFaceVisit()));
+    }
+
+    /**
+     * Places prestation dont la Face peut confirmer son passage aujourd'hui (#341) : mêmes gardes que
+     * UgcShipmentService::confirmVisit, du premier au dernier jour de la période, au Bénin.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeAwaitingFaceVisit(Builder $query): Builder
+    {
+        $today = Mission::businessToday();
+
+        return $query->where('status', CandidatureStatus::Confirmed->value)
+            ->whereHas('mission', fn (Builder $m) => $m->scopes('offersPrestation')
+                ->where('validity_starts_on', '<=', $today)
+                ->where('validity_ends_on', '>=', $today)
+                ->whereNull('commission_refund_requested_at')
+                ->whereNull('commission_refunded_at'))
+            ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
+            ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->where('status', UgcDisputeStatus::Open->value));
     }
 
     /**

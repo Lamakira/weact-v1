@@ -18,6 +18,9 @@ export interface AdminUgcSuspensionDeal {
   owner_kind: 'booking' | 'candidature'
   product_name: string
   nature?: 'product' | 'prestation'
+  /** Période de validité d'une prestation (#341) ; null pour un produit. */
+  validity_starts_on?: string | null
+  validity_ends_on?: string | null
   closed_by_dispute: boolean
 }
 

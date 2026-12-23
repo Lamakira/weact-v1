@@ -163,6 +163,7 @@ function candidature(id: string, overrides: Json = {}): Json {
       has_elite_badge: false,
     },
     shipment: shipment(),
+    place: { accepted_at: '2026-12-02T12:00:00+00:00', confirmed_at: '2026-12-03T09:00:00+00:00', renounce_until: null, visit_until: '2026-12-28', closed: null },
     ugc_dispute: rights(allowed),
     deliverables: [],
     ...overrides,
@@ -252,7 +253,9 @@ describe('signaler une fausse confirmation de passage (R4)', () => {
     http.post.mockResolvedValue({ data: { data: reported(dispute()), message: 'Votre signalement est envoyé.' } })
     await openPage([candidature('mariam'), candidature('aicha')])
 
-    expect(cardText('aicha')).toContain('Vous pouvez le signaler jusqu’au')
+    // Le passage reste replié : l'action et sa date limite sont là sans l'ouvrir.
+    expect(card('aicha').find('[data-testid="ugc-visit-confirmed-card"]').exists()).toBe(false)
+    expect(cardText('aicha')).toContain('ou les photos du passage ne viennent pas de chez vous ? Vous pouvez le signaler jusqu’au')
     await signal('aicha').trigger('click')
     await flushPromises()
 
@@ -316,6 +319,7 @@ describe('litige d’une place, lu par le Producteur', () => {
   }
   const closed = (step: Json, ...disputes: Json[]): Json => candidature('aicha', {
     status: 'cancelled', status_label: 'Annulée', ugc_dispute: reported(...disputes),
+    place: { accepted_at: '2026-12-02T12:00:00+00:00', confirmed_at: null, renounce_until: null, visit_until: '2026-12-28', closed: { kind: 'dispute', text: 'Fermée après un litige le 16 décembre', reopening: null, is_open: true } },
     shipment: { ...step, tunnel_status: 'closed_by_dispute', tunnel_status_label: 'Clos par litige', unboxing_deadline_at: null },
   })
   const place = { reopened: true, apply_until: '2026-12-21T22:59:59+00:00' }
@@ -344,11 +348,22 @@ describe('litige d’une place, lu par le Producteur', () => {
       : notProvided({ status: 'resolved', status_label: 'Litige tranché', outcome: 'favor_face', resolved_at: '2026-12-16T09:00:00+00:00', amounts, place })
     await openPage([closed(kind === 'false_visit' ? shipment() : awaiting, decided)])
 
+    expect(card('aicha').findAll('[data-testid="status-pill"]').map((pill) => pill.text())).toEqual(['Clos par litige'])
     const text = await statement('aicha')
     expect(text).toContain(expected)
     expect(text).toContain('est rouverte')
     expect(text).not.toContain('couvre toutes les places')
     expect(card('aicha').text()).not.toMatch(FOREIGN)
+  })
+
+  it('délai de la Face dépassé : le Producteur lit le délai, jamais une suspension', async () => {
+    const lost = resolved('favor_face')
+    await openPage([candidature('aicha', {
+      shipment: shipment({ tunnel_status: 'overdue', tunnel_status_label: 'Délai dépassé' }), ugc_dispute: reported(lost),
+    })])
+
+    expect(await statement('aicha')).toBe('Le passage reste confirmé. Le délai pour envoyer la vidéo est dépassé.')
+    expect(card('aicha').text()).not.toMatch(/suspen/i)
   })
 
   it('le Producteur a raison après la période : le deal ne continue pas', async () => {

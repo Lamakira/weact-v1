@@ -27,6 +27,7 @@ use App\Services\PlatformRevenueService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ugc\Concerns\BuildsPrestationPlaces;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
@@ -125,6 +126,38 @@ class AdminUgcPrestationPlaceDisputeTest extends TestCase
         $this->assertStringNotContainsString('suspen', $this->told($this->producerUser));
 
         $this->assertReplayMovesNothing($place, $dispute, 8000);
+    }
+
+    /** Face suspendue, puis raison à la Face : le Producteur lit un délai dépassé, dans son message comme dans sa liste. */
+    public function test_the_producer_never_learns_that_the_face_is_suspended(): void
+    {
+        $place = $this->visited('paid_prestation');
+        $dispute = $this->makeDispute($place, UgcDisputeType::FalseVisitConfirmation);
+        $this->travelTo('2026-12-29 09:20:01');
+        $this->suspendFace($place);
+        $this->resolve($dispute, 0, 'favor_face')->assertOk();
+
+        $this->assertStringContainsString('Le passage reste confirmé. Le délai pour envoyer la vidéo est dépassé.', $this->told($this->producerUser));
+        $this->assertStringNotContainsStringIgnoringCase('suspen', (string) Notification::query()->where('user_id', $this->producerUser->id)->get()->pluck('data')->toJson());
+        $this->assertStringContainsString('Le deal reste suspendu.', $this->told($this->faceUser));
+        $list = $this->producerList($place);
+        $list->assertJsonPath('data.0.shipment.tunnel_status', 'overdue')->assertJsonPath('data.0.ugc_dispute.disputes.0.outcome', 'favor_face');
+        $this->assertStringNotContainsStringIgnoringCase('suspen', (string) $list->getContent());
+    }
+
+    /** Candidatures ouvertes jusqu'au 29 décembre : la place close par litige est rouverte, puis ne l'est plus. */
+    public function test_a_place_closed_by_a_dispute_says_whether_it_is_open_again(): void
+    {
+        $place = $this->visited('paid_prestation');
+        $this->resolve($this->makeDispute($place, UgcDisputeType::FalseVisitConfirmation), 44000)->assertOk();
+
+        $closed = ['kind' => 'dispute', 'text' => 'Fermée après un litige le 28 décembre', 'reopening' => null];
+        $this->producerList($place)
+            ->assertJsonPath('data.0.place.closed', [...$closed, 'is_open' => true])
+            ->assertJsonPath('data.0.ugc_dispute.disputes.0.place', ['reopened' => true, 'apply_until' => '2026-12-29']);
+
+        $this->travelTo('2026-12-30 10:00:00');
+        $this->producerList($place)->assertJsonPath('data.0.place.closed', [...$closed, 'is_open' => false]);
     }
 
     public function test_a_prestation_not_provided_won_by_the_face_gives_back_the_escrow_and_weact_keeps_its_share(): void
@@ -669,6 +702,11 @@ class AdminUgcPrestationPlaceDisputeTest extends TestCase
     private function finishMissions(): void
     {
         $this->artisan('missions:complete-finished-ugc')->assertSuccessful();
+    }
+
+    private function producerList(Candidature $place): TestResponse
+    {
+        return $this->actingAs($this->producerUser)->getJson("/api/v1/producer/missions/{$place->mission->uuid}/candidatures")->assertOk();
     }
 
     private function told(User $user, string $type = 'ugc_dispute_resolved'): string

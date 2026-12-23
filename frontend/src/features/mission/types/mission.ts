@@ -175,6 +175,8 @@ export interface MissionSummary {
     cout_par_face: number
     total_regle: number
   } | null
+  /** Places d'une mission prestation (#341) ; clé absente pour toute autre mission. */
+  prestation_places?: { filled: number; closed: number }
   completion_blocker: string | null
   /** Lot C8 : Faces terminées que le Producteur n'a pas encore notées (notation facultative). */
   faces_to_rate: number

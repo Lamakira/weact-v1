@@ -95,7 +95,8 @@ class UgcDisputeEligibility
         $availableAt = $shipment?->shipped_at?->copy()->addDays((int) config('ugc.not_received_report_days', 7));
 
         $blocked = match (true) {
-            UgcPrestation::is($deal) => self::NO_PRODUCT,
+            // Un booking prestation répond « deal terminé » depuis #319 : il n'a pas de date d'envoi.
+            $deal instanceof Candidature && UgcPrestation::is($deal) => self::NO_PRODUCT,
             $this->disputeOfType($deal, UgcDisputeType::ProductNotReceived) !== null => self::ALREADY_USED,
             $this->dealEnded($deal) || $shipment === null || $availableAt === null => self::DEAL_ENDED,
             $shipment->tunnel_status !== UgcTunnelStatus::Shipped => self::ALREADY_RECEIVED,

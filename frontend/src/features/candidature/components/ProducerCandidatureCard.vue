@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { RouterLink } from 'vue-router'
-import { MapPin, Wallet, Calendar, MessageSquare, MessageCircle, ArrowUpRight, X, Loader2, CheckSquare, Square, Truck, Check, UserMinus, Star } from 'lucide-vue-next'
+import { MapPin, Wallet, Calendar, MessageSquare, MessageCircle, ArrowUpRight, X, Loader2, CheckSquare, Square, Truck, Check, UserMinus, Star, ChevronDown } from 'lucide-vue-next'
 import type { ProducerCandidature } from '../types'
 import { CandidatureStatusColor } from '../types'
 import { candidateFirstName } from '../utils/candidateFirstName'
 import { formatConfirmationDeadline } from '../utils/formatConfirmationDeadline'
+import { producerPlaceView } from '../utils/producerPlace'
+import { useSharedNow } from '@/composables/useSharedNow'
 import WBadge from '@/components/ui/WBadge.vue'
-import { StatusPill, UgcVisitConfirmedCard, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
+import { StatusPill, UgcFalseVisitAction, UgcVisitConfirmedCard, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
 import CandidatureDisputeBlock from './CandidatureDisputeBlock.vue'
 import CandidatureContractLine from './CandidatureContractLine.vue'
 import PrestationReleaseBlockedNote from './PrestationReleaseBlockedNote.vue'
@@ -301,6 +303,16 @@ const hasContractLine = computed(
   () => !!props.candidature.image_contract || (!!props.imageTerms && props.candidature.status === 'accepted'),
 )
 
+/** Place d'une mission prestation (#341, maquette P2) : son état et ses dates remplacent le statut de la candidature. */
+const sharedNow = useSharedNow()
+const placeView = computed(() =>
+  producerPlaceView(props.candidature, new Date(sharedNow.value), { deadlineShownElsewhere: hasContractLine.value }),
+)
+/** « Voir le passage » : les photos et les échéances, sous la place. */
+const isVisitOpen = ref(false)
+const visitId = useId()
+const isPlaceRetained = computed(() => !!placeView.value && props.candidature.status !== 'pending')
+
 /**
  * Computed: Status badge class
  */
@@ -409,6 +421,7 @@ const categoryLabel = computed(() => {
         <Square v-else class="h-5 w-5 text-muted-foreground" />
       </div>
       <StatusPill v-else-if="closedLabel" kind="closed">{{ closedLabel }}</StatusPill>
+      <StatusPill v-else-if="placeView" :kind="placeView.kind">{{ placeView.label }}</StatusPill>
       <span
         v-else
         class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
@@ -416,7 +429,7 @@ const categoryLabel = computed(() => {
       >
         {{ candidature.status_label }}
       </span>
-      <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <div v-if="!placeView" class="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Calendar class="h-3.5 w-3.5" />
         Postulé le {{ formattedCreatedAt }}
       </div>
@@ -472,11 +485,14 @@ const categoryLabel = computed(() => {
             {{ candidature.face.city }}
           </div>
         </div>
+        <ul v-if="placeView?.lines.length" class="mt-1.5 space-y-0.5 text-sm leading-5 text-pretty text-muted-foreground" data-testid="candidature-place-lines">
+          <li v-for="line in placeView.lines" :key="line">{{ line }}</li>
+        </ul>
       </div>
     </div>
 
-    <!-- Pricing Row -->
-    <div class="mt-4 grid grid-cols-2 gap-3 border-y border-border/50 py-3">
+    <!-- Pricing Row : une place prestation déjà retenue ne se juge plus au tarif -->
+    <div v-if="!isPlaceRetained" class="mt-4 grid grid-cols-2 gap-3 border-y border-border/50 py-3">
       <div class="flex flex-col gap-0.5">
         <span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           Tarif Demi-journée
@@ -591,7 +607,19 @@ const categoryLabel = computed(() => {
         </button>
       </div>
 
-      <div v-else-if="canChat || canConfirmShipment || canRelease || canRate" class="flex flex-wrap gap-2">
+      <div v-else-if="canChat || canConfirmShipment || canRelease || canRate || (placeView && hasVisited)" class="flex flex-wrap gap-2">
+        <button
+          v-if="placeView && hasVisited"
+          type="button"
+          class="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+          :aria-expanded="isVisitOpen"
+          :aria-controls="isVisitOpen ? visitId : undefined"
+          data-testid="candidature-visit-toggle"
+          @click="isVisitOpen = !isVisitOpen"
+        >
+          {{ isVisitOpen ? 'Masquer le passage' : 'Voir le passage' }}
+          <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform motion-reduce:transition-none" :class="{ 'rotate-180': isVisitOpen }" aria-hidden="true" />
+        </button>
         <RouterLink
           v-if="canChat"
           :to="{ name: 'producer-conversation', params: { conversationId: candidature.conversation_id } }"
@@ -671,7 +699,7 @@ const categoryLabel = computed(() => {
 
     <!-- Compact shipment tracking (UGC, post-confirmation — story 3.2) -->
     <div
-      v-if="candidature.shipment && !hasVisited && (candidature.shipment.transporteur || candidature.status !== 'cancelled')"
+      v-if="candidature.shipment && !hasVisited && !placeView && (candidature.shipment.transporteur || candidature.status !== 'cancelled')"
       class="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3 text-xs text-muted-foreground"
       data-testid="candidature-shipment-info"
     >
@@ -684,16 +712,25 @@ const categoryLabel = computed(() => {
     </div>
 
     <UgcVisitConfirmedCard
-      v-if="hasVisited && candidature.shipment"
+      v-if="hasVisited && candidature.shipment && (!placeView || isVisitOpen)"
+      :id="visitId"
       embedded
+      :hide-status="!!placeView"
       class="mt-3 border-t border-border/50 pt-3"
       :shipment="candidature.shipment"
       :face-name="candidateFirstName(candidature.face)"
       :prestation-name="ugcProductName ?? null"
       deal-label="Mission prestation"
       :closed-label="closedLabel ?? (candidature.status === 'cancelled' ? candidature.status_label : null)"
-      :false-visit="candidature.ugc_dispute?.false_visit"
-      @report-false-visit="emit('report-false-visit', candidature.id)"
+    />
+    <!-- Hors du volet « Voir le passage » (#340) : le délai de 72 h court, l'action reste visible -->
+    <UgcFalseVisitAction
+      v-if="hasVisited && !closedLabel && candidature.status !== 'cancelled'"
+      class="mt-3"
+      :right="candidature.ugc_dispute?.false_visit"
+      :who="candidateFirstName(candidature.face) || 'La Face'"
+      :photos-shown="!placeView || isVisitOpen"
+      @report="emit('report-false-visit', candidature.id)"
     />
 
     <!-- Réception à vérifier, puis litige UGC de cette Face -->
