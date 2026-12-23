@@ -255,6 +255,33 @@ class UgcPrestationPlaceNoShowTest extends TestCase
         $this->assertSame($before, $this->everything());
     }
 
+    /**
+     * Mission payante, compte supprimé : la règle de la suppression, pas celle de l'absence. Le séquestre de
+     * 36 000 revient au Producteur, WeAct garde ses 8 000, personne n'est suspendu.
+     */
+    #[DataProvider('deletedParties')]
+    public function test_a_deleted_account_gives_back_the_escrow_only_on_a_paid_mission(string $party): void
+    {
+        $place = $this->makePrestationPlace('paid_prestation', $this->producer, $this->face);
+        $deleted = $party === 'face' ? $this->faceUser : $this->producerUser;
+        $deleted->update(['email' => User::anonymizedEmailFor($deleted->id)]);
+
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $this->assertSame(CandidatureStatus::Cancelled, $place->fresh()->status);
+        $this->assertSame(0, UgcSuspension::query()->count());
+        $this->assertSame(36000, (int) $this->producerUser->fresh()->balance);
+        $this->assertSame(0, (int) $this->faceUser->fresh()->balance);
+        $this->assertSame([36000], FinancialEvent::query()->where('type', FinancialEventType::Refund->value)
+            ->pluck('amount')->map(fn ($amount) => (int) $amount)->all());
+        $this->assertSame(8000, app(PlatformRevenueService::class)->fromMissions());
+
+        $before = $this->everything();
+        $this->processDeadlines();
+        $this->assertSame($before, $this->everything());
+    }
+
     /** @return array<string, array{0: string}> */
     public static function deletedParties(): array
     {
@@ -545,12 +572,11 @@ class UgcPrestationPlaceNoShowTest extends TestCase
 
     // ---------------------------------------------------------------- Aides
 
-    /** Les trois tâches du planificateur qui peuvent fermer une mission. */
+    /** Délais, puis fin des missions. La commission de publication a sa propre tâche (#339). */
     private function endMissions(): void
     {
         $this->processDeadlines();
         $this->artisan('missions:complete-finished-ugc')->assertSuccessful();
-        $this->artisan('ugc:expire-unaccepted-deals')->assertSuccessful();
     }
 
     private function otherFace(): Face
