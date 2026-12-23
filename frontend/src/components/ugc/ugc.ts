@@ -301,6 +301,10 @@ export interface UgcSuspensionDeal {
   closed_by_dispute: boolean
   /** Argent du deal rendu au Producteur : la Face peut finir en retard, sans être payée. */
   face_pay_returned?: boolean
+  /** Place de mission seulement ; vide sans nom affichable. */
+  producer_name?: string
+  /** Mission prestation : dernier jour de la période, `AAAA-MM-JJ`. */
+  validity_ends_on?: string | null
 }
 
 /** Bloc suspension active (data.suspension de GET /face/ugc/suspension). */

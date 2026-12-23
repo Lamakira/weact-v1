@@ -921,7 +921,9 @@ class Mission extends Model
     /**
      * Missions UGC publiées, date limite passée, dont aucune Face n'est engagée ni n'a terminé et dont
      * au moins une place est close par litige, ou libérée après une suspension jamais reprise
-     * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer.
+     * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer. Mission prestation :
+     * aussi quand une Face avait confirmé sa place et n'est pas venue, absente, partie ou libérée (#338). Sa
+     * place est annulée et son envoi resté en attente de passage.
      */
     public function scopeUgcEndedInDispute(Builder $query): Builder
     {
@@ -934,7 +936,11 @@ class Mission extends Model
                 ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
                 ->orWhere(fn ($abandoned) => $abandoned
                     ->where('status', CandidatureStatus::Cancelled->value)
-                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value))));
+                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value)))
+                ->orWhere(fn ($notVisited) => $notVisited
+                    ->where('status', CandidatureStatus::Cancelled->value)
+                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
+                    ->whereHas('mission', fn ($mission) => $mission->scopes('offersPrestation'))));
     }
 
     /** Missions UGC qui offrent une prestation : même question que isPrestation(), en requête. */

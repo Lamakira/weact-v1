@@ -23,6 +23,9 @@ use Illuminate\Queue\SerializesModels;
  * sait pas : les listeners lisent alors l'état du séquestre. Un deal repris qui rate de nouveau son délai
  * n'a plus rien à rendre (séquestre déjà rendu) : false, et aucun avis n'annonce un crédit.
  *
+ * `returnedAmount` : montant crédité au Producteur par la clôture d'une place de mission sans passage (#338),
+ * 0 sans mouvement d'argent. Les autres cas ne le renseignent pas.
+ *
  * NON ShouldBroadcast : le temps réel passe par la CRÉATION de la Notification
  * (NotificationObserver → infra realtime, D-4.5.f). Aucun nouvel event broadcast.
  */
@@ -36,5 +39,6 @@ class FaceUgcSuspended
         public readonly UgcSuspensionReason $reason,
         public readonly bool $faceNewlySuspended,
         public readonly ?bool $moneyReturned = null,
+        public readonly int $returnedAmount = 0,
     ) {}
 }
