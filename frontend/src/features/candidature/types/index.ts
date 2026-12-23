@@ -299,6 +299,8 @@ export interface ProducerCandidature {
   deliverables?: Deliverable[]
   /** Ce que « Libérer la place » ferait ; null si le serveur refuserait (mission UGC). */
   release?: CandidatureRelease | null
+  /** Place prestation que le début de la période empêche de libérer (#337) ; clé absente pour un produit. */
+  release_period_started?: ReleasePeriodStarted | null
   /** Litige UGC : clé absente hors deal expédié. */
   ugc_dispute?: UgcDisputeContext
 }
@@ -307,6 +309,24 @@ export interface ProducerCandidature {
 export interface CandidatureRelease {
   reopens_mission: boolean
   amounts: { paid: number; refunded: number; kept: number } | null
+  /**
+   * Mission prestation seulement (#337), dates `AAAA-MM-JJ`. `open_until` : dernier jour où une autre Face
+   * pourrait postuler, null si la place reste fermée ; `closed_since` : date limite passée, null si les
+   * candidatures sont closes pour une autre raison.
+   */
+  prestation?: {
+    name: string | null
+    open_until: string | null
+    closed_since: string | null
+    period_starts_on: string | null
+  }
+}
+
+/** `closes_on` : jour où la place est fermée si la Face ne vient pas ; null si elle n'a pas confirmé sa place. */
+export interface ReleasePeriodStarted {
+  starts_on: string | null
+  ends_on: string | null
+  closes_on: string | null
 }
 
 // Paginated candidatures response for Producer list view

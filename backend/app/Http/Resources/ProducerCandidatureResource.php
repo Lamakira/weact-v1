@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
+use App\Models\Candidature;
+use App\Models\Mission;
 use App\Services\FaceEntitlementService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Support\ImageContractPayload;
@@ -67,6 +70,8 @@ class ProducerCandidatureResource extends JsonResource
             'conversation_id' => $this->whenLoaded('conversation', fn () => $this->conversation?->uuid),
             'image_contract' => $this->imageContractPayload(),
             'release' => $this->releasePayload(),
+            // Place prestation que le début de la période empêche de libérer (#337) ; clé absente pour un produit.
+            'release_period_started' => $this->when($this->offersPrestation(), fn () => $this->releasePeriodStarted()),
             'shipment' => new ShipmentResource($this->whenLoaded('shipment')),
             // Litige UGC : clé absente hors deal expédié, pour un tiers ou sans les relations préchargées.
             'ugc_dispute' => UgcDisputeContextResource::forViewer($this->resource, $request->user()),
@@ -91,9 +96,11 @@ class ProducerCandidatureResource extends JsonResource
 
     /**
      * Ce que « Libérer la place » ferait, ou null si le serveur refuserait. `amounts` : place payée
-     * seulement ; une mission produit seul ne rend rien.
+     * seulement ; une mission produit seul ne rend rien. `prestation` (#337), absente pour un produit : jusqu'à
+     * quand la place serait ouverte aux candidatures, sinon la date limite passée, et le premier jour de la
+     * période, à partir duquel plus aucune place ne se libère.
      *
-     * @return array{reopens_mission: bool, amounts: array{paid: int|null, refunded: int, kept: int|null}|null}|null
+     * @return array{reopens_mission: bool, amounts: array{paid: int|null, refunded: int, kept: int|null}|null, prestation?: array{name: string|null, open_until: string|null, closed_since: string|null, period_starts_on: string|null}}|null
      */
     private function releasePayload(): ?array
     {
@@ -114,6 +121,50 @@ class ProducerCandidatureResource extends JsonResource
                 'refunded' => $escrow['amount'],
                 'kept' => $amounts->kept($this->resource, $escrow['amount']),
             ] : null,
+            ...($this->offersPrestation() ? ['prestation' => $this->prestationRelease()] : []),
+        ];
+    }
+
+    private function offersPrestation(): bool
+    {
+        return $this->resource->relationLoaded('mission') && $this->resource->mission?->isPrestation() === true;
+    }
+
+    /** @return array{name: string|null, open_until: string|null, closed_since: string|null, period_starts_on: string|null} */
+    private function prestationRelease(): array
+    {
+        $mission = $this->resource->mission;
+        $openUntil = $this->resource->getAttribute('release_open_until');
+        $deadline = $mission?->date_limite_candidature?->toDateString();
+
+        return [
+            'name' => $mission?->nom_produit,
+            'open_until' => $openUntil,
+            'closed_since' => $openUntil === null && $deadline !== null && $deadline < Mission::businessToday() ? $deadline : null,
+            'period_starts_on' => $mission?->validity_starts_on?->toDateString(),
+        ];
+    }
+
+    /**
+     * `closes_on` : jour où une place confirmée sans passage est close (48 h après la période) ; null pour une
+     * place que la Face n'a pas confirmée.
+     *
+     * @return array{starts_on: string|null, ends_on: string|null, closes_on: string|null}|null
+     */
+    private function releasePeriodStarted(): ?array
+    {
+        if (! $this->resource->relationLoaded('shipment') || $this->resource->producerReleaseBlocker() !== Candidature::RELEASE_PERIOD_STARTED) {
+            return null;
+        }
+
+        $mission = $this->resource->mission;
+
+        return [
+            'starts_on' => $mission?->validity_starts_on?->toDateString(),
+            'ends_on' => $mission?->validity_ends_on?->toDateString(),
+            'closes_on' => $this->resource->status === CandidatureStatus::Confirmed
+                ? $mission?->noShowClosesAt()?->setTimezone((string) config('app.business_timezone'))->toDateString()
+                : null,
         ];
     }
 

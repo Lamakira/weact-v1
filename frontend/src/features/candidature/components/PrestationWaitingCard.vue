@@ -10,8 +10,8 @@ import { lateRenounceText, prestationWaiting } from '../utils/prestationPlace'
  * Place prestation confirmée, en attente de passage (#335, maquette F3) : l'adresse exacte, la période et la
  * date de renoncement.
  *
- * Deux emplacements, vides tant que leur ticket n'est pas là : `visit` (« Confirmer mon passage », #336) et
- * `renounce` (« Renoncer à ma place », #337).
+ * Deux emplacements : `visit` (« Confirmer mon passage », #336) et `renounce` (« Renoncer à ma place », #337),
+ * ce dernier seulement tant que la Face le peut sans sanction.
  */
 const props = defineProps<{
   mission: Mission
@@ -69,7 +69,8 @@ const renounce = computed(() => (waiting.value.isOver ? null : props.candidature
           <p class="text-pretty">{{ lateRenounceText(renounce.until, mission.validity_ends_on, 'Si vous ne venez pas') }}</p>
         </div>
       </div>
-      <slot name="renounce" />
+      <!-- Trop tard : plus d'action, l'encadré ci-dessus dit pourquoi -->
+      <slot v-if="renounce.without_penalty" name="renounce" />
     </div>
   </section>
 </template>

@@ -302,6 +302,9 @@ class UgcPrestationPlaceVisitTest extends TestCase
         $this->actingAs($this->producerUser)->postJson("/api/v1/producer/candidatures/{$place->uuid}/release")
             ->assertJsonPath('error.code', 'INVALID_STATUS')
             ->assertJsonPath('error.message', "Cette Face a déjà confirmé son passage\u{00A0}: sa place ne peut plus être libérée.");
+        $this->actingAs($this->faceUser)->postJson("/api/v1/face/candidatures/{$place->uuid}/renounce")
+            ->assertUnprocessable()
+            ->assertJsonPath('error.code', 'INVALID_STATUS');
 
         $this->assertSame(CandidatureStatus::Confirmed, $place->fresh()->status);
         $this->assertSame(0, (int) $this->producerUser->fresh()->balance);

@@ -54,6 +54,7 @@ final class DeletedNameInNotifications
         'ugc_shipment_confirmed' => [['', ' a expédié votre produit ']],
         'ugc_product_received' => [['', ' a confirmé la réception ']],
         'ugc_visit_confirmed' => [['', ' a confirmé son passage ']],
+        'ugc_place_renounced' => [['', ' a renoncé à sa place ']],
         'ugc_deal_accepted' => [['', ' a accepté votre mission UGC ']],
         'ugc_dispute_opened' => [
             ['', ' conteste la réception '], ['', ' signale ne pas avoir reçu '], ['', ' signale un problème sur '],

@@ -258,6 +258,13 @@ async function refetchMission(): Promise<void> {
 }
 const hubRef = ref<InstanceType<typeof FaceMissionHub> | null>(null)
 
+/** La place prestation est fermée, ou ne se renonce plus (#337) : le bouton disparaît, le focus va au titre. */
+async function handleRenounced(): Promise<void> {
+  await refetchMission()
+  await nextTick()
+  hubRef.value?.focusTitle()
+}
+
 // Notation envoyée (lot C8) : le hub affiche déjà l'évaluation ; relecture silencieuse pour resynchroniser.
 async function handleRated(): Promise<void> {
   toast.success('Merci, votre évaluation a été envoyée.')
@@ -970,6 +977,7 @@ onMounted(() => {
       @withdraw-dispute="handleWithdrawDispute"
       @upload="handleUploadDeliverable"
       @contested="handleAbsenceContested"
+      @renounced="handleRenounced"
       @rated="handleRated"
       @date-change-respond="handleDateChangeRespond"
     />
