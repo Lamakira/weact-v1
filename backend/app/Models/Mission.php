@@ -725,6 +725,9 @@ class Mission extends Model
 
     public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
 
+    /** Suite du refus de retenir une Face quand la période de la prestation est finie (#335). */
+    public const PERIOD_OVER_ACCEPT_CONSEQUENCE = "cette mission n'accepte plus de Face.";
+
     public const COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle n'accepte plus de Face. Créez une nouvelle mission pour recruter.";
 
     /**

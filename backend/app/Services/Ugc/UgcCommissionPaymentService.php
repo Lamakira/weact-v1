@@ -477,6 +477,7 @@ class UgcCommissionPaymentService
      *  - 'full'      → 422 MISSION_FULL (capacité engagés + in-flight atteinte) ;
      *  - 'already'   → 422 (candidature plus pending ou déjà réglée) ;
      *  - 'commission_given_back' → 422 (commission rendue : la mission ne recrute plus).
+     * Prestation dont la période est finie : PRESTATION_PERIOD_OVER (CodedValidationException).
      *
      * @return array{outcome: 'initiated', candidature: Candidature, checkout_url: string}
      *                                                                                     |array{outcome: 'full'|'already'|'commission_given_back'}
@@ -512,6 +513,9 @@ class UgcCommissionPaymentService
             if ($lockedMission->commissionGivenBack()) {
                 return ['outcome' => 'commission_given_back'];
             }
+
+            // Avant la reprise d'un paiement déjà ouvert : sa page ne se redonne pas après la période.
+            $lockedMission->assertPrestationPeriodNotOver(Mission::PERIOD_OVER_ACCEPT_CONSEQUENCE);
 
             // Ré-initiation idempotente (double-clic avant le webhook) : la candidature a
             // déjà une entry in-flight → régénère le checkout existant, pas de 2ᵉ entry
