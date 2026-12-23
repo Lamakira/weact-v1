@@ -371,6 +371,22 @@ class UgcPrestationCommissionRefundTest extends TestCase
         $this->assertNull($mission->fresh()->commission_refund_requested_at);
     }
 
+    /** Même délai quand une autre place a fini en litige : toute mission prestation payante garde les 72 h. */
+    public function test_a_disputed_place_does_not_shorten_the_time_to_answer(): void
+    {
+        $mission = $this->paidMissionWithoutVisit();
+        $mission->candidatures()->sole()->shipment()->update(['tunnel_status' => UgcTunnelStatus::ClosedByDispute]);
+        $this->addCandidature($mission, CandidatureStatus::Pending);
+
+        $this->travelTo('2027-01-01 22:59:59');
+        $this->finishMissions();
+        $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
+
+        $this->travelTo('2027-01-01 23:00:00');
+        $this->finishMissions();
+        $this->assertSame(MissionStatus::Closed, $mission->fresh()->status);
+    }
+
     /** Un paiement ouvert puis abandonné laisse sa candidature en attente pour toujours : la mission se clôt quand même. */
     public function test_an_abandoned_payment_does_not_keep_a_paid_mission_open(): void
     {

@@ -401,6 +401,22 @@ describe('ProducerMissionDetailPage — action principale par étape', () => {
     expect(routeState.replace).toHaveBeenCalledWith({ query: {} })
   })
 
+  it("?pay sur une mission prestation : la commission dépend de la venue d'une Face (#339)", async () => {
+    routeState.query = { pay: 'mission-uuid-under-test' }
+    await mountPage(
+      makeMission(
+        {
+          status: 'pending_payment', type_mission: 'ugc', type_compensation: 'product', ugc_nature: 'prestation', commission_ugc: 3000,
+        } as Partial<Mission>,
+        makeSummary('commission'),
+      ),
+    )
+
+    const overlay = document.body.querySelector('[data-testid="ugc-payment-overlay"]')
+    expect(overlay?.textContent).toContain('Si aucune Face ne vient')
+    expect(overlay?.textContent).not.toContain('confirme')
+  })
+
   it('?pay sur une mission déjà payée : ne rouvre pas le tunnel mais consomme le paramètre', async () => {
     routeState.query = { pay: 'mission-uuid-under-test' }
     await mountPage(
