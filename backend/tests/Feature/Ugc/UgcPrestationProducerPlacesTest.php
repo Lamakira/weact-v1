@@ -12,6 +12,7 @@ use App\Models\FaceSubscription;
 use App\Models\Mission;
 use App\Models\UgcSuspension;
 use App\Models\User;
+use App\Services\Ugc\UgcSuspensionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -86,11 +87,11 @@ class UgcPrestationProducerPlacesTest extends TestCase
         $rows = collect($response->json('data'))->keyBy('id');
 
         $this->assertSame(
-            ['kind' => 'renounced', 'text' => 'A renoncé le 28 décembre', 'reopening' => "Clôture des candidatures passée\u{00A0}: la place reste fermée"],
+            ['kind' => 'renounced', 'text' => 'A renoncé le 28 décembre', 'reopening' => "Clôture des candidatures passée\u{00A0}: la place reste fermée", 'is_open' => false],
             $rows[$renounced->uuid]['place']['closed'],
         );
         $this->assertSame(
-            ['kind' => 'no_visit', 'text' => "N'a pas confirmé de passage avant la fin de la période", 'reopening' => null],
+            ['kind' => 'no_visit', 'text' => "N'a pas confirmé de passage avant la fin de la période", 'reopening' => null, 'is_open' => false],
             $rows[$absent->uuid]['place']['closed'],
         );
         $this->assertStringNotContainsStringIgnoringCase('suspen', (string) $response->getContent());
@@ -123,7 +124,7 @@ class UgcPrestationProducerPlacesTest extends TestCase
         $this->actingAs($this->producerUser)->postJson("/api/v1/producer/candidatures/{$place->uuid}/release")->assertOk();
 
         $this->assertSame(
-            ['kind' => 'released', 'text' => 'Vous avez libéré cette place le 23 décembre', 'reopening' => "Place rouverte aux candidatures jusqu'au 29 décembre"],
+            ['kind' => 'released', 'text' => 'Vous avez libéré cette place le 23 décembre', 'reopening' => "Place rouverte aux candidatures jusqu'au 29 décembre", 'is_open' => true],
             $this->places($place->mission)->json('data.0.place.closed'),
         );
     }
@@ -169,6 +170,20 @@ class UgcPrestationProducerPlacesTest extends TestCase
         // Le 30 décembre, la Face ne peut plus renoncer sans sanction.
         $this->travelTo('2026-12-29 23:00:00');
         $this->places($place->mission)->assertJsonPath('data.0.place.renounce_until', null);
+    }
+
+    /** Vidéo sur place jamais envoyée : la Face est suspendue, le Producteur lit un délai dépassé. */
+    public function test_a_late_video_never_says_the_face_is_suspended(): void
+    {
+        $place = $this->makeVisitedPrestationPlace('prestation_only', $this->producer, $this->face);
+        $this->travelTo('2026-12-29 09:20:01');
+        app(UgcSuspensionService::class)->suspendForOverdueShipment($place->shipment()->sole());
+        $this->assertSame(1, UgcSuspension::query()->count());
+
+        $row = $this->places($place->mission)->json('data.0');
+
+        $this->assertSame('Délai dépassé', $row['shipment']['tunnel_status_label']);
+        $this->assertStringNotContainsString('Suspendu', (string) json_encode($row, JSON_UNESCAPED_UNICODE));
     }
 
     public function test_a_product_place_has_no_place_block(): void

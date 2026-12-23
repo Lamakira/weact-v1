@@ -18,6 +18,7 @@ use App\Models\Mission;
 use App\Models\UgcDispute;
 use App\Models\UgcSuspension;
 use App\Services\FaceEntitlementService;
+use App\Support\FrenchText;
 use App\Support\Money;
 use App\Support\UgcDealFace;
 use Carbon\CarbonInterface;
@@ -743,7 +744,7 @@ class UgcDisputeOptions
     /** « de Nala », « d'Aïcha » : élision devant une voyelle (ni h ni y, trop souvent prononcés). */
     private function of(string $name): string
     {
-        return (preg_match('/^[aàâäeéèêëiîïoôöuùûüœæ]/iu', $name) === 1 ? "d'" : 'de ').$name;
+        return FrenchText::of($name);
     }
 
     /** « le 22 décembre 2026 » (fuseau métier), précédé d'une espace ; vide sans date. */

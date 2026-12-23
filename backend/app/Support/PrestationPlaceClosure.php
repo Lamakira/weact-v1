@@ -9,7 +9,6 @@ use App\Enums\UgcSuspensionReason;
 use App\Models\Candidature;
 use App\Models\Mission;
 use App\Services\MissionPaymentService;
-use Carbon\CarbonInterface;
 
 /**
  * Ce que le Producteur lit d'une place prestation close (#341), d'après la raison enregistrée à sa clôture
@@ -24,7 +23,9 @@ final class PrestationPlaceClosure
     /**
      * Null si la candidature n'est pas une place close (jamais retenue, ou toujours vivante).
      *
-     * @return array{kind: string, text: string|null, reopening: string|null}|null
+     * `is_open` : la place est de nouveau proposée aux candidatures.
+     *
+     * @return array{kind: string, text: string|null, reopening: string|null, is_open: bool}|null
      */
     public static function for(Candidature $candidature): ?array
     {
@@ -33,7 +34,7 @@ final class PrestationPlaceClosure
             return null;
         }
 
-        $on = $candidature->place_closed_at === null ? '' : ' le '.self::day($candidature->place_closed_at);
+        $on = $candidature->place_closed_at === null ? '' : ' le '.FrenchText::businessDay($candidature->place_closed_at);
         [$kind, $text] = match ($candidature->place_closed_reason) {
             'ugc_face_renounced' => ['renounced', "A renoncé{$on}"],
             UgcSuspensionReason::VisitNotConfirmed->value => ['no_visit', "N'a pas confirmé de passage avant la fin de la période"],
@@ -46,10 +47,14 @@ final class PrestationPlaceClosure
             default => ['other', null],
         };
 
+        /** @var array{text: string, is_open: bool}|null $reopening */
+        $reopening = in_array($kind, self::NEVER_REOPENS, true) ? null : $candidature->getAttribute('place_reopening');
+
         return [
             'kind' => $kind,
             'text' => $text,
-            'reopening' => in_array($kind, self::NEVER_REOPENS, true) ? null : $candidature->getAttribute('place_reopening'),
+            'reopening' => $reopening['text'] ?? null,
+            'is_open' => $reopening['is_open'] ?? false,
         ];
     }
 
@@ -57,24 +62,21 @@ final class PrestationPlaceClosure
      * Ce que devient une place libérée de cette mission, la même phrase pour toutes : rouverte jusqu'à la date
      * limite, ou fermée parce que cette date est passée. Null si toutes les places sont reprises, ou si le
      * Producteur a clôturé la mission lui-même. À poser une fois par liste (attribut `place_reopening`).
+     *
+     * @return array{text: string, is_open: bool}|null
      */
-    public static function reopening(Mission $mission): ?string
+    public static function reopening(Mission $mission): ?array
     {
         $openUntil = $mission->freePlaceOpenUntil();
         if ($openUntil !== null) {
-            return 'Place rouverte aux candidatures jusqu\'au '.$openUntil->copy()->locale('fr')->translatedFormat('j F');
+            return ['text' => "Place rouverte aux candidatures jusqu'au ".FrenchText::day($openUntil), 'is_open' => true];
         }
 
         $deadlinePassed = $mission->date_limite_candidature !== null
             && $mission->date_limite_candidature->toDateString() < Mission::businessToday();
 
         return $deadlinePassed && $mission->engagedCandidaturesCount() < $mission->nombre_faces_voulu
-            ? "Clôture des candidatures passée\u{00A0}: la place reste fermée"
+            ? ['text' => "Clôture des candidatures passée\u{00A0}: la place reste fermée", 'is_open' => false]
             : null;
-    }
-
-    private static function day(CarbonInterface $instant): string
-    {
-        return $instant->copy()->setTimezone((string) config('app.business_timezone'))->locale('fr')->translatedFormat('j F');
     }
 }

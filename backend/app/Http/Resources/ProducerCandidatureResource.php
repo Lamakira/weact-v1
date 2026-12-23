@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcTunnelStatus;
 use App\Models\Candidature;
 use App\Models\Mission;
 use App\Services\FaceEntitlementService;
@@ -75,7 +76,7 @@ class ProducerCandidatureResource extends JsonResource
             'release_period_started' => $this->when($this->offersPrestation(), fn () => $this->releasePeriodStarted()),
             // Suivi d'une place prestation (#341) ; clé absente pour un produit.
             'place' => $this->when($this->offersPrestation(), fn () => $this->prestationPlace()),
-            'shipment' => new ShipmentResource($this->whenLoaded('shipment')),
+            'shipment' => $this->producerShipment($request),
             // Litige UGC : clé absente hors deal expédié, pour un tiers ou sans les relations préchargées.
             'ugc_dispute' => UgcDisputeContextResource::forViewer($this->resource, $request->user()),
             'deliverables' => DeliverableResource::collection($this->whenLoaded('deliverables')),
@@ -134,10 +135,27 @@ class ProducerCandidatureResource extends JsonResource
     }
 
     /**
+     * Le suivi, sans dire qu'une Face de place prestation est suspendue : l'étape devient « Délai dépassé ».
+     *
+     * @return ShipmentResource|array<string, mixed>
+     */
+    private function producerShipment(Request $request): ShipmentResource|array
+    {
+        $shipment = new ShipmentResource($this->whenLoaded('shipment'));
+        if ($this->offersPrestation()
+            && $this->resource->relationLoaded('shipment')
+            && $this->resource->shipment?->tunnel_status === UgcTunnelStatus::Suspended) {
+            return [...$shipment->resolve($request), 'tunnel_status_label' => UgcTunnelStatus::Overdue->label()];
+        }
+
+        return $shipment;
+    }
+
+    /**
      * Les dates d'une place prestation, et pourquoi elle est close. `renounce_until` : dernier jour où la Face
      * peut encore renoncer sans sanction ; `visit_until` : dernier jour de la période.
      *
-     * @return array{accepted_at: string|null, confirmed_at: string|null, renounce_until: string|null, visit_until: string|null, closed: array{kind: string, text: string|null, reopening: string|null}|null}
+     * @return array{accepted_at: string|null, confirmed_at: string|null, renounce_until: string|null, visit_until: string|null, closed: array{kind: string, text: string|null, reopening: string|null, is_open: bool}|null}
      */
     private function prestationPlace(): array
     {

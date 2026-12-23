@@ -485,7 +485,28 @@ class Candidature extends Model
     {
         return $query->where(fn (Builder $root) => $root
             ->where(fn (Builder $b) => $b->toProcessSelection())
-            ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo()));
+            ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo())
+            ->orWhere(fn (Builder $b) => $b->awaitingFaceVisit()));
+    }
+
+    /**
+     * Places prestation dont la Face peut confirmer son passage aujourd'hui (#341) : mêmes gardes que
+     * UgcShipmentService::confirmVisit, du premier au dernier jour de la période, au Bénin.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeAwaitingFaceVisit(Builder $query): Builder
+    {
+        $today = Mission::businessToday();
+
+        return $query->where('status', CandidatureStatus::Confirmed->value)
+            ->whereHas('mission', fn (Builder $m) => $m->scopes('offersPrestation')
+                ->where('validity_starts_on', '<=', $today)
+                ->where('validity_ends_on', '>=', $today)
+                ->whereNull('commission_refund_requested_at')
+                ->whereNull('commission_refunded_at'))
+            ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
+            ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->where('status', UgcDisputeStatus::Open->value));
     }
 
     /**
