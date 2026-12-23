@@ -101,8 +101,9 @@ const waiting = (overrides: Partial<MissionCandidature> = {}): MissionCandidatur
   ...overrides,
 })
 
-function mountPage() {
+function mountPage(attachTo?: Element) {
   return mount(FaceMissionDetailPage, {
+    attachTo,
     global: {
       plugins: [createTestingPinia({
         initialState: {
@@ -258,12 +259,15 @@ describe('place prestation en attente de passage (F3)', () => {
 
   it('renoncer : la place est fermée et la page relit la mission sans se recharger (#337)', async () => {
     vi.mocked(candidatureApi.renouncePlace).mockResolvedValue({ message: 'Vous avez renoncé à votre place.' })
-    const wrapper = mountPage()
+    const wrapper = mountPage(document.body)
     await wrapper.get('[data-testid="prestation-renounce-btn"]').trigger('click')
     const dialog = document.querySelector('[role="dialog"]')
     expect(plain(dialog?.querySelector('h2')?.textContent ?? '')).toBe('Renoncer à votre place ?')
     expect(plain(dialog?.querySelector('[data-testid="place-dialog-subtitle"]')?.textContent ?? '').trim()).toBe('Soin visage éclat 60 min · Spa Lumière')
     fetchMission.mockClear()
+    fetchMission.mockImplementationOnce(async () => {
+      candidature.value = waiting({ status: 'cancelled', status_label: 'Annulée', prestation_address: undefined, renounce: undefined })
+    })
 
     dialog?.querySelector<HTMLButtonElement>('[data-testid="place-dialog-confirm"]')?.click()
     await flushPromises()
@@ -271,6 +275,10 @@ describe('place prestation en attente de passage (F3)', () => {
     expect(candidatureApi.renouncePlace).toHaveBeenCalledExactlyOnceWith('c-1')
     expect(fetchMission).toHaveBeenCalledExactlyOnceWith('m-1', { silent: true })
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(has(wrapper, 'prestation-waiting-card')).toBe(false)
+    expect(textOf(wrapper, 'hub-pill')).toBe('Annulée')
+    expect(document.activeElement?.tagName).toBe('H1')
+    wrapper.unmount()
   })
 
   it('période finie : plus rien à fixer ni à quoi renoncer', () => {
