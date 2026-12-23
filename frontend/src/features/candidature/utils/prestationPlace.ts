@@ -1,0 +1,54 @@
+import { PRESTATION_PERIOD_OVER_TITLE, formatPrestationDay, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
+import type { Mission, MissionCandidature } from '@/features/mission/types'
+
+/** Textes d'une place de mission prestation vue par la Face (#335), partagés par la page et ses cartes. */
+
+type PrestationMission = Pick<Mission, 'type_compensation' | 'ugc_nature' | 'validity_ends_on' | 'prestation_location'>
+
+export function isPrestationMission(mission: PrestationMission | null | undefined): boolean {
+  return mission?.type_compensation != null && mission.ugc_nature === 'prestation'
+}
+
+/** Face retenue : la phrase sous « Votre candidature est acceptée ». */
+export function prestationConfirmText(mission: PrestationMission, candidature: Pick<MissionCandidature, 'renounce'>): string {
+  return candidature.renounce?.without_penalty === false && mission.validity_ends_on
+    ? `Il vous reste peu de temps\u00A0: la période se termine le ${formatPrestationDay(mission.validity_ends_on)}.`
+    : 'Sans réponse avant l’échéance, la place est proposée à une autre Face.'
+}
+
+/** Date de renoncement passée : ce que risque la Face si elle ne vient pas. */
+export function lateRenounceText(until: string, endsOn: string | null | undefined, absence: string): string {
+  const before = endsOn ? ` avant le ${formatPrestationDay(endsOn)}` : ''
+  return `La date pour renoncer sans sanction était le ${formatPrestationDay(until)}. ${absence}${before}, votre accès aux missions UGC est suspendu 7\u00A0jours.`
+}
+
+export interface PrestationWaiting {
+  headline: string
+  text: string
+  /** « Avant le 9 février » ; null une fois la période finie. */
+  until: string | null
+  isOver: boolean
+}
+
+/** Place confirmée : ce que la Face doit faire, jusqu'à la fin de la période (jours du Bénin). */
+export function prestationWaiting(mission: PrestationMission, producerName: string, now: Date): PrestationWaiting {
+  if (isPrestationPeriodOver(mission.validity_ends_on, now)) {
+    return {
+      headline: PRESTATION_PERIOD_OVER_TITLE,
+      text: 'Vous ne pouvez plus confirmer votre passage.',
+      until: null,
+      isOver: true,
+    }
+  }
+  // Noms de repli de la page : « le producteur » dans une phrase.
+  const producer = ['', 'Producteur', 'Producteur inconnu'].includes(producerName) ? 'le producteur' : producerName
+  const atHome = mission.prestation_location === 'at_face_home'
+  return {
+    headline: atHome ? 'Fixez votre créneau' : 'Confirmez votre passage sur place',
+    text: atHome
+      ? `Choisissez une date avec ${producer} dans la conversation, pendant la période.`
+      : `Fixez votre créneau avec ${producer} dans la conversation, puis venez pendant la période.`,
+    until: mission.validity_ends_on ? `Avant le ${formatPrestationDay(mission.validity_ends_on)}` : null,
+    isOver: false,
+  }
+}

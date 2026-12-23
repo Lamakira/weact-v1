@@ -652,7 +652,7 @@ const categoryLabel = computed(() => {
 
     <!-- Compact shipment tracking (UGC, post-confirmation — story 3.2) -->
     <div
-      v-if="candidature.shipment"
+      v-if="candidature.shipment && (candidature.shipment.transporteur || candidature.status !== 'cancelled')"
       class="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3 text-xs text-muted-foreground"
       data-testid="candidature-shipment-info"
     >
@@ -660,7 +660,8 @@ const categoryLabel = computed(() => {
       <StatusPill v-if="!closedLabel && candidature.status !== 'cancelled'" :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
         {{ candidature.shipment.tunnel_status_label }}
       </StatusPill>
-      <span class="min-w-0 wrap-anywhere">{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
+      <!-- Prestation : aucun colis (#335) -->
+      <span v-if="candidature.shipment.transporteur" class="min-w-0 wrap-anywhere">{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
     </div>
 
     <!-- Réception à vérifier, puis litige UGC de cette Face -->

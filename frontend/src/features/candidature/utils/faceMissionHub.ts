@@ -24,6 +24,8 @@ import { formatMoney } from '@/utils/money'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
 import { isFaceDateChange } from '@/features/dateChange/types'
 import { formatConfirmationDeadline } from './formatConfirmationDeadline'
+import { isPrestationMission, prestationConfirmText, prestationWaiting } from './prestationPlace'
+import { PRESTATION_PERIOD_OVER_TITLE, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 
 export const FACE_STANDARD_STEPS = ['Candidature', 'Sélection', 'Confirmation', 'Tournage', 'Payée'] as const
 export const FACE_UGC_STEPS = ['Candidature', 'Acceptée', 'Reconfirmée', 'Livrables', 'Terminée'] as const
@@ -150,9 +152,10 @@ function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null)
 export function deriveFaceHubState(
   mission: Mission,
   candidature: MissionCandidature,
-  options: { isUgc: boolean; producerName: string; mustSign?: boolean },
+  options: { isUgc: boolean; producerName: string; mustSign?: boolean; now?: Date },
 ): FaceHubState {
-  const { isUgc, producerName, mustSign = false } = options
+  const { isUgc, producerName, mustSign = false, now = new Date() } = options
+  const isPrestation = isUgc && isPrestationMission(mission)
   const steps = isUgc ? FACE_UGC_STEPS : FACE_STANDARD_STEPS
   const status = candidature.status
   const display = candidature.display_status ?? status
@@ -292,6 +295,15 @@ export function deriveFaceHubState(
   if (status === 'accepted') {
     if (isUgc) {
       const deadline = candidature.reconfirm_deadline ?? null
+      // Prestation (#335) : période finie, le serveur refuse la confirmation.
+      if (isPrestation && isPrestationPeriodOver(mission.validity_ends_on, now)) {
+        return {
+          steps, currentStep: 2, stopped: true, chatOpen,
+          pill: { tone: 'mute', label: 'Période terminée' },
+          action: browseAction,
+          next: closed(PRESTATION_PERIOD_OVER_TITLE, 'Cette place ne peut plus être confirmée. D’autres missions vous attendent.'),
+        }
+      }
       return {
         steps, currentStep: 2, stopped: false, chatOpen,
         pill: { tone: 'warn', label: 'À reconfirmer' },
@@ -303,7 +315,9 @@ export function deriveFaceHubState(
         },
         next: {
           headline: 'Votre candidature est acceptée',
-          text: 'Reconfirmez votre participation : le producteur expédiera alors votre produit. Sans réponse avant l’échéance, la place est proposée à une autre Face.',
+          text: isPrestation
+            ? prestationConfirmText(mission, candidature)
+            : 'Reconfirmez votre participation : le producteur expédiera alors votre produit. Sans réponse avant l’échéance, la place est proposée à une autre Face.',
           who: 'À vous d’agir',
           deadline,
         },
@@ -389,6 +403,16 @@ export function deriveFaceHubState(
             who: 'C’est à vous d’agir',
             deadline: null,
           },
+        }
+      }
+      // Prestation (#335) : la place est confirmée, la Face doit encore venir.
+      if (candidature.shipment?.tunnel_status === 'awaiting_visit') {
+        const waiting = prestationWaiting(mission, producerName, now)
+        return {
+          steps, currentStep: 3, stopped: false, chatOpen,
+          pill: { tone: 'info', label: candidature.shipment.tunnel_status_label },
+          action: chatOpen ? chatAction : browseAction,
+          next: { headline: waiting.headline, text: waiting.text, who: waiting.until ?? '', deadline: null },
         }
       }
       const due = activeUpload(candidature.shipment, candidature.deliverables)

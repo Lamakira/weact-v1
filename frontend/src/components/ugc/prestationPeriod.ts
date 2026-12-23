@@ -101,6 +101,13 @@ export function formatPrestationPeriod(start: string, end: string): string {
   return `Du ${DAY_MONTH.format(new Date(from))} au ${DAY_MONTH.format(new Date(to))}`
 }
 
+/** « Du 11 janvier au 9 février 2027 », et l'année des deux côtés quand la période en chevauche deux. */
+export function formatPrestationPeriodWithYear(start: string, end: string): string {
+  if (utcDay(start) === null || utcDay(end) === null) return ''
+  const [startYear, endYear] = [start.slice(0, 4), end.slice(0, 4)]
+  return `Du ${formatPrestationDay(start)}${startYear === endYear ? '' : ` ${startYear}`} au ${formatPrestationDay(end)} ${endYear}`
+}
+
 /** « 22 décembre » : date calendaire, sans fuseau. */
 export function formatPrestationDay(iso: string): string {
   const day = utcDay(iso)

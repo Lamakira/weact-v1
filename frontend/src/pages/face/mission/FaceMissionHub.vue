@@ -39,6 +39,11 @@ import { formatMissionDurationForDisplay } from '@/features/mission/constants/mi
 import { deriveFaceHubState, formatRemaining, formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey, HubTone } from '@/features/candidature/utils/faceMissionHub'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
+import { isPrestationMission } from '@/features/candidature/utils/prestationPlace'
+import { isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
+import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
+import PrestationConfirmCard from '@/features/candidature/components/PrestationConfirmCard.vue'
+import PrestationWaitingCard from '@/features/candidature/components/PrestationWaitingCard.vue'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
 import { isFaceDateChange, type FaceMissionDateChange, type MissionDateDecision } from '@/features/dateChange/types'
 
@@ -81,11 +86,29 @@ const localRating = ref<MissionRating | null>(null)
 const myRating = computed(() => localRating.value ?? props.candidature.my_rating ?? null)
 const ratingOpen = ref(false)
 
+// Horloge partagée : comptes à rebours et fin de la période d'une prestation, recalculés chaque minute.
+const sharedNow = useSharedNow()
+const now = computed(() => new Date(sharedNow.value))
+
+// Mission prestation (#335) : la carte de la place porte le titre, la phrase et l'échéance de « Et ensuite ? ».
+const isPrestation = computed(() => props.isUgc && isPrestationMission(props.mission))
+const showPrestationConfirm = computed(
+  () => isPrestation.value
+    && props.candidature.status === 'accepted'
+    && !isPrestationPeriodOver(props.mission.validity_ends_on, now.value),
+)
+const showPrestationWaiting = computed(
+  () => isPrestation.value
+    && props.candidature.status === 'confirmed'
+    && props.candidatureShipment?.tunnel_status === 'awaiting_visit',
+)
+const hasPrestationCard = computed(() => showPrestationConfirm.value || showPrestationWaiting.value)
+
 const hub = computed(() =>
   deriveFaceHubState(
     props.mission,
     localRating.value ? { ...props.candidature, can_rate: false } : props.candidature,
-    { isUgc: props.isUgc, producerName: props.producerName, mustSign: props.mustSign },
+    { isUgc: props.isUgc, producerName: props.producerName, mustSign: props.mustSign, now: now.value },
   ),
 )
 
@@ -163,10 +186,6 @@ function onRated(rating: MissionRating): void {
   emit('rated', rating)
 }
 
-// Compte à rebours : recalculé chaque minute, sans animation.
-const sharedNow = useSharedNow()
-const now = computed(() => new Date(sharedNow.value))
-
 // Changement de date : la Face voit sa ligne de réponse ; le montant est celui que la page connaît déjà.
 const dateChange = computed<FaceMissionDateChange | null>(() => {
   const value = props.mission.date_change
@@ -231,7 +250,10 @@ const moneyLabel = computed(() => {
     return `Rémunération proposée ${formatMoney(props.mission.budget)}`
   }
   const cash = props.mission.montant_remuneration
-  const product = props.mission.nom_produit ? `Produit offert : ${props.mission.nom_produit}` : 'Dotation produit'
+  const offered = isPrestation.value ? 'Prestation offerte' : 'Produit offert'
+  const product = props.mission.nom_produit
+    ? `${offered} : ${props.mission.nom_produit}`
+    : isPrestation.value ? offered : 'Dotation produit'
   if (isPayReturned.value) return `${product} · ${PAY_RETURNED_LABEL}`
   return cash ? `${product} + ${formatMoney(cash)}` : product
 })
@@ -418,9 +440,19 @@ const chatTarget = computed(() =>
           </template>
         </UgcDisputeCard>
 
+        <!-- Prestation (#335) : à lire avant de confirmer, puis l'adresse en attendant le passage -->
+        <PrestationConfirmCard v-if="showPrestationConfirm" :mission="mission" :candidature="candidature" />
+        <PrestationWaitingCard
+          v-if="showPrestationWaiting"
+          :mission="mission"
+          :candidature="candidature"
+          :producer-name="producerName"
+          :now="now"
+        />
+
         <!-- Suivi du colis : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
         <UgcFaceTrackingCard
-          v-if="showFaceTrackingCard && candidatureShipment"
+          v-else-if="showFaceTrackingCard && candidatureShipment"
           ref="trackingCard"
           :hide-upload="isUploadInDisputeCard"
           :unpaid="isPayReturned"
@@ -443,8 +475,18 @@ const chatTarget = computed(() =>
           <h2 class="text-[15px] font-bold text-foreground">{{ isUgc ? 'Brief' : 'Le brief' }}</h2>
           <p class="m-0 whitespace-pre-line text-sm leading-relaxed text-gray-600">{{ mission.description }}</p>
 
+          <!-- « Produit », Unboxing et délais de réception : sans objet pour une prestation -->
+          <PrestationPlaceFacts
+            v-if="isPrestation && !hasPrestationCard"
+            :location-label="mission.prestation_location_label"
+            :area="mission.lieu"
+            :address="candidature.prestation_address"
+            :starts-on="mission.validity_starts_on"
+            :ends-on="mission.validity_ends_on"
+            :value="mission.valeur_produit"
+          />
           <UgcMissionStats
-            v-if="isUgc"
+            v-if="isUgc && !isPrestation"
             :valeur-produit="mission.valeur_produit"
             :montant-remuneration="isPayReturned ? null : mission.montant_remuneration"
             :nombre-videos="mission.nombre_videos"
@@ -456,7 +498,7 @@ const chatTarget = computed(() =>
             :proofs="mission.price_proofs"
             :owner-name="pushProducerName"
           />
-          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" />
+          <UgcDeliverablesPreview v-if="isUgc && !isPrestation" :nombre-videos="mission.nombre_videos" />
 
           <dl class="mt-1 grid gap-2 text-[13px]" data-testid="hub-details">
             <div v-if="mission.profil_recherche" class="flex justify-between gap-3">
@@ -522,6 +564,7 @@ const chatTarget = computed(() =>
           :contract="candidature.image_contract"
           :candidature-id="candidature.id"
           :product-only="mission.type_compensation === 'product'"
+          :prestation="isPrestation"
           role="face"
         />
 
@@ -573,6 +616,7 @@ const chatTarget = computed(() =>
       <!-- Aside : « Et ensuite ? » + producteur -->
       <aside class="grid grid-cols-1 gap-3 lg:sticky lg:top-6">
         <section
+          v-if="!hasPrestationCard"
           class="rounded-[10px] border border-primary bg-primary-50 p-4"
           aria-label="Et ensuite ?"
           data-testid="hub-next"

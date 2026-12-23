@@ -55,6 +55,7 @@ import {
 import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
 import { formatShortDate } from '@/features/candidature/utils/faceMissionHub'
+import { isPrestationMission } from '@/features/candidature/utils/prestationPlace'
 import type { HubActionKey } from '@/features/candidature/utils/faceMissionHub'
 import { authApi } from '@/features/auth/services/authApi'
 import type { Face } from '@/features/auth/types'
@@ -79,6 +80,8 @@ const { mission, candidature, isLoading, error, notFound, ugcPaywall, ugcPaywall
   useMissionDetail()
 
 const isUgc = computed(() => mission.value !== null && isUgcMission(mission.value))
+// Prestation (#335) : rien n'est expédié après la confirmation de la place.
+const isPrestation = computed(() => isPrestationMission(mission.value))
 
 // FR5 : Face non éligible → paywall /pricing (D-2.3.c ; replace = pas de boucle back)
 watch(
@@ -606,6 +609,13 @@ async function handleUploadDeliverable(file: File): Promise<void> {
   toast.error(deliverableError.value || messages.failed)
 }
 
+/** Message d'une place UGC confirmée ; celui d'une prestation vient du serveur. */
+function reconfirmedMessage(serverMessage: string | undefined): string {
+  return isPrestation.value
+    ? serverMessage || 'Place confirmée. Fixez votre créneau dans la conversation.'
+    : 'Participation reconfirmée — le producteur va expédier votre produit'
+}
+
 /**
  * UGC RECONFIRMATION (8-3, D-8.3.d/f) — accepted → confirmed.
  */
@@ -614,7 +624,7 @@ async function handleReconfirm(): Promise<void> {
 
   const result = await reconfirmCandidature(candidature.value.id)
   if (result) {
-    toast.success('Participation reconfirmée — le producteur va expédier votre produit')
+    toast.success(reconfirmedMessage(result.message))
     await fetchMission(missionId.value) // D-8.3.f : refetch (pas setCandidature)
     return
   }
@@ -658,6 +668,7 @@ const signSummary = computed<ContractSummary>(() => {
       nom_produit: m.nom_produit,
       valeur_produit: m.valeur_produit ?? 0,
       cachet: hybrid ? m.montant_remuneration : null,
+      prestation: isPrestation.value,
     })
     // Produit seul : pas de net en argent.
     if (hybrid) net = netLine(candidature.value?.montant_face_recoit)
@@ -693,7 +704,7 @@ async function submitSignature(signature: ImageSignature): Promise<SignatureSubm
     showSignDialog.value = false
     toast.success(
       isReconfirm
-        ? 'Participation reconfirmée — le producteur va expédier votre produit'
+        ? reconfirmedMessage(result.message)
         : 'Participation confirmée. Le chat est ouvert.',
     )
     await fetchMission(missionId.value, { silent: true })
@@ -1242,6 +1253,7 @@ onMounted(() => {
       :default-name="faceSignerName"
       :candidature-id="candidature?.id"
       :product-only="mission.type_compensation === 'product'"
+      :prestation="isPrestation"
       :requires-guardian="mission.image_terms.requires_guardian === true"
       :account-email="authStore.user?.email ?? ''"
       :submit="submitSignature"

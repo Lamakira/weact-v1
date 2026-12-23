@@ -365,6 +365,10 @@ export interface MissionCandidature {
   ugc_dispute?: UgcDisputeContext
   /** Contrat d'image de la Face pour cette mission (null/absent avant sa signature). */
   image_contract?: ImageContract | null
+  /** Adresse exacte d'une prestation sur place (#335) : clé absente tant que la place n'est pas confirmée, et une fois close. */
+  prestation_address?: string | null
+  /** Renoncement à une place prestation (#335) : dernier jour sans sanction (YYYY-MM-DD, inclus), et s'il est encore temps. */
+  renounce?: { until: string; without_penalty: boolean }
 }
 
 // Mission API response
