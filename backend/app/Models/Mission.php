@@ -940,7 +940,7 @@ class Mission extends Model
                 ->orWhere(fn ($notVisited) => $notVisited
                     ->where('status', CandidatureStatus::Cancelled->value)
                     ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
-                    ->whereHas('mission', fn ($mission) => $mission->offersPrestation())));
+                    ->whereHas('mission', fn ($mission) => $mission->scopes('offersPrestation'))));
     }
 
     /** Missions UGC qui offrent une prestation : même question que isPrestation(), en requête. */

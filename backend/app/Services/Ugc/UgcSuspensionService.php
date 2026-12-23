@@ -513,7 +513,7 @@ class UgcSuspensionService
                 ->orWhereHasMorph('owner', [Candidature::class], fn ($place) => $place
                     ->where('status', CandidatureStatus::Confirmed->value)
                     ->whereHas('mission', fn ($mission) => $mission
-                        ->offersPrestation()
+                        ->scopes('offersPrestation')
                         ->whereDate('validity_ends_on', '<=', $lastDayClosedBy))
                     ->whereDoesntHave('ugcDisputes', $withoutOpenDispute)))
             ->get();
