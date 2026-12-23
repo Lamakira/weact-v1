@@ -52,6 +52,7 @@ class NotifyProducerOnUgcRefunded
             $amountInt = $isMission ? (int) $owner->commission_ugc : ($event->credited ?? (int) $owner->montant_total_producteur);
             $amount = \App\Support\Money::format($amountInt);
             $message = match (true) {
+                $isMission && $owner->commission_refund_reason === UgcRefundReason::NoFaceCame => "Aucune Face n'est venue pour « {$owner->titre} ». Les {$amount} de commission sont crédités sur votre portefeuille WeAct. La mission est clôturée.",
                 $isMission => "Votre commission UGC de {$amount} a été créditée sur votre portefeuille WeAct.",
                 $owner->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry => "Paiement reçu après l'expiration de votre demande : le montant de {$amount} a été crédité sur votre wallet WeAct.",
                 // Neutre : le Producteur n'apprend jamais que la Face est suspendue (décision PO 2026-11-12).

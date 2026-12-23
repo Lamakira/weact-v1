@@ -85,6 +85,12 @@ class FinancialEvent extends Model
         return "mission_place_fee_refund:{$entryId}";
     }
 
+    /** Clé du remboursement de la commission de publication d'une mission prestation (#339) : un seul par mission. */
+    public static function missionCommissionRefundKey(int $missionId): string
+    {
+        return "mission_commission_refund:{$missionId}";
+    }
+
     /**
      * Get the booking for this financial event.
      */

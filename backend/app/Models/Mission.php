@@ -885,7 +885,10 @@ class Mission extends Model
      * Commission de publication que la date limite peut encore rendre, pour l'annoncer avant de
      * clôturer. Null s'il n'y a rien à rendre ou si la date est passée.
      *
-     * @return array{amount: int, deadline: string, face_confirmed: bool}|null
+     * Produit : `face_confirmed` dit que la commission est acquise. Prestation (#339) : c'est
+     * `prestation_commission_kept`, présent seulement là, car une place confirmée ne suffit pas.
+     *
+     * @return array{amount: int, deadline: string, face_confirmed: bool, prestation_commission_kept?: bool}|null
      */
     public function refundablePublicationCommission(): ?array
     {
@@ -903,6 +906,7 @@ class Mission extends Model
             'amount' => (int) $this->commission_ugc,
             'deadline' => $this->date_limite_candidature->toDateString(),
             'face_confirmed' => $this->producerFact('has_confirmed_ugc_face'),
+            ...($this->isPrestation() ? ['prestation_commission_kept' => $this->producerFact('has_earned_ugc_commission')] : []),
         ];
     }
 
@@ -923,7 +927,8 @@ class Mission extends Model
      * au moins une place est close par litige, ou libérée après une suspension jamais reprise
      * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer. Mission prestation :
      * aussi quand une Face avait confirmé sa place et n'est pas venue, absente, partie ou libérée (#338). Sa
-     * place est annulée et son envoi resté en attente de passage.
+     * place est annulée et son envoi resté en attente de passage. Une mission prestation payante attend tant que
+     * le Producteur peut encore répondre à une candidature (#339).
      */
     public function scopeUgcEndedInDispute(Builder $query): Builder
     {
@@ -931,6 +936,13 @@ class Mission extends Model
             ->where('type_mission', MissionType::Ugc->value)
             ->where('status', MissionStatus::Published->value)
             ->whereDate('date_limite_candidature', '<', self::businessToday())
+            // Bornée par producerResponseDeadline (une mission UGC n'a pas de jour de tournage), jamais par la seule
+            // candidature en attente : un paiement ouvert puis abandonné la laisse en attente pour toujours.
+            ->whereNot(fn ($answerable) => $answerable
+                ->scopes('offersPrestation')
+                ->where('type_compensation', CompensationType::Hybrid->value)
+                ->whereRaw(BusinessTimeSql::localInstant('date_limite_candidature', 24 + self::PRODUCER_RESPONSE_WINDOW_HOURS).' > ?', [now()])
+                ->whereHas('candidatures', fn ($q) => $q->where('status', CandidatureStatus::Pending->value)))
             ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()))
             ->whereHas('candidatures', fn ($place) => $place
                 ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
@@ -994,6 +1006,7 @@ class Mission extends Model
                 ->whereNull('mission_payment_id')
                 ->whereIn('escrow_status', $settled)),
             'candidatures as has_confirmed_ugc_face' => fn ($q) => $q->scopes('confirmedByUgcFace'),
+            'candidatures as has_earned_ugc_commission' => fn ($q) => $q->scopes('earningUgcCommission'),
             'candidatures as has_active_face' => fn ($q) => $q->whereIn('status', self::UGC_ACTIVE_CANDIDATURE_STATUSES),
             'candidatures as has_completed_face' => fn ($q) => $q->where('status', CandidatureStatus::Completed->value),
         ];

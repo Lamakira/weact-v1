@@ -1,8 +1,9 @@
 import { expiredPriceReviewReason, isExpiredPriceReview, isHeldForPriceReview } from '@/components/ugc/priceReview'
+import { prestationCommissionNote } from '@/components/ugc/prestationCommission'
 import { formatBusinessLastMoment } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
-import type { Mission, MissionSummary, MissionSummaryStep } from '../types'
+import { isPrestationMission, type Mission, type MissionSummary, type MissionSummaryStep } from '../types'
 
 /**
  * Modèle de la page détail mission Producteur (lot C2) : étapes de la barre de
@@ -327,10 +328,13 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
   if (isUgc) {
     if (summary.step === 'commission') {
       const commission = mission.commission_ugc ?? 0
+      const refund = isPrestationMission(mission)
+        ? prestationCommissionNote(commission)
+        : 'Elle est créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite.'
       return block(
         'Réglez la commission pour publier',
         commission > 0
-          ? `Votre mission sera visible des Faces dès le paiement de la commission (${formatMoney(commission)}). Elle est créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite.`
+          ? `Votre mission sera visible des Faces dès le paiement de la commission (${formatMoney(commission)}). ${refund}`
           : 'Votre mission sera visible des Faces dès le paiement de la commission.',
         WHO_YOU,
       )
