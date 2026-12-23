@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Enums\BookingStatus;
+use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Models\Booking;
+use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\Mission;
 use App\Models\MissionPayment;
@@ -183,7 +185,8 @@ final class AccountDeletionGuard
     /**
      * Producer whose UGC commission was paid and not refunded yet, on a mission or
      * booking that is not terminal: a later expiry / refund would credit the
-     * anonymized wallet.
+     * anonymized wallet. Une place prestation retenue ou confirmée (#335) compte aussi, même mission
+     * clôturée : la Face doit encore venir, comme sur un booking accepté.
      */
     private static function hasPaidUgcCommissionInFlight(User $user): bool
     {
@@ -199,6 +202,15 @@ final class AccountDeletionGuard
             ->exists();
 
         if ($missionInFlight) {
+            return true;
+        }
+
+        $prestationPlaceInFlight = Candidature::query()
+            ->whereIn('status', [CandidatureStatus::Accepted->value, CandidatureStatus::Confirmed->value])
+            ->whereIn('mission_id', Mission::query()->where('producer_id', $user->userable_id)->offersPrestation()->select('id'))
+            ->exists();
+
+        if ($prestationPlaceInFlight) {
             return true;
         }
 

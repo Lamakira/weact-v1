@@ -77,6 +77,9 @@ export function candidatureNextStep(candidature: FaceCandidature): string | null
       switch (candidature.shipment?.tunnel_status) {
         case undefined:
           return 'Expédition du produit'
+        // Prestation (#335) : rien n'est expédié, la Face doit venir.
+        case 'awaiting_visit':
+          return 'Votre passage'
         case 'shipped':
           return 'Réception du produit'
         case 'received':

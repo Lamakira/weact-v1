@@ -268,6 +268,8 @@ class CandidatureController extends Controller
                 return ['outcome' => 'commission_given_back'];
             }
 
+            $lockedMission->assertPrestationPeriodNotOver(Mission::PERIOD_OVER_ACCEPT_CONSEQUENCE);
+
             if ($lockedMission->status !== MissionStatus::Published) {
                 return ['outcome' => 'full']; // auto-fermée à capacité (Closed) ou état non engageable
             }
@@ -333,6 +335,7 @@ class CandidatureController extends Controller
                         productName: (string) $accepted->mission->nom_produit,
                         reconfirmUrl: rtrim((string) config('app.frontend_url'), '/')."/face/missions/{$accepted->mission->uuid}",
                         reconfirmDeadline: $accepted->reconfirmDeadline(),
+                        prestationLocation: $accepted->mission->isPrestation() ? $accepted->mission->prestation_location : null,
                     ));
                 }
             } catch (\Throwable $e) {
@@ -441,9 +444,7 @@ class CandidatureController extends Controller
         return response()->json([
             'error' => [
                 'code' => 'INVALID_STATUS',
-                'message' => $candidature->shipment !== null
-                    ? "Le produit a déjà été envoyé à cette Face\u{00A0}: sa place ne peut plus être libérée."
-                    : 'Seule une place acceptée ou confirmée peut être libérée.',
+                'message' => $candidature->producerReleaseBlocker() ?? 'Seule une place acceptée ou confirmée peut être libérée.',
             ],
         ], 400);
     }

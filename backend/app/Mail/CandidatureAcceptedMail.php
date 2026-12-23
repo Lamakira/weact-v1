@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\PrestationLocation;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Mail\Mailables\Content;
@@ -17,6 +18,8 @@ final class CandidatureAcceptedMail extends BaseMail
         public readonly string $productName,
         public readonly string $reconfirmUrl,
         public readonly ?CarbonInterface $reconfirmDeadline = null,
+        /** Mission prestation (#335) : où elle a lieu. Null pour un produit. L'adresse exacte n'est jamais ici. */
+        public readonly ?PrestationLocation $prestationLocation = null,
     ) {}
 
     protected function subjectLine(): string
@@ -33,6 +36,8 @@ final class CandidatureAcceptedMail extends BaseMail
                 'missionTitle' => $this->missionTitle,
                 'productName' => $this->productName,
                 'reconfirmUrl' => $this->reconfirmUrl,
+                'prestation' => $this->prestationLocation !== null,
+                'onSite' => $this->prestationLocation === PrestationLocation::OnSite,
                 'formattedReconfirmDeadline' => $this->formatReconfirmDeadline(),
             ],
         );

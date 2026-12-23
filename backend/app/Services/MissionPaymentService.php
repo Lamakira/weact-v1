@@ -1651,7 +1651,11 @@ class MissionPaymentService
             /** @var Candidature $lockedCandidature */
             $lockedCandidature = Candidature::query()->lockForUpdate()->findOrFail($candidature->id);
 
-            if ($lockedCandidature->status !== CandidatureStatus::Pending
+            // Prestation dont la période est finie (#335) : la Face ne peut plus venir, même chemin de remboursement.
+            $periodOver = $lockedMission->prestationPeriodIsOver();
+
+            if ($periodOver
+                || $lockedCandidature->status !== CandidatureStatus::Pending
                 || User::isDeletedProfile(Face::class, $lockedCandidature->face_id, lock: true)) {
                 // La candidature n'est plus acceptable (refusée / annulée / déjà avancée, ou compte de la
                 // Face supprimé) alors que
@@ -1662,16 +1666,20 @@ class MissionPaymentService
                     'entry_id' => $lockedEntry->id,
                     'candidature_id' => $lockedCandidature->id,
                     'candidature_status' => $lockedCandidature->status->value,
+                    'prestation_period_over' => $periodOver,
                     'fedapay_ref' => $fedapayRef,
                 ]);
 
                 $refundAmount = max($chargedAmount, (int) $lockedEntry->montant_face_recoit);
+                $refundReason = $periodOver ? 'late_approval_period_over' : 'late_approval_candidature_unavailable';
 
                 $this->refundToProducer(
                     $lockedEntry,
                     $lockedMission,
-                    'late_approval_candidature_unavailable',
-                    walletLabel: 'Mission : paiement de '.\App\Support\Money::format($refundAmount)." reçu pour une candidature plus disponible — {$lockedMission->titre}",
+                    $refundReason,
+                    walletLabel: $periodOver
+                        ? 'Mission : paiement de '.\App\Support\Money::format($refundAmount)." reçu après la fin de la période - {$lockedMission->titre}"
+                        : 'Mission : paiement de '.\App\Support\Money::format($refundAmount)." reçu pour une candidature plus disponible — {$lockedMission->titre}",
                     amountOverride: $refundAmount,
                 );
 
@@ -1679,11 +1687,13 @@ class MissionPaymentService
                     userId: $this->getUserIdForProducer($lockedMission->producer_id),
                     type: 'mission_candidature_refunded',
                     data: [
-                        'message' => 'Votre paiement de '.\App\Support\Money::format($refundAmount)." est arrivé alors que la candidature n'était plus disponible : il vous a été intégralement remboursé.",
+                        'message' => $periodOver
+                            ? 'Votre paiement de '.\App\Support\Money::format($refundAmount)." pour la mission « {$lockedMission->titre} » est arrivé après la fin de la période de validité\u{00A0}: il est rendu en entier sur votre portefeuille WeAct."
+                            : 'Votre paiement de '.\App\Support\Money::format($refundAmount)." est arrivé alors que la candidature n'était plus disponible : il vous a été intégralement remboursé.",
                         'mission_id' => $lockedMission->id,
                         'candidature_id' => $lockedCandidature->id,
                         'montant' => $refundAmount,
-                        'reason' => 'late_approval_candidature_unavailable',
+                        'reason' => $refundReason,
                     ],
                 );
 
@@ -1746,6 +1756,7 @@ class MissionPaymentService
                     productName: (string) $accepted->mission?->nom_produit,
                     reconfirmUrl: rtrim((string) config('app.frontend_url'), '/')."/face/missions/{$accepted->mission?->uuid}",
                     reconfirmDeadline: $accepted->reconfirmDeadline(),
+                    prestationLocation: $accepted->mission?->isPrestation() ? $accepted->mission->prestation_location : null,
                 ));
             }
         } catch (\Throwable $e) {
@@ -2127,8 +2138,8 @@ class MissionPaymentService
      * `$ugcDisputeId` : place close par un litige UGC. Le crédit porte le libellé et l'audit du
      * litige, et aucune des deux notifications (4) ne part : la décision a les siennes.
      *
-     * `$onlyBeforeShipment` : libération demandée par le Producteur, refusée (`false`) dès que le
-     * produit est envoyé. Relu sous le verrou de la candidature, le premier que prend l'envoi.
+     * `$onlyBeforeShipment` : libération demandée par le Producteur, refusée (`false`) dès que
+     * Candidature::canBeReleasedByProducer dit non : produit envoyé, ou prestation commencée. Relu sous le verrou de la candidature, le premier que prend l'envoi.
      *
      * `$onlyIfNotStarted` : libération qui ne vaut que si le deal n'a pas commencé (compte de la Face
      * supprimé). Autre question que la précédente, relue sous le même verrou (Candidature::dealHasNotStarted).

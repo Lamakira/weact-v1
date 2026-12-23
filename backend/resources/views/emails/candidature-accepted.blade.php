@@ -8,8 +8,8 @@
     </h2>
     <p style="margin: 0 0 20px; color: #374151; font-size: 15px; line-height: 1.6;">
         Votre candidature à la mission UGC « <strong>{{ $missionTitle }}</strong> »
-        @if($productName !== '')(produit&nbsp;: <strong>{{ $productName }}</strong>)@endif a été
-        <strong>acceptée</strong>. Confirmez votre participation pour démarrer le tunnel.
+        @if($productName !== '')({{ $prestation ? 'prestation' : 'produit' }}&nbsp;: <strong>{{ $productName }}</strong>)@endif a été
+        <strong>acceptée</strong>. {{ $prestation ? 'Confirmez votre participation pour garder votre place.' : 'Confirmez votre participation pour démarrer le tunnel.' }}
     </p>
 
     {{-- CTA button --}}
@@ -30,6 +30,10 @@
     @endif
 
     <p style="margin: 0; padding: 12px 16px; background-color: #ecfeff; border-radius: 6px; color: #155e75; font-size: 13px; line-height: 1.5;">
+        @if($prestation)
+        ✅ Une fois votre participation confirmée, {{ $onSite ? 'vous voyez l\'adresse exacte et ' : '' }}vous fixez votre créneau avec le producteur dans la conversation.
+        @else
         ✅ Une fois votre participation confirmée, le producteur prépare l'expédition du produit.
+        @endif
     </p>
 @endsection

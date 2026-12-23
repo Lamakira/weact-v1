@@ -14,6 +14,7 @@ use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Enums\PriceReviewStatus;
+use App\Enums\UgcNature;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -499,6 +500,8 @@ class ProducerDashboardTodoService
             ->whereHas('mission', fn (Builder $q) => $q
                 ->where('producer_id', $producer->id)
                 ->where('type_mission', MissionType::Ugc->value)
+                // Une prestation n'est jamais expédiée (#335).
+                ->where('ugc_nature', '!=', UgcNature::Prestation->value)
                 ->whereNull('commission_refund_requested_at')
                 ->whereNull('commission_refunded_at'))
             ->with(['mission', 'paymentEntry'])

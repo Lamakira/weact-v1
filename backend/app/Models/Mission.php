@@ -681,6 +681,28 @@ class Mission extends Model
             && self::prestationDeadlineError($this->date_limite_candidature->toDateString(), $this->validity_ends_on->toDateString()) !== null;
     }
 
+    /**
+     * Dernier jour, inclus, où une Face renonce à sa place sans sanction (#335) : dernier jour de validité moins
+     * la marge réglée. Fin le 9 février : le 2 février. Null pour un produit. Seule règle de cette date.
+     */
+    public function lastRenounceDay(): ?CarbonImmutable
+    {
+        if (! $this->isPrestation() || $this->validity_ends_on === null) {
+            return null;
+        }
+
+        return CarbonImmutable::parse($this->validity_ends_on->toDateString())
+            ->subDays((int) config('ugc.mission_prestation.renounce_margin_days', 7));
+    }
+
+    /** Aujourd'hui, au jour du Bénin, une Face peut-elle encore renoncer sans sanction ? Faux pour un produit. */
+    public function canStillBeRenounced(): bool
+    {
+        $lastDay = $this->lastRenounceDay();
+
+        return $lastDay !== null && self::businessToday() <= $lastDay->toDateString();
+    }
+
     /** Refus de remettre en ligne une telle mission, avec la suite de la phrase. */
     public static function prestationDeadlineTooLateMessage(string $consequence): string
     {
@@ -702,6 +724,9 @@ class Mission extends Model
     }
 
     public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
+
+    /** Suite du refus de retenir une Face quand la période de la prestation est finie (#335). */
+    public const PERIOD_OVER_ACCEPT_CONSEQUENCE = "cette mission n'accepte plus de Face.";
 
     public const COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle n'accepte plus de Face. Créez une nouvelle mission pour recruter.";
 
@@ -847,7 +872,8 @@ class Mission extends Model
             $this->status === MissionStatus::PendingAttendanceValidation => 'Une mission en attente de validation des présences ne peut pas être supprimée',
             // Whatever its status, a mission holding cash escrow (paid or settled) is never deletable.
             $this->producerFact('has_cash_payment') => 'Une mission dont le paiement a été effectué ne peut pas être supprimée.',
-            $this->producerFact('has_shipped_product') => self::PRODUCT_SHIPPED_MESSAGE,
+            // Une place prestation en attente de passage n'y figure pas : la mission a été payée, refus plus bas.
+            $this->producerFact('has_shipped_product') => $this->isPrestation() ? self::VISIT_CONFIRMED_MESSAGE : self::PRODUCT_SHIPPED_MESSAGE,
             // Supprimer effacerait le deal avant la décision.
             $this->producerFact('has_open_ugc_dispute') => "Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin.",
             $this->hasUgcProducerPayment() => self::ALREADY_PAID_MESSAGE,
@@ -911,6 +937,12 @@ class Mission extends Model
                     ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value))));
     }
 
+    /** Missions UGC qui offrent une prestation : même question que isPrestation(), en requête. */
+    public function scopeOffersPrestation(Builder $query): Builder
+    {
+        return $query->where('type_mission', MissionType::Ugc->value)->where('ugc_nature', UgcNature::Prestation->value);
+    }
+
     /** Dernier jour de candidature dépassé (fuseau métier). Faux sans date limite. */
     public function candidatureDeadlinePassed(): bool
     {
@@ -949,7 +981,8 @@ class Mission extends Model
                     CandidatureStatus::Cancelled->value,
                     CandidatureStatus::Expired->value,
                 ])
-                ->whereHas('shipment'),
+                // En attente de passage (#335) : aucun produit n'est parti, le deal n'a pas commencé.
+                ->whereHas('shipment', fn ($shipment) => $shipment->where('tunnel_status', '!=', UgcTunnelStatus::AwaitingVisit->value)),
             'candidatures as has_open_ugc_dispute' => fn ($q) => $q->whereHas('ugcDisputes', fn ($dispute) => $dispute->open()),
             'candidatures as has_paid_ugc_place' => fn ($q) => $q->whereHas('paymentEntry', fn ($entry) => $entry
                 ->whereNull('mission_payment_id')
@@ -1003,6 +1036,9 @@ class Mission extends Model
 
     /** Refus de suppression une fois le produit envoyé, partagé par DeleteMissionRequest et MissionService::deleteMission. */
     public const PRODUCT_SHIPPED_MESSAGE = 'Un produit a déjà été envoyé à une Face : cette mission ne peut plus être supprimée. Vous pouvez la clôturer pour ne plus recevoir de candidatures.';
+
+    /** Même refus sur une prestation, une fois le passage d'une Face confirmé. */
+    public const VISIT_CONFIRMED_MESSAGE = "Une Face est déjà venue pour cette prestation\u{00A0}: cette mission ne peut plus être supprimée. Vous pouvez la clôturer pour ne plus recevoir de candidatures.";
 
     /**
      * Whether a cash entry still blocks completion: a Disputed entry (open dispute) or an

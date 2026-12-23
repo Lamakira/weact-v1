@@ -38,6 +38,18 @@ class CandidatureResource extends JsonResource
             'confirmation_deadline' => $this->relationLoaded('mission') ? $this->confirmationDeadline()?->toIso8601String() : null,
             // Date-limite de reconfirmation UGC (source unique : config ugc.reconfirm_window_hours).
             'reconfirm_deadline' => $this->reconfirmDeadline()?->toIso8601String(),
+            // Place prestation (#335) : dernier jour pour renoncer sans sanction, et s'il est encore temps. Clé
+            // absente pour un produit, une place close, un passage confirmé ou sans les relations chargées.
+            'renounce' => $this->when(
+                $this->relationLoaded('mission') && $this->relationLoaded('shipment') && $this->renounceTerms() !== null,
+                fn () => $this->renounceTerms(),
+            ),
+            // Adresse exacte d'une prestation (#335) : clé absente tant que la place n'est pas confirmée, et une fois
+            // close. Jamais dans MissionResource pour une Face. Null à domicile.
+            'prestation_address' => $this->when(
+                $this->relationLoaded('mission') && $this->revealsPrestationAddress(),
+                fn () => $this->mission?->prestation_address,
+            ),
             // Net reçu par la Face une fois sa place payée (entrée d'escrow) ; null avant sélection payée.
             'montant_face_recoit' => $this->when(
                 $this->relationLoaded('paymentEntry'),

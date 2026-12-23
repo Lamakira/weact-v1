@@ -61,6 +61,18 @@ describe('CandidatureCard', () => {
     expect(block.find('button').exists()).toBe(false)
   })
 
+  it('place prestation (#335) : l’attente du passage, sans transporteur vide ; annulée, plus de bloc', () => {
+    const shipment = makeShipment({
+      transporteur: null, numero_suivi: null, shipped_at: null, tunnel_status: 'awaiting_visit', tunnel_status_label: 'En attente de passage',
+    })
+
+    const block = mountCard(makeCandidature({ shipment })).get('[data-testid="candidature-shipment-info"]')
+    expect(block.text()).toBe('En attente de passage')
+
+    const cancelled = mountCard(makeCandidature({ status: 'cancelled', status_label: 'Annulée', shipment }))
+    expect(cancelled.find('[data-testid="candidature-shipment-info"]').exists()).toBe(false)
+  })
+
   it('place libérée faute de vidéo : « Annulée » seul, sans « Suspendu »', () => {
     const shipment = { ...makeShipment(), tunnel_status: 'suspended', tunnel_status_label: 'Suspendu' }
     const wrapper = mountCard(makeCandidature({ status: 'cancelled', status_label: 'Annulée', shipment }))

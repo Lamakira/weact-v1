@@ -608,6 +608,13 @@ async function handleUploadDeliverable(file: File): Promise<void> {
   toast.error(deliverableError.value || messages.failed)
 }
 
+/** Message d'une place UGC confirmée ; celui d'une prestation vient du serveur. */
+function reconfirmedMessage(serverMessage: string | undefined): string {
+  return isPrestation.value
+    ? serverMessage || 'Place confirmée. Fixez votre créneau dans la conversation.'
+    : 'Participation reconfirmée — le producteur va expédier votre produit'
+}
+
 /**
  * UGC RECONFIRMATION (8-3, D-8.3.d/f) — accepted → confirmed.
  */
@@ -616,7 +623,7 @@ async function handleReconfirm(): Promise<void> {
 
   const result = await reconfirmCandidature(candidature.value.id)
   if (result) {
-    toast.success('Participation reconfirmée — le producteur va expédier votre produit')
+    toast.success(reconfirmedMessage(result.message))
     await fetchMission(missionId.value) // D-8.3.f : refetch (pas setCandidature)
     return
   }
@@ -660,6 +667,7 @@ const signSummary = computed<ContractSummary>(() => {
       nom_produit: m.nom_produit,
       valeur_produit: m.valeur_produit ?? 0,
       cachet: hybrid ? m.montant_remuneration : null,
+      prestation: isPrestation.value,
     })
     // Produit seul : pas de net en argent.
     if (hybrid) net = netLine(candidature.value?.montant_face_recoit)
@@ -695,7 +703,7 @@ async function submitSignature(signature: ImageSignature): Promise<SignatureSubm
     showSignDialog.value = false
     toast.success(
       isReconfirm
-        ? 'Participation reconfirmée — le producteur va expédier votre produit'
+        ? reconfirmedMessage(result.message)
         : 'Participation confirmée. Le chat est ouvert.',
     )
     await fetchMission(missionId.value, { silent: true })
@@ -1255,6 +1263,7 @@ onMounted(() => {
       :default-name="faceSignerName"
       :candidature-id="candidature?.id"
       :product-only="mission.type_compensation === 'product'"
+      :prestation="isPrestation"
       :requires-guardian="mission.image_terms.requires_guardian === true"
       :account-email="authStore.user?.email ?? ''"
       :submit="submitSignature"

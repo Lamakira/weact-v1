@@ -242,7 +242,7 @@ const formattedConfirmationDeadline = computed(() =>
 
     <!-- Tracking expédition UGC (3.4) — bloc compact informatif, l'action vit sur le détail (D-3.4.h) -->
     <div
-      v-if="candidature.shipment"
+      v-if="candidature.shipment && (candidature.shipment.transporteur || candidature.status !== 'cancelled')"
       class="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground"
       data-testid="candidature-shipment-info"
     >
@@ -250,7 +250,8 @@ const formattedConfirmationDeadline = computed(() =>
       <StatusPill v-if="!closedLabel && candidature.status !== 'cancelled'" :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
         {{ candidature.shipment.tunnel_status_label }}
       </StatusPill>
-      <span>{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
+      <!-- Prestation : aucun colis (#335) -->
+      <span v-if="candidature.shipment.transporteur">{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
     </div>
 
     <!-- Absence déclarée par le Producteur : contestation 72 h (le clic ne navigue pas) -->

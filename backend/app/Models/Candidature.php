@@ -11,6 +11,8 @@ use App\Enums\CompensationType;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcNature;
 use App\Enums\UgcTunnelStatus;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
@@ -181,23 +183,94 @@ class Candidature extends Model
     }
 
     /**
-     * Le Producteur peut-il encore libérer cette place UGC ? Jusqu'à l'envoi du produit, que la Face
-     * ait confirmé ou non. Relu sous verrou par MissionPaymentService::unwindUgcCandidatureSlot.
+     * Le Producteur peut-il encore libérer cette place UGC ? Relu sous verrou par
+     * MissionPaymentService::unwindUgcCandidatureSlot ; la raison d'un refus est dans producerReleaseBlocker.
      */
     public function canBeReleasedByProducer(): bool
     {
-        return $this->mission?->type_mission === MissionType::Ugc
-            && in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true)
-            && $this->shipment === null;
+        return $this->mission?->type_mission === MissionType::Ugc && $this->producerReleaseBlocker() === null;
     }
 
     /**
-     * Le deal de cette place UGC n'a pas commencé : rien n'est parti. Autre question que
-     * canBeReleasedByProducer, relue sous verrou par MissionPaymentService::unwindUgcCandidatureSlot.
+     * Ce qui empêche le Producteur de libérer cette place UGC, dit en une phrase ; null s'il le peut, que la
+     * Face ait confirmé ou non. Produit : jusqu'à son envoi. Prestation (#335) : la Face n'est pas venue,
+     * aucun litige n'est ouvert, et la période de validité n'a pas commencé (jour du Bénin). Lit `mission`,
+     * `shipment` et `ugcDisputes` : les charger d'avance dans une liste.
+     */
+    public function producerReleaseBlocker(): ?string
+    {
+        $held = in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true);
+        $notHeld = 'Seule une place acceptée ou confirmée peut être libérée.';
+
+        if ($this->mission?->isPrestation() !== true) {
+            return match (true) {
+                $this->shipment !== null => "Le produit a déjà été envoyé à cette Face\u{00A0}: sa place ne peut plus être libérée.",
+                ! $held => $notHeld,
+                default => null,
+            };
+        }
+
+        $startsOn = $this->mission->validity_starts_on?->toDateString();
+
+        return match (true) {
+            ! $held => $notHeld,
+            ! $this->dealHasNotStarted() => "Cette Face a déjà confirmé son passage\u{00A0}: sa place ne peut plus être libérée.",
+            $this->ugcDisputes->contains(fn (UgcDispute $dispute): bool => $dispute->status === UgcDisputeStatus::Open) => "Un litige est ouvert sur cette place\u{00A0}: elle ne peut pas être libérée avant sa fin.",
+            $startsOn !== null && Mission::businessToday() >= $startsOn => "La période de validité a commencé\u{00A0}: la place de cette Face ne peut plus être libérée.",
+            default => null,
+        };
+    }
+
+    /**
+     * Le deal de cette place UGC n'a pas commencé : aucun produit n'est parti, ou la Face d'une prestation
+     * n'est pas encore venue (#335). Autre question que canBeReleasedByProducer, relue sous verrou par
+     * MissionPaymentService::unwindUgcCandidatureSlot. En requête : scopeDealNotStarted.
      */
     public function dealHasNotStarted(): bool
     {
-        return $this->shipment === null;
+        return $this->shipment === null || $this->shipment->tunnel_status === UgcTunnelStatus::AwaitingVisit;
+    }
+
+    /**
+     * Même question que dealHasNotStarted, en requête.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeDealNotStarted(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('shipment', fn (Builder $s) => $s
+            ->where('tunnel_status', '!=', UgcTunnelStatus::AwaitingVisit->value));
+    }
+
+    /**
+     * La Face de cette place lit-elle l'adresse exacte de la prestation (#335) ? Une fois sa place confirmée, et
+     * tant qu'elle n'est pas close. Seule règle pour une Face : retenue, elle lit la ville et le quartier
+     * (`lieu`). Lit `mission` : la charger d'avance dans une liste.
+     */
+    public function revealsPrestationAddress(): bool
+    {
+        return in_array($this->status, [CandidatureStatus::Confirmed, CandidatureStatus::Completed], true)
+            && $this->mission?->isPrestation() === true;
+    }
+
+    /**
+     * Ce que la Face doit savoir avant de renoncer à sa place prestation (#335) : dernier jour sans sanction,
+     * inclus, et s'il est encore temps. Null pour un produit, une place close ou un passage confirmé. Lit
+     * `mission` et `shipment` : les charger d'avance dans une liste.
+     *
+     * @return array{until: string, without_penalty: bool}|null
+     */
+    public function renounceTerms(): ?array
+    {
+        $lastDay = in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true)
+            ? $this->mission?->lastRenounceDay()
+            : null;
+
+        if ($lastDay === null || ! $this->dealHasNotStarted()) {
+            return null;
+        }
+
+        return ['until' => $lastDay->toDateString(), 'without_penalty' => $this->mission->canStillBeRenounced()];
     }
 
     /**
@@ -444,6 +517,7 @@ class Candidature extends Model
     /**
      * Place UGC dont le Producteur doit envoyer le produit : Face confirmée sans colis, paiement réglé
      * (payante = séquestre bloqué de cette place, produit seul = commission payée), commission non remboursée.
+     * Jamais une prestation : rien n'est expédié (#335).
      *
      * @param  Builder<Candidature>  $query
      */
@@ -454,6 +528,7 @@ class Candidature extends Model
         return $query->where('status', CandidatureStatus::Confirmed->value)
             ->whereDoesntHave('shipment')
             ->whereHas('mission', fn (Builder $m) => $m->where('type_mission', MissionType::Ugc->value)
+                ->where('ugc_nature', '!=', UgcNature::Prestation->value)
                 ->whereNull('commission_refund_requested_at')
                 ->whereNull('commission_refunded_at'))
             ->where(fn (Builder $paid) => $paid

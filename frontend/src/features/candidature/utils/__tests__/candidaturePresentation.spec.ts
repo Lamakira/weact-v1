@@ -96,6 +96,10 @@ describe('candidatureNextStep', () => {
   })
 })
 
+it('prestation en attente de passage (#335) : la Face doit venir, rien n’est expédié', () => {
+  expect(candidatureNextStep(makeCandidature({ shipment: { tunnel_status: 'awaiting_visit' } as never }, ugcMission))).toBe('Votre passage')
+})
+
 describe('candidatureFaceStatusLabel', () => {
   it('« À confirmer par vous » quand le Producteur l’a retenue, « Non retenue » sinon', () => {
     expect(candidatureFaceStatusLabel(makeCandidature({ status: 'accepted', status_label: 'Acceptée' }))).toBe('À confirmer par vous')
