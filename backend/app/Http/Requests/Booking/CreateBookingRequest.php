@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Requests\Booking;
 
 use App\Enums\CompensationType;
-use App\Enums\PrestationLocation;
 use App\Enums\UgcNature;
 use App\Http\Requests\ImageContract\ImageTermsRules;
+use App\Http\Requests\Ugc\PrestationRules;
 use App\Http\Requests\Ugc\PriceProofRules;
 use App\Models\Booking;
 use App\Models\Face;
@@ -28,6 +28,7 @@ use Illuminate\Validation\Validator;
 class CreateBookingRequest extends FormRequest
 {
     use ImageTermsRules;
+    use PrestationRules;
     use PriceProofRules;
 
     private const MAX_UNSIGNED_INTEGER = 4294967295;
@@ -96,14 +97,8 @@ class CreateBookingRequest extends FormRequest
             $rules['valeur_produit'] = ['required', 'integer', 'min:1', 'max:'.self::MAX_UNSIGNED_INTEGER];
 
             if ($this->isPrestation()) {
-                // Lue par la Face avant le paiement : sans coordonnées, comme le brief (lot B12).
-                $rules['prestation_description'] = ['required', 'string', 'max:1000', new NoContactDetails];
-                $rules['prestation_location'] = ['required', 'string', Rule::enum(PrestationLocation::class)];
+                $rules = array_merge($rules, $this->prestationRules());
                 $rules['prestation_address'] = ['required', 'string', 'max:255'];
-                // « Aujourd'hui » = jour calendaire du fuseau métier. La durée (7 à 60 jours) est
-                // contrôlée dans validatePrestationPeriod().
-                $rules['validity_starts_on'] = ['required', 'date_format:Y-m-d', 'after_or_equal:'.Mission::businessToday()];
-                $rules['validity_ends_on'] = ['required', 'date_format:Y-m-d', 'after_or_equal:validity_starts_on'];
             } else {
                 // Photos produit (spec photos produit) : 1 à 2, obligatoires (décision PO
                 // 2026-07-07, symétrie avec les photos de réception Face), calque album
@@ -142,7 +137,7 @@ class CreateBookingRequest extends FormRequest
      */
     public function messages(): array
     {
-        return $this->imageTermsMessages() + $this->priceProofMessages() + $this->prestationMessages() + [
+        return $this->imageTermsMessages() + $this->priceProofMessages() + ($this->isPrestation() ? $this->prestationMessages() : []) + [
             'face_id.required' => 'La Face est obligatoire.',
             'face_id.exists' => 'La Face selectionnee n\'existe pas.',
             'date_debut.required' => 'La date de debut est obligatoire.',
@@ -183,40 +178,6 @@ class CreateBookingRequest extends FormRequest
         ];
     }
 
-    /**
-     * Textes d'un booking prestation (#319) : « prestation » et « valeur déclarée » à la place du produit.
-     * Prioritaires sur les messages du produit (union de tableaux : la première clé gagne).
-     *
-     * @return array<string, string>
-     */
-    private function prestationMessages(): array
-    {
-        if (! $this->isPrestation()) {
-            return [];
-        }
-
-        return [
-            'nom_produit.required' => 'Le nom de la prestation est obligatoire.',
-            'nom_produit.max' => 'Le nom de la prestation ne peut pas dépasser :max caractères.',
-            'valeur_produit.required' => 'La valeur déclarée est obligatoire.',
-            'valeur_produit.integer' => 'La valeur déclarée doit être un nombre entier.',
-            'valeur_produit.min' => 'La valeur déclarée doit être supérieure ou égale à :min.',
-            'valeur_produit.max' => 'La valeur déclarée est trop élevée.',
-            'prestation_description.required' => 'La description de la prestation est obligatoire.',
-            'prestation_description.max' => 'La description ne peut pas dépasser :max caractères.',
-            'prestation_location.required' => 'Indiquez où se passe la prestation.',
-            'prestation_location.enum' => 'Choisissez « Sur place » ou « À domicile ».',
-            'prestation_address.required' => 'L\'adresse de la prestation est obligatoire.',
-            'prestation_address.max' => 'L\'adresse ne peut pas dépasser :max caractères.',
-            'validity_starts_on.required' => 'La date de début de la période de validité est obligatoire.',
-            'validity_starts_on.date_format' => 'La date de début de la période de validité est invalide.',
-            'validity_starts_on.after_or_equal' => 'La période de validité ne peut pas commencer avant aujourd’hui.',
-            'validity_ends_on.required' => 'La date de fin de la période de validité est obligatoire.',
-            'validity_ends_on.date_format' => 'La date de fin de la période de validité est invalide.',
-            'validity_ends_on.after_or_equal' => 'La fin de la période de validité doit venir après son début.',
-        ];
-    }
-
     /** Booking UGC prestation (#319) : la nature est lue telle que reçue, la règle `ugc_nature` la valide. */
     private function isPrestation(): bool
     {
@@ -232,7 +193,9 @@ class CreateBookingRequest extends FormRequest
             if ($this->input('type_contenu') === 'UGC') {
                 $this->validatePriceProofCount($validator);
             }
-            $this->validatePrestationPeriod($validator);
+            if ($this->isPrestation()) {
+                $this->validatePrestationPeriod($validator);
+            }
 
             $faceUuid = $this->input('face_id');
             $dateDebut = $this->input('date_debut');
@@ -334,26 +297,6 @@ class CreateBookingRequest extends FormRequest
 
         if (! $errors->has('montant_remuneration') && $this->integer('montant_remuneration') < $min) {
             $errors->add('montant_remuneration', 'Le montant minimum pour cette Face est de '.Money::format($min).'.');
-        }
-    }
-
-    /**
-     * Période de validité d'une prestation : de 7 à 60 jours, bornes comprises (du 22/12 au 28/12 =
-     * 7 jours). Le message donne la date de fin la plus proche qui serait acceptée.
-     */
-    private function validatePrestationPeriod(Validator $validator): void
-    {
-        $errors = $validator->errors();
-        if (! $this->isPrestation() || $errors->has('validity_starts_on') || $errors->has('validity_ends_on')) {
-            return;
-        }
-
-        $error = Booking::prestationPeriodLengthError(
-            (string) $this->input('validity_starts_on'),
-            (string) $this->input('validity_ends_on'),
-        );
-        if ($error !== null) {
-            $errors->add('validity_ends_on', $error);
         }
     }
 

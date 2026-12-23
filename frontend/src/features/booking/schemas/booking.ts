@@ -2,9 +2,7 @@ import { z } from 'zod'
 import { CONTACT_DETAILS_MESSAGE, containsContactDetails } from '@/lib/contactDetails'
 import { businessTodayIso } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
-import { prestationPeriodError } from '@/components/ugc/prestationPeriod'
-
-const filled = (v: unknown): boolean => typeof v === 'string' && v.trim().length > 0
+import { checkPrestation, isFilled } from '@/components/ugc/prestationSchema'
 
 /** Booking UGC prestation (#319) : seuls ses champs sont exigés, jamais ceux d'un produit en plus. */
 const isPrestation = (d: { type_contenu?: string; ugc_nature?: string }): boolean =>
@@ -123,53 +121,12 @@ export const bookingSchema = z
     },
   )
   // --- Refines prestation (#319), textes du serveur ---
-  .refine((d) => !isPrestation(d) || filled(d.nom_produit), {
-    message: 'Le nom de la prestation est obligatoire.',
-    path: ['nom_produit'],
+  .superRefine((d, ctx) => {
+    if (isPrestation(d)) checkPrestation(d, ctx)
   })
-  .refine((d) => !isPrestation(d) || filled(d.prestation_description), {
-    message: 'La description de la prestation est obligatoire.',
-    path: ['prestation_description'],
-  })
-  .refine((d) => !isPrestation(d) || (d.prestation_description ?? '').length <= 1000, {
-    message: 'La description ne peut pas dépasser 1000 caractères.',
-    path: ['prestation_description'],
-  })
-  .refine((d) => !isPrestation(d) || !containsContactDetails(d.prestation_description ?? ''), {
-    message: CONTACT_DETAILS_MESSAGE,
-    path: ['prestation_description'],
-  })
-  .refine((d) => !isPrestation(d) || d.prestation_location === 'on_site' || d.prestation_location === 'at_face_home', {
-    message: 'Indiquez où se passe la prestation.',
-    path: ['prestation_location'],
-  })
-  .refine((d) => !isPrestation(d) || filled(d.prestation_address), {
+  .refine((d) => !isPrestation(d) || isFilled(d.prestation_address), {
     message: 'L\'adresse de la prestation est obligatoire.',
     path: ['prestation_address'],
-  })
-  .refine((d) => !isPrestation(d) || filled(d.validity_starts_on), {
-    message: 'La date de début de la période de validité est obligatoire.',
-    path: ['validity_starts_on'],
-  })
-  .refine((d) => !isPrestation(d) || !d.validity_starts_on || d.validity_starts_on >= businessTodayIso(), {
-    message: 'La période de validité ne peut pas commencer avant aujourd’hui.',
-    path: ['validity_starts_on'],
-  })
-  .refine((d) => !isPrestation(d) || filled(d.validity_ends_on), {
-    message: 'La date de fin de la période de validité est obligatoire.',
-    path: ['validity_ends_on'],
-  })
-  .refine(
-    (d) => !isPrestation(d) || !d.validity_starts_on || !d.validity_ends_on || d.validity_ends_on >= d.validity_starts_on,
-    {
-      message: 'La fin de la période de validité doit venir après son début.',
-      path: ['validity_ends_on'],
-    },
-  )
-  .superRefine((d, ctx) => {
-    if (!isPrestation(d)) return
-    const error = prestationPeriodError(d.validity_starts_on, d.validity_ends_on)
-    if (error) ctx.addIssue({ code: 'custom', message: error, path: ['validity_ends_on'] })
   })
   .refine(
     (d) => d.type_contenu !== 'UGC' || typeof d.nom_produit !== 'string' || d.nom_produit.length <= 255,
@@ -185,15 +142,6 @@ export const bookingSchema = z
       (isFilledNumber(d.valeur_produit) && Number.isInteger(d.valeur_produit) && d.valeur_produit >= 1),
     {
       message: 'La valeur du produit doit être un entier supérieur ou égal à 1',
-      path: ['valeur_produit'],
-    },
-  )
-  .refine(
-    (d) =>
-      !isPrestation(d) ||
-      (isFilledNumber(d.valeur_produit) && Number.isInteger(d.valeur_produit) && d.valeur_produit >= 1),
-    {
-      message: 'La valeur déclarée doit être un entier supérieur ou égal à 1',
       path: ['valeur_produit'],
     },
   )

@@ -25,6 +25,7 @@ use App\Enums\UgcTunnelStatus;
 use App\Exceptions\CodedValidationException;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -642,6 +643,51 @@ class Mission extends Model
         }
     }
 
+    /** Jours laissés entre la clôture des candidatures et le dernier jour d'une prestation (#333). */
+    public static function prestationApplicationMarginDays(): int
+    {
+        return (int) config('ugc.mission_prestation.application_margin_days', 7);
+    }
+
+    /** Dernière date limite de candidature possible pour une prestation qui finit ce jour-là (Y-m-d), incluse. */
+    public static function latestPrestationDeadline(string $validityEndsOn): CarbonImmutable
+    {
+        return CarbonImmutable::parse($validityEndsOn)->startOfDay()->subDays(self::prestationApplicationMarginDays());
+    }
+
+    /**
+     * Date limite de candidature trop proche de la fin de la période : la phrase à montrer sous le champ, avec
+     * la date la plus tardive possible. Null si la date convient. Seule règle de cette borne, à la création
+     * comme partout où la mission repart en ligne avec sa date.
+     */
+    public static function prestationDeadlineError(string $deadline, string $validityEndsOn): ?string
+    {
+        $latest = self::latestPrestationDeadline($validityEndsOn);
+
+        if (CarbonImmutable::parse($deadline)->toDateString() <= $latest->toDateString()) {
+            return null;
+        }
+
+        return "Choisissez une date au plus tard le {$latest->format('d/m/Y')}, "
+            .self::prestationApplicationMarginDays()."\u{00A0}jours avant la fin de la période.";
+    }
+
+    /** La date limite de cette mission prestation laisse trop peu de temps pour venir. Faux pour un produit. */
+    public function prestationDeadlineIsTooLate(): bool
+    {
+        return $this->isPrestation()
+            && $this->date_limite_candidature !== null
+            && $this->validity_ends_on !== null
+            && self::prestationDeadlineError($this->date_limite_candidature->toDateString(), $this->validity_ends_on->toDateString()) !== null;
+    }
+
+    /** Refus de remettre en ligne une telle mission, avec la suite de la phrase. */
+    public static function prestationDeadlineTooLateMessage(string $consequence): string
+    {
+        return 'Les candidatures de cette mission se clôturent moins de '.self::prestationApplicationMarginDays()
+            ."\u{00A0}jours avant la fin de la période\u{00A0}: {$consequence}";
+    }
+
     /**
      * Peut-on ajouter des places ? UGC publiée ou fermée (pleine), jamais remboursée ni retenue par la vérification de prix.
      */
@@ -651,7 +697,8 @@ class Mission extends Model
             && in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
             // Close sans avoir passé la vérification de prix : jamais remise en ligne.
             && ! $this->isHeldForPriceReview()
-            && ! $this->commissionGivenBack();
+            && ! $this->commissionGivenBack()
+            && ! $this->prestationDeadlineIsTooLate();
     }
 
     public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
@@ -675,7 +722,7 @@ class Mission extends Model
      */
     public function canReopen(): bool
     {
-        if ($this->status !== MissionStatus::Closed || $this->isHeldForPriceReview() || $this->commissionGivenBack()) {
+        if ($this->status !== MissionStatus::Closed || $this->isHeldForPriceReview() || $this->commissionGivenBack() || $this->prestationDeadlineIsTooLate()) {
             return false;
         }
 

@@ -236,7 +236,7 @@ final class PriceReviewService
      * Un renvoi relance un nouvel UGC : il passe par la même garde que la création (#318), un
      * Producteur bloqué reçoit le même refus.
      *
-     * @param  array{valeur_produit?: int|null, description?: string|null}  $changes
+     * @param  array{valeur_produit?: int|null, description?: string|null, prestation_description?: string|null}  $changes
      *
      * @throws CodedValidationException
      * @throws ValidationException
@@ -259,6 +259,11 @@ final class PriceReviewService
             $locked instanceof Booking
                 ? $locked->assertPrestationPeriodNotOver('cette demande ne peut plus être renvoyée.')
                 : $locked->assertCandidatureDeadlineNotPassed('cette demande ne peut plus être renvoyée.');
+            if ($locked instanceof Mission && $locked->prestationDeadlineIsTooLate()) {
+                throw ValidationException::withMessages([
+                    'status' => [Mission::prestationDeadlineTooLateMessage('cette demande ne peut plus être renvoyée.')],
+                ]);
+            }
 
             $this->creationGate->assertCanCreate($this->producerOf($locked));
 
@@ -348,7 +353,7 @@ final class PriceReviewService
      * Valeur déclarée et description corrigées. La commission d'un UGC produit seul suit la valeur ;
      * celle d'un hybride se calcule sur le cash et ne bouge pas.
      *
-     * @param  array{valeur_produit?: int|null, description?: string|null}  $changes
+     * @param  array{valeur_produit?: int|null, description?: string|null, prestation_description?: string|null}  $changes
      * @return array<string, mixed>
      */
     private function corrections(Booking|Mission $locked, array $changes): array
@@ -377,6 +382,13 @@ final class PriceReviewService
             } elseif ($locked->isPrestation()) {
                 $attributes['prestation_description'] = $description;
             }
+        }
+
+        // Mission prestation : la description de la prestation se corrige à part de celle de la mission.
+        $prestation = trim((string) ($changes['prestation_description'] ?? ''));
+
+        if ($prestation !== '' && $locked instanceof Mission && $locked->isPrestation()) {
+            $attributes['prestation_description'] = $prestation;
         }
 
         return $attributes;

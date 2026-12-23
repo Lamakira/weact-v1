@@ -86,6 +86,35 @@ describe('buildRepublishValues (lot C9)', () => {
     expect(values).not.toHaveProperty('duree')
   })
 
+  it('reprend une mission prestation, adresse exacte comprise, et laisse sa période vide', () => {
+    const prestation = {
+      ...standard,
+      type_mission: 'ugc',
+      type_compensation: 'product',
+      ugc_nature: 'prestation',
+      nom_produit: 'Soin visage éclat',
+      valeur_produit: 60000,
+      prestation_description: 'Nettoyage et massage.',
+      prestation_location: 'on_site',
+      lieu: 'Cotonou, Haie Vive',
+      prestation_address: 'Rue 12.104',
+      validity_starts_on: '2026-11-01',
+      validity_ends_on: '2026-11-20',
+    } as unknown as Mission
+
+    expect(buildRepublishValues(prestation)).toMatchObject({
+      ugc_nature: 'prestation',
+      nom_produit: 'Soin visage éclat',
+      prestation_description: 'Nettoyage et massage.',
+      prestation_location: 'on_site',
+      lieu: 'Cotonou, Haie Vive',
+      prestation_address: 'Rue 12.104',
+      validity_starts_on: '',
+      validity_ends_on: '',
+      date_limite_candidature: '',
+    })
+  })
+
   it('reprend le libellé « autre » du type de mission', () => {
     expect(buildRepublishValues({ ...standard, type_mission: 'autre', type_mission_autre: 'Défilé' } as unknown as Mission))
       .toMatchObject({ type_mission: 'autre', type_mission_autre: 'Défilé' })

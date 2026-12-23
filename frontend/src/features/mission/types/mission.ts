@@ -3,6 +3,7 @@
  */
 
 import type { Deliverable, PriceProof, PriceReviewStatus, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { PrestationLocation, UgcNature } from '@/features/booking/types'
 import type { MissionRating } from '@/features/candidature/types'
 import type { ImageContract, ImageSignature, ImageTerms, MissionImageTerms } from '@/features/imageContract/types'
 import type { MissionDateChange } from '@/features/dateChange/types'
@@ -205,6 +206,17 @@ export interface Mission {
   // UGC fields (null pour les missions non-UGC) — mirrors MissionResource (story 1.3)
   type_compensation: string | null
   type_compensation_label: string | null
+  // Nature d'une mission UGC (#333), null hors UGC. Le nom et la valeur d'une prestation sont dans
+  // nom_produit et valeur_produit, sa ville et son quartier dans lieu.
+  ugc_nature?: UgcNature | null
+  prestation_description?: string | null
+  prestation_location?: PrestationLocation | null
+  prestation_location_label?: string | null
+  /** Bornes de la période de validité, comprises (YYYY-MM-DD). */
+  validity_starts_on?: string | null
+  validity_ends_on?: string | null
+  /** Adresse exacte : le Producteur de la mission et l'admin seulement, clé absente ailleurs. */
+  prestation_address?: string | null
   nom_produit: string | null
   valeur_produit: number | null
   nombre_videos: number | null
@@ -294,6 +306,13 @@ export interface CreateMissionData {
   valeur_produit?: number
   nombre_videos?: number
   montant_remuneration?: number
+  // Prestation (#333) : absents pour un produit ; `lieu` porte la ville et le quartier publics
+  ugc_nature?: UgcNature
+  prestation_description?: string
+  prestation_location?: PrestationLocation
+  prestation_address?: string // sur place seulement
+  validity_starts_on?: string
+  validity_ends_on?: string
   // Photos produit (0-2, facultatives, création seulement) — leur présence
   // bascule l'envoi en FormData
   product_photos?: File[]

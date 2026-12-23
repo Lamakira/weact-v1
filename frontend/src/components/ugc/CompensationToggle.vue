@@ -9,10 +9,13 @@ const props = withDefaults(
     disabledValues?: UgcCompensationType[]
     /** Booking prestation (#319) : mêmes formules, nommées « UGC prestation seule » et « UGC payant ». */
     prestation?: boolean
+    /** Sous-titres en phrase, à la place des mentions courtes sur les vidéos (mission prestation, #333). */
+    subtitles?: Record<UgcCompensationType, string>
   }>(),
   {
     disabledValues: () => [],
     prestation: false,
+    subtitles: undefined,
   },
 )
 
@@ -64,7 +67,8 @@ function select(value: UgcCompensationType): void {
       >
         {{ option.label }}
       </span>
-      <span class="text-[10px] font-medium uppercase tracking-wider text-gray-400">
+      <span v-if="subtitles && !isDisabled(option.value)" class="text-xs text-gray-500">{{ subtitles[option.value] }}</span>
+      <span v-else class="text-[10px] font-medium uppercase tracking-wider text-gray-400">
         {{ isDisabled(option.value) ? 'Indisponible' : option.sub }}
       </span>
     </button>
