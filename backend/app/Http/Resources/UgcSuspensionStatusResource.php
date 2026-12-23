@@ -8,6 +8,7 @@ use App\Enums\UgcSuspensionReason;
 use App\Models\Booking;
 use App\Services\Ugc\UgcDeadlineService;
 use App\Services\Ugc\UgcFacePay;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -56,7 +57,7 @@ class UgcSuspensionStatusResource extends JsonResource
         $deadline = match ($this->reason) {
             UgcSuspensionReason::UnboxingDeadlineMissed => app(UgcDeadlineService::class)->unboxingDeadlineFor($shipment),
             UgcSuspensionReason::AvisDeadlineMissed => app(UgcDeadlineService::class)->avisDeadlineFor($shipment),
-            UgcSuspensionReason::VisitNotConfirmed => $owner instanceof Booking ? $owner->validityEndsAt() : null,
+            UgcSuspensionReason::VisitNotConfirmed => UgcPrestation::terms($shipment)?->validityEndsAt(),
         };
 
         // Deal clos par litige : la page ne doit plus proposer de le terminer en retard.

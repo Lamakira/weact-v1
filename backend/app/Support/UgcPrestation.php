@@ -18,7 +18,7 @@ use App\Models\Shipment;
  * mission. Un envoi ou un livrable répond d'après le deal qui le porte.
  *
  * Coût : lit `owner` puis `mission`, une fois, gardés dans les relations. Une liste les charge d'avance
- * (`morphWith([Candidature::class => ['mission']])`, ou `setRelation('owner', …)` quand on part du deal).
+ * (`morphWith([Candidature::class => ['mission']])`, ou shareDealWithFollowUp() quand on part du deal).
  */
 final class UgcPrestation
 {
@@ -36,6 +36,20 @@ final class UgcPrestation
             $subject instanceof Shipment, $subject instanceof Deliverable => self::termsOfDeal($subject->owner),
             default => self::termsOfDeal($subject),
         };
+    }
+
+    /**
+     * Donne le deal déjà chargé à son envoi et à ses livrables déjà chargés : leurs libellés et leurs délais
+     * ne relisent rien. Pour une place, charger aussi `mission`.
+     */
+    public static function shareDealWithFollowUp(Booking|Candidature $deal): void
+    {
+        if ($deal->relationLoaded('shipment')) {
+            $deal->shipment?->setRelation('owner', $deal);
+        }
+        if ($deal->relationLoaded('deliverables')) {
+            $deal->deliverables->each(fn (Deliverable $deliverable) => $deliverable->setRelation('owner', $deal));
+        }
     }
 
     private static function termsOfDeal(mixed $deal): Booking|Mission|null

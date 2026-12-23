@@ -619,7 +619,7 @@ class FaceDashboardTodoService
 
         foreach ($bookings as $booking) {
             // La nature du deal choisit les délais d'une prestation (#320), sans relire le booking.
-            $booking->shipment?->setRelation('owner', $booking);
+            UgcPrestation::shareDealWithFollowUp($booking);
             $entry = $this->tunnelEntry(
                 $booking->shipment,
                 $booking->deliverables->first()?->validated_at,
@@ -634,6 +634,7 @@ class FaceDashboardTodoService
 
         foreach ($candidatures as $candidature) {
             $mission = $candidature->mission;
+            UgcPrestation::shareDealWithFollowUp($candidature);
             $entry = $this->tunnelEntry(
                 $candidature->shipment,
                 $candidature->deliverables->first()?->validated_at,

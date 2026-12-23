@@ -10,6 +10,7 @@ use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcRefundReason;
+use App\Support\UgcPrestation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -205,11 +206,11 @@ class UgcDispute extends Model
     /** Formule du deal en litige : un deal payant porte une rémunération. */
     public function formulaLabel(): string
     {
-        $source = $this->owner instanceof Candidature ? $this->owner->mission : $this->owner;
-        if ($source?->montant_remuneration !== null) {
+        $terms = UgcPrestation::terms($this->owner);
+        if ($terms?->montant_remuneration !== null) {
             return 'UGC payant';
         }
 
-        return $source instanceof Booking && $source->isPrestation() ? 'UGC prestation seule' : 'UGC produit seul';
+        return $terms?->isPrestation() ? 'UGC prestation seule' : 'UGC produit seul';
     }
 }

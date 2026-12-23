@@ -7,6 +7,7 @@ namespace App\Http\Resources;
 use App\Models\Booking;
 use App\Models\Mission;
 use App\Services\Ugc\PriceReviewService;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -32,7 +33,7 @@ class AdminUgcPriceReviewResource extends JsonResource
             // À renvoyer avec la décision : elle porte sur ce que l'admin a lu.
             'version' => PriceReviewService::versionOf($owner),
             'kind' => $isBooking ? 'booking' : 'mission',
-            'nature' => $isBooking ? $owner->ugc_nature->value : 'product',
+            'nature' => UgcPrestation::is($owner) ? 'prestation' : 'product',
             'title' => $isBooking ? (string) $owner->nom_produit : (string) $owner->titre,
             'product_name' => (string) $owner->nom_produit,
             'description' => PriceReviewService::descriptionOf($owner),
@@ -49,7 +50,9 @@ class AdminUgcPriceReviewResource extends JsonResource
             'places' => $isBooking ? null : (int) $owner->nombre_faces_voulu,
             // Dernier jour pour candidater, encore permis : passé, la mission ne se valide plus.
             'candidature_deadline' => $isBooking ? null : $owner->date_limite_candidature?->toDateString(),
-            'prestation' => $isBooking && $owner->isPrestation() ? [
+            'prestation' => UgcPrestation::is($owner) ? [
+                // Une mission a deux descriptions : celle de l'appel, au-dessus, et celle de la prestation.
+                'description' => $owner->prestation_description,
                 'location' => $owner->prestation_location?->value,
                 'location_label' => $owner->prestation_location?->label(),
                 'address' => $owner->prestation_address,

@@ -30,6 +30,7 @@ use App\Services\MissionPaymentService;
 use App\Services\Ugc\UgcCommissionPaymentService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Support\Money;
+use App\Support\UgcPrestation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
@@ -102,9 +103,9 @@ class CandidatureController extends Controller
             page: $designated === null ? null : $this->pageOfCandidature($query, $designated, $perPage),
         );
 
-        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        // Le colis et les livrables connaissent leur deal : ni échéance ni nature relue par ligne.
         $candidatures->getCollection()->each(
-            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+            fn (Candidature $candidature) => UgcPrestation::shareDealWithFollowUp($candidature),
         );
 
         // Lot B4 : seules les candidatures que le serveur accepterait pour reprendre une place libérée.

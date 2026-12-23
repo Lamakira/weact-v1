@@ -8,6 +8,7 @@ use App\Enums\BookingStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Events\UgcDeadlineApproaching;
 use App\Models\Booking;
+use App\Models\Candidature;
 use App\Models\Shipment;
 use App\Services\Ugc\UgcDeadlineService;
 use App\Services\Ugc\UgcSuspensionService;
@@ -40,7 +41,10 @@ class ProcessUgcDeadlinesCommand extends Command
             ->where(fn ($owner) => $owner
                 ->where('owner_type', '!=', (new Booking)->getMorphClass())
                 ->orWhereHasMorph('owner', [Booking::class], fn ($booking) => $booking->where('status', BookingStatus::Accepted->value)))
-            ->with('owner')
+            // La nature d'une place (ses délais) est sur sa mission : pas de lecture par envoi.
+            ->with(['owner' => function ($morphTo): void {
+                $morphTo->morphWith([Candidature::class => ['mission']]);
+            }])
             ->get();
 
         $dispatched = 0;

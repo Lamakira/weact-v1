@@ -30,7 +30,7 @@ class UgcMissionTeaserResource extends JsonResource
             'id' => $this->uuid,
             'titre' => $this->titre,
             'type_compensation' => $this->type_compensation?->value,
-            'type_compensation_label' => $this->type_compensation?->label(),
+            'type_compensation_label' => $this->type_compensation?->label($this->resource->isPrestation()),
             'nom_produit' => $this->nom_produit,
             'valeur_produit' => $this->valeur_produit,
             'nombre_videos' => $this->nombre_videos,
