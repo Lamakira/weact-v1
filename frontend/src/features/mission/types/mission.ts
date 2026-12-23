@@ -485,6 +485,12 @@ export interface UgcMissionTeaser {
   lieu: string
   date_limite_candidature: string | null
   created_at: string | null
+  // Mission prestation (#334) : clés absentes pour un produit
+  ugc_nature?: UgcNature | null
+  prestation_location?: PrestationLocation | null
+  prestation_location_label?: string | null
+  validity_starts_on?: string | null
+  validity_ends_on?: string | null
 }
 
 export interface UgcPaywallMeta {
@@ -551,4 +557,9 @@ export function getMissionGenderOptions(): MissionGenderOption[] {
  */
 export function isUgcMission(mission: Mission): boolean {
   return mission.type_compensation != null
+}
+
+/** Mission UGC dont la contrepartie est une prestation (#334), sur la fiche comme sur une carte verrouillée. */
+export function isPrestationMission(mission: { ugc_nature?: UgcNature | null }): boolean {
+  return mission.ugc_nature === 'prestation'
 }

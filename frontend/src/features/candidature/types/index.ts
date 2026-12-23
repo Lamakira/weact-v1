@@ -3,6 +3,7 @@
  */
 
 import type { Deliverable, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { UgcNature } from '@/features/booking/types'
 import type { ImageContract } from '@/features/imageContract/types'
 import type { FaceVideoView } from '@/features/face/types'
 
@@ -131,6 +132,8 @@ export interface MissionSummary {
    * existants — le runtime `!= null` traite absent ET null comme cash.
    */
   type_compensation?: string | null
+  /** Produit ou prestation (#334), null hors UGC : change « Vous recevez ». */
+  ugc_nature?: UgcNature | null
   /** Lot F4 : champs UGC de la carte de candidature (optionnels, comme type_compensation). */
   nom_produit?: string | null
   nombre_videos?: number | null

@@ -185,12 +185,12 @@ describe('Face retenue sur une mission prestation (F2)', () => {
     expect(textOf(wrapper, 'hub-action-desktop')).toBe('Voir d’autres missions')
   })
 
-  it('à domicile : aucune adresse n’est annoncée', () => {
+  it('à domicile : aucune adresse exacte n’est annoncée', () => {
     mission.value = makeMission({ prestation_location: 'at_face_home', prestation_location_label: 'À domicile', lieu: null as never })
     const card = textOf(mountPage(), 'prestation-confirm-card')
 
     expect(card).toContain('Lieu À domicile')
-    expect(card).not.toContain('adresse')
+    expect(card).not.toContain('adresse exacte')
   })
 
   it('confirmer : le message du serveur, sans envoi de produit', async () => {

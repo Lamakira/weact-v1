@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\MissionType;
 use App\Services\Ugc\UgcFacePay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -84,6 +85,8 @@ class FaceCandidatureResource extends JsonResource
                 'lieu' => $mission?->lieu,
                 'budget' => $mission?->budget,
                 'type_compensation' => $mission?->type_compensation?->value,
+                // « Vous recevez » : un produit ou une prestation (#334), null hors UGC.
+                'ugc_nature' => $mission?->type_mission === MissionType::Ugc ? $mission->ugc_nature->value : null,
                 // Lot F4 : carte UGC sans champ vide (« UGC · 2 vidéos », « Vous recevez »).
                 'nom_produit' => $mission?->nom_produit,
                 'nombre_videos' => $mission?->nombre_videos,

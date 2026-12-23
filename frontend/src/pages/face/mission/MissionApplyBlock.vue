@@ -14,10 +14,11 @@
  *
  * Composant 100% présentationnel : la logique reste dans la page parente, les actions remontent via emits.
  */
+import { computed } from 'vue'
 import { AlertCircle, Loader2, Mail, ShieldAlert } from 'lucide-vue-next'
-import type { Mission } from '@/features/mission/types'
+import { isPrestationMission, type Mission } from '@/features/mission/types'
 
-defineProps<{
+const props = defineProps<{
   mission: Mission
   canApply: boolean
   isSubscriptionGated: boolean
@@ -34,6 +35,17 @@ defineEmits<{
   'resend-verification': []
   'view-pricing': []
 }>()
+
+const isPrestation = computed(() => isPrestationMission(props.mission))
+// Prestation (#334) : qui se déplace, et à quels frais, se lit avant de postuler.
+const applyNote = computed(() => {
+  if (!isPrestation.value) {
+    return 'Candidature gratuite · Réponse du producteur sous 72 h après la clôture des candidatures'
+  }
+  return props.mission.prestation_location === 'at_face_home'
+    ? 'Candidature gratuite. Le Producteur se déplace chez vous.'
+    : 'Candidature gratuite. Vous venez sur place à vos frais.'
+})
 </script>
 
 <template>
@@ -170,8 +182,12 @@ defineEmits<{
       >
         Postuler à cette mission
       </button>
-      <p class="mt-2.5 text-center text-xs text-gray-400">
-        Candidature gratuite · Réponse du producteur sous 72 h après la clôture des candidatures
+      <p
+        class="mt-2.5 text-center text-xs"
+        :class="isPrestation ? 'text-gray-600' : 'text-gray-400'"
+        data-testid="apply-note"
+      >
+        {{ applyNote }}
       </p>
     </div>
 

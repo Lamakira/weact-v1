@@ -58,7 +58,7 @@ const deadline = computed(() =>
       <li class="flex items-start gap-2.5">
         <MapPin class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
         <span v-if="isOnSite" class="min-w-0">Dès votre confirmation, vous voyez l’adresse exacte. Fixez votre créneau dans la conversation.</span>
-        <span v-else class="min-w-0">La prestation a lieu chez vous. Fixez votre créneau dans la conversation.</span>
+        <span v-else class="min-w-0">Le Producteur vient chez vous. Vous lui donnez votre adresse et fixez votre créneau dans la conversation.</span>
       </li>
       <li class="flex items-start gap-2.5">
         <Camera class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />

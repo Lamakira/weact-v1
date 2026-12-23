@@ -21,10 +21,10 @@ import {
 import { recordedUploadDeadline } from '@/components/ugc/ugcDisputeText'
 import { formatBusinessDay, formatBusinessShortDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
-import type { Mission, MissionCandidature } from '@/features/mission/types'
+import { isPrestationMission, type Mission, type MissionCandidature } from '@/features/mission/types'
 import { isFaceDateChange } from '@/features/dateChange/types'
 import { formatConfirmationDeadline } from './formatConfirmationDeadline'
-import { isPrestationMission, prestationConfirmText, prestationWaiting } from './prestationPlace'
+import { prestationConfirmText, prestationWaiting } from './prestationPlace'
 import { PRESTATION_PERIOD_OVER_TITLE, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 
 export const FACE_STANDARD_STEPS = ['Candidature', 'Sélection', 'Confirmation', 'Tournage', 'Payée'] as const

@@ -3,11 +3,7 @@ import type { Mission, MissionCandidature } from '@/features/mission/types'
 
 /** Textes d'une place de mission prestation vue par la Face (#335), partagés par la page et ses cartes. */
 
-type PrestationMission = Pick<Mission, 'type_compensation' | 'ugc_nature' | 'validity_ends_on' | 'prestation_location'>
-
-export function isPrestationMission(mission: PrestationMission | null | undefined): boolean {
-  return mission?.type_compensation != null && mission.ugc_nature === 'prestation'
-}
+type PrestationMission = Pick<Mission, 'validity_ends_on' | 'prestation_location'>
 
 /** Face retenue : la phrase sous « Votre candidature est acceptée ». */
 export function prestationConfirmText(mission: PrestationMission, candidature: Pick<MissionCandidature, 'renounce'>): string {

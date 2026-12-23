@@ -46,14 +46,15 @@ function ugcTypeText(candidature: FaceCandidature): string {
   return videos ? `UGC · ${videos} vidéo${videos > 1 ? 's' : ''}` : 'UGC'
 }
 
-/** « Produit : crème Jolyderm + 25 000 F CFA » ; null si rien n'est connu. */
+/** « Produit : crème Jolyderm + 25 000 F CFA », ou « Prestation : … » ; null si rien n'est connu. */
 function ugcReceivesText(candidature: FaceCandidature): string | null {
   const { nom_produit: product, montant_remuneration: cash } = candidature.mission
+  const label = candidature.mission.ugc_nature === 'prestation' ? 'Prestation' : 'Produit'
   if (candidature.face_pay_returned === true) {
-    return product ? `Produit : ${product} (argent rendu au Producteur)` : PAY_RETURNED_LABEL
+    return product ? `${label} : ${product} (argent rendu au Producteur)` : PAY_RETURNED_LABEL
   }
   const parts: string[] = []
-  if (product) parts.push(`Produit : ${product}`)
+  if (product) parts.push(`${label} : ${product}`)
   if (cash && cash > 0) parts.push(formatMoney(cash))
   return parts.length > 0 ? parts.join(' + ') : null
 }

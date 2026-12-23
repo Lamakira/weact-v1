@@ -17,8 +17,8 @@ import {
 } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useMissionDetail } from '@/features/mission/composables'
-import { isUgcMission } from '@/features/mission/types'
-import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
+import { isPrestationMission, isUgcMission } from '@/features/mission/types'
+import { UgcMissionPrestation, UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
 import { ApplyToMissionModal } from '@/features/candidature/components'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
@@ -55,7 +55,6 @@ import {
 import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
 import { formatShortDate } from '@/features/candidature/utils/faceMissionHub'
-import { isPrestationMission } from '@/features/candidature/utils/prestationPlace'
 import type { HubActionKey } from '@/features/candidature/utils/faceMissionHub'
 import { authApi } from '@/features/auth/services/authApi'
 import type { Face } from '@/features/auth/types'
@@ -80,8 +79,8 @@ const { mission, candidature, isLoading, error, notFound, ugcPaywall, ugcPaywall
   useMissionDetail()
 
 const isUgc = computed(() => mission.value !== null && isUgcMission(mission.value))
-// Prestation (#335) : rien n'est expédié après la confirmation de la place.
-const isPrestation = computed(() => isPrestationMission(mission.value))
+// Prestation (#334) : rien n'est envoyé, la fiche dit où et quand la Face vient.
+const isPrestation = computed(() => mission.value !== null && isPrestationMission(mission.value))
 
 // FR5 : Face non éligible → paywall /pricing (D-2.3.c ; replace = pas de boucle back)
 watch(
@@ -948,7 +947,7 @@ onMounted(() => {
             {{ mission.type_compensation_label }}
           </span>
           <span
-            v-if="isUgc"
+            v-if="isUgc && !isPrestation"
             class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700"
           >
             <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
@@ -958,7 +957,10 @@ onMounted(() => {
         <h1 class="text-xl min-[376px]:text-2xl sm:text-3xl font-bold text-foreground">
           {{ mission.titre }}
         </h1>
-        <p class="mt-1.5 text-xs min-[376px]:text-sm text-gray-400">
+        <p v-if="isPrestation" class="mt-1.5 text-xs min-[376px]:text-sm text-gray-500">
+          {{ producerName }} · Producteur vérifié
+        </p>
+        <p v-else class="mt-1.5 text-xs min-[376px]:text-sm text-gray-400">
           Publiée le {{ formatDate(mission.created_at) }} · {{ producerName }}
         </p>
       </div>
@@ -978,6 +980,7 @@ onMounted(() => {
               :valeur-produit="mission.valeur_produit"
               :montant-remuneration="mission.montant_remuneration"
               :nombre-videos="mission.nombre_videos"
+              :prestation="isPrestation"
             />
             <router-link
               v-if="mission.producer?.slug"
@@ -1020,6 +1023,12 @@ onMounted(() => {
             <p class="whitespace-pre-line text-sm leading-relaxed text-gray-600">{{ mission.description }}</p>
           </section>
 
+          <UgcMissionPrestation
+            v-if="isPrestation"
+            class="rounded-2xl border border-gray-100 bg-white p-4 min-[376px]:p-6 shadow-sm"
+            :mission="mission"
+          />
+
           <!-- Utilisation de l'image : conditions vues avant de candidater (mission à conditions) -->
           <MissionImageTermsCard v-if="mission.image_terms" :terms="mission.image_terms" />
 
@@ -1044,7 +1053,7 @@ onMounted(() => {
           </section>
 
           <!-- Livrables UGC -->
-          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" />
+          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" :prestation="isPrestation" />
 
           <!-- Détails de la mission (champs de tournage masqués pour l'UGC : valeurs null) -->
           <section class="rounded-2xl border border-gray-100 bg-white p-4 min-[376px]:p-6 shadow-sm">
@@ -1147,6 +1156,7 @@ onMounted(() => {
                 :valeur-produit="mission.valeur_produit"
                 :montant-remuneration="mission.montant_remuneration"
                 :nombre-videos="mission.nombre_videos"
+                :prestation="isPrestation"
               />
 
               <dl class="mb-4 space-y-2 text-sm">
@@ -1210,7 +1220,7 @@ onMounted(() => {
               </div>
               <p v-if="isUgc" class="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary" data-testid="ugc-verified-producer">
                 <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
-                Producteur vérifié — dotation réglée via WeAct
+                {{ isPrestation ? 'Producteur vérifié' : 'Producteur vérifié — dotation réglée via WeAct' }}
               </p>
             </div>
           </div>
