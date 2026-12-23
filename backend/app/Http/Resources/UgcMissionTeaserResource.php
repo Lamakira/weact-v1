@@ -41,15 +41,27 @@ class UgcMissionTeaserResource extends JsonResource
             // (la découverte UGC le fait pour les deux branches).
             'product_photos' => ProductPhotoResource::collection($this->whenLoaded('productPhotos')),
             'lieu' => $this->lieu,
-            $this->mergeWhen($this->resource->isPrestation(), fn (): array => [
-                'ugc_nature' => $this->ugc_nature->value,
-                'prestation_location' => $this->prestation_location?->value,
-                'prestation_location_label' => $this->prestation_location?->label(),
-                'validity_starts_on' => $this->validity_starts_on?->toDateString(),
-                'validity_ends_on' => $this->validity_ends_on?->toDateString(),
-            ]),
+            ...$this->prestationCard(),
             'date_limite_candidature' => $this->date_limite_candidature?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function prestationCard(): array
+    {
+        if (! $this->resource->isPrestation()) {
+            return [];
+        }
+
+        return [
+            'ugc_nature' => $this->ugc_nature->value,
+            'prestation_location' => $this->prestation_location?->value,
+            'prestation_location_label' => $this->prestation_location?->label(),
+            'validity_starts_on' => $this->validity_starts_on?->toDateString(),
+            'validity_ends_on' => $this->validity_ends_on?->toDateString(),
         ];
     }
 }
