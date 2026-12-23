@@ -13,7 +13,7 @@ const plain = (wrapper: { text: () => string }): string => wrapper.text().replac
 const PRESTATION = {
   ugc_nature: 'prestation',
   type_compensation: 'product',
-  type_compensation_label: 'Prestation seule',
+  type_compensation_label: 'UGC prestation seule',
   nom_produit: 'Soin visage éclat 60 min',
   valeur_produit: 60000,
   nombre_videos: 2,
@@ -56,7 +56,7 @@ describe('carte d’une mission prestation', () => {
   ])('%s : nature, valeur, vidéos, lieu et période', (_name, item, locked) => {
     const text = plain(mount(UgcMissionCard, { props: { item, locked } }))
 
-    expect(text).toContain('Prestation seule')
+    expect(text).toContain('UGC prestation seule')
     expect(text).toContain('Soin visage éclat 60 min')
     expect(text).toContain('60 000 F CFA de prestation')
     expect(text).toContain('2 vidéos')

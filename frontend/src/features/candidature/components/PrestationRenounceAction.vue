@@ -67,7 +67,7 @@ async function confirm(): Promise<void> {
       :is-open="isOpen"
       title="Renoncer à votre place&nbsp;?"
       :subtitle="subtitle"
-      :text="`${producer ?? 'Le producteur'} sera prévenu et votre place sera fermée.`"
+      :text="`${producer ?? 'Le Producteur'} sera prévenu et votre place sera fermée.`"
       :points="points"
       confirm-text="Renoncer à ma place"
       cancel-text="Garder ma place"

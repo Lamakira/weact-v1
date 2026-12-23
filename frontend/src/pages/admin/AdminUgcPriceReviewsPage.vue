@@ -75,7 +75,7 @@ function natureLabel(review: AdminUgcPriceReview): string {
 }
 
 /** Mission prestation (#341, maquette A2) : deux descriptions, sa formule, ses places et sa clôture. */
-function isPrestationMission(review: AdminUgcPriceReview): boolean {
+function isPrestationMissionReview(review: AdminUgcPriceReview): boolean {
   return review.kind === 'mission' && review.nature === 'prestation'
 }
 
@@ -86,7 +86,7 @@ function periodLabel(review: AdminUgcPriceReview): string | null {
 }
 
 /** La période s'affiche pour toutes les demandes dès qu'une mission prestation attend (#341, maquette A1). */
-const showsPeriods = computed(() => reviews.value.some(isPrestationMission))
+const showsPeriods = computed(() => reviews.value.some(isPrestationMissionReview))
 
 /** « Booking · Prestation · Il y a 2 h », « Mission · 3 places · Produit · Hier à 18:40 » ; la période en plus quand elle s'affiche. */
 function cardMeta(review: AdminUgcPriceReview): string {
@@ -100,7 +100,7 @@ function contextLine(review: AdminUgcPriceReview): string {
   const sent = review.submitted_at ? formatSubmittedAt(review.submitted_at) : null
   const when = sent ? sent.charAt(0).toLowerCase() + sent.slice(1) : null
   // Le Producteur et les places ont leur ligne plus bas.
-  if (isPrestationMission(review)) return ['Mission', 'Prestation', when ? `envoyée ${when}` : null].filter(Boolean).join(' · ')
+  if (isPrestationMissionReview(review)) return ['Mission', 'Prestation', when ? `envoyée ${when}` : null].filter(Boolean).join(' · ')
   if (review.kind === 'mission') {
     const places = review.places ?? 1
     return [review.producer.name, `mission ${review.nature === 'prestation' ? 'prestation' : 'produit'} · ${places} ${places > 1 ? 'places' : 'place'}`, when ? `envoyée ${when}` : null]
@@ -312,13 +312,13 @@ async function refuse(note: string): Promise<void> {
           <p class="mt-1 text-dash text-ink-2" data-testid="price-review-context">{{ contextLine(selected) }}</p>
           <p v-if="selected.description" class="mt-4 whitespace-pre-line break-words text-dash text-ink">{{ selected.description }}</p>
 
-          <template v-if="isPrestationMission(selected) && selected.prestation?.description">
+          <template v-if="isPrestationMissionReview(selected) && selected.prestation?.description">
             <h2 class="mt-4 text-dash font-semibold text-ink">Ce que chaque Face reçoit</h2>
             <p class="mt-1 whitespace-pre-line break-words text-dash text-ink" data-testid="price-review-prestation-description">{{ selected.prestation.description }}</p>
           </template>
 
           <dl class="mt-5 divide-y divide-line border-y border-line text-dash">
-            <template v-if="isPrestationMission(selected)">
+            <template v-if="isPrestationMissionReview(selected)">
               <div class="flex justify-between gap-4 py-2.5">
                 <dt class="text-ink-2">Producteur</dt>
                 <dd class="min-w-0 break-words text-right text-ink">{{ selected.producer.name }}</dd>
@@ -352,7 +352,7 @@ async function refuse(note: string): Promise<void> {
               <dt class="text-ink-2">Période</dt>
               <dd class="text-right text-ink" data-testid="price-review-period">{{ prestationPeriod }}</dd>
             </div>
-            <div v-if="isPrestationMission(selected) && selected.candidature_deadline" class="flex justify-between gap-4 py-2.5">
+            <div v-if="isPrestationMissionReview(selected) && selected.candidature_deadline" class="flex justify-between gap-4 py-2.5">
               <dt class="text-ink-2">Clôture des candidatures</dt>
               <dd class="text-right text-ink" data-testid="price-review-deadline">{{ formatBusinessDay(selected.candidature_deadline) }}</dd>
             </div>

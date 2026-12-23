@@ -51,8 +51,13 @@ export function prestationPeriodError(start: string | null | undefined, end: str
   return null
 }
 
-/** Jours entre la clôture des candidatures d'une mission et le dernier jour de sa période (réglage serveur, #333). */
+/** Miroir de backend/config/ugc.php `mission_prestation.application_margin_days`, tenu par UgcFrontConstantsTest. */
 export const PRESTATION_APPLICATION_MARGIN_DAYS = 7
+
+/** Miroir de backend/config/ugc.php `suspension_days`, tenu par UgcFrontConstantsTest. */
+export const UGC_SUSPENSION_DAYS = 7
+/** Dans une phrase, sans coupure entre le nombre et l'unité. */
+export const UGC_SUSPENDED_FOR = `suspendu ${UGC_SUSPENSION_DAYS}\u00A0jours`
 
 /** Dernière clôture des candidatures possible, `AAAA-MM-JJ` ; null tant que la fin manque. */
 export function latestPrestationDeadline(endsOn: string | null | undefined): string | null {
@@ -171,13 +176,23 @@ export function visitOverFaceText(kind: NoShowDeal, producer: string, closesAt: 
   const { subject, closed } = NO_SHOW_DEAL[kind]
   const until = closesAt ? ` jusqu'au ${formatBusinessLastMoment(closesAt)}` : ''
   if (canReport) {
-    return `Si ${producer} n'a pas assuré la prestation, vous pouvez le signaler${until}. Sinon, l${subject} sera ${closed} et votre accès à l'UGC suspendu 7\u00A0jours.`
+    return `Si ${producer} n'a pas assuré la prestation, vous pouvez le signaler${until}. Sinon, l${subject} sera ${closed} et votre accès à l'UGC ${UGC_SUSPENDED_FOR}.`
   }
-  return `L${subject} sera ${closed}${closesAt ? ` le ${formatBusinessShortDateTime(closesAt)}` : ''} et votre accès à l'UGC suspendu 7\u00A0jours.`
+  return `L${subject} sera ${closed}${closesAt ? ` le ${formatBusinessShortDateTime(closesAt)}` : ''} et votre accès à l'UGC ${UGC_SUSPENDED_FOR}.`
 }
 
 /** Clôture atteinte, pas encore enregistrée : plus rien à signaler. */
 export function visitClosingFaceText(kind: NoShowDeal): string {
   const { subject, closed } = NO_SHOW_DEAL[kind]
-  return `L${subject} va être ${closed} et votre accès à l'UGC suspendu 7\u00A0jours.`
+  return `L${subject} va être ${closed} et votre accès à l'UGC ${UGC_SUSPENDED_FOR}.`
+}
+
+/** Période finie sans passage : ce qui attend la Face ; null tant que le passage peut encore se confirmer. */
+export function visitAfterPeriodText(
+  phase: PrestationVisitPhase,
+  deal: { kind: NoShowDeal; producer: string; closesAt: string | null | undefined; canReport: boolean; isReported: boolean },
+): string | null {
+  if (phase !== 'over' && phase !== 'closing') return null
+  if (deal.isReported) return VISIT_REPORTED_FACE_TEXT
+  return phase === 'closing' ? visitClosingFaceText(deal.kind) : visitOverFaceText(deal.kind, deal.producer, deal.closesAt, deal.canReport)
 }

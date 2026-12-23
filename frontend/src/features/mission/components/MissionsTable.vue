@@ -78,9 +78,9 @@ function ugcSummary(m: Mission): string {
   return parts.length > 0 ? parts.join(' · ') : 'UGC'
 }
 
-/** Budget affiché ; « Produit seul » ou « Prestation seule » pour une mission UGC sans argent. */
+/** Budget affiché ; « Produit seul » ou « UGC prestation seule » pour une mission UGC sans argent. */
 function budgetText(m: Mission): string {
-  if (isUgc(m) && !(m.budget > 0)) return isPrestationMission(m) ? 'Prestation seule' : 'Produit seul'
+  if (isUgc(m) && !(m.budget > 0)) return isPrestationMission(m) ? 'UGC prestation seule' : 'Produit seul'
   return formatMoney(m.budget)
 }
 

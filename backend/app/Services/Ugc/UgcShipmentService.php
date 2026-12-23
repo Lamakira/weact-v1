@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Ugc;
 
 use App\Enums\PriceValueAnswer;
-use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Events\PrestationVisitConfirmed;
 use App\Events\ProductReceived;
@@ -247,7 +246,7 @@ class UgcShipmentService
                 return ['outcome' => 'too_late', 'terms' => $terms];
             }
 
-            if ($deal->ugcDisputes()->where('status', UgcDisputeStatus::Open->value)->exists()) {
+            if ($deal->ugcDisputes()->open()->exists()) {
                 return ['outcome' => 'dispute_open'];
             }
 

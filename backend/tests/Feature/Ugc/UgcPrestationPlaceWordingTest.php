@@ -117,7 +117,22 @@ class UgcPrestationPlaceWordingTest extends TestCase
         $page = $this->getJson("/api/v1/face/missions/{$place->mission?->uuid}")->assertOk();
         $page->assertJsonPath('candidature.shipment.tunnel_status_label', 'Passage confirmé')
             ->assertJsonPath('candidature.deliverables.0.kind_label', 'Vidéo sur place')
-            ->assertJsonPath('data.type_compensation_label', 'Prestation seule');
+            ->assertJsonPath('data.type_compensation_label', 'UGC prestation seule');
+    }
+
+    /** Une place se confirme : « reconfirmer » reste un mot des missions produit (#330). */
+    public function test_a_place_that_cannot_be_confirmed_is_refused_in_its_own_words(): void
+    {
+        $prestation = $this->makePrestationPlace('prestation_only', $this->producer, $this->face);
+        $prestation->update(['status' => CandidatureStatus::Pending]);
+        $this->actingAs($this->faceUser)->postJson("/api/v1/face/candidatures/{$prestation->uuid}/reconfirm")
+            ->assertUnprocessable()
+            ->assertJsonPath('error.message', 'Seule une place acceptée peut être confirmée.');
+
+        $prestation->mission->update(['ugc_nature' => 'product']);
+        $this->postJson("/api/v1/face/candidatures/{$prestation->uuid}/reconfirm")
+            ->assertUnprocessable()
+            ->assertJsonPath('error.message', 'Seules les candidatures acceptées peuvent être reconfirmées.');
     }
 
     public function test_the_avis_of_a_prestation_place_is_due_seven_days_after_the_validated_video(): void

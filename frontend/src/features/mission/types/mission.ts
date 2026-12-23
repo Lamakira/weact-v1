@@ -373,6 +373,8 @@ export interface MissionCandidature {
   prestation_address?: string | null
   /** Renoncement à une place prestation (#335) : dernier jour sans sanction (YYYY-MM-DD, inclus), et s'il est encore temps. */
   renounce?: { until: string; without_penalty: boolean }
+  /** Place prestation close (#341) : pourquoi, dans les mots de la Face ; clé absente sinon. */
+  place_closed?: { title: string; text: string }
 }
 
 // Mission API response

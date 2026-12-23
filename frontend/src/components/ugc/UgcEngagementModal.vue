@@ -20,7 +20,7 @@ const props = withDefaults(
     /** Le Producteur dans une phrase : son nom, ou « le Producteur ». */
     producerName?: string
     // Récapitulatif d'argent (lot D9) : affiché seulement si `typeCompensation` est fourni.
-    // Hybride → montant cash NET reçu par la Face ; sinon « Produit seul » ou « Prestation seule ».
+    // Hybride → montant cash NET reçu par la Face ; sinon « Produit seul » ou « UGC prestation seule ».
     typeCompensation?: string | null
     montantFaceRecoit?: number | null
     isSubmitting?: boolean
@@ -149,7 +149,7 @@ onUnmounted(() => {
                   <p v-if="nomProduit" class="mt-1 text-xs text-gray-500">en plus {{ isPrestation ? 'de la prestation' : 'du produit' }}&nbsp;: {{ nomProduit }}</p>
                 </template>
                 <template v-else>
-                  <p class="font-semibold text-gray-900" data-testid="ugc-engagement-money-product-only">{{ isPrestation ? 'Prestation seule' : 'Produit seul' }}</p>
+                  <p class="font-semibold text-gray-900" data-testid="ugc-engagement-money-product-only">{{ isPrestation ? 'UGC prestation seule' : 'Produit seul' }}</p>
                   <p class="mt-0.5 text-xs text-gray-500">
                     Aucun montant en argent&nbsp;: vous recevez {{ isPrestation ? 'la prestation' : 'le produit' }}<template v-if="nomProduit"> ({{ nomProduit }})</template>.
                   </p>

@@ -722,10 +722,10 @@ class FaceDashboardTodoService
         $deadlines = app(UgcDeadlineService::class);
 
         if ($shipment->tunnel_status === UgcTunnelStatus::Received && $shipment->recu_le !== null) {
-            $kind = UgcPrestation::is($shipment) ? 'sur place' : 'Unboxing';
+            $kind = DeliverableKind::Unboxing->afterVideo(UgcPrestation::is($shipment));
             $deadline = $shipment->recu_le->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Unboxing))->addSeconds($extension);
         } elseif ($shipment->tunnel_status === UgcTunnelStatus::AvisPending && $unboxingValidatedAt !== null) {
-            $kind = 'Avis';
+            $kind = DeliverableKind::Avis->afterVideo(UgcPrestation::is($shipment));
             $deadline = $unboxingValidatedAt->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Avis))->addSeconds($deadlines->avisExtensionOf($shipment));
         } else {
             return null;

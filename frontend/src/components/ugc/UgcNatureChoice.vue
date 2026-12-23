@@ -29,7 +29,7 @@ const options: Array<{ value: UgcNature; label: string; sub: string }> = [
 
 <template>
   <fieldset class="min-w-0" data-testid="ugc-nature">
-    <legend class="mb-1.5 text-xs font-medium text-gray-600">Que proposez-vous ?</legend>
+    <legend class="mb-1.5 text-xs font-medium text-gray-600">Que proposez-vous&nbsp;?</legend>
     <div class="flex flex-wrap gap-2">
       <label
         v-for="option in options"
