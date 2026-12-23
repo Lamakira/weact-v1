@@ -336,10 +336,12 @@ const priceReviewDialogMode = ref<'add-proof' | 'resubmit' | null>(null)
 const isResubmittingPriceReview = ref(false)
 const priceReviewFailure = ref<string | null>(null)
 const priceReviewDescriptionError = ref<string | null>(null)
+const priceReviewPrestationError = ref<string | null>(null)
 
 function openPriceReviewDialog(mode: 'add-proof' | 'resubmit'): void {
   priceReviewFailure.value = null
   priceReviewDescriptionError.value = null
+  priceReviewPrestationError.value = null
   priceReviewDialogMode.value = mode
 }
 
@@ -348,6 +350,7 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
   isResubmittingPriceReview.value = true
   priceReviewFailure.value = null
   priceReviewDescriptionError.value = null
+  priceReviewPrestationError.value = null
   try {
     await resubmitPriceReview<Mission>('mission', mission.value.id, payload)
     priceReviewDialogMode.value = null
@@ -361,6 +364,7 @@ async function handlePriceReviewResubmit(payload: PriceReviewResubmitPayload): P
     const refusal = splitResubmitError(failure, 'La mission n’a pas pu être renvoyée. Réessayez.')
     priceReviewFailure.value = refusal.failure
     priceReviewDescriptionError.value = refusal.description
+    priceReviewPrestationError.value = refusal.prestationDescription ?? null
   } finally {
     isResubmittingPriceReview.value = false
   }
@@ -965,6 +969,8 @@ function goToEdit(): void {
       :is-submitting="isResubmittingPriceReview"
       :failure="priceReviewFailure"
       :description-error="priceReviewDescriptionError"
+      :prestation-description="mission.ugc_nature === 'prestation' ? (mission.prestation_description ?? '') : null"
+      :prestation-description-error="priceReviewPrestationError"
       @close="priceReviewDialogMode = null"
       @submit="handlePriceReviewResubmit"
     />

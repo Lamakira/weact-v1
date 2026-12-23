@@ -51,6 +51,41 @@ export function prestationPeriodError(start: string | null | undefined, end: str
   return null
 }
 
+/** Jours entre la clôture des candidatures d'une mission et le dernier jour de sa période (réglage serveur, #333). */
+export const PRESTATION_APPLICATION_MARGIN_DAYS = 7
+
+/** Dernière clôture des candidatures possible, `AAAA-MM-JJ` ; null tant que la fin manque. */
+export function latestPrestationDeadline(endsOn: string | null | undefined): string | null {
+  const to = endsOn ? utcDay(endsOn) : null
+  return to === null ? null : isoFromUtc(to - PRESTATION_APPLICATION_MARGIN_DAYS * DAY_MS)
+}
+
+/**
+ * Clôture d'une mission prestation contre la fin de sa période, au mot près celle du serveur. Quand
+ * aucune clôture n'est possible (elle tomberait aujourd'hui ou avant), c'est la fin qui se corrige.
+ */
+export function prestationDeadlineError(
+  deadline: string | null | undefined,
+  endsOn: string | null | undefined,
+  now: Date = new Date(),
+): { field: 'date_limite_candidature' | 'validity_ends_on'; message: string } | null {
+  const latest = latestPrestationDeadline(endsOn)
+  if (latest === null) return null
+  const today = businessTodayIso(now)
+  if (latest <= today) {
+    const earliestEnd = isoFromUtc(utcDay(today)! + (1 + PRESTATION_APPLICATION_MARGIN_DAYS) * DAY_MS)
+    return {
+      field: 'validity_ends_on',
+      message: `Choisissez une fin au plus tôt le ${formatIsoDayFr(earliestEnd)}\u00A0: les candidatures se clôturent au moins ${PRESTATION_APPLICATION_MARGIN_DAYS}\u00A0jours avant.`,
+    }
+  }
+  if (!deadline || deadline <= latest) return null
+  return {
+    field: 'date_limite_candidature',
+    message: `Choisissez une date au plus tard le ${formatIsoDayFr(latest)}, ${PRESTATION_APPLICATION_MARGIN_DAYS}\u00A0jours avant la fin de la période.`,
+  }
+}
+
 /** Période finie : le jour du Bénin est après le dernier jour, encore valable. Miroir de Booking::prestationPeriodIsOver. */
 export function isPrestationPeriodOver(endsOn: string | null | undefined, now: Date = new Date()): boolean {
   return !!endsOn && businessTodayIso(now) > endsOn

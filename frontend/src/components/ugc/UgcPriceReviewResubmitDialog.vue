@@ -6,6 +6,7 @@ import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import { computeUgcCommission } from './ugc'
 import { formatMoney } from '@/utils/money'
 import PriceProofField from './PriceProofField.vue'
+import PriceReviewDescriptionField from './PriceReviewDescriptionField.vue'
 import type { PriceReviewOwnerKind, PriceReviewResubmitPayload } from './priceReview'
 
 /**
@@ -28,6 +29,9 @@ const props = withDefaults(
     /** Description refusée par le serveur : affichée sous son champ. */
     descriptionError?: string | null
     descriptionMax?: number
+    /** Mission prestation (#333) : la description de la prestation se corrige à part de celle de la mission. */
+    prestationDescription?: string | null
+    prestationDescriptionError?: string | null
     /** La commission suit la valeur déclarée (compensation produit seul). */
     commissionFollowsValue?: boolean
     /** Preuves déjà jointes : le total reste de 5 au plus. */
@@ -35,7 +39,7 @@ const props = withDefaults(
     isSubmitting: boolean
     failure: string | null
   }>(),
-  { description: null, kind: 'booking', descriptionError: null, descriptionMax: 1000, commissionFollowsValue: true, existingProofs: 0 },
+  { description: null, kind: 'booking', descriptionError: null, descriptionMax: 1000, prestationDescription: null, prestationDescriptionError: null, commissionFollowsValue: true, existingProofs: 0 },
 )
 
 const emit = defineEmits<{
@@ -50,10 +54,13 @@ const links = ref<string[]>([])
 const valueError = ref<string | null>(null)
 const proofError = ref<string | undefined>(undefined)
 const descriptionFieldError = ref<string | null>(null)
+const prestationInput = ref('')
+const prestationFieldError = ref<string | null>(null)
 
 const dialogRef = ref<HTMLDivElement | null>(null)
 const valueRef = ref<HTMLInputElement | null>(null)
-const descriptionRef = ref<HTMLTextAreaElement | null>(null)
+const descriptionRef = ref<InstanceType<typeof PriceReviewDescriptionField> | null>(null)
+const prestationRef = ref<InstanceType<typeof PriceReviewDescriptionField> | null>(null)
 const { prepareModalFocus, restoreFocus, trapModalFocus } = useModalFocusTrap()
 
 // Immédiat : la fenêtre peut être montée déjà ouverte (action choisie depuis la liste).
@@ -68,6 +75,8 @@ watch(
       valueError.value = null
       proofError.value = undefined
       descriptionFieldError.value = null
+      prestationInput.value = props.prestationDescription ?? ''
+      prestationFieldError.value = null
       void prepareModalFocus(dialogRef)
     } else if (wasOpen) {
       restoreFocus()
@@ -85,6 +94,16 @@ watch(
     descriptionFieldError.value = message
     await nextTick()
     descriptionRef.value?.focus()
+  },
+)
+watch(
+  () => props.prestationDescriptionError,
+  async (message) => {
+    if (!message) return
+    prestationFieldError.value = message
+    await nextTick()
+    // Les deux descriptions refusées : la première garde le focus.
+    if (!props.descriptionError) prestationRef.value?.focus()
   },
 )
 useDismissOnDeactivate(() => props.isOpen, () => emit('close'))
@@ -105,6 +124,7 @@ const descriptionRequired = computed(() =>
 const isDescriptionEmptied = computed(
   () => props.description !== null && props.description.trim() !== '' && descriptionInput.value.trim() === '',
 )
+const isPrestationEmptied = computed(() => props.prestationDescription !== null && prestationInput.value.trim() === '')
 
 /** Ce qui se passe à l'envoi, selon la présence d'une preuve. */
 const outcome = computed(() =>
@@ -118,9 +138,11 @@ async function submit(): Promise<void> {
   valueError.value = parsedValue.value === null || parsedValue.value < 1 ? 'Indiquez la valeur en F CFA, en chiffres.' : null
   proofError.value = isAddProof.value && !hasProof.value ? 'Joignez au moins une preuve de prix.' : undefined
   descriptionFieldError.value = isDescriptionEmptied.value ? descriptionRequired.value : null
-  if (valueError.value !== null || descriptionFieldError.value !== null) {
+  prestationFieldError.value = isPrestationEmptied.value ? 'La description de la prestation est obligatoire.' : null
+  if (valueError.value !== null || descriptionFieldError.value !== null || prestationFieldError.value !== null) {
     await nextTick()
-    ;(valueError.value !== null ? valueRef.value : descriptionRef.value)?.focus()
+    if (valueError.value !== null) valueRef.value?.focus()
+    else (descriptionFieldError.value !== null ? descriptionRef.value : prestationRef.value)?.focus()
     return
   }
   if (proofError.value !== undefined) return
@@ -129,6 +151,9 @@ async function submit(): Promise<void> {
   if (parsedValue.value !== props.value) payload.valeur_produit = parsedValue.value ?? undefined
   if (props.description !== null && descriptionInput.value.trim() !== (props.description ?? '').trim()) {
     payload.description = descriptionInput.value.trim()
+  }
+  if (props.prestationDescription !== null && prestationInput.value.trim() !== props.prestationDescription.trim()) {
+    payload.prestation_description = prestationInput.value.trim()
   }
   emit('submit', payload)
 }
@@ -208,26 +233,27 @@ function onKeydown(event: KeyboardEvent): void {
             </p>
           </div>
 
-          <div v-if="description !== null">
-            <label for="price-review-description" class="block text-sm font-bold leading-5 text-gray-900">Description</label>
-            <textarea
-              id="price-review-description"
-              ref="descriptionRef"
-              v-model="descriptionInput"
-              rows="4"
-              :maxlength="descriptionMax"
-              class="mt-1.5 block w-full rounded-lg border bg-white px-3 py-2 text-base text-gray-900 focus-visible:outline-none focus-visible:ring-2 sm:text-sm"
-              :class="descriptionFieldError ? 'border-red-600 focus-visible:ring-red-600' : 'border-gray-500 focus-visible:ring-weact-600'"
-              :aria-invalid="descriptionFieldError ? 'true' : undefined"
-              :aria-describedby="descriptionFieldError ? 'price-review-description-error' : undefined"
-              :readonly="isSubmitting"
-              data-testid="price-review-description"
-            />
-            <p v-if="descriptionFieldError" id="price-review-description-error" class="mt-1.5 flex items-start gap-1.5 text-[13px] leading-[18px] text-red-700">
-              <CircleAlert class="mt-0.5 h-3.5 w-3.5 flex-none" aria-hidden="true" />
-              {{ descriptionFieldError }}
-            </p>
-          </div>
+          <PriceReviewDescriptionField
+            v-if="description !== null"
+            id="price-review-description"
+            ref="descriptionRef"
+            v-model="descriptionInput"
+            :label="prestationDescription === null ? 'Description' : 'Description de la mission'"
+            :max="descriptionMax"
+            :error="descriptionFieldError"
+            :readonly="isSubmitting"
+          />
+
+          <PriceReviewDescriptionField
+            v-if="prestationDescription !== null"
+            id="price-review-prestation-description"
+            ref="prestationRef"
+            v-model="prestationInput"
+            label="Description de la prestation"
+            :max="1000"
+            :error="prestationFieldError"
+            :readonly="isSubmitting"
+          />
 
           <div>
             <PriceProofField v-model:files="files" v-model:links="links" :error="proofError" />

@@ -224,6 +224,37 @@ describe('ProducerMissionDetailPage : mission retenue par l’admin (#316)', () 
     wrapper.unmount()
   })
 
+  it('mission prestation : la description de la prestation se corrige, et son refus est sous son champ', async () => {
+    routeState.query = { price_review: 'resubmit' }
+    vi.mocked(missionApi.getMission).mockResolvedValue({
+      data: ugcMission({ price_review_status: 'refused', ugc_nature: 'prestation', prestation_description: 'Soin complet.' } as Partial<Mission>),
+      message: 'ok',
+    })
+    const refusal = 'Pour votre sécurité, ne partagez pas de coordonnées.'
+    http.post.mockRejectedValue(
+      new AxiosError('Request failed with status code 422', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 422,
+        data: { errors: { prestation_description: [refusal] }, message: refusal },
+      } as AxiosResponse),
+    )
+
+    const wrapper = mount(ProducerMissionDetailPage)
+    await flushPromises()
+    const field = document.body.querySelector<HTMLTextAreaElement>('#price-review-prestation-description')!
+    expect(field.value).toBe('Soin complet.')
+    field.value = 'Soin, 01 97 00 00 01'
+    field.dispatchEvent(new Event('input'))
+    document.body.querySelector<HTMLButtonElement>('[data-testid="price-review-submit"]')!.click()
+    await flushPromises()
+
+    const body = http.post.mock.calls[0]![1] as FormData
+    expect(body.get('prestation_description')).toBe('Soin, 01 97 00 00 01')
+    expect(body.has('description')).toBe(false)
+    expect(document.body.querySelector('#price-review-prestation-description-error')?.textContent).toContain(refusal)
+    expect(document.body.querySelector('[data-testid="price-review-failure"]')).toBeNull()
+    wrapper.unmount()
+  })
+
   it.each(['pending', 'refused'] as const)('clôturée pendant la vérification (%s) : ni bloc, ni action, ni fenêtre de renvoi', async (review) => {
     routeState.query = { price_review: 'resubmit' }
     vi.mocked(missionApi.getMission).mockResolvedValue({

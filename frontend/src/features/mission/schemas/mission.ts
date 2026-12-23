@@ -1,6 +1,13 @@
 import { z } from 'zod'
 import { MissionType, MissionGender } from '../types'
 import { tomorrowIso } from '@/lib/dates'
+import { CONTACT_DETAILS_MESSAGE, containsContactDetails } from '@/lib/contactDetails'
+import { checkPrestation, isFilled } from '@/components/ugc/prestationSchema'
+import { prestationDeadlineError, prestationPeriodError } from '@/components/ugc/prestationPeriod'
+
+/** Mission UGC prestation (#333) : seuls ses champs sont exigés, jamais ceux d'un produit en plus. */
+const isPrestation = (d: { type_mission: string; ugc_nature?: string }): boolean =>
+  d.type_mission === 'ugc' && d.ugc_nature === 'prestation'
 
 /** True only when the value is a real, finite number (not '', NaN or undefined). */
 const isFilledNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -91,6 +98,14 @@ export function createMissionSchema(options: MissionSchemaOptions = {}) {
       valeur_produit: z.union([z.number(), z.nan(), z.literal(''), z.undefined()]),
       nombre_videos: z.union([z.number(), z.nan(), z.literal(''), z.undefined()]),
       montant_remuneration: z.union([z.number(), z.nan(), z.literal(''), z.undefined()]),
+
+      // --- Prestation (#333) : requis seulement si ugc_nature === 'prestation' (superRefine plus bas) ---
+      ugc_nature: z.string().optional(),
+      prestation_description: z.string().optional(),
+      prestation_location: z.string().optional(),
+      prestation_address: z.string().optional(),
+      validity_starts_on: z.string().optional(),
+      validity_ends_on: z.string().optional(),
     })
     .refine(
       (data) => {
@@ -182,14 +197,14 @@ export function createMissionSchema(options: MissionSchemaOptions = {}) {
       },
     )
     .refine(
-      (d) => d.type_mission !== 'ugc' || (typeof d.nom_produit === 'string' && d.nom_produit.trim().length > 0),
+      (d) => d.type_mission !== 'ugc' || isPrestation(d) || (typeof d.nom_produit === 'string' && d.nom_produit.trim().length > 0),
       {
         message: 'Le nom du produit est obligatoire',
         path: ['nom_produit'],
       },
     )
     .refine(
-      (d) => d.type_mission !== 'ugc' || typeof d.nom_produit !== 'string' || d.nom_produit.trim().length <= 255,
+      (d) => d.type_mission !== 'ugc' || isPrestation(d) || typeof d.nom_produit !== 'string' || d.nom_produit.trim().length <= 255,
       {
         message: 'Le nom du produit ne peut pas dépasser 255 caractères',
         path: ['nom_produit'],
@@ -198,6 +213,7 @@ export function createMissionSchema(options: MissionSchemaOptions = {}) {
     .refine(
       (d) =>
         d.type_mission !== 'ugc' ||
+        isPrestation(d) ||
         (isFilledNumber(d.valeur_produit) && Number.isInteger(d.valeur_produit) && d.valeur_produit >= 1),
       {
         message: 'La valeur du produit doit être un entier supérieur ou égal à 1',
@@ -229,6 +245,36 @@ export function createMissionSchema(options: MissionSchemaOptions = {}) {
         path: ['montant_remuneration'],
       },
     )
+    // --- Prestation (#333), textes du serveur (StoreMissionRequest) ---
+    .superRefine((d, ctx) => {
+      if (!isPrestation(d)) return
+      const refuse = (path: string, message: string): void => ctx.addIssue({ code: 'custom', message, path: [path] })
+
+      checkPrestation(d, ctx)
+
+      if ((d.nom_produit ?? '').trim().length > 255) {
+        refuse('nom_produit', 'Le nom de la prestation ne peut pas dépasser 255 caractères.')
+      }
+      // Textes lus avant l'ouverture de la conversation ; l'adresse exacte, elle, peut porter un numéro.
+      if (containsContactDetails(d.description)) refuse('description', CONTACT_DETAILS_MESSAGE)
+
+      const onSite = d.prestation_location !== 'at_face_home'
+      if (!isFilled(d.lieu)) {
+        refuse('lieu', onSite ? 'La ville et le quartier sont obligatoires.' : 'La ville où vous vous déplacez est obligatoire.')
+      } else if (containsContactDetails(d.lieu)) {
+        refuse('lieu', CONTACT_DETAILS_MESSAGE)
+      }
+      if (onSite && !isFilled(d.prestation_address)) {
+        refuse('prestation_address', 'L\'adresse exacte est obligatoire.')
+      } else if (onSite && (d.prestation_address ?? '').length > 255) {
+        refuse('prestation_address', 'L\'adresse ne peut pas dépasser 255 caractères.')
+      }
+
+      // Même avec une période refusée : le Producteur corrige les deux dates d'un coup.
+      const deadline = prestationDeadlineError(d.date_limite_candidature, d.validity_ends_on)
+      const periodRefused = prestationPeriodError(d.validity_starts_on, d.validity_ends_on) !== null
+      if (deadline && !(deadline.field === 'validity_ends_on' && periodRefused)) refuse(deadline.field, deadline.message)
+    })
 }
 
 export const missionSchema = createMissionSchema()
