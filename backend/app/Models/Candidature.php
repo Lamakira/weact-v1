@@ -36,6 +36,8 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property \App\Enums\CandidatureStatus $status
  * @property \Illuminate\Support\Carbon|null $accepted_at
  * @property \Illuminate\Support\Carbon|null $confirmed_at Mission UGC : confirmation de la Face, jamais effacée ensuite
+ * @property string|null $place_closed_reason Place UGC close : raison interne, jamais montrée telle quelle (PrestationPlaceClosure)
+ * @property \Illuminate\Support\Carbon|null $place_closed_at
  * @property \Illuminate\Support\Carbon|null $confirmation_reminder_sent_at
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property-read \App\Models\Face|null $face
@@ -73,6 +75,17 @@ class Candidature extends Model
         'accepted_at',
         'confirmed_at',
         'confirmation_reminder_sent_at',
+        'place_closed_reason',
+        'place_closed_at',
+    ];
+
+    /**
+     * La raison brute peut dire qu'une Face ne s'est pas présentée ou a supprimé son compte.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'place_closed_reason',
     ];
 
     /**
@@ -87,6 +100,7 @@ class Candidature extends Model
             'accepted_at' => 'datetime',
             'confirmed_at' => 'datetime',
             'confirmation_reminder_sent_at' => 'datetime',
+            'place_closed_at' => 'datetime',
         ];
     }
 

@@ -30,6 +30,7 @@ use App\Services\MissionPaymentService;
 use App\Services\Ugc\UgcCommissionPaymentService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Support\Money;
+use App\Support\PrestationPlaceClosure;
 use App\Support\UgcPrestation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -142,6 +143,14 @@ class CandidatureController extends Controller
                 fn (Candidature $candidature) => $candidature
                     ->setAttribute('release_reopens_mission', $reopens)
                     ->setAttribute('release_open_until', $openUntil),
+            );
+        }
+
+        // Place prestation close (#341) : rouverte ou fermée, la même phrase pour toute la page.
+        if ($mission->isPrestation() && $candidatures->getCollection()->contains('status', CandidatureStatus::Cancelled)) {
+            $reopening = PrestationPlaceClosure::reopening($mission);
+            $candidatures->getCollection()->each(
+                fn (Candidature $candidature) => $candidature->setAttribute('place_reopening', $reopening),
             );
         }
 
