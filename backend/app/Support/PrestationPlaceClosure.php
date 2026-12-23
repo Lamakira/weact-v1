@@ -17,9 +17,6 @@ use App\Services\MissionPaymentService;
  */
 final class PrestationPlaceClosure
 {
-    /** Une place libérée avant la fin se rouvre ou non ; sans passage, la période est finie. */
-    private const NEVER_REOPENS = ['no_visit', 'dispute'];
-
     /**
      * Null si la candidature n'est pas une place close (jamais retenue, ou toujours vivante).
      *
@@ -48,12 +45,14 @@ final class PrestationPlaceClosure
         };
 
         /** @var array{text: string, is_open: bool}|null $reopening */
-        $reopening = in_array($kind, self::NEVER_REOPENS, true) ? null : $candidature->getAttribute('place_reopening');
+        // Sans passage, la période est finie : la place ne se rouvre jamais.
+        $reopening = $kind === 'no_visit' ? null : $candidature->getAttribute('place_reopening');
 
         return [
             'kind' => $kind,
             'text' => $text,
-            'reopening' => $reopening['text'] ?? null,
+            // Après un litige, la carte du litige dit déjà si la place est rouverte (UgcDisputeContextResource).
+            'reopening' => $kind === 'dispute' ? null : $reopening['text'] ?? null,
             'is_open' => $reopening['is_open'] ?? false,
         ];
     }

@@ -62,7 +62,7 @@ describe('ProducerCandidatureCard : place prestation', () => {
     expect(toggle.attributes('aria-expanded')).toBe('true')
     expect(wrapper.get('[data-testid="ugc-visit-confirmed-card"]').attributes('id')).toBe(toggle.attributes('aria-controls'))
     expect(pills(wrapper)).toEqual(['Passage confirmé'])
-    // Signaler arrive avec #340 : aucun bouton sans effet.
+    // Sans droit donné par l'API (#340) : aucun bouton sans effet.
     expect(wrapper.find('[data-testid="ugc-false-visit-btn"]').exists()).toBe(false)
   })
 

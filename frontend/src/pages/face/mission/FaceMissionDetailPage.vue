@@ -54,7 +54,7 @@ import {
   uploadMessages,
   type UgcReportPayload,
 } from '@/components/ugc'
-import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
+import type { UgcDamagePayload, UgcPrestationDisputePayload } from '@/components/ugc/ugcDispute'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
 import { formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey } from '@/features/candidature/utils/faceMissionHub'
@@ -582,12 +582,17 @@ const {
   damageErrors,
   damageFailure,
   reportDamage,
+  isReportingPrestation,
+  prestationErrors,
+  prestationFailure,
+  reportPrestation,
   isWithdrawing: isWithdrawingDispute,
   withdrawFailure: disputeWithdrawFailure,
   withdraw: withdrawDispute,
 } = useUgcDispute()
 const showReportDialog = ref(false)
 const showDamageDialog = ref(false)
+const showNotProvidedDialog = ref(false)
 /** Vidéo attendue et son échéance, pour dire à la Face le temps que son signalement mettra en pause. */
 const damageVideo = computed(() => {
   const upload = activeUpload(candidatureShipment.value, candidature.value?.deliverables ?? [])
@@ -605,7 +610,13 @@ async function handleReportDamage(payload: UgcDamagePayload): Promise<void> {
   await applyDisputeResult(await reportDamage('candidature', candidature.value.id, payload), true)
 }
 
-/** La Face retire son signalement de produit abîmé : ses délais reprennent. */
+/** Prestation non assurée (#340) : relue, car la date de renoncement disparaît pendant le litige. */
+async function handleReportNotProvided(payload: UgcPrestationDisputePayload): Promise<void> {
+  if (!candidature.value) return
+  await applyDisputeResult(await reportPrestation('not_provided', candidature.value.id, payload, 'candidature'), true)
+}
+
+/** La Face retire son signalement : ses délais reprennent, ou son passage peut de nouveau se confirmer. */
 async function handleWithdrawDispute(): Promise<void> {
   const dispute = candidatureDispute.value
   if (!dispute) return
@@ -616,6 +627,7 @@ async function applyDisputeResult(result: UgcDisputeResult, reloadShipment = fal
   if (result.kind === 'retry') return // l'erreur est dans la fenêtre, la saisie est gardée
   showReportDialog.value = false
   showDamageDialog.value = false
+  showNotProvidedDialog.value = false
   // Relue après l'attente : la candidature peut avoir été remplacée pendant la requête.
   if (candidature.value && result.context) setCandidature({ ...candidature.value, ugc_dispute: result.context })
   if (result.kind === 'saved') {
@@ -974,6 +986,7 @@ onMounted(() => {
       :dispute-withdraw-failure="disputeWithdrawFailure"
       @report-not-received="showReportDialog = true"
       @report-damaged="showDamageDialog = true"
+      @report-not-provided="showNotProvidedDialog = true"
       @withdraw-dispute="handleWithdrawDispute"
       @upload="handleUploadDeliverable"
       @contested="handleAbsenceContested"
@@ -1376,6 +1389,24 @@ onMounted(() => {
       :failure="visitFailure"
       @close="closeVisitDialog"
       @submit="handleConfirmVisit"
+    />
+
+    <!-- Prestation non assurée (#340, maquette R2) : reste montée pour la même raison -->
+    <UgcDisputeFormDialog
+      v-if="mission && isPrestation && candidatureShipment"
+      :is-open="showNotProvidedDialog"
+      :subtitle="[mission.nom_produit, producerKnownName].filter(Boolean).join(' · ')"
+      :prestation="{
+        kind: 'not_provided',
+        otherName: otherParty({ role: 'face', otherName: producerKnownName }).inline,
+        deadlineAt: candidature?.ugc_dispute?.not_provided?.deadline_at ?? null,
+        isPlace: true,
+      }"
+      :is-submitting="isReportingPrestation"
+      :server-errors="prestationErrors"
+      :failure="prestationFailure"
+      @close="showNotProvidedDialog = false"
+      @submit-prestation="handleReportNotProvided"
     />
 
     <!-- Signalement d'un produit abîmé ou différent (#314) : reste monté pour la même raison -->

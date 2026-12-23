@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import { ShieldAlert } from 'lucide-vue-next'
-import { formatBusinessDateTime, formatBusinessShortDateTime } from '@/lib/dates'
+import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import ProductPhotoGallery from './ProductPhotoGallery.vue'
 import { UGC_PRESTATION_AVIS_DAYS, tunnelStatusToPillKind, type Shipment } from './ugc'
-import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputePrestationRight } from './ugcDispute'
+import UgcFalseVisitAction from './UgcFalseVisitAction.vue'
+import type { UgcDisputePrestationRight } from './ugcDispute'
 
 /**
  * Passage confirmé, côté Producteur, sur un booking (#320, maquette P3) ou une place de mission (#336, R3) : quand la Face est passée, ses photos et les
@@ -33,10 +33,6 @@ const props = withDefaults(defineProps<{
 const titleId = useId()
 
 const emit = defineEmits<{ 'report-false-visit': [] }>()
-
-/** Un autre litige est ouvert : le bouton reste là, grisé, avec la raison dessous. */
-const isFalseVisitBlocked = computed(() => props.falseVisit?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
-const showFalseVisit = computed(() => !props.closedLabel && (props.falseVisit?.allowed === true || isFalseVisitBlocked.value))
 
 const who = computed(() => props.faceName || 'La Face')
 const pillKind = computed(() => (props.closedLabel ? 'closed' : tunnelStatusToPillKind(props.shipment.tunnel_status)))
@@ -103,34 +99,6 @@ const avisLine = computed(() => {
       </dl>
     </div>
 
-    <!-- Maquette P3 : fausse confirmation de passage, sous 72 h -->
-    <div v-if="showFalseVisit" class="border-t border-gray-100 pt-4" data-testid="ugc-false-visit-zone">
-      <p class="text-sm leading-5 text-pretty text-gray-700">
-        {{ who }} n’est pas venue, ou ces photos ne viennent pas de chez vous&nbsp;?
-        <template v-if="falseVisit?.deadline_at">
-          Vous pouvez le signaler jusqu’au
-          <strong class="font-semibold text-gray-900">{{ formatBusinessShortDateTime(falseVisit.deadline_at) }}</strong>.
-        </template>
-      </p>
-      <button
-        type="button"
-        class="mt-3 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-white max-sm:w-full pointer-coarse:min-h-11"
-        :disabled="isFalseVisitBlocked"
-        :aria-describedby="isFalseVisitBlocked ? 'ugc-false-visit-blocked' : undefined"
-        data-testid="ugc-false-visit-btn"
-        @click="emit('report-false-visit')"
-      >
-        <ShieldAlert class="h-4 w-4" aria-hidden="true" />
-        Signaler
-      </button>
-      <p
-        v-if="isFalseVisitBlocked"
-        id="ugc-false-visit-blocked"
-        class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
-        data-testid="ugc-false-visit-blocked"
-      >
-        {{ UGC_DISPUTE_ALREADY_OPEN_TEXT }}
-      </p>
-    </div>
+    <UgcFalseVisitAction v-if="!closedLabel" :right="falseVisit" :who="who" @report="emit('report-false-visit')" />
   </section>
 </template>

@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BadgeCheck, CalendarX, Loader2, MapPinCheck, PackageCheck, PackageX, ShieldAlert, Truck } from 'lucide-vue-next'
+import { BadgeCheck, Loader2, MapPinCheck, PackageCheck, PackageX, ShieldAlert, Truck } from 'lucide-vue-next'
 import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import UgcFaceUploadPanel from './UgcFaceUploadPanel.vue'
 import UgcBookingTimeline from './UgcBookingTimeline.vue'
+import UgcNotProvidedAction from './UgcNotProvidedAction.vue'
 import UgcVisitAction from './UgcVisitAction.vue'
 import {
   PRESTATION_PERIOD_OVER_TITLE,
-  VISIT_CLOSING_FACE_TEXT,
+  VISIT_REPORTED_FACE_TEXT,
   prestationVisitPhase,
+  visitClosingFaceText,
   visitOverFaceText,
   type PrestationVisitPeriod,
 } from './prestationPeriod'
@@ -99,17 +101,13 @@ const reportAvailableAt = computed(() =>
   props.report?.blocked_reason === 'too_early' ? props.report.available_at : null,
 )
 
-/** Prestation non assurée (#321) : jusqu'à la fin de la période, tant que le passage n'est pas confirmé. */
-const isNotProvidedBlocked = computed(() => props.notProvided?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
-const showNotProvided = computed(() => props.notProvided?.allowed === true || isNotProvidedBlocked.value)
-
 const visitPhase = computed(() => (props.period ? prestationVisitPhase(props.period, new Date(props.now)) : 'open'))
 /** Période finie : ce qui attend la Face ; null tant que le passage peut encore se confirmer. */
 const visitOverText = computed<string | null>(() => {
   if (visitPhase.value !== 'over' && visitPhase.value !== 'closing') return null
-  if (props.visitBlocked) return "Votre signalement est ouvert\u00A0: attendez la décision de l'administrateur."
-  if (visitPhase.value === 'closing') return VISIT_CLOSING_FACE_TEXT
-  return visitOverFaceText(props.producerName, props.period?.closesAt, props.notProvided?.allowed === true)
+  if (props.visitBlocked) return VISIT_REPORTED_FACE_TEXT
+  if (visitPhase.value === 'closing') return visitClosingFaceText('booking')
+  return visitOverFaceText('booking', props.producerName, props.period?.closesAt, props.notProvided?.allowed === true)
 })
 
 /** Un autre litige est ouvert : le bouton reste là, grisé, avec la raison dessous. */
@@ -235,26 +233,7 @@ const reviewTitle = computed(() => {
             :blocked="visitBlocked"
             @confirm="emit('confirm-visit')"
           />
-          <button
-            v-if="showNotProvided"
-            type="button"
-            class="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-white pointer-coarse:min-h-11"
-            :disabled="isNotProvidedBlocked"
-            :aria-describedby="isNotProvidedBlocked ? 'ugc-not-provided-blocked' : undefined"
-            data-testid="ugc-not-provided-btn"
-            @click="emit('report-not-provided')"
-          >
-            <CalendarX class="h-4 w-4" aria-hidden="true" />
-            Signaler une prestation non assurée
-          </button>
-          <p
-            v-if="isNotProvidedBlocked"
-            id="ugc-not-provided-blocked"
-            class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
-            data-testid="ugc-not-provided-blocked"
-          >
-            {{ UGC_DISPUTE_ALREADY_OPEN_TEXT }}
-          </p>
+          <UgcNotProvidedAction class="mt-3" :right="notProvided" @report="emit('report-not-provided')" />
         </div>
 
         <!-- Étape 5/6 : vidéo attendue, Unboxing puis Avis -->

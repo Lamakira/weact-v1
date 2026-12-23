@@ -32,6 +32,7 @@ import {
   type ConfirmShipmentPayload,
   type UgcContestPayload,
 } from '@/components/ugc'
+import type { UgcPrestationDisputePayload } from '@/components/ugc/ugcDispute'
 import { CANDIDATURE_ACTIVE_FILTER, CandidatureStatusLabel } from '../types'
 import type { CandidatureStatusType, FaceSummary, ProducerCandidature } from '../types'
 import { candidateFirstName } from '../utils/candidateFirstName'
@@ -50,6 +51,8 @@ const props = defineProps<{
   ugcCompensationType?: string | null
   /** Mission prestation (#336) : les places montrent le passage de la Face. */
   isPrestation?: boolean
+  /** Dernier jour de la période de validité d'une mission prestation (AAAA-MM-JJ). */
+  prestationEndsOn?: string | null
   /** Cash par-Face d'une mission UGC hybride (aperçu pricing overlay, D-8.5.i/j). */
   missionMontantRemuneration?: number | null
   /** Lot B4 : une place libérée peut être proposée aux candidatures non retenues. */
@@ -405,26 +408,35 @@ async function handleConfirmShipment(payload: ConfirmShipmentPayload): Promise<v
 }
 
 /**
- * Litige UGC (#273) : une fenêtre et un appel au niveau section, une candidature à la fois.
+ * Litige UGC (#273) : une fenêtre et un appel au niveau section, une candidature à la fois. Sur une mission
+ * prestation (#340), la même fenêtre signale une fausse confirmation de passage.
  */
 const {
   isContesting,
   contestErrors,
   contestFailure,
   contest,
+  isReportingPrestation,
+  prestationErrors,
+  prestationFailure,
+  reportPrestation,
   isWithdrawing,
   withdrawFailure,
   withdraw,
 } = useUgcDispute()
 /** Candidature de la fenêtre ; gardée à la fermeture pour que son brouillon le soit aussi. */
-const contestTarget = ref<{ id: string; face: FaceSummary } | null>(null)
+const contestTarget = ref<{ id: string; face: FaceSummary; falseVisitDeadlineAt: string | null } | null>(null)
 const isContestOpen = ref(false)
 /** Candidature du dernier envoi : son échec ne s'affiche pas sur une autre. */
 const contestedId = ref<string | null>(null)
 const withdrawnId = ref<string | null>(null)
 
 async function openContest(candidature: ProducerCandidature): Promise<void> {
-  contestTarget.value = { id: candidature.id, face: candidature.face }
+  contestTarget.value = {
+    id: candidature.id,
+    face: candidature.face,
+    falseVisitDeadlineAt: candidature.ugc_dispute?.false_visit?.deadline_at ?? null,
+  }
   // La fenêtre se monte fermée : c'est son ouverture qui place le focus.
   await nextTick()
   isContestOpen.value = true
@@ -453,6 +465,13 @@ async function handleContest(payload: UgcContestPayload): Promise<void> {
   if (!target || isContesting.value) return
   contestedId.value = target.id
   await applyDisputeResult(target.id, await contest('candidature', target.id, payload))
+}
+
+async function handleReportFalseVisit(payload: UgcPrestationDisputePayload): Promise<void> {
+  const target = contestTarget.value
+  if (!target || isReportingPrestation.value) return
+  contestedId.value = target.id
+  await applyDisputeResult(target.id, await reportPrestation('false_visit', target.id, payload, 'candidature'))
 }
 
 async function handleWithdrawDispute(candidatureId: string, disputeId: string): Promise<void> {
@@ -676,12 +695,14 @@ watch(
           :is-ugc-mission="isUgcMission"
           :ugc-compensation-type="ugcCompensationType"
           :is-prestation="isPrestation"
+          :prestation-ends-on="prestationEndsOn"
           :ugc-product-name="ugcProductName"
           :can-offer-freed-place="canReplaceFreedPlace"
           :image-terms="imageTerms"
           :is-withdrawing-dispute="isWithdrawing && withdrawnId === candidature.id"
           :dispute-withdraw-failure="withdrawnId === candidature.id ? withdrawFailure : null"
           @contest-reception="openContest(candidature)"
+          @report-false-visit="openContest(candidature)"
           @withdraw-dispute="handleWithdrawDispute"
           @offer-freed-place="handleOfferFreedPlace"
           @rate="handleRate"
@@ -783,18 +804,25 @@ watch(
       </div>
     </Teleport>
 
-    <!-- Contestation de la réception : une par section, remontée à chaque changement de Face -->
+    <!-- Contestation de la réception, ou fausse confirmation de passage (#340, R4) : une par section, remontée à chaque changement de Face -->
     <UgcDisputeFormDialog
       v-if="contestTarget"
       :key="contestTarget.id"
       :is-open="isContestOpen"
       :subtitle="[ugcProductName, contestTarget.face.display_name].filter(Boolean).join(' · ')"
       :face-name="otherParty({ role: 'producer', otherName: candidateFirstName(contestTarget.face) }).inline"
-      :is-submitting="isContesting"
-      :server-errors="contestErrors"
-      :failure="contestedId === contestTarget.id ? contestFailure : null"
+      :prestation="isPrestation ? {
+        kind: 'false_visit',
+        otherName: otherParty({ role: 'producer', otherName: candidateFirstName(contestTarget.face) }).inline,
+        deadlineAt: contestTarget.falseVisitDeadlineAt,
+        isPlace: true,
+      } : null"
+      :is-submitting="isPrestation ? isReportingPrestation : isContesting"
+      :server-errors="isPrestation ? prestationErrors : contestErrors"
+      :failure="contestedId === contestTarget.id ? (isPrestation ? prestationFailure : contestFailure) : null"
       @close="isContestOpen = false"
       @submit="handleContest"
+      @submit-prestation="handleReportFalseVisit"
     />
 
     <!-- Lot C8 : notation facultative d'une Face -->

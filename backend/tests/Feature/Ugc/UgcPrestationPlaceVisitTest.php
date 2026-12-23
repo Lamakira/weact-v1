@@ -81,8 +81,8 @@ class UgcPrestationPlaceVisitTest extends TestCase
             ->assertJsonPath('data.avis_deadline_at', null)
             ->assertJsonCount(2, 'data.reception_photos')
             ->assertJsonPath('message', "Passage confirmé\u{00A0}: la vidéo sur place est à livrer sous 3\u{00A0}jours.")
-            // Les litiges d'une place prestation arrivent avec #340 : aucun droit n'est annoncé, pas même un bloc vide.
-            ->assertJsonMissingPath('ugc_dispute');
+            // Droits de litige à jour (#340) : elle est venue, elle ne peut plus signaler une prestation non assurée.
+            ->assertJsonPath('ugc_dispute.not_provided.blocked_reason', 'visit_confirmed');
 
         $this->assertSame(CandidatureStatus::Confirmed, $place->fresh()->status);
     }
@@ -324,9 +324,13 @@ class UgcPrestationPlaceVisitTest extends TestCase
         $this->reportNotReceived($place, 'Je n’ai rien reçu.')->assertUnprocessable();
 
         $this->assertDatabaseCount('ugc_disputes', 0);
-        // Aucun droit de litige annoncé tant que #340 n'est pas là : aucun bouton à l'écran.
-        $this->facePage($place)->assertJsonMissingPath('candidature.ugc_dispute');
-        $this->producerPlace($place)->assertJsonMissingPath('data.0.ugc_dispute');
+        // Seuls droits annoncés : ceux d'une prestation (#340).
+        $this->facePage($place)
+            ->assertJsonPath('candidature.ugc_dispute.damage.blocked_reason', 'no_product')
+            ->assertJsonPath('candidature.ugc_dispute.not_provided.blocked_reason', 'visit_confirmed');
+        $this->producerPlace($place)
+            ->assertJsonPath('data.0.ugc_dispute.contest.blocked_reason', 'no_product')
+            ->assertJsonPath('data.0.ugc_dispute.false_visit.allowed', true);
     }
 
     private function facePage(Candidature $place): TestResponse

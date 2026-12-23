@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Litiges UGC ouverts par le Producteur du deal : contestation de la réception, signalement d'une
- * fausse confirmation de passage sur un booking prestation (#321), et leur retrait.
+ * fausse confirmation de passage sur une prestation (booking : #321, place de mission : #340), et leur retrait.
  */
 class UgcDisputeController extends Controller
 {
@@ -45,30 +45,12 @@ class UgcDisputeController extends Controller
 
     public function storeFalseVisitForBooking(ReportFalseVisitRequest $request, Booking $booking): JsonResponse
     {
-        Gate::authorize('contest', [UgcDispute::class, $booking]);
+        return $this->reportFalseVisit($request, $booking);
+    }
 
-        $result = $this->disputes->open(
-            $booking,
-            UgcDisputeType::FalseVisitConfirmation,
-            $request->user(),
-            UgcDisputeReason::from($request->string('reason')->toString()),
-            $request->string('message')->toString(),
-        );
-
-        if ($result['dispute'] === null) {
-            return response()->json(
-                ErrorCodes::InvalidStatus->envelope(
-                    $this->falseVisitRefusalMessage($result['outcome']),
-                    ['blocked_reason' => $result['outcome']],
-                ),
-                422
-            );
-        }
-
-        return response()->json([
-            'data' => UgcDisputeContextResource::forViewer($booking->load(['shipment', 'ugcDisputes']), $request->user()),
-            'message' => 'Votre signalement est envoyé.',
-        ], 201);
+    public function storeFalseVisitForCandidature(ReportFalseVisitRequest $request, Candidature $candidature): JsonResponse
+    {
+        return $this->reportFalseVisit($request, $candidature);
     }
 
     /** Retrait définitif, tant que le litige est ouvert. */
@@ -82,7 +64,7 @@ class UgcDisputeController extends Controller
         $deal = $result['dispute']->owner;
         // Deal supprimé entre-temps : son litige n'existe plus pour personne.
         abort_if($deal === null, 404);
-        $deal->load($deal instanceof Candidature ? ['shipment', 'ugcDisputes', 'mission'] : ['shipment', 'ugcDisputes']);
+        $this->loadForContext($deal);
         $context = UgcDisputeContextResource::forViewer($deal, $user);
         // Le passage d'une prestation se signale (#321), la réception d'un produit se conteste.
         $isContest = $result['dispute']->type === UgcDisputeType::ReceptionContested;
@@ -111,6 +93,34 @@ class UgcDisputeController extends Controller
         };
     }
 
+    private function reportFalseVisit(ReportFalseVisitRequest $request, Booking|Candidature $deal): JsonResponse
+    {
+        Gate::authorize('contest', [UgcDispute::class, $deal]);
+
+        $result = $this->disputes->open(
+            $deal,
+            UgcDisputeType::FalseVisitConfirmation,
+            $request->user(),
+            UgcDisputeReason::from($request->string('reason')->toString()),
+            $request->string('message')->toString(),
+        );
+
+        if ($result['dispute'] === null) {
+            return response()->json(
+                ErrorCodes::InvalidStatus->envelope(
+                    $this->falseVisitRefusalMessage($result['outcome']),
+                    ['blocked_reason' => $result['outcome']],
+                ),
+                422
+            );
+        }
+
+        return response()->json([
+            'data' => UgcDisputeContextResource::forViewer($this->loadForContext($deal), $request->user()),
+            'message' => 'Votre signalement est envoyé.',
+        ], 201);
+    }
+
     private function contest(ContestReceptionRequest $request, Booking|Candidature $deal): JsonResponse
     {
         Gate::authorize('contest', [UgcDispute::class, $deal]);
@@ -134,9 +144,15 @@ class UgcDisputeController extends Controller
         }
 
         return response()->json([
-            'data' => UgcDisputeContextResource::forViewer($deal->load(['shipment', 'ugcDisputes']), $request->user()),
+            'data' => UgcDisputeContextResource::forViewer($this->loadForContext($deal), $request->user()),
             'message' => 'Votre contestation est envoyée.',
         ], 201);
+    }
+
+    /** Le bloc lit l'envoi et les litiges, et la mission d'une place : son Producteur, et si c'est une prestation. */
+    private function loadForContext(Booking|Candidature $deal): Booking|Candidature
+    {
+        return $deal->load($deal instanceof Candidature ? ['shipment', 'ugcDisputes', 'mission'] : ['shipment', 'ugcDisputes']);
     }
 
     private function falseVisitRefusalMessage(string $blockedReason): string

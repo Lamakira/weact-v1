@@ -27,7 +27,7 @@ import {
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
 import {
   PRESTATION_PERIOD_OVER_TITLE,
-  VISIT_CLOSING_FACE_TEXT,
+  visitClosingFaceText,
   formatPrestationDay,
   formatPrestationPeriod,
   isPrestationPeriodOver,
@@ -555,7 +555,7 @@ function visitOverNext(booking: Booking, role: BookingRole, phase: 'over' | 'clo
   const canReport = !isClosing && canReportNotProvided(booking)
   return {
     headline: PRESTATION_PERIOD_OVER_TITLE,
-    text: isClosing ? VISIT_CLOSING_FACE_TEXT : visitOverFaceText(other, closesAt, canReport),
+    text: isClosing ? visitClosingFaceText('booking') : visitOverFaceText('booking', other, closesAt, canReport),
     who: canReport ? YOU_ACT : 'Clôture automatique',
     deadlineAt,
   }

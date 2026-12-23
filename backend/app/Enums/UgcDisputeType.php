@@ -13,9 +13,9 @@ enum UgcDisputeType: string
     case ReceptionContested = 'reception_contested';
     case ProductNotReceived = 'product_not_received';
     case ProductDamaged = 'product_damaged';
-    /** Booking prestation (#321) : le Producteur dit que la Face n'est pas venue. */
+    /** Prestation, booking (#321) ou place de mission (#340) : le Producteur dit que la Face n'est pas venue. */
     case FalseVisitConfirmation = 'false_visit_confirmation';
-    /** Booking prestation (#321) : la Face n'a pas pu recevoir la prestation. */
+    /** Prestation, booking (#321) ou place de mission (#340) : la Face n'a pas pu recevoir la prestation. */
     case PrestationNotProvided = 'prestation_not_provided';
 
     public function label(): string

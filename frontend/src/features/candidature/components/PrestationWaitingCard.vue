@@ -10,8 +10,9 @@ import { lateRenounceText, prestationWaiting } from '../utils/prestationPlace'
  * Place prestation confirmée, en attente de passage (#335, maquette F3) : l'adresse exacte, la période et la
  * date de renoncement.
  *
- * Deux emplacements : `visit` (« Confirmer mon passage », #336) et `renounce` (« Renoncer à ma place », #337),
- * ce dernier seulement tant que la Face le peut sans sanction.
+ * Trois emplacements : `visit` (« Confirmer mon passage », #336, puis ce qui suit la fin de la période),
+ * `report` (« Signaler une prestation non assurée », #340) et `renounce` (« Renoncer à ma place », #337), ce
+ * dernier seulement tant que la Face le peut sans sanction.
  */
 const props = defineProps<{
   mission: Mission
@@ -21,7 +22,7 @@ const props = defineProps<{
   now: Date
 }>()
 
-defineSlots<{ visit?: () => unknown; renounce?: () => unknown }>()
+defineSlots<{ visit?: () => unknown; report?: () => unknown; renounce?: () => unknown }>()
 
 const waiting = computed(() => prestationWaiting(props.mission, props.producerName, props.now))
 const renounce = computed(() => (waiting.value.isOver ? null : props.candidature.renounce ?? null))
@@ -57,6 +58,8 @@ const renounce = computed(() => (waiting.value.isOver ? null : props.candidature
     />
 
     <slot name="visit" />
+
+    <slot name="report" />
 
     <div v-if="renounce" class="flex flex-col gap-3" data-testid="prestation-renounce">
       <p v-if="renounce.without_penalty" class="text-sm leading-5 text-pretty text-gray-700">

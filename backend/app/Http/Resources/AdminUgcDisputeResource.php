@@ -134,7 +134,8 @@ class AdminUgcDisputeResource extends JsonResource
             'held' => $escrow === null ? null : ($escrow['status'] === EscrowStatus::Locked ? $escrow['amount'] : 0),
             'held_note' => $settled === null ? null : sprintf(
                 '%s déjà %s%s',
-                Money::format($escrow['amount']),
+                // Place rendue en entier (#330) : part de WeAct comprise, pas le seul séquestre.
+                Money::format($escrow['status'] === EscrowStatus::Refunded && $deal instanceof Candidature ? $amounts->returned($deal) : $escrow['amount']),
                 $settled,
                 $escrow['settled_at'] === null ? '' : ' le '.Booking::formatForBusiness($escrow['settled_at'], 'd/m/Y'),
             ),
@@ -150,7 +151,7 @@ class AdminUgcDisputeResource extends JsonResource
 
         return [
             'id' => $video->uuid,
-            'kind_label' => $video->kind->label(),
+            'kind_label' => $video->kind->labelFor(UgcPrestation::is($video)),
             'validation_status_label' => $video->validation_status->label(),
             'validated_at' => $video->validated_at?->toIso8601String(),
             'withdrawn_at' => $video->withdrawn_at?->toIso8601String(),
@@ -173,7 +174,7 @@ class AdminUgcDisputeResource extends JsonResource
             'recu_le' => $shipment->recu_le?->toIso8601String(),
             'step_label' => $shipment->tunnel_status === UgcTunnelStatus::Received
                 ? ($prestation ? 'Vidéo sur place attendue' : 'Unboxing attendu')
-                : $shipment->tunnel_status->label(),
+                : $shipment->tunnel_status->labelFor($prestation),
             // Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court.
             'face_deadline_at' => $shipment->deadlinesArePaused()
                 ? null

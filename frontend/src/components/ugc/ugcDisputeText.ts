@@ -2,6 +2,7 @@ import { formatBusinessDateTime, formatBusinessDay } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import {
   isNotReceivedReported,
+  isPrestationDispute,
   UGC_DISPUTE_ALREADY_OPEN,
   UGC_DISPUTE_ALREADY_OPEN_TEXT,
   isReceptionRecordedByAdmin,
@@ -21,7 +22,7 @@ import { isClosedByDispute, type Shipment } from './ugc'
 export type TextPart = string | { strong: string }
 
 /** Où en est le deal : il peut finir, se suspendre ou se clore après la décision. */
-export type DisputeDealState = 'active' | 'suspended' | 'ended' | 'closed'
+export type DisputeDealState = 'active' | 'overdue' | 'suspended' | 'ended' | 'closed'
 
 export interface DisputeReader {
   role: UgcDisputeParty
@@ -30,8 +31,8 @@ export interface DisputeReader {
   /** Le compte de l'autre partie est supprimé. */
   isOtherDeleted?: boolean
   dealState: DisputeDealState
-  /** Nom du deal dans les phrases : « Le booking est clos. » */
-  dealNoun: 'booking' | 'deal'
+  /** Nom du deal dans les phrases : « Le booking est clos. », « La place est close. » (mission prestation, #340). */
+  dealNoun: 'booking' | 'deal' | 'place'
   /** Vidéo attendue de la Face ; null quand rien n'est à envoyer. */
   uploadDeadlineAt: string | null
   /** Rémunération que la Face attendait ; 0 ou null en produit seul. */
@@ -42,7 +43,7 @@ export interface DisputeReader {
   isSuspended?: boolean
   /** Délais arrêtés par un signalement « produit abîmé » (#314) : la vidéo attendue et le temps qui l'attend. */
   pausedVideo?: PausedVideo | null
-  /** Prestation : période de validité finie, le booking va être clos faute de passage. */
+  /** Prestation : période de validité finie, le booking ou la place va être clos faute de passage. */
   isPeriodOver?: boolean
 }
 
@@ -60,12 +61,16 @@ export interface DisputeReception {
 }
 
 const NBSP = ' '
+/** « Le booking est clos. », « La place est close. » */
+const isClosedText = (noun: DisputeReader['dealNoun']): string => (noun === 'place' ? 'La place est close.' : `Le ${noun} est clos.`)
 const NOTHING_CHANGES = `Le deal était déjà terminé${NBSP}: rien ne change.`
 
 /** `isDealActive` : le statut du booking ou de la candidature permet encore d'avancer. */
 export function disputeDealState(shipment: Shipment | null | undefined, isDealActive: boolean): DisputeDealState {
   if (isClosedByDispute(shipment)) return 'closed'
   if (!isDealActive || shipment?.tunnel_status === 'completed') return 'ended'
+  // Place prestation : le Producteur lit « Délai dépassé », jamais que la Face est suspendue (#341).
+  if (shipment?.tunnel_status === 'overdue') return 'overdue'
   return shipment?.tunnel_status === 'suspended' ? 'suspended' : 'active'
 }
 
@@ -207,7 +212,7 @@ function resolvedStatement(dispute: UgcDispute, reader: DisputeReader): DisputeS
 }
 
 function faceClosing(reader: DisputeReader): TextPart[] {
-  const closed = `Le ${reader.dealNoun} est clos. `
+  const closed = `${isClosedText(reader.dealNoun)} `
   return reader.expectedAmount
     ? [`${closed}Les ${formatMoney(reader.expectedAmount)} prévus ne vous seront pas versés.`]
     : [`${closed}Vous n'avez plus de vidéo à envoyer.`]
@@ -261,11 +266,19 @@ function producerBalance(dispute: UgcDispute, reader: DisputeReader): TextPart[]
   if (placeText) sentences.push([placeText])
 
   if (amounts && amounts.paid === null) {
-    sentences.push(["La commission de la mission couvre toutes les places, elle n'est donc pas rendue."])
+    sentences.push([publicationCommissionText(dispute)])
   }
 
-  if (sentences.length === 0) sentences.push([`Le ${reader.dealNoun} est clos.`])
+  if (sentences.length === 0) sentences.push([isClosedText(reader.dealNoun)])
   return sentences.flatMap((sentence, index) => (index === 0 ? sentence : [' ', ...sentence]))
+}
+
+/** Mission sans rémunération : ce que devient sa commission de publication, qu'aucune décision ne rend. */
+function publicationCommissionText(dispute: UgcDispute): string {
+  if (!isPrestationDispute(dispute)) return "La commission de la mission couvre toutes les places, elle n'est donc pas rendue."
+  return dispute.type === 'false_visit_confirmation'
+    ? "La commission de publication vous sera rendue si aucune Face n'est venue sur cette mission."
+    : `WeAct garde la commission de publication${NBSP}: la prestation n'a pas été assurée.`
 }
 
 /** Réception enregistrée par décision : date limite de l'Unboxing, tant qu'il n'est pas envoyé. */
@@ -325,7 +338,7 @@ function notReceivedClosing(dispute: UgcDispute, reader: DisputeReader): Dispute
     : 'Un administrateur vous a donné raison'
   if (reader.dealState !== 'closed') return { title, text: [NOTHING_CHANGES] }
 
-  const closed = `Le ${reader.dealNoun} est clos.`
+  const closed = isClosedText(reader.dealNoun)
   if (!isProducer) {
     // Un autre deal a pu suspendre la Face : la phrase ne la rassure que si c'est vrai.
     const notSuspended = reader.isSuspended === false ? " et votre compte n'est pas suspendu" : ''
@@ -418,6 +431,7 @@ function falseVisitStatement(dispute: UgcDispute, reader: DisputeReader): Disput
       if (dispute.outcome === 'favor_producer') return resolvedStatement(dispute, reader)
       const title = isProducer ? `Un administrateur a donné raison ${other.to}` : 'Un administrateur vous a donné raison'
       const confirmed = 'Le passage reste confirmé'
+      if (reader.dealState === 'overdue') return { title, text: [`${confirmed}. Le délai pour envoyer la vidéo est dépassé.`] }
       if (reader.dealState === 'suspended') return { title, text: [`${confirmed}. Le deal est suspendu.`] }
       if (reader.dealState !== 'active') return { title, text: [`${confirmed}.`] }
       return {

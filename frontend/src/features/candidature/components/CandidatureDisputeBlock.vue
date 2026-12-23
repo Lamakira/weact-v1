@@ -6,12 +6,14 @@ import {
   UgcReceptionContestCard,
   candidatureDisputeAnchor,
   contestBlockedText,
+  isNotProvidedReported,
   isNotReceivedReported,
   otherParty,
   disputePlaceText,
   disputeStatement,
   type Shipment,
 } from '@/components/ugc'
+import { isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import { useDealDispute } from '@/composables/useDealDispute'
 import type { ProducerCandidature } from '../types'
 import { candidateFirstName } from '../utils/candidateFirstName'
@@ -27,6 +29,9 @@ const props = defineProps<{
   withdrawFailure: string | null
   /** Photos déjà montrées par la carte du passage (prestation, #336). */
   hidePhotos?: boolean
+  /** Place d'une mission prestation (#340), et le dernier jour de sa période de validité (AAAA-MM-JJ). */
+  isPrestation?: boolean
+  prestationEndsOn?: string | null
 }>()
 
 const emit = defineEmits<{ contest: []; withdraw: [disputeId: string] }>()
@@ -40,17 +45,21 @@ const { dispute, disputeReader: reader } = useDealDispute(() => ({
   role: 'producer',
   deal: props.candidature,
   isActive: ['confirmed', 'in_progress'].includes(props.candidature.status),
-  dealNoun: 'deal',
+  dealNoun: props.isPrestation ? 'place' : 'deal',
   otherName: candidateFirstName(props.candidature.face),
   isOtherDeleted: props.candidature.face.is_deleted,
   expectedAmount: null,
+  isPeriodOver: props.shipment.tunnel_status === 'awaiting_visit' && isPrestationPeriodOver(props.prestationEndsOn),
 }))
 
 const isOpen = computed(() => dispute.value?.status === 'open')
 const summary = computed(() => {
   if (!dispute.value) return ''
   if (!isOpen.value) return disputeStatement(dispute.value, reader.value).title
-  return `${isNotReceivedReported(dispute.value) ? 'Produit non reçu' : 'Litige ouvert'}\u00A0: un administrateur va trancher.`
+  const reported = isNotProvidedReported(dispute.value)
+    ? 'Prestation non assurée'
+    : isNotReceivedReported(dispute.value) ? 'Produit non reçu' : 'Litige ouvert'
+  return `${reported}\u00A0: un administrateur va trancher.`
 })
 const placeText = computed(() => (dispute.value ? disputePlaceText(dispute.value, reader.value) : null))
 

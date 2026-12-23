@@ -10,7 +10,7 @@ import { formatConfirmationDeadline } from '../utils/formatConfirmationDeadline'
 import { producerPlaceView } from '../utils/producerPlace'
 import { useSharedNow } from '@/composables/useSharedNow'
 import WBadge from '@/components/ui/WBadge.vue'
-import { StatusPill, UgcVisitConfirmedCard, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
+import { StatusPill, UgcFalseVisitAction, UgcVisitConfirmedCard, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
 import CandidatureDisputeBlock from './CandidatureDisputeBlock.vue'
 import CandidatureContractLine from './CandidatureContractLine.vue'
 import PrestationReleaseBlockedNote from './PrestationReleaseBlockedNote.vue'
@@ -28,6 +28,8 @@ const props = defineProps<{
   ugcCompensationType?: string | null
   /** Mission prestation (#336) : la Face vient sur place, rien n'est expédié. */
   isPrestation?: boolean
+  /** Dernier jour de sa période de validité (AAAA-MM-JJ). */
+  prestationEndsOn?: string | null
   ugcProductName?: string | null
   /** Lot B4 : une place libérée peut être proposée à cette candidature non retenue. */
   canOfferFreedPlace?: boolean
@@ -51,6 +53,8 @@ const emit = defineEmits<{
   'offer-freed-place': [candidatureId: string]
   rate: [candidatureId: string]
   'contest-reception': [candidatureId: string]
+  /** Prestation (#340) : la Face n'est pas venue alors qu'elle a confirmé son passage. */
+  'report-false-visit': [candidatureId: string]
   'withdraw-dispute': [candidatureId: string, disputeId: string]
 }>()
 
@@ -719,6 +723,15 @@ const categoryLabel = computed(() => {
       deal-label="Mission prestation"
       :closed-label="closedLabel ?? (candidature.status === 'cancelled' ? candidature.status_label : null)"
     />
+    <!-- Hors du volet « Voir le passage » (#340) : le délai de 72 h court, l'action reste visible -->
+    <UgcFalseVisitAction
+      v-if="hasVisited && !closedLabel && candidature.status !== 'cancelled'"
+      class="mt-3"
+      :right="candidature.ugc_dispute?.false_visit"
+      :who="candidateFirstName(candidature.face) || 'La Face'"
+      :photos-shown="!placeView || isVisitOpen"
+      @report="emit('report-false-visit', candidature.id)"
+    />
 
     <!-- Réception à vérifier, puis litige UGC de cette Face -->
     <CandidatureDisputeBlock
@@ -729,6 +742,8 @@ const categoryLabel = computed(() => {
       :is-withdrawing="isWithdrawingDispute === true"
       :withdraw-failure="disputeWithdrawFailure ?? null"
       :hide-photos="hasVisited"
+      :is-prestation="isPrestation"
+      :prestation-ends-on="prestationEndsOn"
       @contest="emit('contest-reception', candidature.id)"
       @withdraw="(disputeId: string) => emit('withdraw-dispute', candidature.id, disputeId)"
     />

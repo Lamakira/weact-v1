@@ -32,4 +32,10 @@ enum DeliverableKind: string
     {
         return $prestation && $this === self::Unboxing ? 'Vidéo sur place' : $this->label();
     }
+
+    /** Dans une phrase, après « vidéo » : « votre vidéo Unboxing », « votre vidéo sur place ». */
+    public function afterVideo(bool $prestation): string
+    {
+        return $prestation && $this === self::Unboxing ? 'sur place' : $this->label();
+    }
 }
