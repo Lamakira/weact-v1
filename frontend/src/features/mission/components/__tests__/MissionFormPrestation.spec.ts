@@ -226,6 +226,9 @@ describe('MissionForm : mission UGC prestation', () => {
   it('refuse un numéro dans les textes publics, pas dans l’adresse exacte', async () => {
     const form = mountForm()
     await fillPrestation(form, {
+      titre: 'Soin visage : 01 97 00 00 01',
+      profil_recherche: 'Écrivez à spa@lumiere.bj',
+      nom_produit: 'Soin @spalumiere',
       description: 'Appelez le 01 97 00 00 01',
       prestation_description: 'Appelez le 01 97 00 00 01',
       lieu: 'Cotonou, 01 97 00 00 01',
@@ -233,7 +236,7 @@ describe('MissionForm : mission UGC prestation', () => {
     })
     await submit(form)
 
-    for (const id of ['description', 'prestation_description', 'lieu']) {
+    for (const id of ['titre', 'profil_recherche', 'nom_produit', 'description', 'prestation_description', 'lieu']) {
       expect(errorOf(form, id)).toContain('ne partagez pas de coordonnées')
     }
     expect(form.find('#prestation_address-error').exists()).toBe(false)

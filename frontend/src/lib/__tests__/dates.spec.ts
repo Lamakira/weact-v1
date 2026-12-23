@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   addDaysIso,
   bookingMinStartDateIso,
@@ -18,8 +18,13 @@ describe('dates', () => {
     expect(addDaysIso('2026-03-01', -1)).toBe('2026-02-28')
   })
 
-  it('calcule demain à partir de la date locale', () => {
-    expect(tomorrowIso(new Date(2026, 9, 9, 23, 30))).toBe('2026-10-10')
+  it('calcule demain à partir du jour du Bénin, pas de celui du navigateur', () => {
+    expect(tomorrowIso(new Date('2026-10-09T22:30:00Z'))).toBe('2026-10-10')
+    expect(tomorrowIso(new Date('2026-10-09T23:30:00Z'))).toBe('2026-10-11')
+
+    vi.stubEnv('TZ', 'America/New_York')
+    expect(tomorrowIso(new Date('2026-10-09T23:30:00Z'))).toBe('2026-10-11')
+    vi.unstubAllEnvs()
   })
 
   it('date de début minimale d\'un booking : aujourd\'hui au Bénin, à 10 h comme à 18 h', () => {
