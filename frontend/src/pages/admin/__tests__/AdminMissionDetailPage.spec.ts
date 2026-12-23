@@ -111,4 +111,27 @@ describe('AdminMissionDetailPage', () => {
     expect(refused.get('[data-testid="admin-price-review-badge"]').text()).toBe('Refusée')
     expect(refused.get('[data-testid="admin-price-review-note"]').text()).toContain('Prix introuvable.')
   })
+
+  it('mission prestation (#341) : nature, formule, lieu exact et période, sans tournage ni durée', async () => {
+    const wrapper = await mountPage(makeMission({
+      type_mission: 'ugc', type_mission_label: 'UGC', ugc_nature: 'prestation', type_compensation: 'product', budget: 0, date_tournage: null,
+      duree: null, nom_produit: 'Soin visage éclat 60 min', valeur_produit: 60000, lieu: 'Haie Vive, Cotonou',
+      prestation_description: 'Nettoyage, gommage et massage.', prestation_location_label: 'Sur place',
+      prestation_address: 'Rue 12.104, Haie Vive, Cotonou', validity_starts_on: '2027-01-11', validity_ends_on: '2027-02-09',
+    }))
+    const block = wrapper.get('[data-testid="admin-mission-prestation"]')
+
+    expect(block.text()).toContain('Nettoyage, gommage et massage.')
+    expect(block.findAll('dd').map((value) => value.text().replace(/\s/g, ' '))).toEqual([
+      'Prestation', 'Soin visage éclat 60 min', '60 000 F CFA', 'UGC prestation seule', 'Sur place · Rue 12.104, Haie Vive, Cotonou', 'Du 11 janvier au 9 février 2027',
+    ])
+    expect(wrapper.text()).not.toMatch(/Date de tournage|Durée|Budget/)
+  })
+
+  it('autre mission : aucun bloc prestation', async () => {
+    const wrapper = await mountPage(makeMission())
+
+    expect(wrapper.find('[data-testid="admin-mission-prestation"]').exists()).toBe(false)
+    expect(wrapper.text()).toMatch(/Date de tournage/)
+  })
 })

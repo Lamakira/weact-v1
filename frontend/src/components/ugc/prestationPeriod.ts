@@ -112,6 +112,16 @@ export function formatPrestationPeriodWithYear(start: string, end: string): stri
   return `Du ${first.format(new Date(from))} au ${DAY_MONTH_YEAR.format(new Date(to))}`
 }
 
+const DAY_SHORT_MONTH = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+/** « Du 11 janv. au 9 févr. » : pour une colonne ou une ligne étroite. */
+export function formatPrestationPeriodShort(start: string, end: string): string {
+  const from = utcDay(start)
+  const to = utcDay(end)
+  if (from === null || to === null) return ''
+  return `Du ${DAY_SHORT_MONTH.format(new Date(from))} au ${DAY_SHORT_MONTH.format(new Date(to))}`
+}
+
 /** « 22 décembre » : date calendaire, sans fuseau. */
 export function formatPrestationDay(iso: string): string {
   const day = utcDay(iso)

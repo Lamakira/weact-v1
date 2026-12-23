@@ -18,6 +18,8 @@ import {
 import AdminDealStatusBadge from '@/features/admin/components/AdminDealStatusBadge.vue'
 import { useAdminMissions } from '@/features/admin/composables/useAdminMissions'
 import { PriceProofList } from '@/components/ugc'
+import { formatPrestationPeriodWithYear } from '@/components/ugc/prestationPeriod'
+import { isPrestationMission } from '@/features/mission/types'
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
 
 const route = useRoute()
@@ -52,6 +54,21 @@ function formatDate(dateString: string | null): string {
     year: 'numeric',
   })
 }
+
+/** Mission UGC prestation (#341) : nature, formule, valeur, lieu exact et période. */
+const prestationRows = computed(() => {
+  const m = mission.value
+  if (!m || !isPrestationMission(m)) return null
+  const place = [m.prestation_location_label, m.prestation_address ?? m.lieu].filter(Boolean).join(' · ')
+  return [
+    { label: 'Nature', value: 'Prestation' },
+    { label: 'Prestation offerte', value: m.nom_produit },
+    { label: 'Valeur déclarée', value: m.valeur_produit == null ? null : formatMoney(m.valeur_produit) },
+    { label: 'Formule', value: m.type_compensation === 'hybrid' ? 'UGC payant' : 'UGC prestation seule' },
+    { label: 'Lieu du passage', value: place || null },
+    { label: 'Période de validité', value: m.validity_starts_on && m.validity_ends_on ? formatPrestationPeriodWithYear(m.validity_starts_on, m.validity_ends_on) : null },
+  ].filter((row): row is { label: string; value: string } => !!row.value)
+})
 
 function formatBudget(budget: number | null): string {
   if (budget === null || budget === undefined) return '—'
@@ -117,6 +134,18 @@ function goToProducer(producerId: string): void {
             <p v-else class="text-sm text-gray-400 italic">Aucune description</p>
           </div>
 
+          <!-- Prestation (#341) -->
+          <div v-if="prestationRows" class="rounded-xl border border-gray-200 bg-white p-6" data-testid="admin-mission-prestation">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">Prestation</h2>
+            <p v-if="mission.prestation_description" class="mb-4 whitespace-pre-line break-words text-sm text-gray-700">{{ mission.prestation_description }}</p>
+            <dl class="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+              <div v-for="row in prestationRows" :key="row.label">
+                <dt class="text-sm font-medium text-gray-500">{{ row.label }}</dt>
+                <dd class="mt-1 break-words text-sm text-gray-900">{{ row.value }}</dd>
+              </div>
+            </dl>
+          </div>
+
           <!-- Profil recherché -->
           <div class="rounded-xl border border-gray-200 bg-white p-6">
             <h2 class="text-lg font-semibold text-gray-900 mb-4">Profil recherché</h2>
@@ -155,14 +184,14 @@ function goToProducer(producerId: string): void {
                 </dt>
                 <dd class="mt-1 text-sm text-gray-900">{{ mission.lieu ?? '—' }}</dd>
               </div>
-              <div>
+              <div v-if="!prestationRows">
                 <dt class="flex items-center gap-2 text-sm font-medium text-gray-500">
                   <Clock class="h-4 w-4" />
                   Durée
                 </dt>
                 <dd class="mt-1 text-sm text-gray-900">{{ formatMissionDurationForDisplay(mission.duree) || '—' }}</dd>
               </div>
-              <div>
+              <div v-if="!prestationRows || (mission.budget ?? 0) > 0">
                 <dt class="flex items-center gap-2 text-sm font-medium text-gray-500">
                   <DollarSign class="h-4 w-4" />
                   Budget
@@ -176,7 +205,7 @@ function goToProducer(producerId: string): void {
                 </dt>
                 <dd class="mt-1 text-sm text-gray-900">{{ mission.nombre_faces_voulu ?? '—' }}</dd>
               </div>
-              <div>
+              <div v-if="!prestationRows">
                 <dt class="flex items-center gap-2 text-sm font-medium text-gray-500">
                   <Calendar class="h-4 w-4" />
                   Date de tournage
