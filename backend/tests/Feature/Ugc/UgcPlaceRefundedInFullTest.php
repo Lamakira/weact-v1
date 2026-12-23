@@ -10,6 +10,7 @@ use App\Enums\MissionPaymentStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
+use App\Exceptions\UgcPlaceRefundFailed;
 use App\Models\Candidature;
 use App\Models\FinancialEvent;
 use App\Models\Mission;
@@ -278,17 +279,40 @@ class UgcPlaceRefundedInFullTest extends TestCase
         $this->assertSame(0, Notification::query()->count());
     }
 
-    public function test_no_amount_is_announced_when_the_producer_cannot_be_found(): void
+    /** Argent attendu et non rendu : la place ne se ferme pas, quel que soit le montant à rendre. */
+    #[DataProvider('refundsThatCannotBePaid')]
+    public function test_a_place_is_never_closed_without_the_money_it_owes(bool $suspended, ?WalletCreditMotif $motif): void
     {
-        $place = $this->awaitedPlace();
+        $place = $suspended ? $this->makeReceivedDeal('paid_mission') : $this->awaitedPlace();
+        assert($place instanceof Candidature);
+        if ($suspended) {
+            $this->suspendFace($place);
+        }
+        Notification::query()->delete();
         $this->producerUser->update(['userable_id' => 0]);
+        $before = $this->moneyAndStates($place);
 
-        $credited = $this->payments()->closeUgcCandidatureSlot($place, 'visit_not_confirmed', fullRefundMotif: WalletCreditMotif::UgcFaceDidNotCome);
+        try {
+            $this->payments()->closeUgcCandidatureSlot($place, 'visit_not_confirmed', fullRefundMotif: $motif);
+            $this->fail('La place a été close sans rendre son argent.');
+        } catch (UgcPlaceRefundFailed) {
+        }
 
-        $this->assertSame(0, $credited);
-        $this->assertEntry($place, EscrowStatus::Locked, null);
-        $this->assertBalances(producer: 0, face: 0);
-        $this->assertSame([$this->faceUser->id], Notification::query()->pluck('user_id')->all());
+        $this->assertSame($before, $this->moneyAndStates($place));
+        $this->assertSame(CandidatureStatus::Confirmed, $place->fresh()?->status);
+        $this->assertSame(0, Notification::query()->count());
+    }
+
+    /**
+     * @return array<string, array{0: bool, 1: WalletCreditMotif|null}>
+     */
+    public static function refundsThatCannotBePaid(): array
+    {
+        return [
+            'tout à rendre' => [false, WalletCreditMotif::UgcFaceDidNotCome],
+            'séquestre seul' => [false, null],
+            'reste seul, séquestre déjà rendu' => [true, WalletCreditMotif::UgcFaceDidNotCome],
+        ];
     }
 
     /** Suppression du compte d'une Face : sa place est libérée tant que le deal n'a pas commencé. */

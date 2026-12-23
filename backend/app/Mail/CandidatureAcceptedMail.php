@@ -9,7 +9,7 @@ use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Mail\Mailables\Content;
 
-/** Email Face (tutoiement) : sa candidature UGC est acceptée → reconfirmer la participation (ugc-8-2, D-8.2.g). */
+/** Email Face (tutoiement) : sa candidature UGC est acceptée → confirmer (ugc-8-2, D-8.2.g). */
 final class CandidatureAcceptedMail extends BaseMail
 {
     public function __construct(
@@ -20,11 +20,15 @@ final class CandidatureAcceptedMail extends BaseMail
         public readonly ?CarbonInterface $reconfirmDeadline = null,
         /** Mission prestation (#335) : où elle a lieu. Null pour un produit. L'adresse exacte n'est jamais ici. */
         public readonly ?PrestationLocation $prestationLocation = null,
+        /** Mission prestation : jusqu'à quand renoncer sans sanction, ou l'avertissement (PrestationRenounceText::terms). */
+        public readonly ?string $renounceTerms = null,
     ) {}
 
     protected function subjectLine(): string
     {
-        return 'Votre candidature a été acceptée : confirmez votre participation';
+        return $this->prestationLocation === null
+            ? 'Votre candidature a été acceptée : confirmez votre participation'
+            : "Votre candidature a été acceptée\u{00A0}: confirmez votre place";
     }
 
     public function content(): Content
@@ -38,6 +42,7 @@ final class CandidatureAcceptedMail extends BaseMail
                 'reconfirmUrl' => $this->reconfirmUrl,
                 'prestation' => $this->prestationLocation !== null,
                 'onSite' => $this->prestationLocation === PrestationLocation::OnSite,
+                'renounceTerms' => $this->renounceTerms,
                 'formattedReconfirmDeadline' => $this->formatReconfirmDeadline(),
             ],
         );

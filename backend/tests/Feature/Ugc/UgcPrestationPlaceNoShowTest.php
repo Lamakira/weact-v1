@@ -26,6 +26,7 @@ use App\Services\Account\DeletedNameInNotifications;
 use App\Services\PlatformRevenueService;
 use App\Services\Ugc\UgcSuspensionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -314,6 +315,60 @@ class UgcPrestationPlaceNoShowTest extends TestCase
         $this->assertSame(CandidatureStatus::Cancelled, $failing->fresh()->status);
         $this->assertSame(88000, (int) $this->producerUser->fresh()->balance);
         $this->assertSame(2, UgcSuspension::query()->count());
+    }
+
+    /**
+     * Le séquestre ne peut pas être rendu (compte Producteur introuvable) : rien ne change, la Face n'est pas
+     * suspendue et l'équipe est alertée. Réparé, le passage suivant rend les 44 000, une seule fois.
+     */
+    public function test_a_place_whose_money_cannot_be_returned_is_neither_closed_nor_sanctioned(): void
+    {
+        $place = $this->makePrestationPlace('paid_prestation', $this->producer, $this->face);
+        $before = $this->everything();
+        Log::spy();
+        $this->producerUser->update(['userable_id' => 0]);
+
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $this->assertSame($before, $this->everything());
+        $this->assertSame(EscrowStatus::Locked, $place->paymentEntry()->sole()->escrow_status);
+        $this->assertSame(0, UgcSuspension::query()->count());
+        Log::shouldHaveReceived('critical')->once();
+
+        $this->producerUser->update(['userable_id' => $this->producer->id]);
+        $this->processDeadlines();
+        $this->processDeadlines();
+
+        $this->assertSame(CandidatureStatus::Cancelled, $place->fresh()->status);
+        $this->assertSame([44000], WalletTransaction::query()->pluck('amount')->map(intval(...))->all());
+        $this->assertSame(44000, (int) $this->producerUser->fresh()->balance);
+        $this->assertSame(0, app(PlatformRevenueService::class)->fromMissions());
+        $this->assertSame(1, UgcSuspension::query()->count());
+    }
+
+    /** Même règle pour une vidéo en retard : pas de suspension tant que le séquestre reste bloqué. */
+    public function test_a_late_video_never_suspends_her_while_the_escrow_stays_locked(): void
+    {
+        $place = $this->makeVisitedPrestationPlace('paid_prestation', $this->producer, $this->face);
+        Log::spy();
+        $this->producerUser->update(['userable_id' => 0]);
+
+        $this->travelTo('2027-01-20 10:00:00');
+        $this->processDeadlines();
+
+        $this->assertSame(UgcTunnelStatus::Received, $place->shipment()->sole()->tunnel_status);
+        $this->assertSame(EscrowStatus::Locked, $place->paymentEntry()->sole()->escrow_status);
+        $this->assertSame(0, UgcSuspension::query()->count());
+        Log::shouldHaveReceived('critical')->once();
+
+        $this->producerUser->update(['userable_id' => $this->producer->id]);
+        $this->processDeadlines();
+        $this->processDeadlines();
+
+        $this->assertSame(UgcTunnelStatus::Suspended, $place->shipment()->sole()->tunnel_status);
+        $this->assertSame([36000], WalletTransaction::query()->pluck('amount')->map(intval(...))->all());
+        $this->assertSame(1, UgcSuspension::query()->count());
     }
 
     /** Une seule suspension active par Face, même pour deux places manquées le même jour. */

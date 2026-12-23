@@ -52,6 +52,11 @@ class UgcPrestationCommissionRefundTest extends TestCase
     /** Lendemain de la date limite. */
     private const AFTER_DEADLINE = '2026-12-30 08:00:00';
 
+    /** Date limite au 29 décembre inclus, plus 72 h : jusqu'au 2 janvier à minuit au Bénin. */
+    private const LAST_SECOND_TO_ANSWER = '2027-01-01 22:59:59';
+
+    private const ANSWER_TIME_OVER = '2027-01-01 23:00:00';
+
     /** Période finie depuis 48 h : les absences sont closes. */
     private const AFTER_PERIOD = '2027-01-07 23:00:00';
 
@@ -84,11 +89,10 @@ class UgcPrestationCommissionRefundTest extends TestCase
         $this->assertGivenBack($mission, UgcRefundReason::NoFaceCame);
     }
 
-    /** Personne n'a jamais confirmé : même raison et mêmes textes qu'aujourd'hui, avec l'événement financier. */
-    public function test_a_mission_without_any_retained_face_gives_the_commission_back_the_day_after_the_deadline(): void
+    /** Personne n'a jamais postulé : rendue le lendemain de la date limite, avec l'événement financier. */
+    public function test_a_mission_without_any_candidature_gives_the_commission_back_the_day_after_the_deadline(): void
     {
         $mission = $this->makePrestationMission('prestation_only', $this->producer);
-        $this->addCandidature($mission, CandidatureStatus::Pending);
 
         $this->travelTo('2026-12-29 22:59:59');
         $this->control();
@@ -97,6 +101,75 @@ class UgcPrestationCommissionRefundTest extends TestCase
 
         $this->travelTo(self::AFTER_DEADLINE);
         $this->control();
+        $this->assertGivenBack($mission, UgcRefundReason::MissionDeadlineExpired);
+    }
+
+    /**
+     * Une candidature attend : le Producteur a 72 h après la date limite pour y répondre. La mission reste
+     * ouverte et la commission reste chez WeAct jusque-là, puis elle est rendue une seule fois.
+     */
+    #[DataProvider('unansweredMissions')]
+    public function test_a_candidature_the_producer_can_still_accept_holds_the_commission(bool $onePlaceLost, UgcRefundReason $reason): void
+    {
+        $mission = $this->makePrestationMission('prestation_only', $this->producer);
+        $pending = $this->addCandidature($mission, CandidatureStatus::Pending);
+        if ($onePlaceLost) {
+            $this->addPlace($mission)->update(['status' => CandidatureStatus::Cancelled]);
+        }
+
+        foreach ([self::AFTER_DEADLINE, self::LAST_SECOND_TO_ANSWER] as $instant) {
+            $this->travelTo($instant);
+            $this->finishMissions();
+            $this->control();
+            $this->assertKept($mission);
+            $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
+            $this->assertFalse(app(UgcRefundService::class)->closeMissionPastDeadlineWithoutEngagement($mission), 'Relu sous verrou.');
+            $this->assertKept($mission);
+        }
+
+        $this->travelTo(self::ANSWER_TIME_OVER);
+        $this->control();
+        $this->assertGivenBack($mission, $reason);
+        $this->control();
+        $this->assertGivenBack($mission, $reason);
+        $this->assertSame(CandidatureStatus::Pending, $pending->fresh()->status);
+    }
+
+    /** @return array<string, array{0: bool, 1: UgcRefundReason}> */
+    public static function unansweredMissions(): array
+    {
+        return [
+            'aucune place retenue' => [false, UgcRefundReason::MissionDeadlineExpired],
+            'une Face avait confirmé, puis est partie' => [true, UgcRefundReason::NoFaceCame],
+        ];
+    }
+
+    /** Dans ces 72 h, le Producteur retient la Face : la place vit, la commission attend son passage. */
+    public function test_a_face_accepted_after_the_deadline_keeps_the_mission_alive(): void
+    {
+        $mission = $this->makePrestationMission('prestation_only', $this->producer);
+        $pending = $this->addCandidature($mission, CandidatureStatus::Pending);
+        $this->travelTo(self::AFTER_DEADLINE);
+        $this->control();
+
+        $pending->update(['status' => CandidatureStatus::Accepted, 'accepted_at' => now()]);
+        $this->travelTo(self::ANSWER_TIME_OVER);
+        $this->control();
+
+        $this->assertKept($mission);
+        $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
+    }
+
+    /** Clôturée par le Producteur : il ne peut plus répondre, rien à attendre. */
+    public function test_a_candidature_of_a_closed_mission_holds_nothing(): void
+    {
+        $mission = $this->makePrestationMission('prestation_only', $this->producer);
+        $this->addCandidature($mission, CandidatureStatus::Pending);
+        $mission->update(['status' => MissionStatus::Closed]);
+
+        $this->travelTo(self::AFTER_DEADLINE);
+        $this->control();
+
         $this->assertGivenBack($mission, UgcRefundReason::MissionDeadlineExpired);
     }
 
@@ -269,7 +342,7 @@ class UgcPrestationCommissionRefundTest extends TestCase
     {
         $mission = $this->makePrestationMission('prestation_only', $this->producer);
         $pending = $this->addCandidature($mission, CandidatureStatus::Pending);
-        $this->travelTo(self::AFTER_DEADLINE);
+        $this->travelTo(self::ANSWER_TIME_OVER);
         $this->control();
         $this->assertGivenBack($mission, UgcRefundReason::MissionDeadlineExpired);
 
@@ -416,6 +489,62 @@ class UgcPrestationCommissionRefundTest extends TestCase
         $this->finishMissions();
 
         $this->assertSame(MissionStatus::Closed, $mission->fresh()->status);
+    }
+
+    /** @return array<string, array{0: \Closure(self, Mission): mixed, 1: string}> Ce qui existe sur la mission, et quand elle se ferme. */
+    public static function paidMissionsNobodyConfirmed(): array
+    {
+        return [
+            'aucune candidature' => [fn () => null, self::AFTER_DEADLINE],
+            'candidature refusée' => [fn (self $t, Mission $m) => $t->addCandidature($m, CandidatureStatus::Rejected), self::AFTER_DEADLINE],
+            'place payée, jamais confirmée' => [fn (self $t, Mission $m) => $t->addCandidature($m, CandidatureStatus::Cancelled, ['accepted_at' => now()]), self::AFTER_DEADLINE],
+            'candidature sans réponse' => [fn (self $t, Mission $m) => $t->addCandidature($m, CandidatureStatus::Pending), self::ANSWER_TIME_OVER],
+        ];
+    }
+
+    /** Payante, aucune place jamais confirmée : elle ne reste pas publiée pour toujours. Aucun argent ne bouge. */
+    #[DataProvider('paidMissionsNobodyConfirmed')]
+    public function test_a_paid_mission_nobody_confirmed_is_closed(\Closure $arrange, string $closesAt): void
+    {
+        $mission = $this->makePrestationMission('paid_prestation', $this->producer);
+        $arrange($this, $mission);
+
+        $this->travelTo($closesAt === self::AFTER_DEADLINE ? '2026-12-29 22:59:59' : self::LAST_SECOND_TO_ANSWER);
+        $this->finishMissions();
+        $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
+
+        $this->travelTo($closesAt);
+        $this->finishMissions();
+        $this->finishMissions();
+
+        $this->assertSame(MissionStatus::Closed, $mission->fresh()->status);
+        $this->assertNull($mission->fresh()->closed_by_producer_at);
+        $this->assertSame(0, WalletTransaction::query()->count());
+        $this->assertSame(0, FinancialEvent::query()->count());
+    }
+
+    /** Une place payée que la Face peut encore confirmer garde la mission ouverte. */
+    public function test_a_paid_mission_stays_open_while_a_face_can_still_confirm(): void
+    {
+        $mission = $this->makePrestationMission('paid_prestation', $this->producer);
+        $this->addCandidature($mission, CandidatureStatus::Accepted, ['accepted_at' => now()]);
+
+        $this->travelTo(self::ANSWER_TIME_OVER);
+        $this->finishMissions();
+
+        $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
+    }
+
+    /** Mission produit payante : même situation, comportement d'avant. */
+    public function test_a_paid_product_mission_nobody_confirmed_is_left_as_before(): void
+    {
+        $mission = $this->makePrestationMission('paid_prestation', $this->producer);
+        $mission->forceFill(['ugc_nature' => 'product'])->save();
+
+        $this->travelTo(self::ANSWER_TIME_OVER);
+        $this->finishMissions();
+
+        $this->assertSame(MissionStatus::Published, $mission->fresh()->status);
     }
 
     // ---------------------------------------------------------------- Ce que la fenêtre « Clôturer » annonce

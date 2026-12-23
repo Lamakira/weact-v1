@@ -67,6 +67,7 @@ class ExpireUnacceptedUgcDealsCommand extends Command
             ->whereNull('commission_refund_requested_at') // notée à rembourser à la main (Producteur au compte supprimé)
             ->whereNull('commission_refunded_at') // déjà réglée → ne pas re-clôturer ni re-créditer (symétrie booking ligne 41)
             ->whereDate('date_limite_candidature', '<', Mission::businessToday()) // même date métier que Mission::isAcceptingCandidatures()
+            ->whereNot(fn ($answerable) => $answerable->scopes('prestationAwaitingProducerAnswer')) // 72 h pour répondre
             ->whereDoesntHave('candidatures', fn ($q) => $q->scopes('consumingUgcCommission'))
             ->get();
 

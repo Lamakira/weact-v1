@@ -237,6 +237,10 @@ class UgcSuspensionService
         $moneyReturned = $owner instanceof Booking
             ? $this->escrow->refundUgcSuspensionToProducer($owner, $this->wallet)
             : $this->missionPaymentService->refundUgcCandidatureEscrow($owner, 'ugc_suspension');
+        // Pas de sanction sans l'argent : un séquestre resté bloqué annule la suspension, reprise au passage suivant.
+        if ($owner instanceof Candidature && $owner->mission !== null) {
+            $this->missionPaymentService->assertUgcPlaceMoneyReturned($owner, $owner->mission, 'ugc_suspension', inFull: false);
+        }
 
         // 6. Sort le shipment du filtre cron [Received, AvisPending] → idempotence (AC8).
         $locked->update(['tunnel_status' => UgcTunnelStatus::Suspended]);

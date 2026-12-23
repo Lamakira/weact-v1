@@ -15,6 +15,7 @@ use App\Models\Notification;
 use App\Models\Shipment;
 use App\Services\MissionPaymentService;
 use App\Support\Money;
+use App\Support\PrestationRenounceText;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -115,13 +116,9 @@ class UgcPlaceRenouncement
     /** Mêmes mots que la carte d'attente (lateRenounceText) : la date passée, puis ce que coûte une absence. */
     private function tooLate(Mission $mission): string
     {
-        $day = fn (?\Carbon\CarbonInterface $date): string => (string) $date?->locale('fr')->translatedFormat('j F');
-        $sanction = 'votre accès aux missions UGC est suspendu '.(int) config('ugc.suspension_days')."\u{00A0}jours.";
-
         return $mission->prestationPeriodIsOver()
-            ? "La période de validité est terminée. Sans passage confirmé, {$sanction}"
-            : "La date pour renoncer sans sanction était le {$day($mission->lastRenounceDay())}. "
-                ."Si vous ne venez pas avant le {$day($mission->validity_ends_on)}, {$sanction}";
+            ? 'La période de validité est terminée. Sans passage confirmé, votre accès aux missions UGC est suspendu '.PrestationRenounceText::suspensionDays().'.'
+            : PrestationRenounceText::tooLate($mission);
     }
 
     /** Dans l'app et par e-mail : qui renonce, ce qui est rendu, et si la place se rouvre. */

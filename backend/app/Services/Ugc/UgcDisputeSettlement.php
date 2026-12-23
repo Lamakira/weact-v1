@@ -11,6 +11,7 @@ use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
 use App\Enums\WalletCreditMotif;
 use App\Exceptions\UgcDisputeSettlementRefused;
+use App\Exceptions\UgcPlaceRefundFailed;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -196,8 +197,8 @@ class UgcDisputeSettlement
 
     /**
      * Même dénouement qu'une place libérée (séquestre rendu, candidature annulée, autorisation
-     * d'image, mission rouverte), sans ses notifications. Il sort en silence quand il ne peut pas
-     * créditer (Producteur introuvable) : la place est relue, elle dit seule si l'argent est rendu.
+     * d'image, mission rouverte), sans ses notifications. S'il ne peut pas créditer (Producteur
+     * introuvable), la décision est refusée et le litige reste ouvert.
      *
      * @return int Montant réellement crédité par cette décision, sans ce qui était déjà rendu.
      */
@@ -205,7 +206,12 @@ class UgcDisputeSettlement
     {
         $before = $this->amounts->returned($deal);
         $motif = $this->returnsWholePlace($dispute->type) ? WalletCreditMotif::UgcDisputeRefund : null;
-        if (! $this->missions->unwindUgcCandidatureSlot($deal, 'ugc_dispute', $dispute->id, fullRefundMotif: $motif)) {
+        try {
+            $closed = $this->missions->unwindUgcCandidatureSlot($deal, 'ugc_dispute', $dispute->id, fullRefundMotif: $motif);
+        } catch (UgcPlaceRefundFailed $e) {
+            throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : {$e->getMessage()}", previous: $e);
+        }
+        if (! $closed) {
             throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : la place (candidature {$deal->id}) n'a pas été libérée.");
         }
 

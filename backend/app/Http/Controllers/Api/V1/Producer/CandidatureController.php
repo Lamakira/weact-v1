@@ -31,6 +31,7 @@ use App\Services\Ugc\UgcCommissionPaymentService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Support\Money;
 use App\Support\PrestationPlaceClosure;
+use App\Support\PrestationRenounceText;
 use App\Support\UgcPrestation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -333,7 +334,8 @@ class CandidatureController extends Controller
                     'data' => [
                         'mission_title' => $accepted->mission->titre,
                         'candidature_id' => $accepted->id,
-                        'message' => 'Votre candidature a été acceptée — confirmez votre participation.',
+                        'message' => PrestationRenounceText::toConfirm($accepted)
+                            ?? 'Votre candidature a été acceptée — confirmez votre participation.',
                         'url' => "/face/missions/{$accepted->mission->uuid}",
                     ],
                 ]);
@@ -352,6 +354,7 @@ class CandidatureController extends Controller
                         reconfirmUrl: rtrim((string) config('app.frontend_url'), '/')."/face/missions/{$accepted->mission->uuid}",
                         reconfirmDeadline: $accepted->reconfirmDeadline(),
                         prestationLocation: $accepted->mission->isPrestation() ? $accepted->mission->prestation_location : null,
+                        renounceTerms: PrestationRenounceText::terms($accepted),
                     ));
                 }
             } catch (\Throwable $e) {
