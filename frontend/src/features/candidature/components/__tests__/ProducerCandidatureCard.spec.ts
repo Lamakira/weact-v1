@@ -60,6 +60,21 @@ function makeShipment(overrides: Record<string, unknown> = {}): Record<string, u
 }
 
 describe('ProducerCandidatureCard', () => {
+  it('place prestation confirmée (#335) : en attente de passage, rien à expédier', () => {
+    const shipment = makeShipment({
+      transporteur: null, numero_suivi: null, shipped_at: null, destinataire: null,
+      tunnel_status: 'awaiting_visit', tunnel_status_label: 'En attente de passage',
+    })
+    const wrapper = mount(ProducerCandidatureCard, {
+      props: { candidature: { ...confirmedUgcCandidature, shipment } as never, selectionMode: false, isUgcMission: true },
+      global: { stubs: { RouterLink: true, Teleport: true } },
+    })
+
+    expect(wrapper.get('[data-testid="candidature-shipment-info"]').text()).toBe('En attente de passage')
+    expect(wrapper.find('[data-testid="confirm-shipment-card-btn"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/expédi|colis|produit/i)
+  })
+
   it('does not render the legacy "Accepter" button outside selection mode (FIX-20.3)', () => {
     const wrapper = mount(ProducerCandidatureCard, {
       props: {

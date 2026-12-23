@@ -268,6 +268,8 @@ describe('place prestation en attente de passage (F3)', () => {
 
     expect(has(wrapper, 'prestation-waiting-card')).toBe(false)
     expect(textOf(wrapper, 'hub-pill')).toBe('Annulée')
+    expect(has(wrapper, 'ugc-face-tracking-card')).toBe(false)
+    expect(wrapper.text()).not.toMatch(PRODUCT_WORDS)
   })
 })
 
