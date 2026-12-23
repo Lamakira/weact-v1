@@ -280,12 +280,14 @@ export interface Mission {
   updated_at: string
 }
 
-// Commission de publication d'une mission UGC produit seul, annoncée avant de clôturer
+// Commission de publication d'une mission UGC sans rémunération, annoncée avant de clôturer
 export interface MissionPublicationCommission {
   amount: number
   /** Dernier jour de candidature (YYYY-MM-DD). */
   deadline: string
   face_confirmed: boolean
+  /** Prestation seulement : WeAct garde la commission (une Face est venue, ou prestation non assurée). */
+  prestation_commission_kept?: boolean
 }
 
 // Data for creating a new mission

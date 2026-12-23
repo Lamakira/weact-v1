@@ -20,7 +20,7 @@ La 2.5 réglait le remboursement par un **refund manuel au dashboard FedaPay** s
 Le système fait tout, en une seule transaction :
 
 1. **Détecte** (refus Face / fenêtre expirée / mission sans participant) ;
-2. **Règle dans le même appel** — pose `commission_refund_requested_at` + `commission_refund_reason` + `commission_refunded_at`, **crédite le portefeuille** du Producteur de `commission_ugc` (`WalletTransaction` libellée « Remboursement de la commission — deal UGC non abouti »), enregistre un `FinancialEvent refund` côté booking, et notifie le Producteur (`ugc_commission_refunded` → « créditée sur votre portefeuille WeAct ») ;
+2. **Règle dans le même appel** — pose `commission_refund_requested_at` + `commission_refund_reason` + `commission_refunded_at`, **crédite le portefeuille** du Producteur de `commission_ugc` (`WalletTransaction` libellée « Remboursement de la commission — deal UGC non abouti », ou « Remboursement sur votre portefeuille WeAct : aucune Face n'est venue » pour la raison `no_face_came`), enregistre un `FinancialEvent refund` côté booking et mission prestation, et notifie le Producteur (`ugc_commission_refunded` → « créditée sur votre portefeuille WeAct ») ;
 3. **Le Producteur retire** quand il veut via le flux de retrait standard (`/producer/wallet`).
 
 > Plus de mail ops, plus de notification intermédiaire « remboursement en cours », plus de fenêtre asynchrone : le cycle « requested » de la 2.5 est supprimé.
@@ -32,6 +32,7 @@ Le système fait tout, en une seule transaction :
 | La Face refuse un deal payé (`commission_paid`) | `BookingService::refuse` → hook post-commit `UgcRefundService::settleRefundForBooking` | `refused` | booking `refused` |
 | Fenêtre d'acceptation expirée (défaut 7 j après `commission_paid_at`, config `ugc.acceptance_window_days`) | cron hourly `ugc:expire-unaccepted-deals` → `expireBookingPastAcceptanceWindow` → `settleRefundForBooking` | `acceptance_window_expired` | booking `expired` |
 | Mission UGC publiée **ou clôturée** (à la main, ou pleine) + payée, deadline passée, commission **non consommée** (voir plus bas) | même cron → `closeMissionPastDeadlineWithoutEngagement` | `mission_deadline_expired` | mission `closed` |
+| Mission **prestation seule** : des Faces avaient confirmé leur place, aucune n'est venue, plus aucune place vivante, deadline passée | même cron, même méthode | `no_face_came` | mission `closed` |
 | Paiement orphelin (paiement arrivé sur un owner terminal) | `Log::critical` de `UgcCommissionPaymentService` — **pas de remboursement système** | — (aucune colonne posée) | inchangé — voir §6 |
 
 Cycle de vie des colonnes (sur `bookings` ET `missions`) — **les 3 colonnes sont posées dans le même appel** :
@@ -42,15 +43,20 @@ commission_paid_at  →  [ commission_refund_requested_at + reason + commission_
 ```
 
 - Tout est **idempotent** : refus + cron + re-appels ne créent jamais de double crédit wallet, ni de double `FinancialEvent`, ni de double notification. La garde est `commission_refunded_at !== null` (re-check sous lock).
-- La commission de publication d'une mission est **consommée**, donc jamais rendue, dès qu'une de ses candidatures remplit une condition (règle unique : `Candidature::scopeConsumingUgcCommission`) :
+- La commission de publication d'une mission **produit** est **consommée**, donc jamais rendue, dès qu'une de ses candidatures remplit une condition (règle unique : `Candidature::scopeConsumingUgcCommission`) :
   - engagée : `accepted`, `confirmed`, `in_progress` ou `completed` ;
   - confirmée un jour par la Face : `candidatures.confirmed_at` non nul, **quelle que soit la suite** (place libérée, candidature annulée) ;
   - close par litige : envoi `closed_by_dispute`.
+- Mission **prestation seule** (même règle unique) : la commission est acquise quand une Face est **venue**, pas quand elle confirme sa place. Une candidature empêche de la rendre si elle est :
+  - encore vivante : `accepted`, `confirmed` (un litige ouvert la laisse ainsi), `in_progress` ou `completed` ;
+  - venue : envoi avec `recu_le`, sauf litige `false_visit_confirmation` tranché pour le Producteur (`Candidature::scopeVisitedByUgcFace`) ;
+  - close par un litige `prestation_not_provided` tranché pour la Face : la faute vient du Producteur.
+  - Une place confirmée puis renoncée, libérée ou close pour absence n'empêche plus rien. La commission revient donc souvent après la fin de la période (absences closes 48 h après), pas à la deadline.
 - Une Face acceptée qui n'a pas encore répondu à la deadline retient la commission jusqu'à sa réponse ou l'expiration de son délai ; le passage suivant du cron règle alors.
 - Clôturer une mission avant sa deadline ne fait plus perdre la commission : elle est rendue à la deadline, pas avant. Rouvrir la mission avant cette date ne change rien.
 - Mission d'un Producteur au compte supprimé : rien n'est crédité, la commission due est notée `manual_refund_due` (voir §8). `commission_refund_requested_at` et la raison sont posés, `commission_refunded_at` reste null : la mission sort du cron et la commission sort des revenus.
 - Une mission dont la commission est rendue ou en cours de remboursement ne se rouvre plus, n'accepte plus de Face et ne reçoit plus de places (règle unique : `Mission::commissionGivenBack`).
-- Asymétrie d'audit (D-2.6.g) : `FinancialEvent refund` côté **booking** uniquement ; la mission est auditée par ses colonnes `commission_refund*`.
+- Audit : `FinancialEvent refund` côté **booking** (D-2.6.g) et côté **mission prestation** (clé `mission_commission_refund:{mission_id}`, une seule par mission, `fedapay_ref` nul, transaction d'origine dans les métadonnées). La mission **produit** est auditée par ses colonnes `commission_refund*` seulement.
 
 ## 3. Cas nominal — rien à faire (monitoring)
 
@@ -160,13 +166,38 @@ WHERE m.type_mission = 'ugc'
       SELECT 1 FROM candidatures c
       WHERE c.mission_id = m.id
         AND (c.status IN ('accepted', 'confirmed', 'in_progress', 'completed')
-             OR c.confirmed_at IS NOT NULL
-             OR EXISTS (
-                 SELECT 1 FROM shipments s
-                 WHERE s.owner_type = 'App\\Models\\Candidature'
-                   AND s.owner_id = c.id
-                   AND s.tunnel_status = 'closed_by_dispute'
-             ))
+             -- Produit : une Face a confirmé un jour, ou place close par litige
+             OR (m.ugc_nature <> 'prestation' AND (
+                 c.confirmed_at IS NOT NULL
+                 OR EXISTS (
+                     SELECT 1 FROM shipments s
+                     WHERE s.owner_type = 'App\\Models\\Candidature'
+                       AND s.owner_id = c.id
+                       AND s.tunnel_status = 'closed_by_dispute'
+                 )))
+             -- Prestation : une Face est venue, ou prestation non assurée tranchée pour elle
+             OR (m.ugc_nature = 'prestation' AND (
+                 (EXISTS (
+                     SELECT 1 FROM shipments s
+                     WHERE s.owner_type = 'App\\Models\\Candidature'
+                       AND s.owner_id = c.id
+                       AND s.recu_le IS NOT NULL
+                  ) AND NOT EXISTS (
+                     SELECT 1 FROM ugc_disputes d
+                     WHERE d.owner_type = 'App\\Models\\Candidature'
+                       AND d.owner_id = c.id
+                       AND d.type = 'false_visit_confirmation'
+                       AND d.status = 'resolved'
+                       AND d.outcome = 'favor_producer'
+                  ))
+                 OR EXISTS (
+                     SELECT 1 FROM ugc_disputes d
+                     WHERE d.owner_type = 'App\\Models\\Candidature'
+                       AND d.owner_id = c.id
+                       AND d.type = 'prestation_not_provided'
+                       AND d.status = 'resolved'
+                       AND d.outcome = 'favor_face'
+                 ))))
   );
 ```
 

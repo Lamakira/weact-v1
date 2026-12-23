@@ -20,6 +20,14 @@ enum WalletCreditMotif: string
     /** Place d'une mission prestation (#330), rendue en entier, part de WeAct comprise. */
     case UgcFaceDidNotCome = 'ugc_face_did_not_come';
     case UgcFaceRenounced = 'ugc_face_renounced';
+    /** Commission de publication d'une mission prestation seule où personne n'est venu (#339). */
+    case UgcNoFaceCame = 'ugc_no_face_came';
+
+    /** Commission de publication d'une mission rendue : la raison dit si des Faces devaient venir. */
+    public static function forMissionCommission(?UgcRefundReason $reason): self
+    {
+        return $reason === UgcRefundReason::NoFaceCame ? self::UgcNoFaceCame : self::UgcCommissionRefund;
+    }
 
     public function label(): string
     {
@@ -37,6 +45,7 @@ enum WalletCreditMotif: string
             self::CommissionSupplementRefund => 'Remboursement du complément de commission : commission du deal rendue',
             self::UgcFaceDidNotCome => "Remboursement sur votre portefeuille WeAct\u{00A0}: la Face n'est pas venue",
             self::UgcFaceRenounced => "Remboursement sur votre portefeuille WeAct\u{00A0}: la Face a renoncé à sa place",
+            self::UgcNoFaceCame => "Remboursement sur votre portefeuille WeAct\u{00A0}: aucune Face n'est venue",
         };
     }
 }

@@ -36,6 +36,21 @@ describe('CloseMissionDialog : commission de publication (#299)', () => {
     )
   })
 
+  // Prestation (#339) : une place confirmée ne suffit pas, il faut qu'une Face soit venue.
+  it.each([false, true])('prestation, personne encore venu (une Face a confirmé : %s) : dit quand elle est rendue', (faceConfirmed) => {
+    expect(
+      textOf({ amount: 3000, deadline: '2026-12-29', face_confirmed: faceConfirmed, prestation_commission_kept: false }),
+    ).toBe(
+      `WeAct garde la commission dès qu'une Face est venue. Si aucune Face ne vient, les 3\u202F000${NB}F${NB}CFA vous sont rendus en crédit sur votre portefeuille WeAct.`,
+    )
+  })
+
+  it('prestation, commission acquise : ne promet plus de la rendre', () => {
+    expect(
+      textOf({ amount: 3000, deadline: '2026-12-29', face_confirmed: true, prestation_commission_kept: true }),
+    ).toBe(`WeAct garde votre commission de publication${NB}: elle ne sera pas rendue.`)
+  })
+
   it.each([undefined, null])("ne parle pas de commission quand le serveur n'en donne pas (%s)", (commission) => {
     expect(textOf(commission)).toBe('')
   })

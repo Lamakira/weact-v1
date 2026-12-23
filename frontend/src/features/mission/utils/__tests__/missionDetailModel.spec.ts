@@ -385,6 +385,16 @@ describe('« Et ensuite ? »', () => {
     expect(runningBlock.who).toBe('Les Faces doivent agir')
   })
 
+  it("UGC prestation : la commission à régler est rendue si aucune Face ne vient", () => {
+    const mission = makeMission({
+      type_mission: 'ugc', type_compensation: 'product', ugc_nature: 'prestation', commission_ugc: 3000, status: 'pending_payment',
+    } as Partial<Mission>)
+    const { text } = buildNextBlock(ctx(mission, makeSummary('commission')))
+    expect(text.replace(/\s/g, ' ')).toBe(
+      "Votre mission sera visible des Faces dès le paiement de la commission (3 000 F CFA). WeAct garde la commission dès qu'une Face est venue. Si aucune Face ne vient, les 3 000 F CFA vous sont rendus en crédit sur votre portefeuille WeAct.",
+    )
+  })
+
   it.each(['recruiting', 'tunnel'] as const)('UGC, %s : une Face déjà engagée passe avant les candidatures', (step) => {
     const mission = makeMission({ type_mission: 'ugc', type_compensation: 'hybrid' } as Partial<Mission>)
     const withPending = { candidatures: { ...makeSummary(step).candidatures, pending: 4 } }

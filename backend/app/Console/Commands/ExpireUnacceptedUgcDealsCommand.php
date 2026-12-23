@@ -51,7 +51,8 @@ class ExpireUnacceptedUgcDealsCommand extends Command
             }
         }
 
-        // --- Missions : publiées ou clôturées, payées, deadline passée, zéro engagement (D-2.5.d) ---
+        // --- Missions : publiées ou clôturées, payées, deadline passée, zéro engagement (D-2.5.d), ou prestation
+        // sans place vivante où aucune Face n'est venue (#339) : Candidature::scopeConsumingUgcCommission ---
         $missions = Mission::query()
             ->where(fn ($status) => $status
                 ->where('status', MissionStatus::Published->value)

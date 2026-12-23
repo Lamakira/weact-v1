@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
+import { prestationCommissionNote } from './prestationCommission'
 import { computed } from 'vue'
 import { Check, Receipt } from 'lucide-vue-next'
 import {
@@ -190,7 +191,7 @@ const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCo
           </div>
           <!-- Mission prestation (#333) : quand la commission reste à WeAct, quand elle revient -->
           <p v-if="prestation && mode === 'mission'" class="mt-1 text-xs text-gray-500" data-testid="prestation-refund-note">
-            WeAct garde la commission dès qu'une Face est venue. Si aucune Face ne vient, les {{ formatMoney(commission) }} vous sont rendus en crédit sur votre portefeuille WeAct.
+            {{ prestationCommissionNote(commission) }}
           </p>
           <p v-else class="mt-1 text-[10px] text-gray-400">
             {{ prestation ? 'La prestation est gérée directement par vous.' : 'Le produit et la rémunération sont gérés directement par vous.' }} WeAct ne facture que sa commission.
