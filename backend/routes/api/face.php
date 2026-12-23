@@ -270,6 +270,11 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     Route::post('/candidatures/{candidature}/cancel', [CandidatureController::class, 'cancel'])
         ->middleware(['face', 'throttle:30,1']);
 
+    // Mission prestation : la Face renonce à sa place confirmée, sans sanction jusqu'au dernier jour prévu (#337)
+    Route::post('/candidatures/{candidature}/renounce', [CandidatureController::class, 'renounce'])
+        ->middleware(['face', 'throttle:30,1,ugc-renounce'])
+        ->name('face.candidatures.renounce');
+
     // Rating routes - rate Producer after completed mission (Face only)
     Route::post('/candidatures/{candidature}/rate', [RatingController::class, 'store'])
         ->middleware(['face', 'throttle:30,1']);

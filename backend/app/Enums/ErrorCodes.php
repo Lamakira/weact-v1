@@ -70,6 +70,8 @@ enum ErrorCodes: string
     case AlreadyVisited = 'ALREADY_VISITED';
     // Période de validité d'une prestation finie : ni acceptation, ni paiement, ni validation, ni renvoi.
     case PrestationPeriodOver = 'PRESTATION_PERIOD_OVER';
+    // Place prestation : le dernier jour pour renoncer sans sanction est passé (#337).
+    case RenounceTooLate = 'RENOUNCE_TOO_LATE';
     // Mission UGC dont la date limite de candidature est passée : ni validation de la demande, ni paiement.
     case MissionDeadlinePassed = 'MISSION_DEADLINE_PASSED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';

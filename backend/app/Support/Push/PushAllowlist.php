@@ -106,6 +106,7 @@ final class PushAllowlist
         'ugc_shipment_confirmed' => self::UGC,
         'ugc_product_received' => self::UGC,
         'ugc_visit_confirmed' => self::UGC,
+        'ugc_place_renounced' => self::UGC,
         'ugc_deliverable_uploaded' => self::UGC,
         'ugc_deliverable_validated' => self::UGC,
         'ugc_deliverable_rejected' => self::UGC,
@@ -143,6 +144,7 @@ final class PushAllowlist
         'booking_rating_received' => 'Purement informatif, aucune action ni argent en jeu.',
         'candidature_withdrawn_unavailable' => 'Information neutre, aucune action ni argent en jeu : in-app seulement.',
         'candidature_reset_from_rejected' => 'La Face n\'avait pas été retenue : le retour en attente n\'appelle aucune action.',
+        'ugc_place_renouncement_recorded' => 'Trace de l\'action que la Face vient de faire elle-même : in-app seulement.',
         'face_subscription_renewal_reminder_30d' => 'Rappel trop anticipé, déjà couvert par l\'e-mail et la notification in-app.',
     ];
 

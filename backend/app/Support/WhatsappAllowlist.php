@@ -99,6 +99,8 @@ final class WhatsappAllowlist
         'ugc_shipment_confirmed' => self::NOT_IN_SCOPE,
         'ugc_product_received' => self::NOT_IN_SCOPE,
         'ugc_visit_confirmed' => self::NOT_IN_SCOPE,
+        'ugc_place_renounced' => self::NOT_IN_SCOPE,
+        'ugc_place_renouncement_recorded' => self::NOT_IN_SCOPE,
         'ugc_deliverable_uploaded' => self::NOT_IN_SCOPE,
         'ugc_deliverable_validated' => self::NOT_IN_SCOPE,
         'ugc_deliverable_rejected' => self::NOT_IN_SCOPE,
