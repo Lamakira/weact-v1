@@ -101,6 +101,8 @@ class MissionSummaryService
             'ugc_places' => $isUgc && $mission->type_compensation === CompensationType::Hybrid
                 ? $this->ugcPlaces($mission)
                 : null,
+            // Places d'une prestation (#341) ; clé absente pour toute autre mission.
+            ...($mission->isPrestation() ? ['prestation_places' => $this->prestationPlaces($mission, $candidatureCounts)] : []),
             'completion_blocker' => $blocker[1] ?? null,
             // Lot C9 : toutes les Faces sélectionnées ont échoué et leurs places sont remboursées — la mission
             // reste clôturée et peut être republiée. Même source de vérité que le refus de « Terminer ».
@@ -220,6 +222,24 @@ class MissionSummaryService
             'validated' => (int) ($rows[DeliverableValidationStatus::Validated->value] ?? 0),
             'retouche_requested' => (int) ($rows[DeliverableValidationStatus::RetoucheRequested->value] ?? 0),
         ];
+    }
+
+    /**
+     * Pourvue : une Face retenue, confirmée ou allée au bout. Fermée : une place perdue par une Face et que
+     * plus personne ne peut prendre ; tant que la mission la rouvre aux candidatures, elle n'est pas comptée.
+     *
+     * @param  array<string, int>  $candidatureCounts
+     * @return array{filled: int, closed: int}
+     */
+    private function prestationPlaces(Mission $mission, array $candidatureCounts): array
+    {
+        $filled = array_sum(array_map(fn (CandidatureStatus $status): int => $candidatureCounts[$status->value] ?? 0, CandidatureStatus::engaged()));
+        $free = max(0, (int) $mission->nombre_faces_voulu - $filled);
+        $closed = $free > 0 && $mission->freePlaceOpenUntil() === null
+            ? Candidature::query()->whereBelongsTo($mission)->where('status', CandidatureStatus::Cancelled->value)->whereNotNull('accepted_at')->count()
+            : 0;
+
+        return ['filled' => $filled, 'closed' => min($closed, $free)];
     }
 
     /**

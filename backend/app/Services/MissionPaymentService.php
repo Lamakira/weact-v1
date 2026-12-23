@@ -2235,7 +2235,12 @@ class MissionPaymentService
             }
             // Sinon (produit-seul / pas d'entry) : aucun mouvement d'argent.
 
-            $locked->update(['status' => CandidatureStatus::Cancelled]);
+            // La raison reste avec la place : son état seul ne dit pas si la Face a renoncé ou n'est pas venue (#341).
+            $locked->update([
+                'status' => CandidatureStatus::Cancelled,
+                'place_closed_reason' => $reason,
+                'place_closed_at' => now(),
+            ]);
 
             $this->reopenMissionIfSlotFreed($lockedMission);
 

@@ -55,6 +55,7 @@ class AdminUgcSuspensionResource extends JsonResource
                 'owner_kind' => 'booking',
                 'product_name' => (string) $owner->nom_produit,
                 'nature' => $owner->isPrestation() ? 'prestation' : 'product',
+                ...$this->period(),
                 'closed_by_dispute' => $closedByDispute,
             ];
         }
@@ -65,10 +66,26 @@ class AdminUgcSuspensionResource extends JsonResource
                 'owner_kind' => 'candidature',
                 'product_name' => $owner->mission !== null ? (string) $owner->mission->nom_produit : '',
                 'nature' => UgcPrestation::is($owner) ? 'prestation' : 'product',
+                ...$this->period(),
                 'closed_by_dispute' => $closedByDispute,
             ];
         }
 
         return null;
+    }
+
+    /**
+     * Période de validité d'une prestation (#341) ; nulle pour un produit.
+     *
+     * @return array{validity_starts_on: string|null, validity_ends_on: string|null}
+     */
+    private function period(): array
+    {
+        $terms = UgcPrestation::is($this->shipment) ? UgcPrestation::terms($this->shipment?->owner) : null;
+
+        return [
+            'validity_starts_on' => $terms?->validity_starts_on?->toDateString(),
+            'validity_ends_on' => $terms?->validity_ends_on?->toDateString(),
+        ];
     }
 }

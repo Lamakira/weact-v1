@@ -25,7 +25,9 @@ const props = withDefaults(defineProps<{
   dealLabel?: string
   /** Posée dans une carte qui a déjà son cadre (place de mission) : ni bordure ni marge. */
   embedded?: boolean
-}>(), { closedLabel: null, falseVisit: null, dealLabel: 'Booking prestation', embedded: false })
+  /** La carte qui la porte affiche déjà l'état du deal : ne pas l'écrire deux fois. */
+  hideStatus?: boolean
+}>(), { closedLabel: null, falseVisit: null, dealLabel: 'Booking prestation', embedded: false, hideStatus: false })
 
 // Une page de mission montre une carte par place : le titre de chacune a son identifiant.
 const titleId = useId()
@@ -77,7 +79,7 @@ const avisLine = computed(() => {
           <template v-if="prestationName">{{ prestationName }} · </template>{{ dealLabel }}
         </p>
       </div>
-      <StatusPill class="shrink-0" :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>
+      <StatusPill v-if="!hideStatus" class="shrink-0" :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>
     </div>
 
     <ProductPhotoGallery

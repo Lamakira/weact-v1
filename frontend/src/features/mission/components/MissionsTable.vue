@@ -7,7 +7,7 @@ import { missionDisplayStatusDot } from '@/components/regie/statusTone'
 import type { SortingState } from '@tanstack/vue-table'
 import DataTable from '@/components/data-table/DataTable.vue'
 import type { DataTableColumn } from '@/components/data-table/dataTableFeatures'
-import type { Mission } from '../types'
+import { isPrestationMission, type Mission } from '../types'
 import { getMissionActionState } from '../composables/missionActionState'
 import MissionRowActions from './MissionRowActions.vue'
 import { RouterLink } from 'vue-router'
@@ -70,17 +70,18 @@ function candidaturesAriaLabel(m: Mission): string {
     : plural(count, 'candidature')
 }
 
-/** « Produit : coffret · 2 vidéos » d'une mission UGC (à la place du tournage), sans segment vide. */
+/** « Produit : coffret · 2 vidéos », « Prestation : soin · 2 vidéos » d'une mission UGC (à la place du tournage), sans segment vide. */
 function ugcSummary(m: Mission): string {
   const parts: string[] = []
-  if (m.nom_produit) parts.push(`Produit : ${m.nom_produit}`)
+  if (m.nom_produit) parts.push(`${isPrestationMission(m) ? 'Prestation' : 'Produit'} : ${m.nom_produit}`)
   if (m.nombre_videos) parts.push(plural(m.nombre_videos, 'vidéo'))
   return parts.length > 0 ? parts.join(' · ') : 'UGC'
 }
 
-/** Budget affiché ; « Produit seul » pour une mission UGC sans argent. */
+/** Budget affiché ; « Produit seul » ou « Prestation seule » pour une mission UGC sans argent. */
 function budgetText(m: Mission): string {
-  return isUgc(m) && !(m.budget > 0) ? 'Produit seul' : formatMoney(m.budget)
+  if (isUgc(m) && !(m.budget > 0)) return isPrestationMission(m) ? 'Prestation seule' : 'Produit seul'
+  return formatMoney(m.budget)
 }
 
 function formatDate(value: string | null | undefined): string {

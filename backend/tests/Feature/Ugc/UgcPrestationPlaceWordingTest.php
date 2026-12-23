@@ -163,9 +163,9 @@ class UgcPrestationPlaceWordingTest extends TestCase
         $entry = collect($this->actingAs($this->faceUser)->getJson('/api/v1/face/dashboard/todo')->assertOk()->json('data'))
             ->firstWhere('type', 'ugc_deliverable');
 
-        $this->assertSame('Envoyer la vidéo sur place — Soin visage éclat 60 min', $entry['title']);
-        // Due le 29 à 09:20, lue le 28 à 10:00 (un Unboxing laisserait 5 jours).
-        $this->assertSame('reste 23 h', $entry['urgent_meta']);
+        $this->assertSame('Livrer la vidéo sur place', $entry['title']);
+        // Due le 29 à 09:20 UTC, 10:20 au Bénin, lue le 28 (un Unboxing laisserait 5 jours). Phrase de F6 (#341).
+        $this->assertSame('Avant le 29 décembre à 10:20', $entry['urgent_meta']);
     }
 
     /** Rien n'est expédié : la conversation ne demande pas d'adresse de livraison à la Face. */

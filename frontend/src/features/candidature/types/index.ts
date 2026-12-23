@@ -301,6 +301,8 @@ export interface ProducerCandidature {
   release?: CandidatureRelease | null
   /** Place prestation que le début de la période empêche de libérer (#337) ; clé absente pour un produit. */
   release_period_started?: ReleasePeriodStarted | null
+  /** Suivi d'une place prestation (#341) ; clé absente pour un produit. */
+  place?: PrestationPlaceTracking
   /** Litige UGC : clé absente hors deal expédié. */
   ugc_dispute?: UgcDisputeContext
 }
@@ -323,6 +325,23 @@ export interface CandidatureRelease {
 }
 
 /** `closes_on` : jour où la place est fermée si la Face ne vient pas ; null si elle n'a pas confirmé sa place. */
+/** Dates d'une place prestation, et pourquoi elle est close (texte du serveur, déjà neutre). */
+export interface PrestationPlaceTracking {
+  accepted_at: string | null
+  confirmed_at: string | null
+  /** Dernier jour pour renoncer sans sanction ; null une fois passé. */
+  renounce_until: string | null
+  /** Dernier jour de la période. */
+  visit_until: string | null
+  closed: {
+    kind: string
+    text: string | null
+    reopening: string | null
+    /** La place est de nouveau proposée aux candidatures. */
+    is_open: boolean
+  } | null
+}
+
 export interface ReleasePeriodStarted {
   starts_on: string | null
   ends_on: string | null
