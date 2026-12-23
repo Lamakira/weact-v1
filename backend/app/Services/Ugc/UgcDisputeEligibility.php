@@ -21,7 +21,8 @@ use Carbon\CarbonInterface;
  * Source unique de la règle : UgcDisputeService::open et les ressources la lisent ici.
  *
  * Lit seulement les relations `shipment` et `ugcDisputes` du deal : à l'appelant de les
- * charger (fraîches, sous verrou, pour une écriture ; préchargées pour une liste).
+ * charger (fraîches, sous verrou, pour une écriture ; préchargées pour une liste). Une place lit aussi sa
+ * `mission`, qui porte la nature et la période de validité.
  *
  * Les gardes d'UgcShipmentService et d'UgcDeliverableService ne conviennent pas ici : elles
  * exigent un séquestre bloqué, faux dès que la Face est suspendue, alors que la réception
@@ -43,10 +44,10 @@ class UgcDisputeEligibility
 
     public const ALREADY_RECEIVED = 'already_received';
 
-    /** Booking prestation (#319, #320) : aucun produit, donc rien à signaler abîmé ni de réception à contester. */
+    /** Prestation (#319, #320, #340) : aucun produit, donc ni produit abîmé ou non reçu, ni réception à contester. */
     public const NO_PRODUCT = 'no_product';
 
-    /** Litige d'une prestation (#321) demandé sur un produit, ou sur une place de mission. */
+    /** Litige d'une prestation (#321) demandé sur un produit. */
     public const NOT_A_PRESTATION = 'not_a_prestation';
 
     /** Fausse confirmation (#321) : la Face n'a pas encore confirmé son passage. */
@@ -91,10 +92,10 @@ class UgcDisputeEligibility
     public function report(Booking|Candidature $deal): array
     {
         $shipment = $deal->shipment;
-        // Rien d'expédié (booking prestation, #319) : rien à signaler comme non reçu.
         $availableAt = $shipment?->shipped_at?->copy()->addDays((int) config('ugc.not_received_report_days', 7));
 
         $blocked = match (true) {
+            UgcPrestation::is($deal) => self::NO_PRODUCT,
             $this->disputeOfType($deal, UgcDisputeType::ProductNotReceived) !== null => self::ALREADY_USED,
             $this->dealEnded($deal) || $shipment === null || $availableAt === null => self::DEAL_ENDED,
             $shipment->tunnel_status !== UgcTunnelStatus::Shipped => self::ALREADY_RECEIVED,
@@ -130,8 +131,8 @@ class UgcDisputeEligibility
     }
 
     /**
-     * Fausse confirmation de passage, signalée par le Producteur d'un booking prestation (#321), sous
-     * 72 h après la confirmation de passage.
+     * Fausse confirmation de passage, signalée par le Producteur d'un booking prestation (#321) ou d'une place
+     * de mission prestation (#340), sous 72 h après la confirmation de passage.
      *
      * @return array{allowed: bool, deadline_at: CarbonInterface|null, blocked_reason: string|null}
      */
@@ -140,7 +141,7 @@ class UgcDisputeEligibility
         $deadline = $this->windowAfterReception($deal, (int) config('ugc.false_visit_report_hours', 72), UgcDisputeType::FalseVisitConfirmation);
 
         $blocked = match (true) {
-            ! $this->isPrestation($deal) => self::NOT_A_PRESTATION,
+            ! UgcPrestation::is($deal) => self::NOT_A_PRESTATION,
             $this->disputeOfType($deal, UgcDisputeType::FalseVisitConfirmation) !== null => self::ALREADY_USED,
             $this->dealEnded($deal) => self::DEAL_ENDED,
             $deadline === null => self::NOT_VISITED_YET,
@@ -153,19 +154,19 @@ class UgcDisputeEligibility
     }
 
     /**
-     * Prestation non assurée, signalée par la Face d'un booking prestation (#321) : à tout moment, tant
+     * Prestation non assurée, signalée par la Face d'une prestation (#321, #340) : à tout moment, tant
      * qu'elle n'a pas confirmé son passage, jusqu'à 48 h après la fin de la période de validité (décision
      * du PO du 2026-12-19). `deadline_at` : cet instant, exclu, le même que la clôture automatique
-     * (UgcSuspensionService::closeNoShowPrestation). La confirmation de passage, elle, s'arrête avec la période.
+     * (UgcSuspensionService::closeNoShowPrestation, ou celle de la place). La confirmation de passage, elle, s'arrête avec la période.
      *
      * @return array{allowed: bool, deadline_at: CarbonInterface|null, blocked_reason: string|null}
      */
     public function notProvided(Booking|Candidature $deal): array
     {
-        $deadline = $deal instanceof Booking ? $deal->noShowClosesAt() : null;
+        $deadline = UgcPrestation::terms($deal)?->noShowClosesAt();
 
         $blocked = match (true) {
-            ! $this->isPrestation($deal) => self::NOT_A_PRESTATION,
+            ! UgcPrestation::is($deal) => self::NOT_A_PRESTATION,
             $this->disputeOfType($deal, UgcDisputeType::PrestationNotProvided) !== null => self::ALREADY_USED,
             $this->dealEnded($deal) || $deal->shipment === null => self::DEAL_ENDED,
             $deal->shipment->recu_le !== null => self::VISIT_CONFIRMED,
@@ -238,12 +239,6 @@ class UgcDisputeEligibility
         }
 
         return $deadline;
-    }
-
-    /** Litiges propres à une prestation : ouverts au booking seulement, #340 les ouvre aux places de mission. */
-    private function isPrestation(Booking|Candidature $deal): bool
-    {
-        return $deal instanceof Booking && $deal->isPrestation();
     }
 
     private function disputeOfType(Booking|Candidature $deal, UgcDisputeType $type): ?UgcDispute

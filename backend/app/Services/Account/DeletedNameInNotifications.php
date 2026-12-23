@@ -62,10 +62,10 @@ final class DeletedNameInNotifications
         ],
         'ugc_dispute_withdrawn' => [['', ' a retiré sa contestation '], ['', ' a confirmé la réception'], ['', ' a retiré son signalement ']],
         'ugc_dispute_resolved' => [
-            ['Un administrateur a donné raison à ', '(?: sur (?:«|votre produit)| et a enregistré )'],
-            ['.*(?:»|votre produit)\. (?!Le deal reprend)', ' a jusqu\'au [^.]+ pour envoyer sa vidéo Unboxing\.$'],
-            ['.*»\. Le deal reprend\x{a0}: ', ' a jusqu\'au [^.]+ pour envoyer sa vidéo (?:Unboxing|Avis)\.$'],
-            ['.*»\. Le deal continue\x{a0}: ', ' peut confirmer son passage jusqu\'au [^.]+\.$'],
+            ['Un administrateur a donné raison à ', '(?: sur (?:«|votre produit|votre prestation)| et a enregistré )'],
+            ['.*(?:»|votre produit)\. (?!Le deal reprend)', ' a jusqu\'au [^.]+ pour envoyer sa vidéo Unboxing\.(?: Motif de l\'administrateur|$)'],
+            ['.*»\. Le deal reprend\x{a0}: ', ' a jusqu\'au [^.]+ pour envoyer sa vidéo (?:Unboxing|Avis)\.(?: Motif de l\'administrateur|$)'],
+            ['.*(?:»|votre prestation)\. Le deal continue\x{a0}: ', ' peut confirmer son passage jusqu\'au [^.]+\.(?: Motif de l\'administrateur|$)'],
         ],
         'ugc_video_withdrawn' => [
             ['.*a clos le deal\. L(?:a|es) vidéos? [^.]*? d(?:e |\')', ' vous (?:est|sont) retirées?\x{a0}:'],

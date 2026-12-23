@@ -20,6 +20,7 @@ use App\Models\UgcSuspension;
 use App\Services\FaceEntitlementService;
 use App\Support\Money;
 use App\Support\UgcDealFace;
+use App\Support\UgcPrestation;
 use Carbon\CarbonInterface;
 
 /**
@@ -309,9 +310,14 @@ class UgcDisputeOptions
         $producer = $this->producerWords($deal);
         $face = $this->faceWords($deal);
         $ended = $this->eligibility->dealEnded($deal);
-        $lastDay = $deal instanceof Booking ? $deal->validity_ends_on : null;
+        $lastDay = UgcPrestation::terms($deal)?->validity_ends_on;
         $over = $lastDay !== null && Mission::businessToday() > $lastDay->toDateString();
         $until = $lastDay === null ? null : $this->day($lastDay);
+
+        // Un booking est alors clos par la décision (closureWithoutFace) ; une place, par la règle d'absence.
+        if (! $ended && $deal instanceof Candidature && UgcDealFace::isDeleted($deal)) {
+            return $this->placeFreedWithoutFace($producer);
+        }
 
         [$summary, $detail] = match (true) {
             $ended => [null, null],
@@ -337,7 +343,7 @@ class UgcDisputeOptions
                     $this->line('wallet', 'Aucun mouvement d\'argent'),
                 ]
                 : [
-                    $over ? $this->line('closed', 'Le booking sera clos automatiquement') : $this->line('check', 'Le deal continue'),
+                    $over ? $this->line('closed', $deal instanceof Booking ? 'Le booking sera clos automatiquement' : 'La place sera close automatiquement') : $this->line('check', 'Le deal continue'),
                     ...($summary === null ? [] : [$this->line('clock', $summary)]),
                     $this->line('wallet', 'Aucun mouvement d\'argent'),
                 ],
@@ -352,14 +358,61 @@ class UgcDisputeOptions
                         $this->line('check', ($over ? '' : 'Le deal continue. ').'Aucun passage n\'est enregistré.'),
                         ...($detail === null ? [] : [$this->line('clock', $detail)]),
                         $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision.'),
-                        // Règle de #322, qui ne s'arrête que pendant le litige : la décision la laisse reprendre.
-                        $this->line('closed', 'Sans passage confirmé '.Booking::PRESTATION_NO_SHOW_GRACE_HOURS.self::NBSP
-                            .'h après la fin de la période, le booking est clos, '.$face['inline']
-                            .' est suspendue 7'.self::NBSP.'jours et '.$producer['inline'].' est remboursé de tout ce qu\'il a payé.'),
+                        $this->line('closed', $this->withoutVisit($deal)),
                     ],
                 'submit_label' => 'Enregistrer la décision',
             ],
         ];
+    }
+
+    /**
+     * Même choix quand la Face d'une place a supprimé son compte : elle ne viendra plus, la règle d'absence
+     * libère la place sans sanction (DeletedAccountCleanup::freeWaitingPlace).
+     *
+     * @param  array{to: string}  $producer
+     * @return Option
+     */
+    private function placeFreedWithoutFace(array $producer): array
+    {
+        return [
+            ...$this->side(DisputeResolutionOutcome::FavorProducer),
+            'closes_deal' => false,
+            'refund_amount' => 0,
+            'blocked_reason' => null,
+            'summary' => [
+                $this->line('closed', 'La place sera libérée'.self::NBSP.': la Face a supprimé son compte'),
+                $this->line('wallet', 'Aucun mouvement d\'argent'),
+            ],
+            'confirm' => [
+                'title' => "Donner raison {$producer['to']}".self::NBSP.'?',
+                'consequences' => [
+                    $this->line('check', 'Aucun passage n\'est enregistré.'),
+                    $this->line('closed', 'La Face a supprimé son compte'.self::NBSP.': la place sera libérée '
+                        .Booking::PRESTATION_NO_SHOW_GRACE_HOURS.self::NBSP.'h après la fin de la période.'),
+                    $this->line('wallet', 'Aucun mouvement d\'argent avec cette décision.'),
+                ],
+                'submit_label' => 'Enregistrer la décision',
+            ],
+        ];
+    }
+
+    /**
+     * Absence de la Face, règle de #322 (booking) et #338 (place), qui ne s'arrête que pendant le litige : la
+     * décision la laisse reprendre. Mission prestation seule : rien n'est payé par place, la commission de
+     * publication suit la règle « aucune Face venue » (#339).
+     */
+    private function withoutVisit(Booking|Candidature $deal): string
+    {
+        $producer = $this->producerWords($deal);
+        $face = $this->faceWords($deal)['inline'];
+        $start = 'Sans passage confirmé '.Booking::PRESTATION_NO_SHOW_GRACE_HOURS.self::NBSP.'h après la fin de la période, ';
+        $suspended = "{$face} est suspendue 7".self::NBSP.'jours';
+
+        return $start.match (true) {
+            $deal instanceof Booking => "le booking est clos, {$suspended} et {$producer['inline']} est remboursé de tout ce qu'il a payé.",
+            $this->amounts->isPaidFormula($deal) => "la place est close, {$suspended} et {$producer['inline']} est remboursé de tout ce qu'il a payé pour cette place.",
+            default => "la place est close et {$suspended}. La commission de publication n'est rendue {$producer['to']} que si aucune Face n'est venue.",
+        };
     }
 
     /** « 5 jours et 6 heures », « 1 jour », « 3 heures », « 40 minutes ». */
@@ -403,7 +456,14 @@ class UgcDisputeOptions
         // La commission du booking revient au Producteur (UgcDisputeSettlement::closeBooking), son complément payé aussi.
         $commissionBack = $deal instanceof Booking && (! $paid || ! $forFace);
 
-        $closed = $this->line('closed', 'Le deal est clos. '.$face['subject'].match (true) {
+        // Place de mission prestation (#340) : maquettes A3 et A4.
+        $isPlace = $deal instanceof Candidature && UgcPrestation::is($deal);
+        $closedTitle = $isPlace ? 'Place close par litige' : 'Deal clos par litige';
+        // Sur une place, WeAct n'a pas de « commission » du deal : c'est sa part de ce qui a été payé.
+        $commissionOnly = $isPlace ? 'de part de WeAct ' : 'de commission ';
+
+        $closed = $this->line('closed', ($isPlace ? 'La place est close. ' : 'Le deal est clos. ').$face['subject'].match (true) {
+            $isPlace && ! $forFace => ' ne compte pas comme une Face venue.',
             ! $forFace => ' ne livre plus de vidéo.',
             $notSanctioned => ' n\'est pas '.($this->face($deal)?->sexe === FaceGender::HOMME ? 'sanctionné.' : 'sanctionnée.'),
             $this->isSuspended($deal) => ' n\'a pas de vidéo à livrer.',
@@ -413,21 +473,23 @@ class UgcDisputeOptions
         [$summary, $consequences] = match ($plan['case']) {
             UgcDisputeSettlement::DUE => [
                 [
-                    $this->line('closed', 'Deal clos par litige'),
-                    $this->line('wallet', ($paid && $earlier === 0 ? '' : 'de commission ')."rendus {$producer['to']}"
+                    $this->line('closed', $closedTitle),
+                    $this->line('wallet', ($paid && $earlier === 0 ? '' : $commissionOnly)."rendus {$producer['to']}"
                         .($earlier > 0 ? ', en plus des '.Money::format($earlier).' déjà rendus' : ''), $refund),
                     ...($keeps ? [$this->line('fee', 'WeAct garde '.Money::format($this->amounts->kept($deal, $plan['refund'])))] : []),
                 ],
                 [
                     $closed,
-                    $this->line('wallet', ($paid && $earlier === 0 ? '' : 'de commission ').'sont crédités sur le portefeuille '.$producer['of']
-                        .($paidBackInFull && $earlier === 0 ? self::NBSP.': tout ce qu\'il a payé, commission comprise.' : '.'), $refund),
+                    $this->line('wallet', ($paid && $earlier === 0 ? '' : $commissionOnly).'sont crédités sur le portefeuille '.$producer['of']
+                        .($paidBackInFull && $earlier === 0 ? self::NBSP.($isPlace
+                            ? ': tout ce qu\'il a payé pour cette place, part de WeAct comprise.'
+                            : ': tout ce qu\'il a payé, commission comprise.') : '.'), $refund),
                     ...($commissionBack ? $this->paidSupplementLine($deal) : []),
                     ...($earlier > 0 ? [$this->line('wallet', ucfirst($this->alreadyReturned($deal)))] : []),
                     ...($keeps ? [$this->line('fee', $this->keptDetail($deal, $plan['refund']))] : []),
                 ],
             ],
-            UgcDisputeSettlement::NOTHING_DUE => [
+            UgcDisputeSettlement::NOTHING_DUE => $isPlace ? $this->publicationCommission($deal, $forFace, $closedTitle, $closed) : [
                 [
                     $this->line('closed', 'Deal clos par litige'),
                     $this->line('wallet', 'à rendre'.self::NBSP.': '.($deal instanceof Booking ? 'commission non rendue' : 'la commission couvre toutes les places'), $refund),
@@ -441,11 +503,11 @@ class UgcDisputeOptions
             ],
             UgcDisputeSettlement::ALREADY_RETURNED => [
                 [
-                    $this->line('closed', 'Deal clos par litige'),
+                    $this->line('closed', $closedTitle),
                     $this->line('wallet', 'à rendre'.self::NBSP.': '.Money::format($this->amounts->returned($deal)).' déjà rendus', $refund),
                 ],
                 [
-                    $this->line('closed', 'Le deal est clos par litige.'),
+                    $this->line('closed', $isPlace ? 'La place est close par litige.' : 'Le deal est clos par litige.'),
                     $this->line('wallet', 'à rendre'.self::NBSP.': '.$this->alreadyReturned($deal), $refund),
                 ],
             ],
@@ -459,7 +521,7 @@ class UgcDisputeOptions
                     $this->line('wallet', 'à rendre'.self::NBSP.': '.$this->whyNothingIsDue($deal), $refund),
                 ],
             ],
-            default => [[$this->line('closed', 'Deal clos par litige')], []],
+            default => [[$this->line('closed', $closedTitle)], []],
         };
 
         $closes = $plan['case'] !== UgcDisputeSettlement::DEAL_ENDED;
@@ -467,6 +529,12 @@ class UgcDisputeOptions
             [$short, $long] = $this->place($deal);
             $summary[] = $this->line('place', $short);
             $consequences[] = $this->line('place', $long);
+            $others = $isPlace ? $this->otherPlaces($deal) : 0;
+            if ($others > 0) {
+                $consequences[] = $this->line('person', $others === 1
+                    ? 'L\'autre place prise de la mission ne change pas.'
+                    : "Les {$others} autres places prises de la mission ne changent pas.");
+            }
         }
 
         // « garde son accès à l'UGC » le dit déjà.
@@ -484,11 +552,51 @@ class UgcDisputeOptions
                 'submit_label' => match (true) {
                     ! $closes => 'Enregistrer la décision',
                     $plan['refund'] > 0 => "Clore et rendre {$refund}",
+                    $isPlace => 'Clore la place',
                     default => 'Clore sans remboursement',
                 },
                 ...($closes ? $this->videoWarning($deal) : []),
             ],
         ];
+    }
+
+    /**
+     * Mission prestation seule : la place ne porte aucun argent, il reste à dire ce que devient la commission de
+     * publication. Gardée quand la prestation n'a pas été assurée ; sinon rendue par le contrôle horaire de #339,
+     * une seule fois et seulement si aucune Face n'est venue : rien n'est rendu par la décision.
+     *
+     * @param  Consequence  $closed
+     * @return array{0: list<Consequence>, 1: list<Consequence>}
+     */
+    private function publicationCommission(Candidature $deal, bool $forFace, string $closedTitle, array $closed): array
+    {
+        $commission = Money::format($deal->mission?->commission_ugc);
+        $producer = $this->producerWords($deal);
+
+        [$short, $long] = $forFace
+            ? [
+                "WeAct garde {$commission} de commission de publication",
+                "WeAct garde les {$commission} de commission de publication".self::NBSP.": la prestation n'a pas été assurée par {$producer['inline']}.",
+            ]
+            : [
+                'Commission de publication rendue plus tard, si aucune Face n\'est venue',
+                "Aucun argent n'est rendu par cette décision. Les {$commission} de commission de publication seront rendus {$producer['to']} automatiquement, une fois toutes les places closes, si aucune Face n'est venue.",
+            ];
+
+        return [
+            [$this->line('closed', $closedTitle), $this->line('fee', $short)],
+            [$closed, $this->line('fee', $long)],
+        ];
+    }
+
+    /** Places prises par d'autres Faces. Compte déjà chargé par la liste de l'admin (Mission::withFreePlaceFacts). */
+    private function otherPlaces(Candidature $deal): int
+    {
+        $mission = $deal->mission;
+
+        return $mission === null
+            ? 0
+            : (int) ($mission->getAttributes()['engaged_candidatures_count'] ?? $mission->engagedCandidaturesCount()) - 1;
     }
 
     /**
@@ -507,7 +615,7 @@ class UgcDisputeOptions
         $face = $this->faceWords($deal)['of'];
         $producer = $this->producerWords($deal);
         $one = $videos->count() === 1;
-        $names = $videos->map(fn (Deliverable $video): string => $video->kind->label())->join(', ', ' et ');
+        $names = $videos->map(fn (Deliverable $video): string => $video->kind->afterVideo(UgcPrestation::is($deal)))->join(', ', ' et ');
         $dates = $videos->map(fn (Deliverable $video): string => 'le '.$this->shortDay($video->validated_at))->join(', ', ' et ');
 
         return ['warning' => [

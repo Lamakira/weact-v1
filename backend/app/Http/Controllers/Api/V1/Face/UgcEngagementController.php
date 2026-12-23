@@ -153,7 +153,8 @@ class UgcEngagementController extends Controller
     {
         /** @var Booking|Candidature $deal */
         $deal = $shipment->owner()->firstOrFail();
-        $context = UgcDisputeContextResource::forViewer($deal->load(['shipment', 'ugcDisputes']), $viewer);
+        $deal->load($deal instanceof Candidature ? ['shipment', 'ugcDisputes', 'mission'] : ['shipment', 'ugcDisputes']);
+        $context = UgcDisputeContextResource::forViewer($deal, $viewer);
 
         return $context instanceof MissingValue ? [] : ['ugc_dispute' => $context];
     }

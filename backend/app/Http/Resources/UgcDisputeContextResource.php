@@ -16,12 +16,13 @@ use App\Services\FaceEntitlementService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Services\Ugc\UgcDisputeEligibility;
 use App\Services\Ugc\UgcRefundService;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\MissingValue;
 
 /**
- * Bloc `ugc_dispute` d'un deal UGC expédié ou d'un booking prestation payé, pour l'une de ses deux
+ * Bloc `ugc_dispute` d'un deal UGC expédié ou d'une prestation confirmée, pour l'une de ses deux
  * parties : le droit de contester (Producteur) ou de signaler un produit non reçu ou abîmé (Face),
  * sur une prestation (#321) celui de signaler une fausse confirmation de passage (Producteur) ou une
  * prestation non assurée (Face), la suspension de la Face (pour elle seule) et les litiges du deal,
@@ -49,7 +50,8 @@ class UgcDisputeContextResource extends JsonResource
     /**
      * Le bloc, ou une clé absente : lecteur hors du deal, produit pas encore expédié, deal sans suivi, ou
      * relations `shipment` et `ugcDisputes` non préchargées (jamais de chargement à la demande, une
-     * liste ne coûte aucune requête par ligne).
+     * liste ne coûte aucune requête par ligne). Une place demande aussi `mission`, qui dit si c'est une
+     * prestation (#340).
      */
     public static function forViewer(Booking|Candidature $deal, mixed $viewer): self|MissingValue
     {
@@ -58,7 +60,7 @@ class UgcDisputeContextResource extends JsonResource
             || ! $deal->relationLoaded('ugcDisputes')
             || $deal->shipment === null
             // Une prestation n'est jamais expédiée : son suivi existe dès le paiement (#319, #321).
-            || ($deal->shipment->shipped_at === null && ! self::isPrestation($deal))) {
+            || ($deal->shipment->shipped_at === null && ! self::isKnownPrestation($deal))) {
             return new MissingValue;
         }
 
@@ -76,11 +78,11 @@ class UgcDisputeContextResource extends JsonResource
             'contest' => $this->side === self::PRODUCER ? $this->contest() : null,
             'report' => $this->side === self::FACE ? $this->report() : null,
             'damage' => $this->side === self::FACE ? $this->damage() : null,
-            // Booking prestation (#321) ; null sur un produit.
-            'false_visit' => $this->side === self::PRODUCER && self::isPrestation($this->resource)
+            // Prestation (#321, #340) ; null sur un produit.
+            'false_visit' => $this->side === self::PRODUCER && UgcPrestation::is($this->resource)
                 ? $this->window(app(UgcDisputeEligibility::class)->falseVisit($this->resource))
                 : null,
-            'not_provided' => $this->side === self::FACE && self::isPrestation($this->resource)
+            'not_provided' => $this->side === self::FACE && UgcPrestation::is($this->resource)
                 ? $this->window(app(UgcDisputeEligibility::class)->notProvided($this->resource))
                 : null,
             'disputes' => $this->resource->ugcDisputes
@@ -163,9 +165,10 @@ class UgcDisputeContextResource extends JsonResource
         ];
     }
 
-    private static function isPrestation(Booking|Candidature $deal): bool
+    /** Sans la mission d'une place déjà chargée, on n'en sait rien : jamais de requête par ligne. */
+    private static function isKnownPrestation(Booking|Candidature $deal): bool
     {
-        return $deal instanceof Booking && $deal->isPrestation();
+        return ($deal instanceof Booking || $deal->relationLoaded('mission')) && UgcPrestation::is($deal);
     }
 
     /**
@@ -207,7 +210,7 @@ class UgcDisputeContextResource extends JsonResource
 
     /**
      * Sur une prestation non assurée encore ouverte, pour la Face : la période finie, elle ne peut plus confirmer
-     * son passage, et retirer son signalement laisse le booking se clore à `no_show_closes_at`.
+     * son passage, et retirer son signalement laisse le booking ou la place se clore à `no_show_closes_at`.
      *
      * @return array{withdrawal_closes_booking?: bool}
      */
@@ -218,8 +221,7 @@ class UgcDisputeContextResource extends JsonResource
             return [];
         }
 
-        return ['withdrawal_closes_booking' => $deal instanceof Booking
-            && $deal->prestationPeriodIsOver()
+        return ['withdrawal_closes_booking' => UgcPrestation::terms($deal)?->prestationPeriodIsOver() === true
             && ! app(UgcDisputeEligibility::class)->dealEnded($deal)];
     }
 
