@@ -458,6 +458,26 @@ class UgcPrestationPlaceNoShowTest extends TestCase
         $this->assertSame($expected, Notification::query()->where('user_id', $reader->id)->sole()->data['message']);
     }
 
+    /** La page de suspension a de quoi nommer le Producteur et la période ; aucune reprise en retard. */
+    public function test_the_suspension_page_describes_the_missed_place(): void
+    {
+        $place = $this->makePrestationPlace('prestation_only', $this->producer, $this->face);
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $this->actingAs($this->faceUser)->getJson('/api/v1/face/ugc/suspension')
+            ->assertOk()
+            ->assertJsonPath('data.suspension.reason', 'visit_not_confirmed')
+            ->assertJsonPath('data.suspension.reactivation_deadline', '2027-01-14T23:00:00+00:00')
+            ->assertJsonPath('data.suspension.deal.owner_kind', 'candidature')
+            ->assertJsonPath('data.suspension.deal.owner_uuid', $place->mission->uuid)
+            ->assertJsonPath('data.suspension.deal.producer_name', 'Nala Cosmétiques')
+            ->assertJsonPath('data.suspension.deal.validity_ends_on', '2027-01-05');
+
+        $this->actingAs($this->faceUser)->postJson('/api/v1/face/ugc/suspension/resume')->assertStatus(422);
+        $this->assertSame(CandidatureStatus::Cancelled, $place->fresh()->status);
+    }
+
     // ---------------------------------------------------------------- Fin de la mission
 
     /** Plus personne ne viendra : la mission ne reste pas publiée pour toujours, et n'est jamais « terminée ». */
