@@ -444,9 +444,7 @@ class CandidatureController extends Controller
         return response()->json([
             'error' => [
                 'code' => 'INVALID_STATUS',
-                'message' => $candidature->shipment !== null
-                    ? "Le produit a déjà été envoyé à cette Face\u{00A0}: sa place ne peut plus être libérée."
-                    : 'Seule une place acceptée ou confirmée peut être libérée.',
+                'message' => $candidature->producerReleaseBlocker() ?? 'Seule une place acceptée ou confirmée peut être libérée.',
             ],
         ], 400);
     }

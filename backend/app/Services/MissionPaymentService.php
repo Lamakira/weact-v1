@@ -2138,8 +2138,8 @@ class MissionPaymentService
      * `$ugcDisputeId` : place close par un litige UGC. Le crédit porte le libellé et l'audit du
      * litige, et aucune des deux notifications (4) ne part : la décision a les siennes.
      *
-     * `$onlyBeforeShipment` : libération demandée par le Producteur, refusée (`false`) dès que le
-     * produit est envoyé. Relu sous le verrou de la candidature, le premier que prend l'envoi.
+     * `$onlyBeforeShipment` : libération demandée par le Producteur, refusée (`false`) dès que
+     * Candidature::canBeReleasedByProducer dit non : produit envoyé, ou prestation commencée. Relu sous le verrou de la candidature, le premier que prend l'envoi.
      *
      * `$onlyIfNotStarted` : libération qui ne vaut que si le deal n'a pas commencé (compte de la Face
      * supprimé). Autre question que la précédente, relue sous le même verrou (Candidature::dealHasNotStarted).

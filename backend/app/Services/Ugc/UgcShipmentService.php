@@ -18,6 +18,7 @@ use App\Models\Mission;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Services\ProductPhotoService;
+use App\Support\UgcPrestation;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -58,9 +59,9 @@ class UgcShipmentService
                 $face = $locked->face; // face_id = faces.id → Face direct
             }
 
-            // Booking prestation (#319) : rien n'est jamais expédié. Avant l'idempotence : sa ligne
-            // existe dès l'acceptation, ce n'est pas une expédition « déjà confirmée ».
-            if ($locked instanceof Booking && $locked->isPrestation()) {
+            // Prestation (#319, place de mission #335) : rien n'est jamais expédié. Avant l'idempotence : sa
+            // ligne existe dès la confirmation, ce n'est pas une expédition « déjà confirmée ».
+            if (UgcPrestation::is($locked)) {
                 return ['outcome' => 'prestation'];
             }
 

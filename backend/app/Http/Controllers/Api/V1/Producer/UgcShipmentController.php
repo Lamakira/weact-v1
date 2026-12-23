@@ -38,13 +38,13 @@ class UgcShipmentController extends Controller
     {
         Gate::authorize('create', [Shipment::class, $candidature]);
 
-        return $this->respond($this->shipmentService->confirm($candidature, $request->validated()));
+        return $this->respond($this->shipmentService->confirm($candidature, $request->validated()), "Cette mission offre une prestation\u{00A0}: il n'y a rien à expédier.");
     }
 
     /**
      * @param  array{outcome: string, shipment?: \App\Models\Shipment}  $result
      */
-    private function respond(array $result): JsonResponse
+    private function respond(array $result, string $notShippable = "Ce booking est une prestation\u{00A0}: il n'y a rien à expédier."): JsonResponse
     {
         return match ($result['outcome']) {
             'confirmed' => response()->json([
@@ -60,7 +60,7 @@ class UgcShipmentController extends Controller
                 422
             ),
             'prestation' => response()->json(
-                ErrorCodes::PrestationNotShippable->envelope("Ce booking est une prestation\u{00A0}: il n'y a rien à expédier."),
+                ErrorCodes::PrestationNotShippable->envelope($notShippable),
                 422
             ),
             'face_deleted' => response()->json(
