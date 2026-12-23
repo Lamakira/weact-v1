@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -63,7 +64,7 @@ class AdminUgcSuspensionResource extends JsonResource
             return [
                 'owner_kind' => 'candidature',
                 'product_name' => $owner->mission !== null ? (string) $owner->mission->nom_produit : '',
-                'nature' => 'product',
+                'nature' => UgcPrestation::is($owner) ? 'prestation' : 'product',
                 'closed_by_dispute' => $closedByDispute,
             ];
         }

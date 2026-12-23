@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\HasPrestationTerms;
 use App\Concerns\HasRouteUuid;
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
@@ -16,7 +17,9 @@ use App\Enums\MissionGender;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PrestationLocation;
 use App\Enums\PriceReviewStatus;
+use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcTunnelStatus;
 use App\Exceptions\CodedValidationException;
@@ -83,10 +86,17 @@ use Illuminate\Support\Str;
  * @property \Illuminate\Support\Carbon|null $price_reviewed_at
  * @property int|null $price_reviewed_by
  * @property string|null $price_review_note
+ * @property \App\Enums\UgcNature $ugc_nature Produit par défaut ; seule une mission UGC peut être une prestation
+ * @property string|null $prestation_description
+ * @property \App\Enums\PrestationLocation|null $prestation_location
+ * @property string|null $prestation_address Adresse exacte, cachée : `lieu` porte la ville et le quartier
+ * @property \Carbon\CarbonInterface|null $validity_starts_on Premier jour de la période de validité
+ * @property \Carbon\CarbonInterface|null $validity_ends_on Dernier jour de la période de validité, inclus
  */
 class Mission extends Model
 {
     use HasFactory;
+    use HasPrestationTerms;
     use HasRouteUuid;
 
     protected static function boot(): void
@@ -145,6 +155,17 @@ class Mission extends Model
      */
     protected $attributes = [
         'status' => 'draft',
+        'ugc_nature' => 'product',
+    ];
+
+    /**
+     * L'adresse exacte d'une prestation ne sort que par une ressource qui la donne exprès (#332) :
+     * Producteur, admin, Face dont la place est confirmée.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'prestation_address',
     ];
 
     /**
@@ -188,6 +209,12 @@ class Mission extends Model
         'price_reviewed_at',
         'price_reviewed_by',
         'price_review_note',
+        'ugc_nature',
+        'prestation_description',
+        'prestation_location',
+        'prestation_address',
+        'validity_starts_on',
+        'validity_ends_on',
     ];
 
     /**
@@ -223,7 +250,17 @@ class Mission extends Model
             'price_proof_required' => 'boolean',
             'price_review_status' => PriceReviewStatus::class,
             'price_reviewed_at' => 'datetime',
+            'ugc_nature' => UgcNature::class,
+            'prestation_location' => PrestationLocation::class,
+            'validity_starts_on' => 'date',
+            'validity_ends_on' => 'date',
         ];
+    }
+
+    /** Seule une mission UGC a une nature (HasPrestationTerms). */
+    protected function isUgcDeal(): bool
+    {
+        return $this->type_mission === MissionType::Ugc;
     }
 
     /**

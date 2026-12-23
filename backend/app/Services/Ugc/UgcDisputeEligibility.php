@@ -13,6 +13,7 @@ use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\UgcDispute;
+use App\Support\UgcPrestation;
 use Carbon\CarbonInterface;
 
 /**
@@ -69,7 +70,7 @@ class UgcDisputeEligibility
         $deadline = $this->windowAfterReception($deal, (int) config('ugc.reception_contest_hours', 72), UgcDisputeType::ReceptionContested);
 
         $blocked = match (true) {
-            $deal instanceof Booking && $deal->isPrestation() => self::NO_PRODUCT,
+            UgcPrestation::is($deal) => self::NO_PRODUCT,
             $this->disputeOfType($deal, UgcDisputeType::ReceptionContested) !== null => self::ALREADY_USED,
             $this->receptionRecordedByAdmin($deal) => self::RECORDED_BY_ADMIN,
             $this->dealEnded($deal) => self::DEAL_ENDED,
@@ -116,7 +117,7 @@ class UgcDisputeEligibility
         $deadline = $this->windowAfterReception($deal, (int) config('ugc.damage_report_hours', 72), UgcDisputeType::ProductDamaged);
 
         $blocked = match (true) {
-            $deal instanceof Booking && $deal->isPrestation() => self::NO_PRODUCT,
+            UgcPrestation::is($deal) => self::NO_PRODUCT,
             $this->disputeOfType($deal, UgcDisputeType::ProductDamaged) !== null => self::ALREADY_USED,
             $this->dealEnded($deal) => self::DEAL_ENDED,
             $deadline === null => self::NOT_RECEIVED_YET,
@@ -239,6 +240,7 @@ class UgcDisputeEligibility
         return $deadline;
     }
 
+    /** Litiges propres à une prestation : ouverts au booking seulement, #340 les ouvre aux places de mission. */
     private function isPrestation(Booking|Candidature $deal): bool
     {
         return $deal instanceof Booking && $deal->isPrestation();

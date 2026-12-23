@@ -56,7 +56,7 @@ class MissionResource extends JsonResource
             'status_label' => $this->status->label(),
             // Champs UGC (null pour les missions non-UGC)
             'type_compensation' => $this->type_compensation?->value,
-            'type_compensation_label' => $this->type_compensation?->label(),
+            'type_compensation_label' => $this->type_compensation?->label($this->resource->isPrestation()),
             'nom_produit' => $this->nom_produit,
             'valeur_produit' => $this->valeur_produit,
             'nombre_videos' => $this->nombre_videos,

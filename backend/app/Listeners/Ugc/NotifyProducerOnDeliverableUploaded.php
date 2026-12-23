@@ -10,6 +10,7 @@ use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Notification;
+use App\Support\UgcPrestation;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
@@ -53,7 +54,7 @@ class NotifyProducerOnDeliverableUploaded
             }
 
             // Prestation (#320) : l'Unboxing est la vidéo sur place.
-            $videoName = $owner instanceof Booking && $owner->isPrestation() && $deliverable->kind === DeliverableKind::Unboxing
+            $videoName = $deliverable->kind === DeliverableKind::Unboxing && UgcPrestation::is($owner)
                 ? 'sur place'
                 : $deliverable->kind->label();
 

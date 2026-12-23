@@ -31,6 +31,7 @@ use App\Services\ImageContract\ImageContractService;
 use App\Services\MissionEligibility;
 use App\Services\MissionPaymentService;
 use App\Support\DateChangePayload;
+use App\Support\UgcPrestation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -90,9 +91,9 @@ class CandidatureController extends Controller
 
         $candidatures = $query->paginate(15);
 
-        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        // Le colis et les livrables connaissent leur deal : ni échéance ni nature relue par ligne.
         $candidatures->getCollection()->each(
-            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+            fn (Candidature $candidature) => UgcPrestation::shareDealWithFollowUp($candidature),
         );
 
         return FaceCandidatureResource::collection($candidatures);

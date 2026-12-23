@@ -10,6 +10,7 @@ use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Notification;
+use App\Support\UgcPrestation;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
@@ -54,7 +55,7 @@ class NotifyFaceOnDeliverableRejected
                 'type' => 'ugc_deliverable_rejected',
                 'data' => [
                     // Prestation (#320) : la vidéo sur place, au féminin.
-                    'message' => Booking::ownsPrestation($deliverable) && $deliverable->kind === DeliverableKind::Unboxing
+                    'message' => UgcPrestation::is($deliverable) && $deliverable->kind === DeliverableKind::Unboxing
                         ? "Votre vidéo sur place a été refusée\u{00A0}: {$deliverable->review_note}. Déposez une nouvelle version."
                         : "Votre {$deliverable->kind->label()} a été refusé\u{00A0}: {$deliverable->review_note}. Déposez une nouvelle version.",
                     'deliverable_id' => $deliverable->uuid,

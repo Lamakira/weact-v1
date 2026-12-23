@@ -386,6 +386,8 @@ class ImageContractService
 
         $isUgc = $mission->type_mission === MissionType::Ugc;
         $isHybrid = $mission->type_compensation === CompensationType::Hybrid;
+        // Sans clé « prestation » : un produit, comme tous les contrats déjà signés.
+        $prestation = $mission->isPrestation() ? ['prestation' => true] : [];
         $montant = (int) ($candidature->paymentEntry->montant_face_recoit ?? 0);
 
         $contrepartie = match (true) {
@@ -401,12 +403,12 @@ class ImageContractService
                 'valeur_produit' => (int) $mission->valeur_produit,
                 'cachet' => (int) $mission->montant_remuneration,
                 'montant_face_recoit' => $montant,
-            ],
+            ] + $prestation,
             default => [
                 'kind' => 'ugc_product',
                 'nom_produit' => $mission->nom_produit,
                 'valeur_produit' => (int) $mission->valeur_produit,
-            ],
+            ] + $prestation,
         };
 
         return [

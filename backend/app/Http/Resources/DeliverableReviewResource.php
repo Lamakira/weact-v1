@@ -9,6 +9,7 @@ use App\Models\Candidature;
 use App\Services\Ugc\UgcAvisValidationBlock;
 use App\Services\Ugc\UgcDamagePauseBlock;
 use App\Services\Ugc\UgcFacePay;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\URL;
@@ -48,7 +49,7 @@ class DeliverableReviewResource extends JsonResource
         return [
             'id' => $this->uuid,
             'kind' => $this->kind->value,
-            'kind_label' => $this->kind->labelFor(Booking::ownsPrestation($this->resource)),
+            'kind_label' => $this->kind->labelFor(UgcPrestation::is($this->resource)),
             'validation_status' => $this->validation_status->value,
             'validation_status_label' => $this->validation_status->label(),
             'review_note' => $this->review_note,
@@ -73,7 +74,7 @@ class DeliverableReviewResource extends JsonResource
             'face_pay_returned' => ($owner instanceof Booking || $owner instanceof Candidature) && UgcFacePay::wasReturned($owner),
             'face_name' => $faceName !== '' ? $faceName : null,
             'product_name' => $productName,
-            'nature' => Booking::ownsPrestation($this->resource) ? 'prestation' : 'product',
+            'nature' => UgcPrestation::is($this->resource) ? 'prestation' : 'product',
             'video_url' => URL::temporarySignedRoute(
                 'producer.deliverables.video',
                 now()->addMinutes($ttl),

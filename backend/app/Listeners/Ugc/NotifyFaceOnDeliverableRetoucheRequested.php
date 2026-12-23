@@ -9,6 +9,7 @@ use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Notification;
+use App\Support\UgcPrestation;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
@@ -52,7 +53,7 @@ class NotifyFaceOnDeliverableRetoucheRequested
                 'user_id' => $faceUser->id,
                 'type' => 'ugc_deliverable_retouche_requested',
                 'data' => [
-                    'message' => "Retouche demandée sur votre {$deliverable->kind->labelFor(Booking::ownsPrestation($deliverable))} : {$deliverable->review_note}.",
+                    'message' => "Retouche demandée sur votre {$deliverable->kind->labelFor(UgcPrestation::is($deliverable))} : {$deliverable->review_note}.",
                     'deliverable_id' => $deliverable->uuid,
                     'kind' => $deliverable->kind->value,
                     'url' => $url,
