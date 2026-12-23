@@ -10,6 +10,7 @@
 import { onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Ban, XCircle, Loader2, AlertCircle } from 'lucide-vue-next'
+import UgcPlaceAbsenceCard from '@/components/ugc/UgcPlaceAbsenceCard.vue'
 import { useUgcSuspension } from '@/composables/useUgcSuspension'
 
 const router = useRouter()
@@ -21,8 +22,15 @@ onMounted(fetchStatus)
 const deal = computed(() => suspension.value?.deal ?? null)
 // Deal clos par litige : plus de reprise en retard possible (le serveur la refuserait).
 const isClosedByDispute = computed(() => deal.value?.closed_by_dispute === true)
-// Prestation sans passage (#322) : le booking est clos avec la suspension, rien à terminer.
+// Prestation sans passage (#322) : le booking ou la place est clos avec la suspension, rien à terminer.
 const isVisitMissed = computed(() => suspension.value?.reason === 'visit_not_confirmed')
+// Place de mission prestation (#338, maquette F5) : sa carte remplace le bandeau, la raison et les étapes.
+const missedPlace = computed(() => {
+  const d = deal.value
+  return isVisitMissed.value && d?.owner_kind === 'candidature' && d.validity_ends_on
+    ? { producerName: d.producer_name ?? '', validityEndsOn: d.validity_ends_on }
+    : null
+})
 const isDealClosed = computed(() => isClosedByDispute.value || isVisitMissed.value)
 const canFinishLate = computed(() => !!deal.value?.owner_uuid && !isDealClosed.value)
 const isPayReturned = computed(() => deal.value?.face_pay_returned === true)
@@ -113,77 +121,86 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
 
     <!-- Suspended State (10A) -->
     <div v-else-if="isSuspended && suspension" data-testid="ugc-suspension-page" class="space-y-4">
-      <!-- (a) Suspension banner -->
-      <div class="rounded-xl bg-red-50 border border-red-200 p-4" role="alert">
-        <div class="flex items-start gap-3">
-          <div class="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
-            <Ban class="w-5 h-5 text-red-600" aria-hidden="true" />
+      <UgcPlaceAbsenceCard
+        v-if="missedPlace"
+        :producer-name="missedPlace.producerName"
+        :validity-ends-on="missedPlace.validityEndsOn"
+        :suspended-at="suspension.suspended_at"
+        :reactivation-deadline="suspension.reactivation_deadline"
+      />
+      <template v-else>
+        <!-- (a) Suspension banner -->
+        <div class="rounded-xl bg-red-50 border border-red-200 p-4" role="alert">
+          <div class="flex items-start gap-3">
+            <div class="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+              <Ban class="w-5 h-5 text-red-600" aria-hidden="true" />
+            </div>
+            <div class="flex-1 min-w-0">
+              <h2 class="text-sm font-semibold text-red-800">Compte suspendu</h2>
+              <p class="mt-1 text-sm text-red-700">
+                {{ isVisitMissed ? "Vous n'avez pas confirmé votre passage à temps." : 'Vous avez dépassé une deadline UGC.' }} Vos missions sont en pause.
+              </p>
+            </div>
           </div>
-          <div class="flex-1 min-w-0">
-            <h2 class="text-sm font-semibold text-red-800">Compte suspendu</h2>
-            <p class="mt-1 text-sm text-red-700">
-              {{ isVisitMissed ? "Vous n'avez pas confirmé votre passage à temps." : 'Vous avez dépassé une deadline UGC.' }} Vos missions sont en pause.
+        </div>
+
+        <!-- (b) Why -->
+        <section data-testid="ugc-suspension-why">
+          <h2 class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
+            Pourquoi cette suspension ?
+          </h2>
+          <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+            <div class="flex items-start gap-3">
+              <XCircle class="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-slate-900">{{ suspension.reason_label }}</p>
+                <p v-if="deal && isVisitMissed" class="text-xs text-slate-500">
+                  {{ deal.product_name }} · Aucun passage confirmé pendant la période de validité.
+                </p>
+                <p v-else-if="deal && deal.missed_deadline_at" class="text-xs text-slate-500">
+                  {{ deal.product_name }} · Deadline dépassée le
+                  {{ formatDateTime(deal.missed_deadline_at) }}
+                </p>
+                <p v-else-if="deal" class="text-xs text-slate-500">
+                  {{ deal.product_name }} · Un livrable UGC n'a pas été livré dans les délais.
+                </p>
+                <p v-else class="text-xs text-slate-500">
+                  Un livrable UGC n'a pas été livré dans les délais.
+                </p>
+              </div>
+            </div>
+            <div class="flex items-start gap-3">
+              <XCircle class="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-slate-900">Missions UGC bloquées</p>
+                <p class="text-xs text-slate-500">Vos candidatures UGC en attente ont été retirées</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- (c) How to reactivate -->
+        <section data-testid="ugc-suspension-how">
+          <h2 class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
+            Comment réactiver
+          </h2>
+          <div class="rounded-xl border border-[#198496]/25 bg-[#198496]/[0.03] p-4 space-y-3">
+            <p v-if="isClosedByDispute" class="text-sm text-slate-700 leading-snug">
+              Un administrateur a clos ce deal après un litige&nbsp;: vous ne pouvez plus envoyer votre vidéo.
             </p>
-          </div>
-        </div>
-      </div>
-
-      <!-- (b) Why -->
-      <section data-testid="ugc-suspension-why">
-        <h2 class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
-          Pourquoi cette suspension ?
-        </h2>
-        <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-          <div class="flex items-start gap-3">
-            <XCircle class="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-slate-900">{{ suspension.reason_label }}</p>
-              <p v-if="deal && isVisitMissed" class="text-xs text-slate-500">
-                {{ deal.product_name }} · Aucun passage confirmé pendant la période de validité.
-              </p>
-              <p v-else-if="deal && deal.missed_deadline_at" class="text-xs text-slate-500">
-                {{ deal.product_name }} · Deadline dépassée le
-                {{ formatDateTime(deal.missed_deadline_at) }}
-              </p>
-              <p v-else-if="deal" class="text-xs text-slate-500">
-                {{ deal.product_name }} · Un livrable UGC n'a pas été livré dans les délais.
-              </p>
-              <p v-else class="text-xs text-slate-500">
-                Un livrable UGC n'a pas été livré dans les délais.
-              </p>
+            <p v-else-if="isVisitMissed" class="text-sm text-slate-700 leading-snug">
+              Ce booking est clos&nbsp;: vous n’avez plus rien à faire dessus.
+            </p>
+            <div v-for="(step, index) in reactivationSteps" :key="step" class="flex items-start gap-3">
+              <span
+                class="w-5 h-5 rounded-full bg-[#198496] text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0"
+                data-testid="ugc-suspension-step-number"
+              >{{ index + 1 }}</span>
+              <p class="text-sm text-slate-700 leading-snug">{{ step }}</p>
             </div>
           </div>
-          <div class="flex items-start gap-3">
-            <XCircle class="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-slate-900">Missions UGC bloquées</p>
-              <p class="text-xs text-slate-500">Vos candidatures UGC en attente ont été retirées</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- (c) How to reactivate -->
-      <section data-testid="ugc-suspension-how">
-        <h2 class="text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
-          Comment réactiver
-        </h2>
-        <div class="rounded-xl border border-[#198496]/25 bg-[#198496]/[0.03] p-4 space-y-3">
-          <p v-if="isClosedByDispute" class="text-sm text-slate-700 leading-snug">
-            Un administrateur a clos ce deal après un litige&nbsp;: vous ne pouvez plus envoyer votre vidéo.
-          </p>
-          <p v-else-if="isVisitMissed" class="text-sm text-slate-700 leading-snug">
-            Ce booking est clos&nbsp;: vous n’avez plus rien à faire dessus.
-          </p>
-          <div v-for="(step, index) in reactivationSteps" :key="step" class="flex items-start gap-3">
-            <span
-              class="w-5 h-5 rounded-full bg-[#198496] text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0"
-              data-testid="ugc-suspension-step-number"
-            >{{ index + 1 }}</span>
-            <p class="text-sm text-slate-700 leading-snug">{{ step }}</p>
-          </div>
-        </div>
-      </section>
+        </section>
+      </template>
 
       <!-- Action error (resume / appeal) — feedback inline (D-5.4.d) -->
       <div

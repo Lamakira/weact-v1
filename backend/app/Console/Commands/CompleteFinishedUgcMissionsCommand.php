@@ -21,7 +21,8 @@ use Illuminate\Support\Facades\Log;
  *  2. mission UGC dont le recrutement est fini et dont toutes les candidatures engagées
  *     sont terminales (au moins une livraison terminée) → completed (Mission::completionBlocker) ;
  *  3. mission UGC dont la date limite est passée et dont toutes les places engagées ont fini en
- *     litige, ou libérées après une suspension jamais reprise → closed (Mission::scopeUgcEndedInDispute). La commission de publication reste consommée.
+ *     litige, ou libérées après une suspension jamais reprise, ou mission prestation où aucune Face
+ *     n'est venue (#338) → closed (Mission::scopeUgcEndedInDispute). La commission de publication reste consommée.
  * Aucun argent ne bouge : chaque candidature est déjà réglée.
  */
 class CompleteFinishedUgcMissionsCommand extends Command
@@ -77,7 +78,7 @@ class CompleteFinishedUgcMissionsCommand extends Command
         foreach (Mission::query()->ugcEndedInDispute()->get() as $mission) {
             try {
                 if ($this->missionService->closeUgcMissionEndedInDispute($mission)) {
-                    $this->info("Closed UGC mission #{$mission->id} (every place ended in dispute)");
+                    $this->info("Closed UGC mission #{$mission->id} (no place can finish)");
                     $closed++;
                 }
             } catch (\Throwable $e) {

@@ -28,7 +28,7 @@ final class DeletedNameInNotifications
     public const REPLACEMENT = 'Utilisateur supprimé';
 
     /** Écrits à la place d'un nom inconnu : ils ne désignent personne. */
-    private const NEUTRAL = ['La Face', 'la Face', 'Une Face', 'Le Producteur', 'L\'autre partie', 'Un utilisateur', self::REPLACEMENT];
+    private const NEUTRAL = ['La Face', 'la Face', 'Une Face', 'Le Producteur', 'le Producteur', 'L\'autre partie', 'Un utilisateur', self::REPLACEMENT];
 
     /**
      * Par type, les phrases qui nomment l'autre partie : ce qui précède le nom, puis ce qui le suit.
@@ -70,6 +70,9 @@ final class DeletedNameInNotifications
             ['.*a clos le deal\. L(?:a|es) vidéos? [^.]*? d(?:e |\')', ' vous (?:est|sont) retirées?\x{a0}:'],
             ['.*a clos le deal\. Vo(?:tre|s) vidéos? [^.]*? été retirées? à ', '\x{a0}:'],
         ],
+        'ugc_place_closed_no_visit' => [['', ' n\'a pas confirmé de passage ']],
+        'ugc_account_suspended' => [['.*pas confirmé de passage chez ', ' avant le ']],
+        'mission_candidature_slot_released' => [['.*pas confirmé de passage chez ', ' avant le ']],
         'mission_place_freed' => [['', ' n\'a pas confirmé sa participation ']],
         'mission_face_confirmation_expired' => [['', ' n\'a pas confirmé sa participation ']],
         'mission_date_change_withdrawn' => [['', ' a quitté la mission ']],

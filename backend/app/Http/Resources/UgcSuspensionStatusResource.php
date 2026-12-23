@@ -75,7 +75,7 @@ class UgcSuspensionStatusResource extends JsonResource
         }
 
         // Candidature : la cible de routage front est la Mission (owner_uuid).
-        $owner->loadMissing('mission');
+        $owner->loadMissing('mission.producer');
         $mission = $owner->mission;
 
         return [
@@ -85,6 +85,9 @@ class UgcSuspensionStatusResource extends JsonResource
             'missed_deadline_at' => $deadline?->toIso8601String(),
             'closed_by_dispute' => $closedByDispute,
             'face_pay_returned' => UgcFacePay::wasReturned($owner),
+            // Mission prestation (#338) : chez qui et avant quel jour la Face devait passer.
+            'producer_name' => (string) $mission?->producer?->display_name,
+            'validity_ends_on' => $mission?->validity_ends_on?->toDateString(),
         ];
     }
 }
