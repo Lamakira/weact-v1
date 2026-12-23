@@ -7,7 +7,7 @@ namespace App\Mail;
 use Illuminate\Mail\Mailables\Content;
 
 /**
- * E-mail Producteur (vouvoiement) : la Face a confirmé son passage sur un booking prestation (#320).
+ * E-mail Producteur (vouvoiement) : la Face a confirmé son passage sur une prestation (#320, #336).
  * Les photos se voient sur le deal ; la réponse de la Face à la question de valeur n'y figure jamais.
  */
 final class UgcPrestationVisitConfirmedMail extends BaseMail

@@ -27,7 +27,7 @@ class UgcSuspensionStatusResource extends JsonResource
     {
         return [
             'reason' => $this->reason->value,
-            'reason_label' => $this->reason->label(),
+            'reason_label' => $this->reason->label(UgcPrestation::is($this->shipment)),
             'suspended_at' => $this->suspended_at->toIso8601String(),
             'reactivation_deadline' => $this->suspended_at
                 ->copy()

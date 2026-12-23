@@ -40,10 +40,12 @@ import {
   receiptConfirmationText,
   ugcCandidatureTunnelStep,
   UGC_UNBOXING_DAYS,
+  UGC_PRESTATION_ON_SITE_DAYS,
   ProductPhotoGallery,
   ProductPhotosUpload,
   UgcValueQuestion,
   UgcReceptionNextSteps,
+  UgcVisitConfirmDialog,
   type PriceValueAnswer,
   PriceProofList,
   UgcDisputeFormDialog,
@@ -217,6 +219,7 @@ const {
   error: receiptError,
   errorCode: receiptErrorCode,
   confirmReceipt,
+  confirmVisit,
 } = useUgcShipment()
 
 // Upload du livrable Unboxing (4.2) — miroir d'AC5, noms distincts du receipt.
@@ -526,6 +529,47 @@ async function handleConfirmReceipt(): Promise<void> {
   hubRef.value?.focusDispute()
 }
 
+/** Confirmation de passage d'une prestation (#336, maquette R1) : même parcours que sur un booking. */
+const showVisitDialog = ref(false)
+const visitFailure = ref<string | null>(null)
+
+function closeVisitDialog(): void {
+  showVisitDialog.value = false
+  visitFailure.value = null
+}
+
+async function handleConfirmVisit(payload: { photos: File[]; valueAnswer: PriceValueAnswer | null }): Promise<void> {
+  const shipment = candidatureShipment.value
+  if (!shipment) return
+  visitFailure.value = null
+
+  const confirmed = await confirmVisit(shipment.id, payload.photos, payload.valueAnswer)
+  if (confirmed) {
+    closeVisitDialog()
+    // Relue après l'attente : la candidature peut avoir été remplacée pendant la requête.
+    if (candidature.value) {
+      setCandidature({
+        ...candidature.value,
+        shipment: confirmed.shipment,
+        ...(confirmed.dispute ? { ugc_dispute: confirmed.dispute } : {}),
+      })
+    }
+    toast.success(`Passage confirmé. Vous avez ${UGC_PRESTATION_ON_SITE_DAYS}\u00A0jours pour envoyer la vidéo sur place.`)
+  } else if (receiptErrorCode.value === 'ALREADY_VISITED' || receiptErrorCode.value === 'INVALID_STATUS') {
+    // Déjà confirmé (autre onglet) ou place changée entre-temps : la page est périmée.
+    closeVisitDialog()
+    toast.info(receiptError.value || 'Votre passage est déjà confirmé.')
+    await refetchMission()
+  } else {
+    // Hors de la période ou envoi refusé : la fenêtre reste ouverte, les photos choisies aussi.
+    visitFailure.value = receiptError.value || 'Le passage n\'a pas pu être confirmé. Réessayez.'
+    return
+  }
+  // « Confirmer mon passage » a disparu : le focus va au suivi, où la vidéo est à envoyer.
+  await nextTick()
+  hubRef.value?.focusTracking()
+}
+
 /**
  * Signalement d'un produit non reçu (#274) : le droit vient de `ugc_dispute.report`.
  */
@@ -595,10 +639,10 @@ async function handleUploadDeliverable(file: File): Promise<void> {
 
   // Lu avant l'envoi : c'est la vidéo attendue à ce moment qui est nommée.
   const expectedKind = activeUpload(shipment, candidature.value?.deliverables ?? [])?.kind ?? 'unboxing'
-  const messages = uploadMessages(expectedKind, false)
+  const messages = uploadMessages(expectedKind, isPrestation.value)
   const deliverable = await uploadDeliverable(shipment.id, file)
   if (deliverable) {
-    toast.success(uploadMessages(deliverable.kind === 'avis' ? 'avis' : 'unboxing', false).uploaded)
+    toast.success(uploadMessages(deliverable.kind === 'avis' ? 'avis' : 'unboxing', isPrestation.value).uploaded)
     if (missionId.value) await fetchMission(missionId.value) // D-4.2.d
     return
   }
@@ -925,6 +969,7 @@ onMounted(() => {
       :upload-progress="uploadProgress"
       @action="handleHubAction"
       @confirm-receipt="openReceiptModal"
+      @confirm-visit="showVisitDialog = true"
       :is-withdrawing-dispute="isWithdrawingDispute"
       :dispute-withdraw-failure="disputeWithdrawFailure"
       @report-not-received="showReportDialog = true"
@@ -1317,6 +1362,20 @@ onMounted(() => {
       :failure="reportFailure"
       @close="showReportDialog = false"
       @submit-report="handleReportNotReceived"
+    />
+
+    <!-- Confirmation de passage (prestation #336, maquette R1) -->
+    <UgcVisitConfirmDialog
+      v-if="mission && isPrestation && candidatureShipment"
+      :is-open="showVisitDialog"
+      :subtitle="[mission.nom_produit, producerKnownName].filter(Boolean).join(' · ')"
+      :producer-name="producerKnownName"
+      :declared-value="mission.valeur_produit ?? null"
+      :asks-value="asksValue"
+      :is-submitting="isSubmittingReceipt"
+      :failure="visitFailure"
+      @close="closeVisitDialog"
+      @submit="handleConfirmVisit"
     />
 
     <!-- Signalement d'un produit abîmé ou différent (#314) : reste monté pour la même raison -->

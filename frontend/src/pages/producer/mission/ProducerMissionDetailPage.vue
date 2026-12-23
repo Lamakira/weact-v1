@@ -77,7 +77,7 @@ import {
   type DetailContext,
   type PrimaryAction,
 } from '@/features/mission/utils/missionDetailModel'
-import { isUgcMission, type Mission } from '@/features/mission/types'
+import { isPrestationMission, isUgcMission, type Mission } from '@/features/mission/types'
 import { missionApi } from '@/features/mission/services/missionApi'
 
 // Pas de keep-alive sur cette route : KeepAliveRouterView met en cache par nom de route,
@@ -842,6 +842,7 @@ function goToEdit(): void {
                   :is-ugc-mission="isUgcMission(mission)"
                   :ugc-compensation-type="mission.type_compensation"
                   :ugc-product-name="mission.nom_produit"
+                  :is-prestation="isPrestationMission(mission)"
                   :mission-montant-remuneration="mission.montant_remuneration"
                   :can-replace-freed-place="mission.can_replace_freed_place === true"
                   :mission-full="missionFull"

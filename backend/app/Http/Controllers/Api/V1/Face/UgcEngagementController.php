@@ -61,7 +61,7 @@ class UgcEngagementController extends Controller
             'received' => response()->json([
                 'data' => new ShipmentResource($result['shipment']->load('receptionPhotos')),
                 'message' => 'Réception confirmée — le chrono Unboxing démarre',
-                'ugc_dispute' => $this->disputeContext($result['shipment'], $request->user()),
+                ...$this->disputeContext($result['shipment'], $request->user()),
             ]),
             'already' => response()->json(
                 ErrorCodes::AlreadyReceived->envelope($this->alreadyReceivedMessage($shipment)),
@@ -88,8 +88,8 @@ class UgcEngagementController extends Controller
     }
 
     /**
-     * Confirmation de passage d'un booking prestation (#320) : 1 ou 2 photos, et la question de
-     * valeur sur un deal du nouveau régime. Remplace « Produit reçu » : recu_le ancre la vidéo sur
+     * Confirmation de passage d'une prestation, booking (#320) ou place de mission (#336) : 1 ou 2
+     * photos, et la question de valeur sur un deal du nouveau régime. Remplace « Produit reçu » : recu_le ancre la vidéo sur
      * place. Refus nommés hors de la période de validité, sur un passage déjà confirmé, ou quand un
      * litige est ouvert.
      */
@@ -102,22 +102,22 @@ class UgcEngagementController extends Controller
             array_values($request->file('visit_photos', [])),
             $request->enum('value_answer', PriceValueAnswer::class),
         );
-        $booking = $result['booking'] ?? null;
+        $terms = $result['terms'] ?? null;
 
         return match ($result['outcome']) {
             'visited' => response()->json([
                 'data' => new ShipmentResource($result['shipment']->load('receptionPhotos')),
                 'message' => "Passage confirmé\u{00A0}: la vidéo sur place est à livrer sous "
                     .(int) config('ugc.deliverable_days.prestation_on_site', 3)."\u{00A0}jours.",
-                'ugc_dispute' => $this->disputeContext($result['shipment'], $request->user()),
+                ...$this->disputeContext($result['shipment'], $request->user()),
             ]),
             'already' => response()->json(ErrorCodes::AlreadyVisited->envelope('Votre passage est déjà confirmé.'), 422),
             'too_early' => response()->json(ErrorCodes::VisitTooEarly->envelope(
-                'Vous pourrez confirmer votre passage à partir du '.$this->day($booking?->validity_starts_on)
+                'Vous pourrez confirmer votre passage à partir du '.$this->day($terms?->validity_starts_on)
                 .', premier jour de la période de validité.',
             ), 422),
             'too_late' => response()->json(ErrorCodes::VisitTooLate->envelope(
-                'La période de validité s\'est terminée le '.$this->day($booking?->validity_ends_on)
+                'La période de validité s\'est terminée le '.$this->day($terms?->validity_ends_on)
                 ."\u{00A0}: le passage ne peut plus être confirmé.",
             ), 422),
             'dispute_open' => response()->json(ErrorCodes::InvalidStatus->envelope(
@@ -143,13 +143,19 @@ class UgcEngagementController extends Controller
         };
     }
 
-    /** Droits de litige d'après la confirmation, comme sur la fiche : la page n'a pas à se recharger. */
-    private function disputeContext(Shipment $shipment, User $viewer): UgcDisputeContextResource|MissingValue
+    /**
+     * Bloc `ugc_dispute` d'après la confirmation, comme sur la fiche : la page n'a pas à se recharger. Clé absente
+     * quand le deal n'a pas ce bloc.
+     *
+     * @return array{ugc_dispute?: UgcDisputeContextResource}
+     */
+    private function disputeContext(Shipment $shipment, User $viewer): array
     {
         /** @var Booking|Candidature $deal */
         $deal = $shipment->owner()->firstOrFail();
+        $context = UgcDisputeContextResource::forViewer($deal->load(['shipment', 'ugcDisputes']), $viewer);
 
-        return UgcDisputeContextResource::forViewer($deal->load(['shipment', 'ugcDisputes']), $viewer);
+        return $context instanceof MissingValue ? [] : ['ugc_dispute' => $context];
     }
 
     /** « 24 décembre 2026 » : un jour de la période de validité, déjà en date du Bénin. */

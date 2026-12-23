@@ -1,4 +1,10 @@
-import { PRESTATION_PERIOD_OVER_TITLE, formatPrestationDay, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
+import {
+  PRESTATION_PERIOD_OVER_TITLE,
+  formatPrestationDay,
+  isPrestationPeriodOver,
+  prestationVisitPhase,
+  type PrestationVisitPhase,
+} from '@/components/ugc/prestationPeriod'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
 
 /** Textes d'une place de mission prestation vue par la Face (#335), partagés par la page et ses cartes. */
@@ -21,6 +27,11 @@ export function prestationConfirmText(mission: PrestationMission, candidature: P
 export function lateRenounceText(until: string, endsOn: string | null | undefined, absence: string): string {
   const before = endsOn ? ` avant le ${formatPrestationDay(endsOn)}` : ''
   return `La date pour renoncer sans sanction était le ${formatPrestationDay(until)}. ${absence}${before}, votre accès aux missions UGC est suspendu 7\u00A0jours.`
+}
+
+/** Où en est la période pour confirmer son passage (jours du Bénin, bornes comprises). */
+export function placeVisitPhase(mission: Pick<Mission, 'validity_starts_on' | 'validity_ends_on'>, now: Date): PrestationVisitPhase {
+  return prestationVisitPhase({ startsOn: mission.validity_starts_on, endsOn: mission.validity_ends_on, closesAt: null }, now)
 }
 
 export interface PrestationWaiting {

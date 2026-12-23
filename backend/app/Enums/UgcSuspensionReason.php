@@ -15,10 +15,11 @@ enum UgcSuspensionReason: string
     case AvisDeadlineMissed = 'avis_deadline_missed';
     case VisitNotConfirmed = 'visit_not_confirmed';
 
-    public function label(): string
+    /** Sur une prestation, la première vidéo est la vidéo sur place, jamais un Unboxing (#336). */
+    public function label(bool $prestation = false): string
     {
         return match ($this) {
-            self::UnboxingDeadlineMissed => 'Unboxing non livré dans les délais',
+            self::UnboxingDeadlineMissed => $prestation ? 'Vidéo sur place non livrée dans les délais' : 'Unboxing non livré dans les délais',
             self::AvisDeadlineMissed => 'Avis non livré dans les délais',
             self::VisitNotConfirmed => 'Passage non confirmé pendant la période de validité',
         };

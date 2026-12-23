@@ -5,9 +5,10 @@ import { RouterLink } from 'vue-router'
 import { MapPin, Wallet, Calendar, MessageSquare, MessageCircle, ArrowUpRight, X, Loader2, CheckSquare, Square, Truck, Check, UserMinus, Star } from 'lucide-vue-next'
 import type { ProducerCandidature } from '../types'
 import { CandidatureStatusColor } from '../types'
+import { candidateFirstName } from '../utils/candidateFirstName'
 import { formatConfirmationDeadline } from '../utils/formatConfirmationDeadline'
 import WBadge from '@/components/ui/WBadge.vue'
-import { StatusPill, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
+import { StatusPill, UgcVisitConfirmedCard, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
 import CandidatureDisputeBlock from './CandidatureDisputeBlock.vue'
 import CandidatureContractLine from './CandidatureContractLine.vue'
 import PrestationReleaseBlockedNote from './PrestationReleaseBlockedNote.vue'
@@ -23,6 +24,9 @@ const props = defineProps<{
   isSelected?: boolean
   isUgcMission?: boolean
   ugcCompensationType?: string | null
+  /** Mission prestation (#336) : la Face vient sur place, rien n'est expédié. */
+  isPrestation?: boolean
+  ugcProductName?: string | null
   /** Lot B4 : une place libérée peut être proposée à cette candidature non retenue. */
   canOfferFreedPlace?: boolean
   /** Conditions d'image de la mission (null/absent : mission sans conditions, aucune ligne de contrat). */
@@ -269,6 +273,9 @@ defineExpose({
 
 /** « Clos par litige » : remplace le statut « Annulée », que personne n'a demandé. */
 const closedLabel = computed(() => closedByDisputeLabel(props.candidature))
+
+/** Passage confirmé sur une place prestation (#336) : sa carte porte l'état, les photos et les échéances. */
+const hasVisited = computed(() => props.isPrestation === true && !!props.candidature.shipment?.recu_le)
 
 /**
  * Computed: Face confirmation deadline (lot B3) — shown on an accepted, not yet confirmed
@@ -660,7 +667,7 @@ const categoryLabel = computed(() => {
 
     <!-- Compact shipment tracking (UGC, post-confirmation — story 3.2) -->
     <div
-      v-if="candidature.shipment && (candidature.shipment.transporteur || candidature.status !== 'cancelled')"
+      v-if="candidature.shipment && !hasVisited && (candidature.shipment.transporteur || candidature.status !== 'cancelled')"
       class="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3 text-xs text-muted-foreground"
       data-testid="candidature-shipment-info"
     >
@@ -672,6 +679,17 @@ const categoryLabel = computed(() => {
       <span v-if="candidature.shipment.transporteur" class="min-w-0 wrap-anywhere">{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
     </div>
 
+    <UgcVisitConfirmedCard
+      v-if="hasVisited && candidature.shipment"
+      embedded
+      class="mt-3 border-t border-border/50 pt-3"
+      :shipment="candidature.shipment"
+      :face-name="candidateFirstName(candidature.face)"
+      :prestation-name="ugcProductName ?? null"
+      deal-label="Mission prestation"
+      :closed-label="closedLabel ?? (candidature.status === 'cancelled' ? candidature.status_label : null)"
+    />
+
     <!-- Réception à vérifier, puis litige UGC de cette Face -->
     <CandidatureDisputeBlock
       v-if="candidature.shipment"
@@ -680,6 +698,7 @@ const categoryLabel = computed(() => {
       :shipment="candidature.shipment"
       :is-withdrawing="isWithdrawingDispute === true"
       :withdraw-failure="disputeWithdrawFailure ?? null"
+      :hide-photos="hasVisited"
       @contest="emit('contest-reception', candidature.id)"
       @withdraw="(disputeId: string) => emit('withdraw-dispute', candidature.id, disputeId)"
     />

@@ -231,7 +231,7 @@ describe('place prestation en attente de passage (F3)', () => {
     candidature.value = waiting()
   })
 
-  it('l’adresse exacte, la période et la date de renoncement ; un seul bouton, renoncer', () => {
+  it('l’adresse exacte, la période et la date de renoncement ; le passage s’ouvre le premier jour, renoncer est possible', () => {
     const wrapper = mountPage()
     const card = wrapper.get('[data-testid="prestation-waiting-card"]')
 
@@ -239,9 +239,13 @@ describe('place prestation en attente de passage (F3)', () => {
     expect(textOf(wrapper, 'prestation-waiting-card')).toBe(
       'Confirmez votre passage sur place Fixez votre créneau avec Spa Lumière dans la conversation, puis venez pendant la période. '
       + 'Avant le 9 février Adresse Rue 12.104, Haie Vive, Cotonou Période de validité Du 11 janvier au 9 février 2027 '
-      + 'Valeur 60 000 F CFA Vous ne pouvez plus venir ? Renoncez sans sanction jusqu’au 2 février. Renoncer à ma place',
+      + 'Valeur 60 000 F CFA Vous pourrez confirmer votre passage à partir du 11 janvier. Confirmer mon passage '
+      + 'Vous ne pouvez plus venir ? Renoncez sans sanction jusqu’au 2 février. Renoncer à ma place',
     )
-    expect(card.findAll('button').map((button) => button.text())).toEqual(['Renoncer à ma place'])
+    expect(card.findAll('button').map((button) => [button.text(), button.attributes('disabled') !== undefined])).toEqual([
+      ['Confirmer mon passage', true],
+      ['Renoncer à ma place', false],
+    ])
     expect(has(wrapper, 'ugc-face-tracking-card')).toBe(false)
     expect(textOf(wrapper, 'hub-action-desktop')).toContain('Ouvrir le chat')
     expect(wrapper.text()).not.toMatch(PRODUCT_WORDS)

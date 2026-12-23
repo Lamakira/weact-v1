@@ -104,7 +104,7 @@ export function useUgcShipment(): UseUgcShipmentReturn {
   }
 
   /**
-   * Confirmation de passage d'un booking prestation (#320) — même état que confirmReceipt. Codes
+   * Confirmation de passage d'une prestation, booking (#320) ou place de mission (#336) — même état que confirmReceipt. Codes
    * d'erreur : VISIT_TOO_EARLY, VISIT_TOO_LATE, ALREADY_VISITED, INVALID_STATUS.
    */
   async function confirmVisit(

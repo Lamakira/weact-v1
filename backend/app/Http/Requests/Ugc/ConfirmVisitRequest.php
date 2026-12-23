@@ -7,6 +7,7 @@ namespace App\Http\Requests\Ugc;
 use App\Enums\PriceValueAnswer;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
+use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\Shipment;
 use App\Services\Ugc\ReliabilityReportService;
@@ -17,9 +18,9 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\File;
 
 /**
- * Confirmation de passage d'un booking prestation (#320) : 1 ou 2 photos prises sur place, même
- * règle que les photos de réception (ConfirmReceiptRequest), et la question de valeur sur un deal
- * du nouveau régime.
+ * Confirmation de passage d'une prestation, booking (#320) ou place de mission (#336) : 1 ou 2 photos
+ * prises sur place, même règle que les photos de réception (ConfirmReceiptRequest), et la question de
+ * valeur sur un deal du nouveau régime.
  *
  * authorize() vérifie « est une Face » ET la propriété du deal avant la validation : une Face
  * étrangère reçoit 403, jamais le contrat photos.
@@ -79,7 +80,8 @@ class ConfirmVisitRequest extends FormRequest
 
         $deal = $shipment->owner;
 
-        return $deal instanceof Booking && app(ReliabilityReportService::class)->requiresAnswer($deal);
+        return ($deal instanceof Booking || $deal instanceof Candidature)
+            && app(ReliabilityReportService::class)->requiresAnswer($deal);
     }
 
     /**
