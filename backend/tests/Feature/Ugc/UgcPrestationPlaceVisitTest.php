@@ -12,7 +12,6 @@ use App\Enums\UgcTunnelStatus;
 use App\Mail\UgcPrestationVisitConfirmedMail;
 use App\Models\Candidature;
 use App\Models\Face;
-use App\Models\ImageContract;
 use App\Models\Notification;
 use App\Models\ReliabilityReport;
 use App\Models\User;
@@ -408,25 +407,5 @@ class UgcPrestationPlaceVisitTest extends TestCase
         $this->confirmVisit($place)->assertOk();
 
         $this->assertNull($contract->fresh()->effective_at);
-    }
-
-    /** Contrat signé des deux côtés, tel que la confirmation de la place l'écrit. */
-    private function signedContract(Candidature $place): ImageContract
-    {
-        return ImageContract::create([
-            'candidature_id' => $place->id,
-            'template_version' => 'v1',
-            'finalite' => 'Promouvoir le soin',
-            'supports' => ['social'],
-            'territoire' => 'benin',
-            'duree_annees' => 1,
-            'snapshot' => ['parties' => [], 'projet' => [], 'contrepartie' => []],
-            'producer_signed_name' => 'Nala Cosmétiques',
-            'producer_signed_at' => now(),
-            'producer_signed_email_masked' => 'n•••••@example.com',
-            'face_signed_name' => 'Aïcha Dossou',
-            'face_signed_at' => now(),
-            'face_signed_email_masked' => 'a•••••@example.com',
-        ]);
     }
 }

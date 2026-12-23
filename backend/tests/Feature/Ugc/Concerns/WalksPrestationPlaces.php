@@ -8,6 +8,7 @@ use App\Enums\CandidatureStatus;
 use App\Enums\DeliverableKind;
 use App\Models\Candidature;
 use App\Models\FaceSubscription;
+use App\Models\ImageContract;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Services\FedapayService;
@@ -82,6 +83,26 @@ trait WalksPrestationPlaces
             ],
             ['Accept' => 'application/json'],
         );
+    }
+
+    /** Contrat signé des deux côtés, tel que la confirmation de la place l'écrit. */
+    protected function signedContract(Candidature $place): ImageContract
+    {
+        return ImageContract::create([
+            'candidature_id' => $place->id,
+            'template_version' => 'v1',
+            'finalite' => 'Promouvoir le soin',
+            'supports' => ['social'],
+            'territoire' => 'benin',
+            'duree_annees' => 1,
+            'snapshot' => ['parties' => [], 'projet' => [], 'contrepartie' => []],
+            'producer_signed_name' => 'Nala Cosmétiques',
+            'producer_signed_at' => now(),
+            'producer_signed_email_masked' => 'n•••••@example.com',
+            'face_signed_name' => 'Aïcha Dossou',
+            'face_signed_at' => now(),
+            'face_signed_email_masked' => 'a•••••@example.com',
+        ]);
     }
 
     /** Ni ffmpeg ni disque : les vidéos sont acceptées telles quelles. */

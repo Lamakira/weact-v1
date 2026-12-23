@@ -14,9 +14,12 @@ use App\Models\Notification;
 use App\Models\UgcSuspension;
 use App\Services\PlatformRevenueService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mime\Email;
 use Tests\Feature\Ugc\Concerns\BuildsPrestationPlaces;
 use Tests\Feature\Ugc\Concerns\BuildsUgcDisputes;
@@ -39,6 +42,9 @@ class UgcPrestationPlaceJourneyTest extends TestCase
     use DispatchesFedapayWebhooks;
     use RefreshDatabase;
     use WalksPrestationPlaces;
+
+    /** Mots d'une mission produit ou d'un booking, étrangers à une place prestation. */
+    private const string FOREIGN_WORDS = '/produit|unboxing|booking|colis|expédi/iu';
 
     protected function setUp(): void
     {
@@ -84,6 +90,7 @@ class UgcPrestationPlaceJourneyTest extends TestCase
     {
         $revenue = app(PlatformRevenueService::class);
         $place = $this->visitedPlace('paid_prestation');
+        $contract = $this->signedContract($place);
         // Réglé par le Producteur : 36 000 bloqués pour la Face, rien de versé.
         $this->assertSame(36000, (int) $place->paymentEntry->montant_face_recoit);
         $this->assertSame(EscrowStatus::Locked, $place->paymentEntry->escrow_status);
@@ -96,6 +103,7 @@ class UgcPrestationPlaceJourneyTest extends TestCase
             ->json('data.id');
         $this->reviewVideo($onSite)->assertOk();
         $this->assertSame(['producer' => 0, 'face' => 0], $this->balances(), 'rien n’est versé avant l’avis');
+        $this->assertNull($contract->fresh()->effective_at);
 
         $this->travelTo('2026-12-30 10:00:00');
         $avis = $this->sendVideo($place)->assertCreated()
@@ -108,6 +116,8 @@ class UgcPrestationPlaceJourneyTest extends TestCase
         $this->assertSame(CandidatureStatus::Completed, $place->fresh()->status);
         $this->assertSame(UgcTunnelStatus::Completed, $this->shipmentOf($place)->tunnel_status);
         $this->assertSame(EscrowStatus::Released, $place->paymentEntry->fresh()->escrow_status);
+        // Les droits sur l'image commencent au versement.
+        $this->assertSame('2026-12-30 10:00:00', $contract->fresh()->effective_at?->format('Y-m-d H:i:s'));
 
         // Deuxième clic, puis tâches planifiées bien après toutes les échéances : rien ne bouge.
         $this->reviewVideo($avis);
@@ -206,19 +216,37 @@ class UgcPrestationPlaceJourneyTest extends TestCase
     public function test_nothing_read_on_the_way_speaks_of_a_product_or_a_booking(string $form): void
     {
         $place = $this->visitedPlace($form);
-        $this->runDeadlinesAt('2026-12-27 14:20:00');
+        // Les trois rappels de la vidéo sur place.
+        foreach (['2026-12-27 14:20:00', '2026-12-28 05:20:00', '2026-12-28 23:20:00'] as $moment) {
+            $this->runDeadlinesAt($moment);
+        }
         $note = ['review_note' => 'On ne voit pas la cabine au début de la vidéo.'];
         $this->reviewVideo($this->sendVideo($place)->assertCreated()->json('data.id'), 'request-retouche', $note)->assertOk();
         $this->reviewVideo($this->sendVideo($place)->assertCreated()->json('data.id'), 'reject', $note)->assertOk();
         $this->reviewVideo($this->sendVideo($place)->assertCreated()->json('data.id'))->assertOk();
-        $this->runDeadlinesAt('2026-12-30 20:00:00');
+        // Ceux de l'avis, dû 7 jours après : +3, +5 et +6 jours et demi.
+        foreach (['2026-12-31 23:20:00' => 1, '2027-01-02 23:20:00' => 2, '2027-01-04 11:20:00' => 3] as $moment => $level) {
+            $this->runDeadlinesAt($moment);
+            $this->assertSame($level, $this->shipmentOf($place)->last_notified_threshold);
+        }
         $this->reviewVideo($this->sendVideo($place)->assertCreated()->json('data.id'))->assertOk();
 
         $this->assertReadTypes([
             'ugc_deal_accepted', 'ugc_visit_confirmed', 'ugc_deliverable_deadline_approaching', 'ugc_deliverable_uploaded',
             'ugc_deliverable_retouche_requested', 'ugc_deliverable_rejected', 'ugc_deliverable_validated',
         ]);
-        $this->assertNothingSpeaksOfAProductOrABooking(minimumEmails: 8);
+        $this->assertSame(6, Notification::query()->where('type', 'ugc_deliverable_deadline_approaching')->count());
+        $this->assertReadEmails([
+            'Votre deal UGC est accepté : fixez le passage de la Face',
+            'Aïcha Dossou a confirmé son passage',
+            'Pensez à déposer votre vidéo UGC ⏳',
+            'Une nouvelle vidéo UGC à valider',
+            'Retouche demandée sur votre livrable',
+            'Votre livrable a été refusé',
+            'Votre livrable est validé ✅',
+            ...($form === 'paid_prestation' ? ['La mission « Appel UGC : soin visage éclat » est terminée : votre portefeuille a été crédité'] : []),
+        ]);
+        $this->assertNothingSpeaksOfAProductOrABooking();
     }
 
     #[DataProvider('prestationPlaceForms')]
@@ -226,11 +254,52 @@ class UgcPrestationPlaceJourneyTest extends TestCase
     {
         $place = $this->visitedPlace($form);
         $this->runDeadlinesAt('2026-12-29 09:20:00');
-        $this->actingAs($this->faceUser)->getJson('/api/v1/face/ugc/suspension')->assertOk();
+        $this->assertSuspensionScreenSpeaksOfThePrestation();
         $this->finishLate($place);
 
         $this->assertReadTypes(['ugc_face_suspended', 'ugc_account_suspended', 'ugc_account_reactivated']);
-        $this->assertNothingSpeaksOfAProductOrABooking(minimumEmails: 6);
+        $this->assertNothingSpeaksOfAProductOrABooking();
+    }
+
+    #[DataProvider('prestationPlaceForms')]
+    public function test_a_place_never_resumed_is_freed_after_7_days_and_no_money_moves_twice(string $form): void
+    {
+        $place = $this->visitedPlace($form);
+        $this->runDeadlinesAt('2026-12-29 09:20:00');
+        $returned = $this->balances();
+
+        $this->travelTo('2027-01-05 09:20:00');
+        $this->artisan('ugc:enforce-suspensions')->assertSuccessful();
+        $this->artisan('ugc:enforce-suspensions')->assertSuccessful();
+
+        $this->assertSame(CandidatureStatus::Cancelled, $place->fresh()->status);
+        $this->assertNotNull(UgcSuspension::query()->sole()->reactivated_at);
+        $this->assertSame(['producer' => $form === 'paid_prestation' ? 36000 : 0, 'face' => 0], $returned);
+        $this->assertSame($returned, $this->balances());
+        $this->assertNothingSpeaksOfAProductOrABooking();
+    }
+
+    private function assertSuspensionScreenSpeaksOfThePrestation(): void
+    {
+        $screen = $this->actingAs($this->faceUser)->getJson('/api/v1/face/ugc/suspension')->assertOk()->json();
+        $texts = array_filter(Arr::flatten($screen), is_string(...));
+        $codes = ['unboxing_deadline_missed', 'unboxing'];
+        foreach (array_diff($texts, $codes) as $text) {
+            $this->assertDoesNotMatchRegularExpression(self::FOREIGN_WORDS, $text);
+        }
+    }
+
+    /** @param  list<string>  $subjects */
+    private function assertReadEmails(array $subjects): void
+    {
+        $sent = $this->sentEmails()->map(fn (Email $email): ?string => $email->getSubject())->unique()->all();
+        $this->assertSame([], array_values(array_diff($subjects, $sent)), 'e-mails jamais envoyés');
+    }
+
+    /** @return Collection<int, Email> */
+    private function sentEmails(): Collection
+    {
+        return Mail::mailer('array')->getSymfonyTransport()->messages()->map(fn (SentMessage $sent) => $sent->getOriginalMessage());
     }
 
     /** @param  list<string>  $types */
@@ -239,24 +308,20 @@ class UgcPrestationPlaceJourneyTest extends TestCase
         $this->assertSame([], array_values(array_diff($types, Notification::query()->pluck('type')->unique()->all())), 'notifications jamais envoyées');
     }
 
-    private function assertNothingSpeaksOfAProductOrABooking(int $minimumEmails): void
+    private function assertNothingSpeaksOfAProductOrABooking(): void
     {
         $read = [];
         foreach (Notification::query()->get() as $notification) {
             $read[] = "notification {$notification->type} : ".data_get($notification->data, 'message').' '.data_get($notification->data, 'title').' '.data_get($notification->data, 'url');
         }
-        $emails = Mail::mailer('array')->getSymfonyTransport()->messages();
-        $this->assertGreaterThanOrEqual($minimumEmails, $emails->count());
-        foreach ($emails as $sent) {
-            /** @var Email $email */
-            $email = $sent->getOriginalMessage();
+        foreach ($this->sentEmails() as $email) {
             $html = html_entity_decode((string) $email->getHtmlBody());
             $read[] = "e-mail {$email->getSubject()} : ".strip_tags((string) preg_replace('/<style.*?<\/style>/s', '', $html));
             $this->assertStringNotContainsString('/bookings/', $html, (string) $email->getSubject());
         }
 
         foreach ($read as $text) {
-            $this->assertDoesNotMatchRegularExpression('/produit|unboxing|booking|colis|expédi/iu', $text);
+            $this->assertDoesNotMatchRegularExpression(self::FOREIGN_WORDS, $text);
         }
     }
 }
