@@ -213,6 +213,17 @@ class Candidature extends Model
     }
 
     /**
+     * La Face de cette place lit-elle l'adresse exacte de la prestation (#335) ? Une fois sa place confirmée, et
+     * tant qu'elle n'est pas close. Seule règle pour une Face : retenue, elle lit la ville et le quartier
+     * (`lieu`). Lit `mission` : la charger d'avance dans une liste.
+     */
+    public function revealsPrestationAddress(): bool
+    {
+        return in_array($this->status, [CandidatureStatus::Confirmed, CandidatureStatus::Completed], true)
+            && $this->mission?->isPrestation() === true;
+    }
+
+    /**
      * Ce que la Face doit savoir avant de renoncer à sa place prestation (#335) : dernier jour sans sanction,
      * inclus, et s'il est encore temps. Null pour un produit, une place close ou un passage confirmé. Lit
      * `mission` et `shipment` : les charger d'avance dans une liste.

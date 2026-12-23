@@ -44,6 +44,12 @@ class CandidatureResource extends JsonResource
                 $this->relationLoaded('mission') && $this->relationLoaded('shipment') && $this->renounceTerms() !== null,
                 fn () => $this->renounceTerms(),
             ),
+            // Adresse exacte d'une prestation (#335) : clé absente tant que la place n'est pas confirmée, et une fois
+            // close. Jamais dans MissionResource pour une Face. Null à domicile.
+            'prestation_address' => $this->when(
+                $this->relationLoaded('mission') && $this->revealsPrestationAddress(),
+                fn () => $this->mission?->prestation_address,
+            ),
             // Net reçu par la Face une fois sa place payée (entrée d'escrow) ; null avant sélection payée.
             'montant_face_recoit' => $this->when(
                 $this->relationLoaded('paymentEntry'),
