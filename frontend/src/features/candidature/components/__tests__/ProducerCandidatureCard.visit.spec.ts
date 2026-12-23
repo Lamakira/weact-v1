@@ -45,7 +45,7 @@ describe('ProducerCandidatureCard : passage confirmé', () => {
     expect(visit.findAll('img')).toHaveLength(2)
     expect(visit.get('[data-testid="ugc-visit-on-site-deadline"]').text()).toContain('17 janvier')
     expect(wrapper.text()).not.toMatch(/produit|booking|unboxing/i)
-    // Signaler une fausse confirmation arrive avec #340 : aucun bouton sans effet.
+    // Sans droit donné par l'API (#340) : aucun bouton sans effet.
     expect(visit.findAll('[data-testid="ugc-false-visit-btn"]')).toHaveLength(0)
     // L'état du passage n'est écrit qu'une fois.
     expect(wrapper.find('[data-testid="candidature-shipment-info"]').exists()).toBe(false)

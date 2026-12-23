@@ -19,10 +19,12 @@ import {
   UgcFaceTrackingCard,
   UgcFaceUploadPanel,
   UgcLateReceipt,
+  UgcNotProvidedAction,
   UgcVisitAction,
   PAY_RETURNED_LABEL,
   candidatureDisputeAnchor,
   isClosedByDispute,
+  isNotProvidedReported,
 } from '@/components/ugc'
 import type { Shipment, UgcUploadProgress } from '@/components/ugc'
 import { useDealDispute } from '@/composables/useDealDispute'
@@ -40,12 +42,18 @@ import { formatMissionDurationForDisplay } from '@/features/mission/constants/mi
 import { deriveFaceHubState, formatRemaining, formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey, HubTone } from '@/features/candidature/utils/faceMissionHub'
 import { isPrestationMission, type Mission, type MissionCandidature } from '@/features/mission/types'
-import { isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
+import {
+  VISIT_REPORTED_FACE_TEXT,
+  isPrestationPeriodOver,
+  prestationVisitPhase,
+  visitClosingFaceText,
+  visitOverFaceText,
+} from '@/components/ugc/prestationPeriod'
 import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
 import PrestationConfirmCard from '@/features/candidature/components/PrestationConfirmCard.vue'
 import PrestationRenounceAction from '@/features/candidature/components/PrestationRenounceAction.vue'
 import PrestationWaitingCard from '@/features/candidature/components/PrestationWaitingCard.vue'
-import { placeVisitPhase } from '@/features/candidature/utils/prestationPlace'
+import { producerInSentence } from '@/features/candidature/utils/prestationPlace'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
 import { isFaceDateChange, type FaceMissionDateChange, type MissionDateDecision } from '@/features/dateChange/types'
 
@@ -76,6 +84,8 @@ const emit = defineEmits<{
   'confirm-visit': []
   'report-not-received': []
   'report-damaged': []
+  /** Prestation (#340) : la Face ouvre le signalement d'une prestation non assurée. */
+  'report-not-provided': []
   'withdraw-dispute': []
   upload: [file: File]
   contested: []
@@ -108,7 +118,14 @@ const showPrestationWaiting = computed(
     && props.candidature.status === 'confirmed'
     && props.candidatureShipment?.tunnel_status === 'awaiting_visit',
 )
-const visitPhase = computed(() => placeVisitPhase(props.mission, now.value))
+const notProvided = computed(() => props.candidature.ugc_dispute?.not_provided ?? null)
+// Fin du droit de signaler et clôture faute de passage : le même instant, 48 h après la période (API).
+const visitPhase = computed(() =>
+  prestationVisitPhase(
+    { startsOn: props.mission.validity_starts_on, endsOn: props.mission.validity_ends_on, closesAt: notProvided.value?.deadline_at },
+    now.value,
+  ),
+)
 const hasPrestationCard = computed(() => showPrestationConfirm.value || showPrestationWaiting.value)
 
 const hub = computed(() =>
@@ -141,10 +158,22 @@ const { dispute, isRecordedUploadDue, isDisputeLeading, isReportOpen, isUploadIn
     role: 'face',
     deal: props.candidature,
     isActive: ['confirmed', 'in_progress'].includes(props.candidature.status),
-    dealNoun: 'deal',
+    dealNoun: isPrestation.value ? 'place' : 'deal',
     otherName: pushProducerName.value,
     expectedAmount: props.candidature.montant_face_recoit ?? null,
+    isPeriodOver: showPrestationWaiting.value && isPrestationPeriodOver(props.mission.validity_ends_on, now.value),
   }))
+const isVisitBlocked = computed(() => isNotProvidedReported(dispute.value))
+/** Période finie : ce qui attend la Face ; null tant que le passage peut encore se confirmer. */
+const visitOverText = computed<string | null>(() => {
+  if (visitPhase.value !== 'over' && visitPhase.value !== 'closing') return null
+  if (isVisitBlocked.value) return VISIT_REPORTED_FACE_TEXT
+  // Sans ses droits, la page ne sait pas si elle peut encore signaler : elle n'annonce rien.
+  if (notProvided.value === null) return null
+  if (visitPhase.value === 'closing') return visitClosingFaceText('place')
+  const producer = producerInSentence(props.producerName) ?? 'le Producteur'
+  return visitOverFaceText('place', producer, notProvided.value.deadline_at, notProvided.value.allowed)
+})
 const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.id))
 const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
 const disputeCard = ref<InstanceType<typeof UgcDisputeCard> | null>(null)
@@ -468,8 +497,15 @@ const chatTarget = computed(() =>
               :phase="visitPhase"
               :starts-on="mission.validity_starts_on"
               :is-submitting="isSubmittingReceipt"
+              :blocked="isVisitBlocked"
               @confirm="emit('confirm-visit')"
             />
+          </template>
+          <template v-else-if="visitOverText" #visit>
+            <p class="text-sm leading-5 text-pretty text-gray-700" data-testid="prestation-visit-over">{{ visitOverText }}</p>
+          </template>
+          <template v-if="notProvided" #report>
+            <UgcNotProvidedAction :right="notProvided" @report="emit('report-not-provided')" />
           </template>
           <template v-if="candidature.renounce" #renounce>
             <PrestationRenounceAction

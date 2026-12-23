@@ -27,8 +27,9 @@ const props = withDefaults(defineProps<{
   embedded?: boolean
 }>(), { closedLabel: null, falseVisit: null, dealLabel: 'Booking prestation', embedded: false })
 
-// Une page de mission montre une carte par place : le titre de chacune a son identifiant.
+// Une page de mission montre une carte par place : titre et raison ont chacun leur identifiant.
 const titleId = useId()
+const blockedId = useId()
 
 const emit = defineEmits<{ 'report-false-visit': [] }>()
 
@@ -114,7 +115,7 @@ const avisLine = computed(() => {
         type="button"
         class="mt-3 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-white max-sm:w-full pointer-coarse:min-h-11"
         :disabled="isFalseVisitBlocked"
-        :aria-describedby="isFalseVisitBlocked ? 'ugc-false-visit-blocked' : undefined"
+        :aria-describedby="isFalseVisitBlocked ? blockedId : undefined"
         data-testid="ugc-false-visit-btn"
         @click="emit('report-false-visit')"
       >
@@ -123,7 +124,7 @@ const avisLine = computed(() => {
       </button>
       <p
         v-if="isFalseVisitBlocked"
-        id="ugc-false-visit-blocked"
+        :id="blockedId"
         class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
         data-testid="ugc-false-visit-blocked"
       >

@@ -15,6 +15,7 @@ import {
 import {
   currentDispute,
   isDamageReported,
+  isNotProvidedReported,
   isNotReceivedReported,
   isReceptionContested,
 } from '@/components/ugc/ugcDispute'
@@ -359,13 +360,17 @@ export function deriveFaceHubState(
       const reported = isNotReceivedReported(dispute)
       // Produit abîmé signalé (#314) : délais arrêtés, la décision de l'administrateur est attendue.
       const damaged = isDamageReported(dispute)
+      // Prestation non assurée (#340) : le passage ne se confirme plus jusqu'à la décision.
+      const notProvided = isNotProvidedReported(dispute)
       const upload = contested ? activeUpload(candidature.shipment, candidature.deliverables) : null
-      if (contested || reported || damaged) {
+      if (contested || reported || damaged || notProvided) {
         return {
           steps, currentStep: dealStep, stopped: false, chatOpen,
           pill: {
             tone: 'warn',
-            label: damaged ? 'Produit abîmé signalé' : reported ? 'Produit non reçu signalé' : 'Réception contestée',
+            label: notProvided
+              ? 'Prestation non assurée signalée'
+              : damaged ? 'Produit abîmé signalé' : reported ? 'Produit non reçu signalé' : 'Réception contestée',
           },
           action: upload
             ? uploadAction

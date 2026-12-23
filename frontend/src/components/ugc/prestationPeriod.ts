@@ -146,14 +146,28 @@ export function visitOpensText(startsOn: string): string {
 
 export const PRESTATION_PERIOD_OVER_TITLE = 'La période de validité est terminée'
 
+/** Ce qui se ferme faute de passage : un booking (#322) ou une place de mission (#338). */
+type NoShowDeal = 'booking' | 'place'
+const NO_SHOW_DEAL: Record<NoShowDeal, { subject: string; closed: string }> = {
+  booking: { subject: 'e booking', closed: 'clos' },
+  place: { subject: 'a place', closed: 'close' },
+}
+
+/** Son signalement « prestation non assurée » est ouvert et la période est finie. */
+export const VISIT_REPORTED_FACE_TEXT = "Votre signalement est ouvert\u00A0: attendez la décision de l'administrateur."
+
 /** Période finie, vue par la Face : signaler tant que c'est possible, sinon la clôture et la suspension. */
-export function visitOverFaceText(producer: string, closesAt: string | null | undefined, canReport: boolean): string {
+export function visitOverFaceText(kind: NoShowDeal, producer: string, closesAt: string | null | undefined, canReport: boolean): string {
+  const { subject, closed } = NO_SHOW_DEAL[kind]
   const until = closesAt ? ` jusqu'au ${formatBusinessLastMoment(closesAt)}` : ''
   if (canReport) {
-    return `Si ${producer} n'a pas assuré la prestation, vous pouvez le signaler${until}. Sinon, le booking sera clos et votre accès à l'UGC suspendu 7\u00A0jours.`
+    return `Si ${producer} n'a pas assuré la prestation, vous pouvez le signaler${until}. Sinon, l${subject} sera ${closed} et votre accès à l'UGC suspendu 7\u00A0jours.`
   }
-  return `Le booking sera clos${closesAt ? ` le ${formatBusinessShortDateTime(closesAt)}` : ''} et votre accès à l'UGC suspendu 7\u00A0jours.`
+  return `L${subject} sera ${closed}${closesAt ? ` le ${formatBusinessShortDateTime(closesAt)}` : ''} et votre accès à l'UGC suspendu 7\u00A0jours.`
 }
 
 /** Clôture atteinte, pas encore enregistrée : plus rien à signaler. */
-export const VISIT_CLOSING_FACE_TEXT = "Le booking va être clos et votre accès à l'UGC suspendu 7\u00A0jours."
+export function visitClosingFaceText(kind: NoShowDeal): string {
+  const { subject, closed } = NO_SHOW_DEAL[kind]
+  return `L${subject} va être ${closed} et votre accès à l'UGC suspendu 7\u00A0jours.`
+}

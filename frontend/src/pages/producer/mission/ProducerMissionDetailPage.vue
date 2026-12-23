@@ -843,6 +843,7 @@ function goToEdit(): void {
                   :ugc-compensation-type="mission.type_compensation"
                   :ugc-product-name="mission.nom_produit"
                   :is-prestation="isPrestationMission(mission)"
+                  :prestation-ends-on="mission.validity_ends_on"
                   :mission-montant-remuneration="mission.montant_remuneration"
                   :can-replace-freed-place="mission.can_replace_freed_place === true"
                   :mission-full="missionFull"

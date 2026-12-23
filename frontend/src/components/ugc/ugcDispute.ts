@@ -105,8 +105,8 @@ export interface UgcDispute {
    */
   withdrawal_refund?: number | null
   /**
-   * Prestation non assurée, Face : la période est finie, retirer ce signalement clôt le booking et
-   * suspend son accès à l'UGC. Clé absente pour le Producteur.
+   * Prestation non assurée, Face : la période est finie, retirer ce signalement clôt le booking ou la place
+   * de mission (#340) et suspend son accès à l'UGC. Clé absente pour le Producteur.
    */
   withdrawal_closes_booking?: boolean
 }
@@ -115,9 +115,9 @@ export interface UgcDisputeContext {
   contest: UgcDisputeContest | null
   report?: UgcDisputeReport | null
   damage?: UgcDisputeDamage | null
-  /** Booking prestation, Producteur (#321). */
+  /** Prestation, Producteur (#321, #340). */
   false_visit?: UgcDisputePrestationRight | null
-  /** Booking prestation, Face (#321). */
+  /** Prestation, Face (#321, #340). */
   not_provided?: UgcDisputePrestationRight | null
   /** Du plus récent au plus ancien. */
   disputes: UgcDispute[]
@@ -290,16 +290,21 @@ export const ugcDisputeApi = {
     return response.data
   },
 
-  /** Litige d'un booking prestation (#321) : fausse confirmation (Producteur) ou prestation non assurée (Face). */
+  /**
+   * Litige d'une prestation : fausse confirmation (Producteur) ou prestation non assurée (Face), sur un booking
+   * (#321) ou une place de mission (#340).
+   */
   async reportPrestation(
     kind: UgcPrestationDisputeKind,
-    bookingId: string,
+    ownerId: string,
     payload: UgcPrestationDisputePayload,
+    owner: 'booking' | 'candidature' = 'booking',
   ): Promise<UgcDisputeResponse> {
     await getCsrfCookie()
+    const deal = `${owner === 'booking' ? 'bookings' : 'candidatures'}/${ownerId}`
     const path = kind === 'false_visit'
-      ? `/producer/bookings/${bookingId}/disputes/false-visit`
-      : `/face/bookings/${bookingId}/disputes/not-provided`
+      ? `/producer/${deal}/disputes/false-visit`
+      : `/face/${deal}/disputes/not-provided`
     const response = await apiClient.post<UgcDisputeResponse>(path, payload)
     return response.data
   },

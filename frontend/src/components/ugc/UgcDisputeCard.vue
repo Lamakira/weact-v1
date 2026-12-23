@@ -224,6 +224,7 @@ const secondaryButton =
       :failure="withdrawFailure"
       :closure-refund="dispute.withdrawal_refund"
       :closes-booking="dispute.withdrawal_closes_booking === true"
+      :is-place="reader.dealNoun === 'place'"
       @close="isConfirming = false"
       @confirm="emit('withdraw')"
     />
