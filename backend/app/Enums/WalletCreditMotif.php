@@ -17,6 +17,9 @@ enum WalletCreditMotif: string
     case UgcDisputeRefund = 'ugc_dispute_refund';
     case UgcBookingClosedRefund = 'ugc_booking_closed_refund';
     case CommissionSupplementRefund = 'commission_supplement_refund';
+    /** Place d'une mission prestation (#330), rendue en entier, part de WeAct comprise. */
+    case UgcFaceDidNotCome = 'ugc_face_did_not_come';
+    case UgcFaceRenounced = 'ugc_face_renounced';
 
     public function label(): string
     {
@@ -32,6 +35,8 @@ enum WalletCreditMotif: string
             self::UgcDisputeRefund => 'Remboursement suite à un litige UGC',
             self::UgcBookingClosedRefund => 'Remboursement : booking UGC clos sans les vidéos',
             self::CommissionSupplementRefund => 'Remboursement du complément de commission : commission du deal rendue',
+            self::UgcFaceDidNotCome => "Remboursement sur votre portefeuille WeAct\u{00A0}: la Face n'est pas venue",
+            self::UgcFaceRenounced => "Remboursement sur votre portefeuille WeAct\u{00A0}: la Face a renoncé à sa place",
         };
     }
 }

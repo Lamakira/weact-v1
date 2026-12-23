@@ -9,6 +9,7 @@ use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcTunnelStatus;
+use App\Enums\WalletCreditMotif;
 use App\Exceptions\UgcDisputeSettlementRefused;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -30,8 +31,11 @@ use Illuminate\Support\Collection;
  * quand le Producteur a raison, le produit non reçu ou abîmé (#314) et la prestation non assurée
  * (#321) quand la Face a raison. Même règlement, sauf la commission d'un booking, dans les deux
  * formules : rendue dans le premier cas (décision du PO du 2026-12-19 pour un booking payant), gardée
- * dans le second (faute du Producteur). Voir UgcDisputeType::closesInFavorOfFace. Une mission garde la
- * sienne dans tous les cas.
+ * dans le second (faute du Producteur). Voir UgcDisputeType::closesInFavorOfFace.
+ *
+ * Place de mission payante : le séquestre seul, WeAct garde sa part. Sauf la fausse confirmation de
+ * passage (#330), qui rend tout le reste dû, part de WeAct comprise. La commission de publication d'une
+ * mission produit seul couvre toutes les places : elle n'est jamais rendue ici.
  *
  * @phpstan-type Plan array{case: self::*, refund: int}
  */
@@ -75,11 +79,12 @@ class UgcDisputeSettlement
         if ($this->eligibility->dealEnded($deal)) {
             return ['case' => self::DEAL_ENDED, 'refund' => 0];
         }
-        if ($this->amounts->returned($deal) > 0 && ! $this->commissionStillDue($deal, $type)) {
+        $restDue = $deal instanceof Booking ? $this->commissionStillDue($deal, $type) : $this->restOfPlaceDue($deal, $type);
+        if ($this->amounts->returned($deal) > 0 && ! $restDue) {
             return ['case' => self::ALREADY_RETURNED, 'refund' => 0];
         }
 
-        $refund = $deal instanceof Booking ? $this->bookingRefund($deal, $type) : $this->placeRefund($deal);
+        $refund = $deal instanceof Booking ? $this->bookingRefund($deal, $type) : $this->placeRefund($deal, $type);
 
         return [
             'case' => match ($refund) {
@@ -120,7 +125,7 @@ class UgcDisputeSettlement
         $due = $plan['case'] === self::DUE;
         $credited = $deal instanceof Booking
             ? $this->closeBooking($deal, $dispute, $due)
-            : $this->closePlace($deal, $dispute, $due);
+            : $this->closePlace($deal, $dispute);
         if ($credited !== $plan['refund']) {
             throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : {$plan['refund']} F annoncés, {$credited} F crédités.");
         }
@@ -192,20 +197,37 @@ class UgcDisputeSettlement
     /**
      * Même dénouement qu'une place libérée (séquestre rendu, candidature annulée, autorisation
      * d'image, mission rouverte), sans ses notifications. Il sort en silence quand il ne peut pas
-     * créditer (Producteur introuvable) : le séquestre est relu, il dit seul si l'argent est rendu.
+     * créditer (Producteur introuvable) : la place est relue, elle dit seule si l'argent est rendu.
      *
-     * @return int Montant réellement crédité.
+     * @return int Montant réellement crédité par cette décision, sans ce qui était déjà rendu.
      */
-    private function closePlace(Candidature $deal, UgcDispute $dispute, bool $due): int
+    private function closePlace(Candidature $deal, UgcDispute $dispute): int
     {
-        if (! $this->missions->unwindUgcCandidatureSlot($deal, 'ugc_dispute', $dispute->id)) {
+        $before = $this->amounts->returned($deal);
+        $motif = $this->returnsWholePlace($dispute->type) ? WalletCreditMotif::UgcDisputeRefund : null;
+        if (! $this->missions->unwindUgcCandidatureSlot($deal, 'ugc_dispute', $dispute->id, fullRefundMotif: $motif)) {
             throw new UgcDisputeSettlementRefused("Litige UGC {$dispute->id} : la place (candidature {$deal->id}) n'a pas été libérée.");
         }
 
         // Le dénouement écrit sur ses propres instances : candidature, mission et séquestre sont relus.
         $deal->refresh();
 
-        return $due ? $this->amounts->returned($deal) : 0;
+        return $this->amounts->returned($deal) - $before;
+    }
+
+    /**
+     * Place de mission : ce litige rend-il tout ce qui a été payé, part de WeAct comprise ? La Face n'est
+     * pas venue, le Producteur n'a rien reçu.
+     */
+    private function returnsWholePlace(UgcDisputeType $type): bool
+    {
+        return $type === UgcDisputeType::FalseVisitConfirmation;
+    }
+
+    /** Une suspension de la Face a pu rendre le séquestre : il reste alors la part de WeAct. */
+    private function restOfPlaceDue(Candidature $deal, UgcDisputeType $type): bool
+    {
+        return $this->returnsWholePlace($type) && $this->amounts->returned($deal) < (int) $this->amounts->paid($deal);
     }
 
     /** La commission d'un booking a-t-elle été payée ? Sans elle, il n'y a rien à rendre. */
@@ -218,10 +240,9 @@ class UgcDisputeSettlement
      * Booking payant gagné par le Producteur : la commission lui revient, même si la suspension de la
      * Face a déjà rendu le séquestre. Faux une fois la commission rendue.
      */
-    private function commissionStillDue(Booking|Candidature $deal, UgcDisputeType $type): bool
+    private function commissionStillDue(Booking $deal, UgcDisputeType $type): bool
     {
-        return $deal instanceof Booking
-            && ! $type->closesInFavorOfFace()
+        return ! $type->closesInFavorOfFace()
             && $this->amounts->isPaidFormula($deal)
             && $deal->commission_refunded_at === null;
     }
@@ -261,21 +282,29 @@ class UgcDisputeSettlement
 
     /**
      * Payant : séquestre bloqué de cette place, propre à elle (pas le paiement d'une mission cash)
-     * et au plus égal à la rémunération. Produit seul : 0, sans aucun séquestre. Null : introuvable.
+     * et au plus égal à la rémunération ; ou tout ce qui a été payé et pas encore rendu, séquestre bloqué
+     * ou déjà rendu, si le litige rend la place entière. Produit seul : 0, sans aucun séquestre. Null :
+     * introuvable.
      */
-    private function placeRefund(Candidature $deal): ?int
+    private function placeRefund(Candidature $deal, UgcDisputeType $type): ?int
     {
         $escrow = $this->amounts->escrow($deal);
         if (! $this->amounts->isPaidFormula($deal)) {
             return $escrow === null ? 0 : null;
         }
 
-        return $escrow !== null
-            && $escrow['status'] === EscrowStatus::Locked
-            && $deal->paymentEntry?->mission_payment_id === null
-            && $escrow['amount'] <= (int) $deal->mission?->montant_remuneration
-                ? $this->positive($escrow['amount'])
-                : null;
+        if ($escrow === null
+            || $deal->paymentEntry?->mission_payment_id !== null
+            || $escrow['amount'] > (int) $deal->mission?->montant_remuneration) {
+            return null;
+        }
+        $whole = $this->returnsWholePlace($type);
+
+        return match (true) {
+            $whole && in_array($escrow['status'], [EscrowStatus::Locked, EscrowStatus::Refunded], true) => $this->positive((int) $this->amounts->paid($deal) - $this->amounts->returned($deal)),
+            ! $whole && $escrow['status'] === EscrowStatus::Locked => $this->positive($escrow['amount']),
+            default => null,
+        };
     }
 
     private function positive(int $amount): ?int

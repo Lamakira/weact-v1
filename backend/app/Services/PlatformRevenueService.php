@@ -101,8 +101,9 @@ class PlatformRevenueService
             ->whereNull('commission_refunded_at')
             ->sum('commission_ugc');
 
-        // Le montant rendu est lu dans le journal : un paiement arrivé trop tard est rendu en entier,
-        // pas seulement la part de la Face.
+        // Ce qui a été rendu : le total de la place s'il est noté (#330), sinon le montant du journal (un
+        // paiement arrivé trop tard est rendu en entier), sinon la part de la Face. Une seule jointure :
+        // le remboursement du reste a son propre événement, le joindre compterait la place deux fois.
         $refundKey = FinancialEvent::missionPlaceKeyPrefix(FinancialEventType::Refund);
         $paidPlaces = MissionPaymentCandidature::query()
             ->join('candidatures', 'candidatures.id', '=', 'mission_payment_candidatures.candidature_id')
@@ -117,7 +118,7 @@ class PlatformRevenueService
             ])
             ->groupBy('missions.montant_remuneration')
             ->selectRaw('missions.montant_remuneration as remuneration, COUNT(*) as places')
-            ->selectRaw('SUM(COALESCE(refunds.amount, mission_payment_candidatures.montant_face_recoit)) as not_kept')
+            ->selectRaw('SUM(COALESCE(mission_payment_candidatures.refunded_total, refunds.amount, mission_payment_candidatures.montant_face_recoit)) as not_kept')
             ->toBase()
             ->get();
 

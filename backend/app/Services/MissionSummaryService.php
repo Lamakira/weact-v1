@@ -228,8 +228,8 @@ class MissionSummaryService
      * ouvert mais pas encore approuvé (entry `pending`) n'est pas une place réglée.
      *
      * `total_regle` = ce que le Producteur a payé, place libérée comprise : WeAct y garde sa part. Un
-     * paiement arrivé trop tard est rendu en entier et n'y figure pas (montant rendu lu dans le
-     * journal, comme PlatformRevenueService). L'entry ne garde que le net de la Face : le montant payé se recalcule depuis la rémunération, car les frais
+     * place rendue en entier (paiement arrivé trop tard, ou tout rendu en une ou deux fois, #330) n'y
+     * figure pas : montant rendu lu comme dans PlatformRevenueService. L'entry ne garde que le net de la Face : le montant payé se recalcule depuis la rémunération, car les frais
      * Producteur ne dépendent pas du palier de la Face.
      *
      * @return array{locked: int, released: int, refunded: int, cout_par_face: int, total_regle: int}
@@ -244,7 +244,7 @@ class MissionSummaryService
                 ->whereRaw('refunds.idempotency_key = CONCAT(?, e.id)', [$refundKey]))
             ->where('c.mission_id', $mission->id)
             ->whereNull('e.mission_payment_id')
-            ->selectRaw('e.escrow_status, COUNT(*) as total, SUM(refunds.amount >= ?) as given_back', [$coutParFace])
+            ->selectRaw('e.escrow_status, COUNT(*) as total, SUM(COALESCE(e.refunded_total, refunds.amount, e.montant_face_recoit) >= ?) as given_back', [$coutParFace])
             ->groupBy('e.escrow_status')
             ->get()
             ->keyBy('escrow_status');
