@@ -170,7 +170,8 @@ class MissionPaymentService
             /** @var Mission $mission */
             $mission = Mission::lockForUpdate()->findOrFail($mission->id);
 
-            if ($mission->status !== MissionStatus::Published) {
+            // Une mission UGC accepte et paie ses places une par une : jamais de sélection de tournage.
+            if ($mission->status !== MissionStatus::Published || $mission->type_mission === MissionType::Ugc) {
                 throw ValidationException::withMessages([
                     'mission' => ['Cette mission ne peut pas recevoir de sélection dans son état actuel.'],
                 ]);

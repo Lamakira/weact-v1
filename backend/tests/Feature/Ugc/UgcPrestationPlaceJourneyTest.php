@@ -257,7 +257,7 @@ class UgcPrestationPlaceJourneyTest extends TestCase
         $this->assertSuspensionScreenSpeaksOfThePrestation();
         $this->finishLate($place);
 
-        $this->assertReadTypes(['ugc_face_suspended', 'ugc_account_suspended', 'ugc_account_reactivated']);
+        $this->assertReadTypes(['ugc_video_not_delivered', 'ugc_account_suspended', 'ugc_account_reactivated']);
         $this->assertNothingSpeaksOfAProductOrABooking();
     }
 
