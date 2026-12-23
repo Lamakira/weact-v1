@@ -2,7 +2,7 @@ import { expiredPriceReviewReason, isExpiredPriceReview, isHeldForPriceReview } 
 import { formatBusinessLastMoment } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
-import type { Mission, MissionSummary, MissionSummaryStep } from '../types'
+import { isPrestationMission, type Mission, type MissionSummary, type MissionSummaryStep } from '../types'
 
 /**
  * Modèle de la page détail mission Producteur (lot C2) : étapes de la barre de
@@ -375,6 +375,14 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
     }
     // tunnel
     const validated = summary.ugc_deliverables?.validated ?? 0
+    if (isPrestationMission(mission)) {
+      const progress = validated > 0 ? `${validated} ${plural(validated, 'vidéo validée', 'vidéos validées')} pour l'instant. ` : ''
+      return block(
+        'Les passages sont en cours',
+        `${progress}Les Faces viennent pendant la période, puis livrent leurs vidéos. Suivez chaque place dans l'onglet Candidatures.`,
+        WHO_FACES,
+      )
+    }
     return block(
       'Le tunnel est en cours',
       validated > 0

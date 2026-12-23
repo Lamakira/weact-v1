@@ -337,6 +337,18 @@ describe('MissionsListPage — table (md and up)', () => {
     expect(row.text()).not.toContain('—')
   })
 
+  it('#341 : une mission prestation dit « Prestation », jamais « Produit »', async () => {
+    getMissionsPage.mockResolvedValue(
+      listResponse([{ ...ugcPending, budget: 0, ugc_nature: 'prestation', nom_produit: 'Soin visage éclat 60 min', nombre_videos: 2 } as Mission]),
+    )
+    const { wrapper } = await mountPage()
+    const row = wrapper.get('tbody tr')
+
+    expect(row.text()).toContain('Prestation : Soin visage éclat 60 min · 2 vidéos')
+    expect(row.get('[data-testid="mission-table-budget"]').text()).toBe('Prestation seule')
+    expect(row.text()).not.toContain('Produit')
+  })
+
   it('renders status dots (not coloured pills) and a plain candidatures number', async () => {
     const { wrapper } = await mountPage()
     const rows = wrapper.findAll('tbody tr')
