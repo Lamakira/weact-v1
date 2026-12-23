@@ -74,8 +74,11 @@ class StoreMissionRequest extends FormRequest
                 $rules = array_merge($rules, $this->prestationRules());
                 // Ville et quartier (à domicile : ville où le Producteur se déplace), lus par tout le monde.
                 $rules['lieu'] = ['required', 'string', 'max:150', new NoContactDetails];
-                // Lue par toutes les Faces avant l'ouverture de la conversation. Une mission produit n'a pas cette règle.
-                $rules['description'][] = new NoContactDetails;
+                // Lus par toutes les Faces avant l'ouverture de la conversation. Une mission produit n'a pas cette
+                // règle ; aucun de ces champs ne se modifie ensuite, sauf la description (ResubmitPriceReviewRequest).
+                foreach (['titre', 'description', 'profil_recherche', 'nom_produit'] as $publicText) {
+                    $rules[$publicText][] = new NoContactDetails;
+                }
                 // Adresse exacte : sur place seulement, jamais publique (Mission::$hidden).
                 $rules['prestation_address'] = ['exclude_unless:prestation_location,'.PrestationLocation::OnSite->value, 'required', 'string', 'max:255'];
             } else {
@@ -196,12 +199,12 @@ class StoreMissionRequest extends FormRequest
             return;
         }
 
-        // Aucune date possible : la dernière est déjà passée (règle `after:today` de la clôture). La période
+        // Aucune date possible : la dernière est déjà passée (la clôture vient après aujourd'hui, au Bénin). La période
         // se corrige, pas la clôture.
-        if (Mission::latestPrestationDeadline($endsOn)->toDateString() <= now()->toDateString()) {
+        if (Mission::latestPrestationDeadline($endsOn)->toDateString() <= Mission::businessToday()) {
             if (! $errors->has('validity_ends_on')) {
                 $margin = Mission::prestationApplicationMarginDays();
-                $earliest = CarbonImmutable::today()->addDays(1 + $margin)->format('d/m/Y');
+                $earliest = CarbonImmutable::parse(Mission::businessToday())->addDays(1 + $margin)->format('d/m/Y');
                 $errors->add('validity_ends_on', "Choisissez une fin au plus tôt le {$earliest}\u{00A0}: les candidatures se clôturent au moins {$margin}\u{00A0}jours avant.");
             }
 

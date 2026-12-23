@@ -247,6 +247,9 @@ class UgcPrestationMissionTest extends TestCase
         return [
             'description de la prestation' => ['prestation_description', 'Soin du visage, appelez le 01 97 00 00 01.'],
             'ville et quartier' => ['lieu', 'Cotonou, Haie Vive, 01 97 00 00 01'],
+            'titre' => ['titre', 'Soin visage : appelez le 01 97 00 00 01'],
+            'profil recherché' => ['profil_recherche', 'Créatrices beauté, écrivez-moi à spa@lumiere.bj'],
+            'nom de la prestation' => ['nom_produit', 'Soin éclat @spalumiere'],
             'description de la mission' => ['description', 'Réservez sur instagram.com/spalumiere avant de venir.'],
         ];
     }
@@ -259,6 +262,16 @@ class UgcPrestationMissionTest extends TestCase
             ->assertJsonValidationErrors([$field => 'Pour votre sécurité, ne partagez pas de coordonnées']);
 
         $this->assertSame(0, Mission::count());
+    }
+
+    /** Une mission produit accepte toujours ces textes : la règle ne vaut que pour une prestation. */
+    public function test_a_product_mission_keeps_its_own_rule(): void
+    {
+        $this->publish($this->productData([
+            'titre' => 'Coffret karité : 01 97 00 00 01',
+            'profil_recherche' => 'Écrivez-moi à spa@lumiere.bj',
+            'nom_produit' => 'Coffret @spalumiere',
+        ]))->assertCreated();
     }
 
     public function test_the_exact_address_may_carry_a_phone_number(): void
@@ -375,6 +388,25 @@ class UgcPrestationMissionTest extends TestCase
             'validity_ends_on' => '2026-12-30',
             'date_limite_candidature' => '2026-12-23',
         ]))->assertCreated();
+    }
+
+    /** 23:30 UTC le 22 = 00:30 le 23 au Bénin : « demain » est le 24. */
+    public function test_the_deadline_is_read_on_the_benin_calendar(): void
+    {
+        Carbon::setTestNow('2026-12-22 23:30:00');
+
+        // Fin le 30 : la clôture tomberait le 23, aujourd'hui au Bénin. Première fin possible : le 31.
+        $this->publish($this->prestationData([
+            'validity_starts_on' => '2026-12-23', 'validity_ends_on' => '2026-12-30', 'date_limite_candidature' => '2026-12-24',
+        ]))->assertUnprocessable()->assertJsonValidationErrors([
+            'validity_ends_on' => "Choisissez une fin au plus tôt le 31/12/2026\u{00A0}: les candidatures se clôturent au moins 7\u{00A0}jours avant.",
+        ]);
+
+        $period = ['validity_starts_on' => '2026-12-23', 'validity_ends_on' => '2026-12-31'];
+        $this->publish($this->prestationData([...$period, 'date_limite_candidature' => '2026-12-23']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['date_limite_candidature' => 'La date limite doit être dans le futur.']);
+        $this->publish($this->prestationData([...$period, 'date_limite_candidature' => '2026-12-24']))->assertCreated();
     }
 
     public function test_a_product_mission_has_no_such_limit(): void
