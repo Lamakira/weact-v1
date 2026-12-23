@@ -26,7 +26,7 @@ import {
 import type { Shipment, UgcUploadProgress } from '@/components/ugc'
 import { useDealDispute } from '@/composables/useDealDispute'
 import { useSharedNow } from '@/composables/useSharedNow'
-import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
+import { UgcMissionPrestation, UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
 import MissionAbsenceContestBlock from '@/features/candidature/components/MissionAbsenceContestBlock.vue'
 import MissionRatingDialog from '@/features/candidature/components/MissionRatingDialog.vue'
@@ -38,7 +38,7 @@ import ImageContractCodeNotice from '@/features/imageContract/components/ImageCo
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
 import { deriveFaceHubState, formatRemaining, formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey, HubTone } from '@/features/candidature/utils/faceMissionHub'
-import type { Mission, MissionCandidature } from '@/features/mission/types'
+import { isPrestationMission, type Mission, type MissionCandidature } from '@/features/mission/types'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
 import { isFaceDateChange, type FaceMissionDateChange, type MissionDateDecision } from '@/features/dateChange/types'
 
@@ -213,6 +213,7 @@ const toneClasses: Record<HubTone, string> = {
 }
 
 const eyebrow = computed(() => `${props.producerName} · Mission ${props.isUgc ? 'UGC' : 'standard'}`)
+const isPrestation = computed(() => isPrestationMission(props.mission))
 const shootDate = computed(() => formatShortDate(props.mission.date_tournage))
 
 // Deal UGC payant en retard : l'argent est rendu au Producteur, la Face finit sans être payée.
@@ -448,7 +449,10 @@ const chatTarget = computed(() =>
             :valeur-produit="mission.valeur_produit"
             :montant-remuneration="isPayReturned ? null : mission.montant_remuneration"
             :nombre-videos="mission.nombre_videos"
+            :prestation="isPrestation"
           />
+          <!-- Une fois la Face retenue, son échéance et son lieu sont dans la carte de sa place (#335) -->
+          <UgcMissionPrestation v-if="isPrestation && candidature.status === 'pending'" :mission="mission" />
           <ProductPhotoGallery v-if="isUgc && mission.product_photos?.length" :photos="mission.product_photos" />
           <!-- Preuve de prix (#315) : la Face retenue la retrouve ; rien pour une mission créée avant -->
           <PriceProofList
@@ -456,7 +460,7 @@ const chatTarget = computed(() =>
             :proofs="mission.price_proofs"
             :owner-name="pushProducerName"
           />
-          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" />
+          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" :prestation="isPrestation" />
 
           <dl class="mt-1 grid gap-2 text-[13px]" data-testid="hub-details">
             <div v-if="mission.profil_recherche" class="flex justify-between gap-3">

@@ -6,6 +6,8 @@ const props = defineProps<{
   valeurProduit: number | null
   montantRemuneration: number | null
   nombreVideos: number | null
+  /** Mission prestation : la Face reçoit une prestation, pas un produit. */
+  prestation?: boolean
 }>()
 
 // Hybride ⇔ montant_remuneration non null (même heuristique que UgcMissionCard 2.2)
@@ -20,7 +22,7 @@ const hasCash = computed(() => props.montantRemuneration != null)
   <div class="@container">
     <div class="flex flex-wrap gap-2" data-testid="ugc-mission-stats">
       <div class="min-w-fit flex-1 rounded-md border border-primary/15 bg-primary/5 p-2 text-center" data-testid="ugc-stat-product">
-        <p class="text-[9px] font-bold uppercase tracking-widest text-gray-500">Produit</p>
+        <p class="text-[9px] font-bold uppercase tracking-widest text-gray-500">{{ prestation ? 'Prestation offerte' : 'Produit' }}</p>
         <p class="mt-1 text-[length:min(0.75rem,9.4cqi)] leading-[1.333] font-bold text-gray-900">
           {{ formatMoney(valeurProduit) }}
         </p>

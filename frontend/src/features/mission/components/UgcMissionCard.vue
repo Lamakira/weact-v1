@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
 import { computed } from 'vue'
-import { Lock, MapPin, Video } from 'lucide-vue-next'
+import { Calendar, Lock, MapPin, Video } from 'lucide-vue-next'
 import StatusPill from '@/components/ugc/StatusPill.vue'
 import type { ProductPhoto } from '@/components/ugc'
+import { formatPrestationPeriod } from '@/components/ugc/prestationPeriod'
 import MissionMarks from './MissionMarks.vue'
-import type { Mission, UgcMissionTeaser } from '../types'
+import { isPrestationMission, type Mission, type UgcMissionTeaser } from '../types'
 
 const props = defineProps<{
   item: Mission | UgcMissionTeaser
@@ -21,6 +22,17 @@ const emit = defineEmits<{
 // (masqué pour les Faces depuis la review 2.1) — D-2.2.g.
 const fullMission = computed<Mission | null>(() =>
   'description' in props.item ? props.item : null,
+)
+
+// Prestation (#334) : la Face se déplace, la carte dit où et quand.
+const isPrestation = computed(() => isPrestationMission(props.item))
+const prestationPlace = computed(() =>
+  [props.item.prestation_location_label, props.item.lieu].filter(Boolean).join(' · '),
+)
+const prestationPeriod = computed(() =>
+  props.item.validity_starts_on && props.item.validity_ends_on
+    ? formatPrestationPeriod(props.item.validity_starts_on, props.item.validity_ends_on)
+    : '',
 )
 
 const producerName = computed(() => fullMission.value?.producer?.display_name ?? null)
@@ -183,7 +195,7 @@ function handleClick(): void {
       <div class="flex items-center justify-between gap-2">
         <p v-if="item.valeur_produit !== null" class="text-sm text-muted-foreground">
           <span class="font-semibold text-primary">{{ formatMoney(item.valeur_produit) }}</span>
-          de produit
+          {{ isPrestation ? 'de prestation' : 'de produit' }}
         </p>
         <p
           v-if="fullMission?.montant_remuneration"
@@ -198,10 +210,21 @@ function handleClick(): void {
           <Video class="h-4 w-4 text-primary" />
           {{ item.nombre_videos }} vidéo{{ item.nombre_videos > 1 ? 's' : '' }}
         </span>
-        <span v-if="item.lieu" class="flex items-center gap-1.5">
+        <span v-if="item.lieu && !isPrestation" class="flex items-center gap-1.5">
           <MapPin class="h-4 w-4 text-primary" />
           <span class="truncate">{{ item.lieu }}</span>
         </span>
+      </div>
+
+      <div v-if="isPrestation" class="flex flex-col gap-1.5 text-sm text-muted-foreground">
+        <p v-if="prestationPlace" class="flex items-start gap-1.5" data-testid="ugc-card-place">
+          <MapPin class="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <span class="min-w-0 break-words">{{ prestationPlace }}</span>
+        </p>
+        <p v-if="prestationPeriod" class="flex items-start gap-1.5" data-testid="ugc-card-period">
+          <Calendar class="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <span class="min-w-0">{{ prestationPeriod }}</span>
+        </p>
       </div>
 
       <MissionMarks
