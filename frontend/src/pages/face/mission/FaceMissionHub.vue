@@ -42,6 +42,7 @@ import { isPrestationMission, type Mission, type MissionCandidature } from '@/fe
 import { isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
 import PrestationConfirmCard from '@/features/candidature/components/PrestationConfirmCard.vue'
+import PrestationRenounceAction from '@/features/candidature/components/PrestationRenounceAction.vue'
 import PrestationWaitingCard from '@/features/candidature/components/PrestationWaitingCard.vue'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
 import { isFaceDateChange, type FaceMissionDateChange, type MissionDateDecision } from '@/features/dateChange/types'
@@ -74,6 +75,8 @@ const emit = defineEmits<{
   'withdraw-dispute': []
   upload: [file: File]
   contested: []
+  /** La Face a renoncé à sa place prestation, ou ne le peut plus (#337) : la page relit la mission. */
+  renounced: []
   /** La Face vient de noter le producteur : la page peut relire la mission en silence. */
   rated: [rating: MissionRating]
   /** Réponse de la Face au changement de date (la page porte l'appel réseau). */
@@ -141,11 +144,13 @@ const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.
 const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
 const disputeCard = ref<InstanceType<typeof UgcDisputeCard> | null>(null)
 const trackingCard = ref<InstanceType<typeof UgcFaceTrackingCard> | null>(null)
+const title = ref<HTMLHeadingElement | null>(null)
 
 // Après une action, le bouton utilisé disparaît : la page envoie le focus à ce qui le remplace.
 defineExpose({
   focusDispute: () => (disputeCard.value ?? trackingCard.value)?.focus(),
   focusTracking: () => trackingCard.value?.focus(),
+  focusTitle: () => title.value?.focus(),
 })
 
 /** Le dépôt de la vidéo n'existe qu'une fois : dans la carte du litige, ou dans le suivi. */
@@ -279,7 +284,7 @@ const chatTarget = computed(() =>
     <header class="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:gap-x-5">
       <div class="min-w-0">
         <p class="text-xs text-muted-foreground" data-testid="hub-eyebrow">{{ eyebrow }}</p>
-        <h1 class="text-lg font-bold leading-tight text-foreground [text-wrap:balance] sm:text-[22px]">
+        <h1 ref="title" tabindex="-1" class="focus:outline-none text-lg font-bold leading-tight text-foreground [text-wrap:balance] sm:text-[22px]">
           {{ mission.titre }}
         </h1>
         <div class="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted-foreground">
@@ -447,7 +452,17 @@ const chatTarget = computed(() =>
           :candidature="candidature"
           :producer-name="producerName"
           :now="now"
-        />
+        >
+          <template v-if="candidature.renounce" #renounce>
+            <PrestationRenounceAction
+              :candidature-id="candidature.id"
+              :prestation-name="mission.nom_produit ?? null"
+              :producer-name="producerName"
+              :until="candidature.renounce.until"
+              @changed="emit('renounced')"
+            />
+          </template>
+        </PrestationWaitingCard>
 
         <!-- Suivi du colis : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
         <UgcFaceTrackingCard

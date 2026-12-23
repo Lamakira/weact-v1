@@ -5,6 +5,11 @@ import type { Mission, MissionCandidature } from '@/features/mission/types'
 
 type PrestationMission = Pick<Mission, 'validity_ends_on' | 'prestation_location'>
 
+/** Nom du Producteur dans une phrase ; null pour un nom de repli de la page, à remplacer par son rôle. */
+export function producerInSentence(producerName: string): string | null {
+  return ['', 'Producteur', 'Producteur inconnu'].includes(producerName) ? null : producerName
+}
+
 /** Face retenue : la phrase sous « Votre candidature est acceptée ». */
 export function prestationConfirmText(mission: PrestationMission, candidature: Pick<MissionCandidature, 'renounce'>): string {
   return candidature.renounce?.without_penalty === false && mission.validity_ends_on
@@ -36,8 +41,7 @@ export function prestationWaiting(mission: PrestationMission, producerName: stri
       isOver: true,
     }
   }
-  // Noms de repli de la page : « le producteur » dans une phrase.
-  const producer = ['', 'Producteur', 'Producteur inconnu'].includes(producerName) ? 'le producteur' : producerName
+  const producer = producerInSentence(producerName) ?? 'le producteur'
   const atHome = mission.prestation_location === 'at_face_home'
   return {
     headline: atHome ? 'Fixez votre créneau' : 'Confirmez votre passage sur place',

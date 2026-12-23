@@ -31,6 +31,7 @@ use App\Services\DateChange\MissionDateChangeService;
 use App\Services\ImageContract\ImageContractService;
 use App\Services\MissionEligibility;
 use App\Services\MissionPaymentService;
+use App\Services\Ugc\UgcPlaceRenouncement;
 use App\Support\DateChangePayload;
 use App\Support\UgcPrestation;
 use Illuminate\Http\JsonResponse;
@@ -561,6 +562,31 @@ class CandidatureController extends Controller
                 ? 'Place confirmée. Fixez votre créneau dans la conversation.'
                 : 'Participation reconfirmée — le producteur va expédier le produit',
         ]);
+    }
+
+    /**
+     * Renonce à une place confirmée d'une mission prestation, sans sanction jusqu'au dernier jour prévu (#337).
+     * Conditions relues sous verrou par UgcPlaceRenouncement. Le refus avant confirmation passe par cancel.
+     *
+     * POST /api/v1/face/candidatures/{candidature}/renounce
+     */
+    public function renounce(Request $request, Candidature $candidature, UgcPlaceRenouncement $renouncement): JsonResponse
+    {
+        $user = $request->user();
+
+        if ($user->userable_type !== Face::class) {
+            abort(403, 'Accès réservé aux Faces');
+        }
+        if ($candidature->face_id !== $user->userable->id) {
+            abort(403, 'Cette candidature ne vous appartient pas');
+        }
+
+        $refusal = $renouncement->renounce($candidature);
+        if ($refusal !== null) {
+            return response()->json($refusal['code']->envelope($refusal['message']), 422);
+        }
+
+        return response()->json(['message' => 'Vous avez renoncé à votre place.']);
     }
 
     /**

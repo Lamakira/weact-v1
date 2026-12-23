@@ -11,12 +11,13 @@ import type { Shipment } from '@/components/ugc'
  * Place d'une mission prestation vue par la Face (#335, maquettes F2 et F3) : avant de confirmer, puis en
  * attente de passage. Période du 11 janvier au 9 février 2027, dernier jour pour renoncer le 2 février.
  */
-const { toast } = vi.hoisted(() => ({
+const { toast, fetchMission } = vi.hoisted(() => ({
+  fetchMission: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/features/auth/services/authApi', () => ({ authApi: { resendVerificationEmail: vi.fn() } }))
-vi.mock('@/features/candidature/services/candidatureApi', () => ({ candidatureApi: { reconfirmCandidature: vi.fn() } }))
+vi.mock('@/features/candidature/services/candidatureApi', () => ({ candidatureApi: { reconfirmCandidature: vi.fn(), renouncePlace: vi.fn() } }))
 vi.mock('@/features/notification/components/PushMomentCard.vue', () => ({ default: { template: '<i />' } }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'm-1' }, hash: '', fullPath: '/face/missions/m-1' }),
@@ -32,7 +33,7 @@ const candidature = ref<MissionCandidature | null>(null)
 vi.mock('@/features/mission/composables', () => ({
   useMissionDetail: () => ({
     mission, candidature, isLoading: ref(false), error: ref(null), notFound: ref(false), ugcPaywall: ref(false),
-    ugcPaywallMessage: ref(null), ugcSuspended: ref(false), fetchMission: vi.fn(), setCandidature: vi.fn(),
+    ugcPaywallMessage: ref(null), ugcSuspended: ref(false), fetchMission, setCandidature: vi.fn(),
   }),
 }))
 
@@ -100,8 +101,9 @@ const waiting = (overrides: Partial<MissionCandidature> = {}): MissionCandidatur
   ...overrides,
 })
 
-function mountPage() {
+function mountPage(attachTo?: Element) {
   return mount(FaceMissionDetailPage, {
+    attachTo,
     global: {
       plugins: [createTestingPinia({
         initialState: {
@@ -229,7 +231,7 @@ describe('place prestation en attente de passage (F3)', () => {
     candidature.value = waiting()
   })
 
-  it('l’adresse exacte, la période et la date de renoncement ; aucun bouton sans effet', () => {
+  it('l’adresse exacte, la période et la date de renoncement ; un seul bouton, renoncer', () => {
     const wrapper = mountPage()
     const card = wrapper.get('[data-testid="prestation-waiting-card"]')
 
@@ -237,9 +239,9 @@ describe('place prestation en attente de passage (F3)', () => {
     expect(textOf(wrapper, 'prestation-waiting-card')).toBe(
       'Confirmez votre passage sur place Fixez votre créneau avec Spa Lumière dans la conversation, puis venez pendant la période. '
       + 'Avant le 9 février Adresse Rue 12.104, Haie Vive, Cotonou Période de validité Du 11 janvier au 9 février 2027 '
-      + 'Valeur 60 000 F CFA Vous ne pouvez plus venir ? Renoncez sans sanction jusqu’au 2 février.',
+      + 'Valeur 60 000 F CFA Vous ne pouvez plus venir ? Renoncez sans sanction jusqu’au 2 février. Renoncer à ma place',
     )
-    expect(card.findAll('button')).toHaveLength(0)
+    expect(card.findAll('button').map((button) => button.text())).toEqual(['Renoncer à ma place'])
     expect(has(wrapper, 'ugc-face-tracking-card')).toBe(false)
     expect(textOf(wrapper, 'hub-action-desktop')).toContain('Ouvrir le chat')
     expect(wrapper.text()).not.toMatch(PRODUCT_WORDS)
@@ -247,10 +249,36 @@ describe('place prestation en attente de passage (F3)', () => {
 
   it('date de renoncement passée : ce que risque la Face', () => {
     candidature.value = waiting({ renounce: { until: '2027-02-02', without_penalty: false } })
+    const wrapper = mountPage()
 
-    expect(textOf(mountPage(), 'prestation-renounce')).toBe(
+    expect(has(wrapper, 'prestation-renounce-btn')).toBe(false)
+    expect(textOf(wrapper, 'prestation-renounce')).toBe(
       'Vous ne pouvez plus renoncer La date pour renoncer sans sanction était le 2 février. Si vous ne venez pas avant le 9 février, votre accès aux missions UGC est suspendu 7 jours.',
     )
+  })
+
+  it('renoncer : la place est fermée et la page relit la mission sans se recharger (#337)', async () => {
+    vi.mocked(candidatureApi.renouncePlace).mockResolvedValue({ message: 'Vous avez renoncé à votre place.' })
+    const wrapper = mountPage(document.body)
+    await wrapper.get('[data-testid="prestation-renounce-btn"]').trigger('click')
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(plain(dialog?.querySelector('h2')?.textContent ?? '')).toBe('Renoncer à votre place ?')
+    expect(plain(dialog?.querySelector('[data-testid="place-dialog-subtitle"]')?.textContent ?? '').trim()).toBe('Soin visage éclat 60 min · Spa Lumière')
+    fetchMission.mockClear()
+    fetchMission.mockImplementationOnce(async () => {
+      candidature.value = waiting({ status: 'cancelled', status_label: 'Annulée', prestation_address: undefined, renounce: undefined })
+    })
+
+    dialog?.querySelector<HTMLButtonElement>('[data-testid="place-dialog-confirm"]')?.click()
+    await flushPromises()
+
+    expect(candidatureApi.renouncePlace).toHaveBeenCalledExactlyOnceWith('c-1')
+    expect(fetchMission).toHaveBeenCalledExactlyOnceWith('m-1', { silent: true })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(has(wrapper, 'prestation-waiting-card')).toBe(false)
+    expect(textOf(wrapper, 'hub-pill')).toBe('Annulée')
+    expect(document.activeElement?.tagName).toBe('H1')
+    wrapper.unmount()
   })
 
   it('période finie : plus rien à fixer ni à quoi renoncer', () => {

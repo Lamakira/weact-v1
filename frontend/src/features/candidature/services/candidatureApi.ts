@@ -232,6 +232,15 @@ export const candidatureApi = {
   },
 
   /**
+   * Mission prestation : la Face renonce à sa place confirmée (#337). Refus : `RENOUNCE_TOO_LATE` après le
+   * dernier jour, `INVALID_STATUS` sinon (place fermée, passage confirmé, litige ouvert).
+   */
+  async renouncePlace(candidatureId: string): Promise<{ message: string }> {
+    const response = await apiClient.post<{ message: string }>(`/face/candidatures/${candidatureId}/renounce`)
+    return response.data
+  },
+
+  /**
    * Contest an absence declared by the Producer on a mission (Face only).
    * Window: 72 h after the absence was notified; the endpoint body is empty.
    * @param missionId The mission UUID
