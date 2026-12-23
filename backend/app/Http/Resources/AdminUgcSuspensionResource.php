@@ -28,7 +28,7 @@ class AdminUgcSuspensionResource extends JsonResource
         return [
             'uuid' => $this->uuid,
             'reason' => $this->reason->value,
-            'reason_label' => $this->reason->label(),
+            'reason_label' => $this->reason->label(UgcPrestation::is($this->shipment)),
             'suspended_at' => $this->suspended_at->toIso8601String(),
             'reactivated_at' => $this->reactivated_at?->toIso8601String(),
             'appeal_status' => $this->appeal_status->value,

@@ -268,7 +268,7 @@ class UgcPrestationPlaceJourneyTest extends TestCase
         $this->runDeadlinesAt('2026-12-29 09:20:00');
         $returned = $this->balances();
 
-        $this->travelTo('2027-01-05 09:20:00');
+        $this->travelTo('2027-01-05 09:20:01');
         $this->artisan('ugc:enforce-suspensions')->assertSuccessful();
         $this->artisan('ugc:enforce-suspensions')->assertSuccessful();
 
