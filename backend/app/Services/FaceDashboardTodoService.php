@@ -23,6 +23,7 @@ use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Services\Ugc\UgcDeadlineService;
+use App\Support\UgcPrestation;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -669,7 +670,7 @@ class FaceDashboardTodoService
         $deadlines = app(UgcDeadlineService::class);
 
         if ($shipment->tunnel_status === UgcTunnelStatus::Received && $shipment->recu_le !== null) {
-            $kind = Booking::ownsPrestation($shipment) ? 'sur place' : 'Unboxing';
+            $kind = UgcPrestation::is($shipment) ? 'sur place' : 'Unboxing';
             $deadline = $shipment->recu_le->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Unboxing))->addSeconds($extension);
         } elseif ($shipment->tunnel_status === UgcTunnelStatus::AvisPending && $unboxingValidatedAt !== null) {
             $kind = 'Avis';

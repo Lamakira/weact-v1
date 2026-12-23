@@ -32,11 +32,6 @@ class CreateBookingRequest extends FormRequest
 
     private const MAX_UNSIGNED_INTEGER = 4294967295;
 
-    /** Période de validité d'une prestation, en jours, bornes comprises (#319). */
-    public const PRESTATION_MIN_DAYS = 7;
-
-    public const PRESTATION_MAX_DAYS = 60;
-
     private ?Face $targetFace = null;
 
     private bool $targetFaceResolved = false;
@@ -353,20 +348,12 @@ class CreateBookingRequest extends FormRequest
             return;
         }
 
-        $start = CarbonImmutable::createFromFormat('!Y-m-d', (string) $this->input('validity_starts_on'));
-        $end = CarbonImmutable::createFromFormat('!Y-m-d', (string) $this->input('validity_ends_on'));
-        if ($start === null || $end === null) {
-            return;
-        }
-
-        $days = (int) $start->diffInDays($end) + 1;
-
-        if ($days < self::PRESTATION_MIN_DAYS) {
-            $earliest = $start->addDays(self::PRESTATION_MIN_DAYS - 1)->format('d/m/Y');
-            $errors->add('validity_ends_on', 'Choisissez une période d’au moins '.self::PRESTATION_MIN_DAYS."\u{00A0}jours\u{00A0}: le {$earliest} au plus tôt.");
-        } elseif ($days > self::PRESTATION_MAX_DAYS) {
-            $latest = $start->addDays(self::PRESTATION_MAX_DAYS - 1)->format('d/m/Y');
-            $errors->add('validity_ends_on', 'Choisissez une période de '.self::PRESTATION_MAX_DAYS."\u{00A0}jours au plus\u{00A0}: le {$latest} au plus tard.");
+        $error = Booking::prestationPeriodLengthError(
+            (string) $this->input('validity_starts_on'),
+            (string) $this->input('validity_ends_on'),
+        );
+        if ($error !== null) {
+            $errors->add('validity_ends_on', $error);
         }
     }
 

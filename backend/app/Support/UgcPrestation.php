@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support;
+
+use App\Models\Booking;
+use App\Models\Candidature;
+use App\Models\Deliverable;
+use App\Models\Mission;
+use App\Models\Shipment;
+
+/**
+ * « Ce deal est-il une prestation ? » (#332, contrat D2). La seule fonction qui répond : textes, délais,
+ * libellés et droits la lisent, aucun appelant ne teste `Booking` à la main.
+ *
+ * La nature et la période d'un booking sont sur le booking ; celles d'une place de mission sont sur sa
+ * mission. Un envoi ou un livrable répond d'après le deal qui le porte.
+ *
+ * Coût : lit `owner` puis `mission`, une fois, gardés dans les relations. Une liste les charge d'avance
+ * (`morphWith([Candidature::class => ['mission']])`, ou `setRelation('owner', …)` quand on part du deal).
+ */
+final class UgcPrestation
+{
+    public static function is(Booking|Candidature|Mission|Shipment|Deliverable|null $subject): bool
+    {
+        return self::terms($subject)?->isPrestation() ?? false;
+    }
+
+    /**
+     * Le modèle qui porte la nature, la période de validité et l'adresse. Null si le deal a disparu.
+     */
+    public static function terms(Booking|Candidature|Mission|Shipment|Deliverable|null $subject): Booking|Mission|null
+    {
+        return match (true) {
+            $subject instanceof Shipment, $subject instanceof Deliverable => self::termsOfDeal($subject->owner),
+            default => self::termsOfDeal($subject),
+        };
+    }
+
+    private static function termsOfDeal(mixed $deal): Booking|Mission|null
+    {
+        return match (true) {
+            $deal instanceof Booking, $deal instanceof Mission => $deal,
+            $deal instanceof Candidature => $deal->mission,
+            default => null,
+        };
+    }
+}

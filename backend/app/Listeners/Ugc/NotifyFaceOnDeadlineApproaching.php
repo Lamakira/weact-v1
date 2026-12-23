@@ -10,6 +10,7 @@ use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Notification;
 use App\Services\Ugc\UgcDeadlineService;
+use App\Support\UgcPrestation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Carbon;
@@ -72,7 +73,7 @@ class NotifyFaceOnDeadlineApproaching implements ShouldQueue
                 'user_id' => $faceUser->id,
                 'type' => 'ugc_deliverable_deadline_approaching',
                 'data' => [
-                    'message' => $this->message($event->level, $window['kind']->labelFor(Booking::ownsPrestation($shipment)), $productName, $this->humanizeRemaining($window['deadline'])),
+                    'message' => $this->message($event->level, $window['kind']->labelFor(UgcPrestation::is($shipment)), $productName, $this->humanizeRemaining($window['deadline'])),
                     'level' => $event->level,
                     'kind' => $window['kind']->value,
                     'shipment_id' => $shipment->uuid,

@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\HasPrestationTerms;
 use App\Concerns\HasRouteUuid;
 use App\Concerns\ScopesBookingsToProcess;
 use App\Enums\BookingStatus;
 use App\Enums\CompensationType;
-use App\Enums\ErrorCodes;
 use App\Enums\PrestationLocation;
 use App\Enums\PriceReviewStatus;
 use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcTunnelStatus;
-use App\Exceptions\CodedValidationException;
 use App\Exceptions\MoneyColumnImmutableException;
 use App\Policies\BookingPolicy;
 use Carbon\CarbonInterface;
@@ -99,6 +98,7 @@ use Illuminate\Support\Facades\Auth;
 class Booking extends Model
 {
     use HasFactory;
+    use HasPrestationTerms;
     use HasRouteUuid;
     use ScopesBookingsToProcess;
 
@@ -789,10 +789,10 @@ class Booking extends Model
         return $this->morphOne(Shipment::class, 'owner');
     }
 
-    /** Booking UGC dont la contrepartie est une prestation (#319) : rien n'est jamais expédié. */
-    public function isPrestation(): bool
+    /** Seul un booking UGC a une nature (HasPrestationTerms). */
+    protected function isUgcDeal(): bool
     {
-        return $this->type_contenu === 'UGC' && $this->ugc_nature === UgcNature::Prestation;
+        return $this->type_contenu === 'UGC';
     }
 
     /** Booking UGC avec rémunération : le Producteur règle le total, pas la seule commission. */
@@ -809,55 +809,6 @@ class Booking extends Model
         return $this->hasUgcPay() ? 'le paiement' : 'la commission';
     }
 
-    /** Heures laissées à la Face après la période de validité pour signaler une prestation non assurée (#322). */
-    public const PRESTATION_NO_SHOW_GRACE_HOURS = 48;
-
-    /**
-     * Fin de la période de validité d'une prestation : minuit au Bénin, au soir de son dernier jour.
-     * Null sans période.
-     */
-    public function validityEndsAt(): ?CarbonInterface
-    {
-        if ($this->validity_ends_on === null) {
-            return null;
-        }
-
-        return Carbon::createFromFormat('!Y-m-d', $this->validity_ends_on->toDateString(), (string) config('app.business_timezone'))
-            ?->addDay()
-            ->utc();
-    }
-
-    /**
-     * Période de validité d'une prestation finie : le jour métier du Bénin est après son dernier jour.
-     * Plus d'acceptation, de paiement de la commission, de validation ni de renvoi de la demande.
-     */
-    public function prestationPeriodIsOver(): bool
-    {
-        return $this->isPrestation()
-            && $this->validity_ends_on !== null
-            && Mission::businessToday() > $this->validity_ends_on->toDateString();
-    }
-
-    /**
-     * Refus d'une action sur une prestation dont la période est finie, avec la suite de la phrase.
-     *
-     * @throws CodedValidationException
-     */
-    public function assertPrestationPeriodNotOver(string $consequence): void
-    {
-        if ($this->prestationPeriodIsOver()) {
-            throw CodedValidationException::withCode(ErrorCodes::PrestationPeriodOver, [
-                'status' => ["La période de validité de cette prestation est terminée\u{00A0}: {$consequence}"],
-            ]);
-        }
-    }
-
-    /** Instant où une prestation sans passage confirmé est close, Face suspendue (#322). Null sans période. */
-    public function noShowClosesAt(): ?CarbonInterface
-    {
-        return $this->validityEndsAt()?->copy()->addHours(self::PRESTATION_NO_SHOW_GRACE_HOURS);
-    }
-
     /**
      * Clôture automatique à venir d'une prestation acceptée dont le passage n'est pas confirmé ; null sinon.
      * Lit l'envoi déjà chargé seulement : une liste ne coûte aucune requête par ligne.
@@ -870,21 +821,6 @@ class Booking extends Model
             && $this->shipment?->tunnel_status === UgcTunnelStatus::AwaitingVisit;
 
         return $awaited ? $this->noShowClosesAt() : null;
-    }
-
-    /**
-     * Le deal d'un envoi ou d'un livrable est-il une prestation (#320) ? Une place de mission ne
-     * l'est jamais (aucune lecture) ; un booking est lu une fois puis gardé dans la relation `owner`.
-     */
-    public static function ownsPrestation(Shipment|Deliverable $carrier): bool
-    {
-        if ($carrier->owner_type !== (new self)->getMorphClass()) {
-            return false;
-        }
-
-        $owner = $carrier->owner;
-
-        return $owner instanceof self && $owner->isPrestation();
     }
 
     /**

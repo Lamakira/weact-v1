@@ -92,4 +92,11 @@ return [
     // Vérification de prix (jours) : une demande refusée par l'admin et jamais renvoyée expire N jours
     // après le refus (PriceReviewService::expiry).
     'price_review_correction_days' => 14,
+    // Mission prestation (#332), en jours avant le dernier jour de la période de validité, ce jour-là inclus.
+    'mission_prestation' => [
+        // Date limite de candidature au plus tard : dernier jour de validité − N jours.
+        'application_margin_days' => 7,
+        // Dernier jour pour renoncer à une place confirmée : dernier jour de validité − N jours.
+        'renounce_margin_days' => 7,
+    ],
 ];
