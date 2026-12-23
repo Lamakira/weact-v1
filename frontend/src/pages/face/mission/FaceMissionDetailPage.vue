@@ -925,6 +925,7 @@ onMounted(() => {
       @withdraw-dispute="handleWithdrawDispute"
       @upload="handleUploadDeliverable"
       @contested="handleAbsenceContested"
+      @renounced="refetchMission"
       @rated="handleRated"
       @date-change-respond="handleDateChangeRespond"
     />

@@ -42,6 +42,7 @@ import { isPrestationMission, type Mission, type MissionCandidature } from '@/fe
 import { isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
 import PrestationConfirmCard from '@/features/candidature/components/PrestationConfirmCard.vue'
+import PrestationRenounceAction from '@/features/candidature/components/PrestationRenounceAction.vue'
 import PrestationWaitingCard from '@/features/candidature/components/PrestationWaitingCard.vue'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
 import { isFaceDateChange, type FaceMissionDateChange, type MissionDateDecision } from '@/features/dateChange/types'
@@ -74,6 +75,8 @@ const emit = defineEmits<{
   'withdraw-dispute': []
   upload: [file: File]
   contested: []
+  /** La Face a renoncé à sa place prestation, ou ne le peut plus (#337) : la page relit la mission. */
+  renounced: []
   /** La Face vient de noter le producteur : la page peut relire la mission en silence. */
   rated: [rating: MissionRating]
   /** Réponse de la Face au changement de date (la page porte l'appel réseau). */
@@ -447,7 +450,17 @@ const chatTarget = computed(() =>
           :candidature="candidature"
           :producer-name="producerName"
           :now="now"
-        />
+        >
+          <template v-if="candidature.renounce" #renounce>
+            <PrestationRenounceAction
+              :candidature-id="candidature.id"
+              :prestation-name="mission.nom_produit ?? null"
+              :producer-name="producerName"
+              :until="candidature.renounce.until"
+              @changed="emit('renounced')"
+            />
+          </template>
+        </PrestationWaitingCard>
 
         <!-- Suivi du colis : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
         <UgcFaceTrackingCard

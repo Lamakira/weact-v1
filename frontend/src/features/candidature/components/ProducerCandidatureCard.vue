@@ -10,6 +10,8 @@ import WBadge from '@/components/ui/WBadge.vue'
 import { StatusPill, closedByDisputeLabel, tunnelStatusToPillKind } from '@/components/ugc'
 import CandidatureDisputeBlock from './CandidatureDisputeBlock.vue'
 import CandidatureContractLine from './CandidatureContractLine.vue'
+import PrestationReleaseBlockedNote from './PrestationReleaseBlockedNote.vue'
+import PrestationReleaseDialog from './PrestationReleaseDialog.vue'
 import type { MissionImageTerms } from '@/features/imageContract/types'
 
 /**
@@ -529,6 +531,12 @@ const categoryLabel = computed(() => {
       {{ UGC_UNAVAILABLE_LABEL }}
     </p>
 
+    <PrestationReleaseBlockedNote
+      v-if="candidature.release_period_started"
+      :period="candidature.release_period_started"
+      :face-name="candidature.face.display_name"
+    />
+
     <!-- Actions -->
     <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
       <!-- Accept (UGC product-only, 8-3) + Reject buttons (pending, outside selection mode) -->
@@ -730,6 +738,17 @@ const categoryLabel = computed(() => {
       </Transition>
     </Teleport>
 
+    <!-- Libérer une place prestation (#337) : sa propre fenêtre -->
+    <PrestationReleaseDialog
+      v-if="candidature.release?.prestation"
+      :is-open="showReleaseConfirmation"
+      :release="candidature.release"
+      :face-name="candidature.face.display_name"
+      :is-confirmed="candidature.status === 'confirmed'"
+      @confirm="confirmRelease"
+      @close="cancelRelease"
+    />
+
     <!-- Release Confirmation Dialog (9-2, D-9.2.c) -->
     <Teleport to="body">
       <Transition
@@ -741,7 +760,7 @@ const categoryLabel = computed(() => {
         leave-to-class="opacity-0"
       >
         <div
-          v-if="showReleaseConfirmation"
+          v-if="showReleaseConfirmation && !candidature.release?.prestation"
           class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           @click.self="cancelRelease"
         >
