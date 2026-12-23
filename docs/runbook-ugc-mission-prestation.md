@@ -18,6 +18,10 @@ Aucune ne remplit les lignes existantes : les missions déjà en base restent de
 
 ## 2. Mettre en ligne
 
+Une fusion dans `main` met en ligne tout de suite : `.github/workflows/deploy.yml` lance `./deploy.sh` sur le
+serveur. Ce script n'est pas dans le dépôt. **Avant de fusionner**, l'ouvrir sur le serveur et vérifier qu'il suit
+l'ordre ci-dessous, la migration avant le rechargement de PHP. Sinon, le corriger d'abord.
+
 1. Sauvegarder la base.
 2. Migrer, avec l'ancien code encore servi : `php artisan migrate --force`.
 3. Servir le nouveau code, puis `php artisan event:clear` et `php artisan queue:restart`.

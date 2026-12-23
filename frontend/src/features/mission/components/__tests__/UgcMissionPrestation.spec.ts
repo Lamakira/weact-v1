@@ -56,13 +56,21 @@ describe('carte d’une mission prestation', () => {
   ])('%s : nature, valeur, vidéos, lieu et période', (_name, item, locked) => {
     const text = plain(mount(UgcMissionCard, { props: { item, locked } }))
 
-    expect(text).toContain('UGC prestation seule')
+    expect(text).toMatch(/UGC ?Prestation seule/) // planche : deux pastilles, « UGC » écrit une seule fois
     expect(text).toContain('Soin visage éclat 60 min')
     expect(text).toContain('60 000 F CFA de prestation')
     expect(text).toContain('2 vidéos')
     expect(text).toContain('Sur place · Cotonou, Haie Vive')
     expect(text).toContain('Du 11 janvier au 9 février')
     expect(text).not.toMatch(/produit/i)
+  })
+
+  it('UGC payant : la pastille ne répète pas « UGC »', () => {
+    const paid = makeMission({ type_compensation: 'hybrid', type_compensation_label: 'UGC payant' })
+    const text = plain(mount(UgcMissionCard, { props: { item: paid, locked: false } }))
+
+    expect(text).toMatch(/UGC ?Payant/)
+    expect(text).not.toMatch(/UGC ?UGC/)
   })
 
   it('à domicile : la ville où le Producteur se déplace', () => {

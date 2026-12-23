@@ -54,6 +54,7 @@ import {
   uploadMessages,
   verifiedProducerText,
   type UgcReportPayload,
+  formulaBesideUgc,
 } from '@/components/ugc'
 import type { UgcDamagePayload, UgcPrestationDisputePayload } from '@/components/ugc/ugcDispute'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
@@ -1011,7 +1012,7 @@ onMounted(() => {
             class="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs min-[376px]:text-sm font-medium text-muted-foreground"
             data-testid="ugc-compensation-tag"
           >
-            {{ mission.type_compensation_label }}
+            {{ formulaBesideUgc(mission.type_compensation_label) }}
           </span>
           <span
             v-if="isUgc && !isPrestation"

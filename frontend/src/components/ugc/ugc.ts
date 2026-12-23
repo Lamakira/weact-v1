@@ -288,6 +288,12 @@ export interface DeliverableAssetListResponse {
   withdrawn?: WithdrawnDeliverableItem[]
 }
 
+/** Formule à côté d'une pastille « UGC » : « UGC prestation seule » s'y lit « Prestation seule ». */
+export function formulaBesideUgc(label: string): string {
+  const formula = label.replace(/^UGC /, '')
+  return formula.charAt(0).toUpperCase() + formula.slice(1)
+}
+
 /** Sous le nom du Producteur ; la dotation ne se dit que d'un produit. */
 export function verifiedProducerText(isPrestation: boolean): string {
   return isPrestation ? 'Producteur vérifié' : 'Producteur vérifié — dotation réglée via WeAct'
