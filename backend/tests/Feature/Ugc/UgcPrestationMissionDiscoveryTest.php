@@ -8,6 +8,7 @@ use App\Enums\CandidatureStatus;
 use App\Enums\MissionStatus;
 use App\Enums\PrestationLocation;
 use App\Http\Resources\PublicMissionResource;
+use App\Mail\CandidatureRefusedMail;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\FaceSubscription;
@@ -15,7 +16,6 @@ use App\Models\Mission;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Ugc\Concerns\BuildsPrestationPlaces;
@@ -44,7 +44,6 @@ class UgcPrestationMissionDiscoveryTest extends TestCase
         parent::setUp();
 
         $this->travelTo('2026-12-22 10:00:00');
-        Queue::fake();
         Mail::fake();
         $this->setUpDisputeParties();
     }
@@ -310,6 +309,30 @@ class UgcPrestationMissionDiscoveryTest extends TestCase
         }
 
         return $cases;
+    }
+
+    /** Vrai refus, file synchrone : la notification et l'e-mail reçus nomment la mission, jamais son adresse. */
+    #[DataProvider('prestationPlaceForms')]
+    public function test_a_refusal_never_carries_the_address(string $form): void
+    {
+        $this->subscribe();
+        $mission = $this->mission($form);
+        $this->apply($mission)->assertCreated();
+        $candidature = Candidature::query()->sole();
+
+        $this->actingAs($this->producerUser)
+            ->postJson("/api/v1/producer/candidatures/{$candidature->uuid}/reject")
+            ->assertOk();
+
+        $notifications = (string) json_encode($this->asFace('/notifications')->assertOk()->json(), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Appel UGC : soin visage éclat', $notifications);
+        $this->assertStringNotContainsString(self::ADDRESS, $notifications);
+
+        $mails = Mail::queued(CandidatureRefusedMail::class)->concat(Mail::sent(CandidatureRefusedMail::class));
+        $this->assertCount(1, $mails);
+        $body = html_entity_decode($mails->first()->render());
+        $this->assertStringContainsString('Appel UGC : soin visage éclat', $body);
+        $this->assertStringNotContainsString(self::ADDRESS, $body);
     }
 
     /** Une place confirmée par une Face n'ouvre rien à une autre. */
