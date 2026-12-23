@@ -8,7 +8,6 @@ use App\Models\Mission;
 use App\Models\Producer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -16,9 +15,9 @@ use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
- * Aucune route ne crée encore une mission prestation (#332) : une requête qui porte la nature et ses
- * champs les voit ignorés, à la création comme à la modification. La création s'ouvre avec #333 ; la
- * modification d'une mission standard, jamais.
+ * Une mission standard n'est jamais une prestation (#332) : une requête qui porte la nature et ses champs
+ * les voit ignorés, à la création comme à la modification. La création d'une mission UGC prestation est
+ * dans UgcPrestationMissionTest (#333).
  */
 class MissionPrestationFieldsIgnoredTest extends TestCase
 {
@@ -50,7 +49,7 @@ class MissionPrestationFieldsIgnoredTest extends TestCase
         ]);
     }
 
-    /** Les six colonnes, lues en base : la réponse de l'API ne les montre pas encore. */
+    /** Les six colonnes, lues en base : l'API ne montre pas la nature d'une mission standard. */
     private function assertStillAProduct(int $missionId): void
     {
         $row = (array) DB::table('missions')->find($missionId);
@@ -63,27 +62,6 @@ class MissionPrestationFieldsIgnoredTest extends TestCase
             'validity_starts_on' => null,
             'validity_ends_on' => null,
         ], array_intersect_key($row, self::PRESTATION_INPUT));
-    }
-
-    public function test_creating_a_ugc_mission_ignores_the_prestation_fields(): void
-    {
-        $this->actingAs($this->producerUser)->post('/api/v1/producer/missions', [
-            'titre' => 'Unboxing du coffret Karité',
-            'description' => 'Nous cherchons des Faces pour un unboxing et un avis.',
-            'profil_recherche' => 'Faces lifestyle, lumière naturelle',
-            'date_limite_candidature' => '2026-12-29',
-            'nombre_faces_voulu' => 2,
-            'type_mission' => 'ugc',
-            'genre_voulu' => 'femme',
-            'type_compensation' => 'product',
-            'nom_produit' => 'Coffret Karité',
-            'valeur_produit' => 20000,
-            'product_photos' => [UploadedFile::fake()->image('produit.jpg', 600, 600)],
-            'price_proof_links' => ['https://boutique.example.com/karite'],
-            ...self::PRESTATION_INPUT,
-        ], ['Accept' => 'application/json'])->assertCreated();
-
-        $this->assertStillAProduct(Mission::query()->sole()->id);
     }
 
     public function test_creating_a_standard_mission_ignores_the_prestation_fields(): void

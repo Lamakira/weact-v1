@@ -586,9 +586,11 @@ class MissionService
             $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);
 
             if (! $locked->canReopen()) {
-                throw ValidationException::withMessages(['status' => [$locked->commissionGivenBack()
-                    ? Mission::COMMISSION_GIVEN_BACK_MESSAGE
-                    : 'Cette mission ne peut pas être réouverte dans son état actuel.']]);
+                throw ValidationException::withMessages(['status' => [match (true) {
+                    $locked->commissionGivenBack() => Mission::COMMISSION_GIVEN_BACK_MESSAGE,
+                    $locked->prestationDeadlineIsTooLate() => Mission::prestationDeadlineTooLateMessage('elle ne peut pas être rouverte.'),
+                    default => 'Cette mission ne peut pas être réouverte dans son état actuel.',
+                }]]);
             }
 
             $locked->update(['status' => MissionStatus::Published]);
@@ -618,7 +620,9 @@ class MissionService
 
             if (! $locked->canAddPlaces()) {
                 throw ValidationException::withMessages([
-                    'mission' => ["Impossible d'ajouter des places à cette mission."],
+                    'mission' => [$locked->prestationDeadlineIsTooLate()
+                        ? Mission::prestationDeadlineTooLateMessage('elle ne peut pas recevoir de nouvelles places.')
+                        : "Impossible d'ajouter des places à cette mission."],
                 ]);
             }
 

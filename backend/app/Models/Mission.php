@@ -681,6 +681,13 @@ class Mission extends Model
             && self::prestationDeadlineError($this->date_limite_candidature->toDateString(), $this->validity_ends_on->toDateString()) !== null;
     }
 
+    /** Refus de remettre en ligne une telle mission, avec la suite de la phrase. */
+    public static function prestationDeadlineTooLateMessage(string $consequence): string
+    {
+        return 'Les candidatures de cette mission se clôturent moins de '.self::prestationApplicationMarginDays()
+            ."\u{00A0}jours avant la fin de la période\u{00A0}: {$consequence}";
+    }
+
     /**
      * Peut-on ajouter des places ? UGC publiée ou fermée (pleine), jamais remboursée ni retenue par la vérification de prix.
      */
@@ -690,7 +697,8 @@ class Mission extends Model
             && in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
             // Close sans avoir passé la vérification de prix : jamais remise en ligne.
             && ! $this->isHeldForPriceReview()
-            && ! $this->commissionGivenBack();
+            && ! $this->commissionGivenBack()
+            && ! $this->prestationDeadlineIsTooLate();
     }
 
     public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
@@ -714,7 +722,7 @@ class Mission extends Model
      */
     public function canReopen(): bool
     {
-        if ($this->status !== MissionStatus::Closed || $this->isHeldForPriceReview() || $this->commissionGivenBack()) {
+        if ($this->status !== MissionStatus::Closed || $this->isHeldForPriceReview() || $this->commissionGivenBack() || $this->prestationDeadlineIsTooLate()) {
             return false;
         }
 
