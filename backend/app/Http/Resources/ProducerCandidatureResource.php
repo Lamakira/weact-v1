@@ -145,7 +145,11 @@ class ProducerCandidatureResource extends JsonResource
         if ($this->offersPrestation()
             && $this->resource->relationLoaded('shipment')
             && $this->resource->shipment?->tunnel_status === UgcTunnelStatus::Suspended) {
-            return [...$shipment->resolve($request), 'tunnel_status_label' => UgcTunnelStatus::Overdue->label()];
+            return [
+                ...$shipment->resolve($request),
+                'tunnel_status' => UgcTunnelStatus::Overdue->value,
+                'tunnel_status_label' => UgcTunnelStatus::Overdue->label(),
+            ];
         }
 
         return $shipment;

@@ -43,11 +43,13 @@ export interface PrestationIntro {
 export function prestationIntro(mission: Mission, summary: MissionSummary, now: Date): PrestationIntro | null {
   const { validity_starts_on: startsOn, validity_ends_on: endsOn } = mission
   if (!startsOn || !endsOn || !['published', 'closed'].includes(mission.status)) return null
-  const engaged = summary.candidatures.accepted + summary.candidatures.confirmed
+  // Personne à attendre ni place à libérer : rien à dire de la période.
+  if (summary.candidatures.accepted + summary.candidatures.confirmed === 0) return null
   if (isPrestationPeriodOver(endsOn, now)) {
-    return engaged > 0
-      ? { title: PRESTATION_PERIOD_OVER_TITLE, text: 'Les Faces ne peuvent plus confirmer de passage. Une place sans passage est fermée 48\u00A0heures après la fin de la période.' }
-      : null
+    return {
+      title: PRESTATION_PERIOD_OVER_TITLE,
+      text: 'Les Faces ne peuvent plus confirmer de passage. Une place sans passage est fermée 48\u00A0heures après la fin de la période.',
+    }
   }
   if (businessTodayIso(now) >= startsOn) {
     return {

@@ -79,12 +79,13 @@ describe('ProducerCandidatureCard : place prestation', () => {
   it('place close après le passage : la carte du passage reste lisible', async () => {
     const wrapper = card(place({
       status: 'cancelled', status_label: 'Annulée',
-      shipment: { ...place().shipment, tunnel_status: 'suspended', tunnel_status_label: 'Délai dépassé', recu_le: '2027-01-14T10:20:00Z' },
+      shipment: { ...place().shipment, tunnel_status: 'overdue', tunnel_status_label: 'Délai dépassé', recu_le: '2027-01-14T10:20:00Z' },
     }, { closed: { kind: 'videos_missing', text: 'N\'a pas terminé ses vidéos', reopening: null, is_open: false } }))
 
     await wrapper.get('[data-testid="candidature-visit-toggle"]').trigger('click')
 
     expect(pills(wrapper)).toEqual(['Place fermée'])
     expect(wrapper.find('[data-testid="ugc-visit-avis-deadline"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/suspen/i)
   })
 })

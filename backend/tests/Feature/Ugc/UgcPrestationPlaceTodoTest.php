@@ -263,7 +263,8 @@ class UgcPrestationPlaceTodoTest extends TestCase
         $agenda = $this->actingAs($this->faceUser)->getJson("/api/v1/face/agenda?{$range}")->assertOk()
             ->assertJsonCount(0, 'data.events')
             ->assertJsonPath('data.unavailable_days', []);
-        $availability = $this->actingAs($this->producerUser)->getJson("/api/v1/producer/candidates/{$this->face->uuid}/availability?{$range}")->assertOk();
+        $availability = $this->actingAs($this->producerUser)->getJson("/api/v1/producer/candidates/{$this->face->uuid}/availability?{$range}")->assertOk()
+            ->assertJsonPath('data.unavailable_days', []);
 
         foreach ([$agenda, $availability] as $response) {
             $this->assertStringNotContainsString('Rue 12.104', (string) $response->getContent());

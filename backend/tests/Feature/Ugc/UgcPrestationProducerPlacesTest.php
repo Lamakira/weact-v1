@@ -180,10 +180,11 @@ class UgcPrestationProducerPlacesTest extends TestCase
         app(UgcSuspensionService::class)->suspendForOverdueShipment($place->shipment()->sole());
         $this->assertSame(1, UgcSuspension::query()->count());
 
-        $row = $this->places($place->mission)->json('data.0');
+        $response = $this->places($place->mission);
 
-        $this->assertSame('Délai dépassé', $row['shipment']['tunnel_status_label']);
-        $this->assertStringNotContainsString('Suspendu', (string) json_encode($row, JSON_UNESCAPED_UNICODE));
+        $shipment = $response->json('data.0.shipment');
+        $this->assertSame(['overdue', 'Délai dépassé'], [$shipment['tunnel_status'], $shipment['tunnel_status_label']]);
+        $this->assertStringNotContainsStringIgnoringCase('suspen', (string) $response->getContent());
     }
 
     public function test_a_product_place_has_no_place_block(): void

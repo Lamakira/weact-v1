@@ -25,7 +25,7 @@ describe('prestationSummaryRows', () => {
   })
 
   it('commission non payée, rendue ou absente (UGC payant) : aucune ligne', () => {
-    for (const overrides of [{ commission_paid_at: null }, { commission_refund: 'done' as const }, { commission_ugc: null, commission_paid_at: null }]) {
+    for (const overrides of [{ commission_paid_at: null }, { commission_refund: 'done' as const }, { commission_refund: 'requested' as const }, { commission_ugc: null, commission_paid_at: null }]) {
       expect(prestationSummaryRows(mission(overrides), summary()).map((row) => row.label)).not.toContain('Commission de publication')
     }
   })
@@ -41,6 +41,14 @@ describe('prestationIntro', () => {
       title: 'La période de validité a commencé', text: 'Les Faces passent jusqu\'au 9 février. Vous êtes prévenu à chaque passage confirmé.',
     })
     expect(prestationIntro(mission(), summary(), new Date('2027-02-09T23:00:00Z'))?.title).toBe('La période de validité est terminée')
+  })
+
+  it('rien sans Face retenue : personne à attendre, aucune place à libérer', () => {
+    const empty = { ...summary(0, 3), candidatures: { accepted: 0, confirmed: 0 } } as unknown as MissionSummary
+
+    for (const day of ['2027-01-05', '2027-01-20', '2027-02-20']) {
+      expect(prestationIntro(mission({ status: 'closed', commission_refund: 'done' }), empty, new Date(`${day}T10:00:00Z`))).toBeNull()
+    }
   })
 
   it('rien pour une mission pas encore publiée ou terminée', () => {
