@@ -191,6 +191,9 @@ class Candidature extends Model
         return $this->mission?->type_mission === MissionType::Ugc && $this->producerReleaseBlocker() === null;
     }
 
+    /** Seule raison d'un refus de libérer que l'écran du Producteur explique d'avance (#337). */
+    public const RELEASE_PERIOD_STARTED = "La période de validité a commencé\u{00A0}: la place de cette Face ne peut plus être libérée.";
+
     /**
      * Ce qui empêche le Producteur de libérer cette place UGC, dit en une phrase ; null s'il le peut, que la
      * Face ait confirmé ou non. Produit : jusqu'à son envoi. Prestation (#335) : la Face n'est pas venue,
@@ -215,10 +218,15 @@ class Candidature extends Model
         return match (true) {
             ! $held => $notHeld,
             ! $this->dealHasNotStarted() => "Cette Face a déjà confirmé son passage\u{00A0}: sa place ne peut plus être libérée.",
-            $this->ugcDisputes->contains(fn (UgcDispute $dispute): bool => $dispute->status === UgcDisputeStatus::Open) => "Un litige est ouvert sur cette place\u{00A0}: elle ne peut pas être libérée avant sa fin.",
-            $startsOn !== null && Mission::businessToday() >= $startsOn => "La période de validité a commencé\u{00A0}: la place de cette Face ne peut plus être libérée.",
+            $this->hasOpenDispute() => "Un litige est ouvert sur cette place\u{00A0}: elle ne peut pas être libérée avant sa fin.",
+            $startsOn !== null && Mission::businessToday() >= $startsOn => self::RELEASE_PERIOD_STARTED,
             default => null,
         };
+    }
+
+    private function hasOpenDispute(): bool
+    {
+        return $this->ugcDisputes->contains(fn (UgcDispute $dispute): bool => $dispute->status === UgcDisputeStatus::Open);
     }
 
     /**
@@ -255,8 +263,8 @@ class Candidature extends Model
 
     /**
      * Ce que la Face doit savoir avant de renoncer à sa place prestation (#335) : dernier jour sans sanction,
-     * inclus, et s'il est encore temps. Null pour un produit, une place close ou un passage confirmé. Lit
-     * `mission` et `shipment` : les charger d'avance dans une liste.
+     * inclus, et s'il est encore temps. Null pour un produit, une place close, un passage confirmé ou un litige
+     * ouvert. Lit `mission`, `shipment` et `ugcDisputes` : les charger d'avance dans une liste.
      *
      * @return array{until: string, without_penalty: bool}|null
      */
@@ -266,7 +274,7 @@ class Candidature extends Model
             ? $this->mission?->lastRenounceDay()
             : null;
 
-        if ($lastDay === null || ! $this->dealHasNotStarted()) {
+        if ($lastDay === null || ! $this->dealHasNotStarted() || $this->hasOpenDispute()) {
             return null;
         }
 

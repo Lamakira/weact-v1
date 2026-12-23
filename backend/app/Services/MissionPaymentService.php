@@ -2257,7 +2257,7 @@ class MissionPaymentService
             );
 
             if ($refundedAmount > 0) {
-                $wallet = $fullRefundMotif === null ? 'votre portefeuille' : 'votre portefeuille WeAct';
+                $wallet = $fullRefundMotif === null && ! $lockedMission->isPrestation() ? 'votre portefeuille' : 'votre portefeuille WeAct';
                 $this->notifySafely(
                     userId: $this->getUserIdForProducer($lockedMission->producer_id),
                     type: 'mission_candidature_refunded',

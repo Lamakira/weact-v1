@@ -132,9 +132,12 @@ class CandidatureController extends Controller
             );
 
             // Libérer une place rouvre-t-il la mission ? Même règle que la réouverture elle-même.
-            $reopens = $mission->status === MissionStatus::Closed && $mission->freePlaceOpenUntil(leaving: 1) !== null;
+            $openUntil = $mission->freePlaceOpenUntil(leaving: 1)?->toDateString();
+            $reopens = $mission->status === MissionStatus::Closed && $openUntil !== null;
             $candidatures->getCollection()->each(
-                fn (Candidature $candidature) => $candidature->setAttribute('release_reopens_mission', $reopens),
+                fn (Candidature $candidature) => $candidature
+                    ->setAttribute('release_reopens_mission', $reopens)
+                    ->setAttribute('release_open_until', $openUntil),
             );
         }
 
@@ -431,7 +434,8 @@ class CandidatureController extends Controller
             return 'La place a été libérée.';
         }
 
-        $message = 'La place a été libérée. '.Money::format($returned).' ont été crédités sur votre portefeuille.';
+        $wallet = $candidature->mission?->isPrestation() === true ? 'votre portefeuille WeAct' : 'votre portefeuille';
+        $message = 'La place a été libérée. '.Money::format($returned)." ont été crédités sur {$wallet}.";
         $kept = (int) $amounts->kept($candidature);
 
         return $kept > 0
