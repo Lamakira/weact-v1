@@ -681,6 +681,28 @@ class Mission extends Model
             && self::prestationDeadlineError($this->date_limite_candidature->toDateString(), $this->validity_ends_on->toDateString()) !== null;
     }
 
+    /**
+     * Dernier jour, inclus, où une Face renonce à sa place sans sanction (#335) : dernier jour de validité moins
+     * la marge réglée. Fin le 9 février : le 2 février. Null pour un produit. Seule règle de cette date.
+     */
+    public function lastRenounceDay(): ?CarbonImmutable
+    {
+        if (! $this->isPrestation() || $this->validity_ends_on === null) {
+            return null;
+        }
+
+        return CarbonImmutable::parse($this->validity_ends_on->toDateString())
+            ->subDays((int) config('ugc.mission_prestation.renounce_margin_days', 7));
+    }
+
+    /** Aujourd'hui, au jour du Bénin, une Face peut-elle encore renoncer sans sanction ? Faux pour un produit. */
+    public function canStillBeRenounced(): bool
+    {
+        $lastDay = $this->lastRenounceDay();
+
+        return $lastDay !== null && self::businessToday() <= $lastDay->toDateString();
+    }
+
     /** Refus de remettre en ligne une telle mission, avec la suite de la phrase. */
     public static function prestationDeadlineTooLateMessage(string $consequence): string
     {

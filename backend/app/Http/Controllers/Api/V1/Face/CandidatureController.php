@@ -11,6 +11,7 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcTunnelStatus;
 use App\Events\UgcMissionDealAccepted;
 use App\Exceptions\SignatureCodeException;
 use App\Http\Controllers\Controller;
@@ -501,6 +502,9 @@ class CandidatureController extends Controller
                 return null; // idempotence : une requête concurrente a déjà reconfirmé
             }
 
+            // Avant la signature : un code reçu par e-mail ne se consomme pas sur une place perdue.
+            $candidature->mission->assertPrestationPeriodNotOver('cette place ne peut plus être confirmée.');
+
             $signed = app(ImageContractService::class)->signForCandidature(
                 $locked,
                 $user,
@@ -515,6 +519,11 @@ class CandidatureController extends Controller
             $contractId = $signed?->id;
 
             $locked->update(['status' => CandidatureStatus::Confirmed, 'confirmed_at' => now()]);
+
+            // Prestation (#335) : rien ne s'expédie, le deal attend le passage de la Face dès maintenant.
+            if ($candidature->mission->isPrestation()) {
+                $locked->shipment()->create(['tunnel_status' => UgcTunnelStatus::AwaitingVisit]);
+            }
 
             return $locked;
         });
@@ -539,9 +548,18 @@ class CandidatureController extends Controller
         // Post-commit : le deal est ON, le Producteur doit expédier (D-8.2.e, event REPURPOSÉ).
         UgcMissionDealAccepted::dispatch($confirmed);
 
+        // Prestation : le suivi, la date pour renoncer et l'adresse exacte partent avec la réponse.
+        $isPrestation = $candidature->mission->isPrestation();
+        if ($isPrestation) {
+            $confirmed->loadMissing(['mission', 'shipment']);
+            UgcPrestation::shareDealWithFollowUp($confirmed);
+        }
+
         return response()->json([
             'data' => new CandidatureResource($confirmed),
-            'message' => 'Participation reconfirmée — le producteur va expédier le produit',
+            'message' => $isPrestation
+                ? 'Place confirmée. Fixez votre créneau dans la conversation.'
+                : 'Participation reconfirmée — le producteur va expédier le produit',
         ]);
     }
 

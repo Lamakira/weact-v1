@@ -192,12 +192,44 @@ class Candidature extends Model
     }
 
     /**
-     * Le deal de cette place UGC n'a pas commencé : rien n'est parti. Autre question que
-     * canBeReleasedByProducer, relue sous verrou par MissionPaymentService::unwindUgcCandidatureSlot.
+     * Le deal de cette place UGC n'a pas commencé : aucun produit n'est parti, ou la Face d'une prestation
+     * n'est pas encore venue (#335). Autre question que canBeReleasedByProducer, relue sous verrou par
+     * MissionPaymentService::unwindUgcCandidatureSlot. En requête : scopeDealNotStarted.
      */
     public function dealHasNotStarted(): bool
     {
-        return $this->shipment === null;
+        return $this->shipment === null || $this->shipment->tunnel_status === UgcTunnelStatus::AwaitingVisit;
+    }
+
+    /**
+     * Même question que dealHasNotStarted, en requête.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeDealNotStarted(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('shipment', fn (Builder $s) => $s
+            ->where('tunnel_status', '!=', UgcTunnelStatus::AwaitingVisit->value));
+    }
+
+    /**
+     * Ce que la Face doit savoir avant de renoncer à sa place prestation (#335) : dernier jour sans sanction,
+     * inclus, et s'il est encore temps. Null pour un produit, une place close ou un passage confirmé. Lit
+     * `mission` et `shipment` : les charger d'avance dans une liste.
+     *
+     * @return array{until: string, without_penalty: bool}|null
+     */
+    public function renounceTerms(): ?array
+    {
+        $lastDay = in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true)
+            ? $this->mission?->lastRenounceDay()
+            : null;
+
+        if ($lastDay === null || ! $this->dealHasNotStarted()) {
+            return null;
+        }
+
+        return ['until' => $lastDay->toDateString(), 'without_penalty' => (bool) $this->mission?->canStillBeRenounced()];
     }
 
     /**
