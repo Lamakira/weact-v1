@@ -12,6 +12,9 @@ use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcSuspensionReason;
 use App\Enums\UgcTunnelStatus;
+use App\Enums\WalletCreditMotif;
+use App\Mail\UgcVisitMissedMail;
+use App\Mail\WalletCreditedMail;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\FinancialEvent;
@@ -19,6 +22,7 @@ use App\Models\Notification;
 use App\Models\UgcSuspension;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Services\Account\DeletedNameInNotifications;
 use App\Services\PlatformRevenueService;
 use App\Services\Ugc\UgcSuspensionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -315,6 +319,143 @@ class UgcPrestationPlaceNoShowTest extends TestCase
         $this->processDeadlines();
 
         $this->assertSame(CandidatureStatus::Cancelled, $pending->fresh()->status);
+    }
+
+    // ---------------------------------------------------------------- Les deux parties sont prévenues
+
+    /** Le Producteur lit un message neutre ; aucun remboursement n'est annoncé quand rien n'a été rendu. */
+    public function test_the_producer_reads_a_neutral_notice_without_any_refund_on_a_prestation_only_mission(): void
+    {
+        $place = $this->makePrestationPlace('prestation_only', $this->producer, $this->face);
+
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $text = "Aïcha Dossou n'a pas confirmé de passage avant la fin de la période. Sa place est fermée.";
+        $notice = Notification::query()->where('user_id', $this->producerUser->id)->sole();
+        $this->assertSame('ugc_place_closed_no_visit', $notice->type);
+        $this->assertSame($text, $notice->data['message']);
+        $this->assertSame("/producer/missions/{$place->mission->uuid}?tab=candidatures", $notice->data['url']);
+        $this->assertStringNotContainsStringIgnoringCase('susp', (string) json_encode($notice->data));
+
+        Mail::assertNotQueued(WalletCreditedMail::class);
+        Mail::assertQueued(UgcVisitMissedMail::class, function (UgcVisitMissedMail $mail) use ($text): bool {
+            if (! $mail->hasTo($this->producerUser->email)) {
+                return false;
+            }
+            $mail->assertHasSubject('Une place est fermée sur « Appel UGC : soin visage éclat »');
+            $mail->assertSeeInHtml($text);
+            $mail->assertDontSeeInHtml('susp');
+            $mail->assertDontSeeInHtml('portefeuille');
+
+            return true;
+        });
+    }
+
+    public function test_the_producer_of_a_paid_mission_reads_the_amount_given_back(): void
+    {
+        $this->makePrestationPlace('paid_prestation', $this->producer, $this->face);
+
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $notice = Notification::query()->where('user_id', $this->producerUser->id)->sole();
+        $this->assertSame(
+            "Aïcha Dossou n'a pas confirmé de passage avant la fin de la période. Sa place est fermée. Les 44\u{202F}000\u{00A0}F\u{00A0}CFA payés pour elle sont crédités sur votre portefeuille WeAct.",
+            $notice->data['message'],
+        );
+        $this->assertStringNotContainsStringIgnoringCase('susp', (string) json_encode($notice->data));
+
+        // Un seul e-mail : celui du crédit, qui dit aussi que la place est fermée.
+        Mail::assertQueued(WalletCreditedMail::class, 1);
+        Mail::assertQueued(WalletCreditedMail::class, fn (WalletCreditedMail $mail): bool => $mail->hasTo($this->producerUser->email)
+            && $mail->amount === 44000
+            && $mail->newBalance === 44000
+            && $mail->motif === WalletCreditMotif::UgcFaceDidNotCome
+            && $mail->outcomeNote === "Aïcha Dossou n'a pas confirmé de passage avant la fin de la période. Sa place est fermée.");
+        Mail::assertNotQueued(UgcVisitMissedMail::class, fn (UgcVisitMissedMail $mail): bool => $mail->hasTo($this->producerUser->email));
+    }
+
+    /** Suspendue le 8 janvier au Bénin, jusqu'au 15. */
+    #[DataProvider('prestationPlaceForms')]
+    public function test_the_face_learns_her_suspension_and_its_reason(string $form): void
+    {
+        $this->makePrestationPlace($form, $this->producer, $this->face);
+
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $text = "Votre accès aux missions UGC est suspendu jusqu'au 15 janvier 2027. Vous n'avez pas confirmé de passage chez Nala Cosmétiques avant le 5 janvier, fin de la période de validité. Votre place est fermée. Vous pouvez faire appel depuis votre page de suspension.";
+        $notice = Notification::query()->where('user_id', $this->faceUser->id)->sole();
+        $this->assertSame('ugc_account_suspended', $notice->type);
+        $this->assertSame($text, $notice->data['message']);
+        $this->assertSame('/face/ugc/suspension', $notice->data['url']);
+        Mail::assertQueued(UgcVisitMissedMail::class, function (UgcVisitMissedMail $mail) use ($text): bool {
+            if (! $mail->hasTo($this->faceUser->email)) {
+                return false;
+            }
+            $mail->assertHasSubject('Votre accès aux missions UGC est suspendu');
+            $mail->assertSeeInHtml($text);
+            $mail->assertSeeInHtml('/face/ugc/suspension');
+
+            return true;
+        });
+    }
+
+    /** Déjà suspendue pour un autre deal : elle apprend que sa place est fermée, sans nouvel avis de suspension. */
+    public function test_a_face_already_suspended_only_learns_that_the_place_is_closed(): void
+    {
+        $place = $this->makePrestationPlace('prestation_only', $this->producer, $this->face);
+        $earlier = UgcSuspension::create([
+            'face_id' => $this->face->id,
+            'shipment_id' => null,
+            'reason' => UgcSuspensionReason::UnboxingDeadlineMissed,
+            'appeal_status' => 'none',
+            'suspended_at' => '2027-01-03 10:00:00',
+        ]);
+
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $this->assertSame([$earlier->id], UgcSuspension::query()->pluck('id')->all());
+        $notice = Notification::query()->where('user_id', $this->faceUser->id)->sole();
+        $this->assertSame('mission_candidature_slot_released', $notice->type);
+        $this->assertSame(
+            "Vous n'avez pas confirmé de passage chez Nala Cosmétiques avant le 5 janvier, fin de la période de validité. Votre place est fermée.",
+            $notice->data['message'],
+        );
+        $this->assertSame("/face/missions/{$place->mission->uuid}", $notice->data['url']);
+        Mail::assertQueued(UgcVisitMissedMail::class, fn (UgcVisitMissedMail $mail): bool => $mail->hasTo($this->faceUser->email)
+            && $mail->hasSubject('Votre place est fermée'));
+    }
+
+    /** Sans nom affichable, les phrases nomment le rôle. */
+    public function test_the_notices_name_the_role_when_a_party_has_no_name(): void
+    {
+        $this->makePrestationPlace('prestation_only', $this->producer, $this->face);
+        $this->eraseDisputePartyNames();
+
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+
+        $this->assertStringStartsWith("La Face n'a pas confirmé de passage", Notification::query()->where('user_id', $this->producerUser->id)->sole()->data['message']);
+        $this->assertStringContainsString("Vous n'avez pas confirmé de passage chez le Producteur avant le 5 janvier", Notification::query()->where('user_id', $this->faceUser->id)->sole()->data['message']);
+    }
+
+    /** Supprimée ensuite, une personne n'est plus nommée dans l'avis reçu par l'autre. */
+    #[DataProvider('deletedParties')]
+    public function test_the_notices_lose_the_name_of_an_account_deleted_later(string $party): void
+    {
+        $this->makePrestationPlace('prestation_only', $this->producer, $this->face);
+        $this->travelTo(self::THRESHOLD);
+        $this->processDeadlines();
+        [$gone, $reader, $expected] = $party === 'face'
+            ? [$this->faceUser, $this->producerUser, "Utilisateur supprimé n'a pas confirmé de passage avant la fin de la période. Sa place est fermée."]
+            : [$this->producerUser, $this->faceUser, "Votre accès aux missions UGC est suspendu jusqu'au 15 janvier 2027. Vous n'avez pas confirmé de passage chez Utilisateur supprimé avant le 5 janvier, fin de la période de validité. Votre place est fermée. Vous pouvez faire appel depuis votre page de suspension."];
+
+        app(DeletedNameInNotifications::class)->replace($gone);
+
+        $this->assertSame($expected, Notification::query()->where('user_id', $reader->id)->sole()->data['message']);
     }
 
     // ---------------------------------------------------------------- Fin de la mission

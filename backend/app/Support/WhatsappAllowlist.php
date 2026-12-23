@@ -105,6 +105,7 @@ final class WhatsappAllowlist
         'ugc_deliverable_retouche_requested' => self::NOT_IN_SCOPE,
         'ugc_account_suspended' => self::NOT_IN_SCOPE,
         'ugc_booking_closed_no_visit' => self::NOT_IN_SCOPE,
+        'ugc_place_closed_no_visit' => self::NOT_IN_SCOPE,
         'ugc_account_reactivated' => self::NOT_IN_SCOPE,
         'candidature_withdrawn_unavailable' => self::NOT_IN_SCOPE,
         'ugc_face_suspended' => self::NOT_IN_SCOPE,
