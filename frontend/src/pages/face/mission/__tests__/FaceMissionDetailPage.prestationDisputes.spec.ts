@@ -298,6 +298,21 @@ describe('décisions et fausse confirmation, lues par la Face', () => {
     expect(wrapper.text()).not.toMatch(/booking/i)
   })
 
+  it.each([
+    [true, 'Votre compte UGC est suspendu.'],
+    [false, 'Aucune vidéo n’est attendue pour le moment.'],
+  ])('place suspendue, compte suspendu : %s, la page dit ce qu’il en est', (is_suspended, text) => {
+    candidature.value = visited(
+      context({ not_provided: right(false, 'visit_confirmed'), is_suspended }),
+      { shipment: { ...visitedShipment, tunnel_status: 'suspended', tunnel_status_label: 'Suspendu' } as unknown as Shipment },
+    )
+    open()
+
+    expect(plain(wrapper.text())).toContain('Deal suspendu')
+    expect(plain(wrapper.text())).toContain(text)
+    expect(wrapper.text()).not.toMatch(/booking/i)
+  })
+
   it('prestation non assurée tranchée pour elle : place close, compte pas suspendu', () => {
     candidature.value = place(
       reported({ status: 'resolved', status_label: 'Tranché', outcome: 'favor_face', resolved_at: '2027-01-14T11:00:00Z' }),

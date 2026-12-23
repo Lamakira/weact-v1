@@ -172,4 +172,28 @@ describe('AdminUgcDisputeDetail, litiges d’une prestation', () => {
     expect(text).toContain('Le Producteur ne répond plus pour fixer un créneau')
     expect(text).not.toContain('Photos du passage')
   })
+
+  // Place de mission (#340, maquettes A3 et A4) : ses mots sont écrits par l'écran autant que par l'API.
+  it.each([
+    ['false_visit_confirmation', 'Fausse confirmation de passage', 'La Face n’est pas venue', visitShipment, true],
+    ['prestation_not_provided', 'Prestation non assurée', 'Le Producteur ne répond plus pour fixer un créneau', { ...visitShipment, recu_le: null, step_label: 'En attente de passage' }, false],
+  ] as const)('place de mission, %s : aucun mot de produit ni de booking', (type, type_label, reason_label, shipment, visited) => {
+    const page = show(makeDispute({
+      type,
+      type_label,
+      reason_label,
+      message: 'Aucun rendez-vous à son nom.',
+      deal: { ...prestationDeal, kind: 'mission', kind_label: 'Mission', id: 'mission-1' } as AdminUgcDispute['deal'],
+      shipment,
+      damage_photos: [],
+      product_photos: [],
+      reception_photos: visited ? [photo('recu-1')] : [],
+      options: [],
+    }))
+    const text = read(page.text())
+
+    expect(text).toContain(type_label)
+    expect(text).toContain('Période de validitéDu 24 décembre 2026 au 5 janvier 2027')
+    expect(text).not.toMatch(/produit|colis|unboxing|booking|réception/i)
+  })
 })
