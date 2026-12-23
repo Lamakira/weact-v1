@@ -128,6 +128,20 @@ final class DeletedAccountCleanup
             ->each(fn (Booking $booking) => $this->safely($booking, fn () => $this->bookings->cancelForDeletedAccount($booking, $user)));
     }
 
+    /**
+     * Place prestation restée en attente de passage alors que sa Face ou son Producteur a supprimé son compte
+     * (libération échouée, ou place confirmée pendant la suppression) : libérée sans sanction, avec les mêmes
+     * messages qu'à la suppression (#338).
+     *
+     * @return bool la place vient d'être libérée
+     */
+    public function freeWaitingPlace(Candidature $place): bool
+    {
+        return User::isDeletedProfile(Producer::class, $place->mission?->producer_id)
+            ? $this->freePlaceOfDeletedProducer($place)
+            : $this->freePlace($place);
+    }
+
     private function withdraw(Candidature $candidature): void
     {
         // Sélection créée par un Producteur pendant la suppression : même dénouement qu'un retrait
@@ -148,10 +162,10 @@ final class DeletedAccountCleanup
         $this->withdrawal->withdraw($candidature);
     }
 
-    private function freePlace(Candidature $candidature): void
+    private function freePlace(Candidature $candidature): bool
     {
         if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, MissionPaymentService::FACE_ACCOUNT_DELETED, onlyIfNotStarted: true)) {
-            return;
+            return false;
         }
 
         $mission = Mission::query()->find($candidature->mission_id); // relue : la libération a pu la rouvrir
@@ -161,7 +175,7 @@ final class DeletedAccountCleanup
             ->value('id');
 
         if ($mission === null || $producerUserId === null) {
-            return;
+            return true;
         }
 
         $until = $mission->freePlaceOpenUntil()?->locale('fr')->translatedFormat('j F Y');
@@ -179,13 +193,15 @@ final class DeletedAccountCleanup
                 'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
             ],
         ]);
+
+        return true;
     }
 
     /** Aucune sanction : la Face est prévenue avant de se déplacer. Un séquestre bloqué revient au Producteur. */
-    private function freePlaceOfDeletedProducer(Candidature $candidature): void
+    private function freePlaceOfDeletedProducer(Candidature $candidature): bool
     {
         if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, MissionPaymentService::PRODUCER_ACCOUNT_DELETED, onlyIfNotStarted: true, notify: false)) {
-            return;
+            return false;
         }
 
         $mission = $candidature->mission;
@@ -195,7 +211,7 @@ final class DeletedAccountCleanup
             ->value('id');
 
         if ($mission === null || $faceUserId === null) {
-            return;
+            return true;
         }
 
         $stayHome = $mission->prestation_location === PrestationLocation::OnSite ? ' Ne vous rendez pas sur place.' : '';
@@ -210,6 +226,8 @@ final class DeletedAccountCleanup
                 'reason' => MissionPaymentService::PRODUCER_ACCOUNT_DELETED,
             ],
         ]);
+
+        return true;
     }
 
     /**

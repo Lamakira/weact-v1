@@ -81,14 +81,15 @@ class ProcessUgcDeadlinesCommand extends Command
             }
         }
 
-        // Booking prestation sans passage 48 h après sa période de validité (#322) : Face suspendue, booking clos.
+        // Prestation sans passage 48 h après sa période de validité : Face suspendue, booking (#322) ou place de
+        // mission (#338) clos. Chacun a sa transaction : un échec n'arrête pas les autres.
         $noShows = 0;
 
         foreach ($this->suspensions->noShowPrestationShipments() as $shipment) {
             try {
                 $noShows += (int) $this->suspensions->closeNoShowPrestation($shipment);
             } catch (\Throwable $e) {
-                Log::critical('Clôture d\'un booking prestation sans passage échouée', [
+                Log::critical('Clôture d\'une prestation sans passage échouée', [
                     'shipment_id' => $shipment->id,
                     'error' => $e->getMessage(),
                 ]);
