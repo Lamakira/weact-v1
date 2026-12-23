@@ -132,8 +132,12 @@ class CandidatureController extends Controller
             );
 
             // Libérer une place rouvre-t-il la mission ? Même règle que la réouverture elle-même.
-            $openUntil = $mission->freePlaceOpenUntil(leaving: 1)?->toDateString();
-            $reopens = $mission->status === MissionStatus::Closed && $openUntil !== null;
+            // Une mission produit encore publiée n'a rien à rouvrir ; une prestation dit aussi jusqu'à quand (#337).
+            $isClosed = $mission->status === MissionStatus::Closed;
+            $openUntil = $isClosed || $mission->isPrestation()
+                ? $mission->freePlaceOpenUntil(leaving: 1)?->toDateString()
+                : null;
+            $reopens = $isClosed && $openUntil !== null;
             $candidatures->getCollection()->each(
                 fn (Candidature $candidature) => $candidature
                     ->setAttribute('release_reopens_mission', $reopens)
