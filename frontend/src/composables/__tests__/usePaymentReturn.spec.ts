@@ -133,7 +133,7 @@ describe('usePaymentReturn', () => {
 
     expect(api.state.value).toBe('confirmed')
     expect(ctx.toast.success).not.toHaveBeenCalled()
-    expect(ctx.toast.info).toHaveBeenCalledWith(expect.stringContaining('crédité sur votre wallet WeAct'))
+    expect(ctx.toast.info).toHaveBeenCalledWith(expect.stringContaining('crédité sur votre portefeuille WeAct'))
   })
 
   it('mission_commission: polls the mission commission-status with the ?mission id and strips the companion ids', async () => {

@@ -8,6 +8,7 @@ use App\Events\UgcPriceReviewRequested;
 use App\Mail\AdminUgcPriceReviewRequestedMail;
 use App\Models\Booking;
 use App\Support\Money;
+use App\Support\UgcPrestation;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -46,7 +47,7 @@ final class SendAdminUgcPriceReviewRequestedEmail
 
         return new AdminUgcPriceReviewRequestedMail(
             title: $isBooking ? (string) $owner->nom_produit : (string) $owner->titre,
-            kindLabel: $isBooking ? 'Booking UGC' : 'Mission UGC',
+            kindLabel: ($isBooking ? 'Booking UGC' : 'Mission UGC').(UgcPrestation::is($owner) ? ' prestation' : ''),
             producerName: (string) data_get($owner, $isBooking ? 'producer.userable.display_name' : 'producer.display_name') ?: 'Le Producteur',
             declaredValue: Money::format((int) $owner->valeur_produit),
             reviewUrl: rtrim((string) config('app.frontend_url'), '/')

@@ -3,6 +3,7 @@
  */
 
 import type { Deliverable, PriceProof, PriceReviewStatus, ProductPhoto, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { PrestationLocation, UgcNature } from '@/features/booking/types'
 import type { MissionRating } from '@/features/candidature/types'
 import type { ImageContract, ImageSignature, ImageTerms, MissionImageTerms } from '@/features/imageContract/types'
 import type { MissionDateChange } from '@/features/dateChange/types'
@@ -174,6 +175,8 @@ export interface MissionSummary {
     cout_par_face: number
     total_regle: number
   } | null
+  /** Places d'une mission prestation (#341) ; clé absente pour toute autre mission. */
+  prestation_places?: { filled: number; closed: number }
   completion_blocker: string | null
   /** Lot C8 : Faces terminées que le Producteur n'a pas encore notées (notation facultative). */
   faces_to_rate: number
@@ -205,6 +208,17 @@ export interface Mission {
   // UGC fields (null pour les missions non-UGC) — mirrors MissionResource (story 1.3)
   type_compensation: string | null
   type_compensation_label: string | null
+  // Nature d'une mission UGC (#333), null hors UGC. Le nom et la valeur d'une prestation sont dans
+  // nom_produit et valeur_produit, sa ville et son quartier dans lieu.
+  ugc_nature?: UgcNature | null
+  prestation_description?: string | null
+  prestation_location?: PrestationLocation | null
+  prestation_location_label?: string | null
+  /** Bornes de la période de validité, comprises (YYYY-MM-DD). */
+  validity_starts_on?: string | null
+  validity_ends_on?: string | null
+  /** Adresse exacte : le Producteur de la mission et l'admin seulement, clé absente ailleurs. */
+  prestation_address?: string | null
   nom_produit: string | null
   valeur_produit: number | null
   nombre_videos: number | null
@@ -266,12 +280,14 @@ export interface Mission {
   updated_at: string
 }
 
-// Commission de publication d'une mission UGC produit seul, annoncée avant de clôturer
+// Commission de publication d'une mission UGC sans rémunération, annoncée avant de clôturer
 export interface MissionPublicationCommission {
   amount: number
   /** Dernier jour de candidature (YYYY-MM-DD). */
   deadline: string
   face_confirmed: boolean
+  /** Prestation seulement : WeAct garde la commission (une Face est venue, ou prestation non assurée). */
+  prestation_commission_kept?: boolean
 }
 
 // Data for creating a new mission
@@ -294,6 +310,13 @@ export interface CreateMissionData {
   valeur_produit?: number
   nombre_videos?: number
   montant_remuneration?: number
+  // Prestation (#333) : absents pour un produit ; `lieu` porte la ville et le quartier publics
+  ugc_nature?: UgcNature
+  prestation_description?: string
+  prestation_location?: PrestationLocation
+  prestation_address?: string // sur place seulement
+  validity_starts_on?: string
+  validity_ends_on?: string
   // Photos produit (0-2, facultatives, création seulement) — leur présence
   // bascule l'envoi en FormData
   product_photos?: File[]
@@ -346,6 +369,12 @@ export interface MissionCandidature {
   ugc_dispute?: UgcDisputeContext
   /** Contrat d'image de la Face pour cette mission (null/absent avant sa signature). */
   image_contract?: ImageContract | null
+  /** Adresse exacte d'une prestation sur place (#335) : clé absente tant que la place n'est pas confirmée, et une fois close. */
+  prestation_address?: string | null
+  /** Renoncement à une place prestation (#335) : dernier jour sans sanction (YYYY-MM-DD, inclus), et s'il est encore temps. */
+  renounce?: { until: string; without_penalty: boolean }
+  /** Place prestation close (#341) : pourquoi, dans les mots de la Face ; clé absente sinon. */
+  place_closed?: { title: string; text: string }
 }
 
 // Mission API response
@@ -462,6 +491,12 @@ export interface UgcMissionTeaser {
   lieu: string
   date_limite_candidature: string | null
   created_at: string | null
+  // Mission prestation (#334) : clés absentes pour un produit
+  ugc_nature?: UgcNature | null
+  prestation_location?: PrestationLocation | null
+  prestation_location_label?: string | null
+  validity_starts_on?: string | null
+  validity_ends_on?: string | null
 }
 
 export interface UgcPaywallMeta {
@@ -528,4 +563,9 @@ export function getMissionGenderOptions(): MissionGenderOption[] {
  */
 export function isUgcMission(mission: Mission): boolean {
   return mission.type_compensation != null
+}
+
+/** Mission UGC dont la contrepartie est une prestation (#334), sur la fiche comme sur une carte verrouillée. */
+export function isPrestationMission(mission: { ugc_nature?: UgcNature | null }): boolean {
+  return mission.ugc_nature === 'prestation'
 }

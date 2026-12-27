@@ -8,6 +8,7 @@ use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
+use App\Enums\PlaceClosedReason;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcRefundReason;
 use App\Models\Booking;
@@ -221,7 +222,7 @@ class AdminFinanceRevenueTest extends TestCase
     {
         $deal = $this->makeReceivedDeal('paid_mission');
 
-        $this->assertTrue(app(MissionPaymentService::class)->unwindUgcCandidatureSlot($deal, 'producer_release'));
+        $this->assertTrue(app(MissionPaymentService::class)->unwindUgcCandidatureSlot($deal, PlaceClosedReason::ProducerReleased));
 
         $this->assertSame(36000, (int) $this->producerUser->fresh()->balance);
         $this->assertRevenue(missions: 8000);

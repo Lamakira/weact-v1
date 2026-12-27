@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Enums\DeliverableValidationStatus;
-use App\Models\Booking;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -27,7 +27,7 @@ class DeliverableResource extends JsonResource
         return [
             'id' => $this->uuid,
             'kind' => $this->kind->value,
-            'kind_label' => $this->kind->labelFor(Booking::ownsPrestation($this->resource)),
+            'kind_label' => $this->kind->labelFor(UgcPrestation::is($this->resource)),
             'validation_status' => $this->validation_status->value,
             'validation_status_label' => $this->validation_status->label(),
             'review_note' => $this->review_note,

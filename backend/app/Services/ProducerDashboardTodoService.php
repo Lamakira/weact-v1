@@ -14,6 +14,7 @@ use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
 use App\Enums\PriceReviewStatus;
+use App\Enums\UgcNature;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -22,6 +23,7 @@ use App\Models\Mission;
 use App\Models\MissionPayment;
 use App\Models\Producer;
 use App\Models\User;
+use App\Support\FrenchText;
 use App\Support\Whatsapp;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -140,6 +142,25 @@ class ProducerDashboardTodoService
 
             // Échéance passée : les candidatures sont expirées par le cron horaire.
             if ($deadline !== null && $deadline->lte(now())) {
+                continue;
+            }
+
+            if ($mission->isPrestation()) {
+                $entries[] = $this->entry(
+                    category: 'candidatures',
+                    type: 'candidatures_to_process',
+                    title: 'Répondre à '.($count === 1 ? '1 candidature' : "{$count} candidatures"),
+                    baseMeta: [$mission->titre],
+                    deadline: $deadline,
+                    urgentWording: 'reste',
+                    actionLabel: 'Répondre',
+                    url: "/producer/missions/{$mission->uuid}?tab=candidatures",
+                    rank: self::RANK_CANDIDATURES,
+                    overdueWording: 'échéance dépassée',
+                    // L'échéance finit un jour entier : ce jour est le dernier pour répondre.
+                    before: $deadline === null ? null : 'Avant le '.FrenchText::businessDay($deadline->copy()->subSecond()),
+                );
+
                 continue;
             }
 
@@ -421,12 +442,12 @@ class ProducerDashboardTodoService
             ->with(['owner' => function ($morphTo): void {
                 $morphTo->morphWith([
                     Booking::class => ['face.userable'],
-                    Candidature::class => ['mission'],
+                    Candidature::class => ['mission', 'face'],
                 ]);
             }])
             ->get();
 
-        /** @var array<string, array{count: int, oldest: CarbonInterface|null, label: string, url: string}> $groups */
+        /** @var array<string, array{count: int, oldest: CarbonInterface|null, label: string, url: string, title: string|null}> $groups */
         $groups = [];
 
         foreach ($deliverables as $deliverable) {
@@ -444,8 +465,12 @@ class ProducerDashboardTodoService
                 continue;
             }
 
-            $groups[$key] ??= ['count' => 0, 'oldest' => null, 'label' => $label, 'url' => $url];
+            $groups[$key] ??= ['count' => 0, 'oldest' => null, 'label' => $label, 'url' => $url, 'title' => null];
             $groups[$key]['count']++;
+
+            if ($owner instanceof Candidature && $owner->mission->isPrestation() === true) {
+                [$groups[$key]['title'], $groups[$key]['label']] = $this->prestationReviewWords($deliverable, $owner, $owner->mission, $groups[$key]['count']);
+            }
 
             // Échéance la plus proche, décalée du temps d'une pause passée (#314).
             $dueAt = $deliverable->reviewDueAt();
@@ -460,7 +485,7 @@ class ProducerDashboardTodoService
             $entries[] = $this->entry(
                 category: 'livrables',
                 type: 'ugc_deliverable_review',
-                title: $group['count'] === 1 ? '1 livrable à valider' : "{$group['count']} livrables à valider",
+                title: $group['title'] ?? ($group['count'] === 1 ? '1 livrable à valider' : "{$group['count']} livrables à valider"),
                 baseMeta: [$group['label']],
                 deadline: $group['oldest'],
                 urgentWording: 'reste',
@@ -472,6 +497,24 @@ class ProducerDashboardTodoService
         }
 
         return $entries;
+    }
+
+    /**
+     * Vidéos d'une mission prestation (#341) : une seule est nommée et datée de sa réception, plusieurs
+     * sont comptées.
+     *
+     * @return array{0: string, 1: string} titre, ligne méta
+     */
+    private function prestationReviewWords(Deliverable $deliverable, Candidature $place, Mission $mission, int $count): array
+    {
+        if ($count > 1) {
+            return ["Valider {$count} vidéos", $mission->titre];
+        }
+
+        $video = $deliverable->kind->afterVideo(prestation: true);
+        $received = $deliverable->submitted_at === null ? '' : ' · Reçue le '.FrenchText::businessDay($deliverable->submitted_at);
+
+        return ["Valider la vidéo {$video} ".FrenchText::of($this->faceName($place->face)), $mission->titre.$received];
     }
 
     /**
@@ -499,6 +542,8 @@ class ProducerDashboardTodoService
             ->whereHas('mission', fn (Builder $q) => $q
                 ->where('producer_id', $producer->id)
                 ->where('type_mission', MissionType::Ugc->value)
+                // Une prestation n'est jamais expédiée (#335).
+                ->where('ugc_nature', '!=', UgcNature::Prestation->value)
                 ->whereNull('commission_refund_requested_at')
                 ->whereNull('commission_refunded_at'))
             ->with(['mission', 'paymentEntry'])
@@ -732,7 +777,8 @@ class ProducerDashboardTodoService
     /**
      * Entrée avec échéance optionnelle : urgente (< 48 h) => rang 0 et compte à rebours en
      * `urgent_meta` ; sinon rang du type et compte à rebours dans `meta`. Sans échéance :
-     * rang du type, échéance de tri à 0 (en tête de son rang).
+     * rang du type, échéance de tri à 0 (en tête de son rang). `before` remplace le compte à rebours par
+     * une date (« Avant le 7 janvier ») tant que l'échéance n'est pas passée.
      *
      * @param  array<int, string|null>  $baseMeta
      * @return array{rank: int, at: int, item: array<string, mixed>}
@@ -748,6 +794,7 @@ class ProducerDashboardTodoService
         string $url,
         int $rank,
         string $overdueWording = 'expire bientôt',
+        ?string $before = null,
     ): array {
         $meta = array_filter($baseMeta, fn (?string $part): bool => $part !== null && $part !== '');
         $urgentMeta = null;
@@ -756,7 +803,7 @@ class ProducerDashboardTodoService
         if ($deadline !== null) {
             $seconds = $deadline->getTimestamp() - now()->getTimestamp();
             $urgent = $seconds < self::URGENT_HOURS * 3600;
-            $countdown = $seconds <= 0 ? $overdueWording : "{$urgentWording} ".$this->humanizeRemaining($seconds);
+            $countdown = $seconds <= 0 ? $overdueWording : ($before ?? "{$urgentWording} ".$this->humanizeRemaining($seconds));
 
             if ($urgent) {
                 $urgentMeta = $countdown;

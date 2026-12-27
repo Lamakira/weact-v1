@@ -32,6 +32,7 @@ final class SendWalletCreditedEmailOnUgcRefunded
 
         try {
             $owner = $event->owner;
+            $outcomeNote = null;
 
             if ($owner instanceof Mission) {
                 // missions.producer_id = producers.id → Producer direct ; User via morphOne userable.
@@ -39,7 +40,10 @@ final class SendWalletCreditedEmailOnUgcRefunded
                 $producer = $owner->producer;
                 $producerUserId = $producer?->user?->getKey();
                 $amount = (int) $owner->commission_ugc;
-                $motif = WalletCreditMotif::UgcCommissionRefund;
+                $motif = WalletCreditMotif::forMissionCommission($owner->commission_refund_reason, $owner);
+                if ($owner->commission_refund_reason === UgcRefundReason::NoFaceCame) {
+                    $outcomeNote = NotifyProducerOnUgcRefunded::nobodyCame($owner).' La mission est clôturée.';
+                }
             } else {
                 // bookings.producer_id = users.id → producer() renvoie le User ; .userable = Producer.
                 $owner->loadMissing('producer.userable');
@@ -75,6 +79,7 @@ final class SendWalletCreditedEmailOnUgcRefunded
                 amount: $amount,
                 motif: $motif,
                 newBalance: $newBalance,
+                outcomeNote: $outcomeNote,
             ));
         } catch (\Throwable $e) {
             Log::warning('WalletCreditedMail (ugc refund) queue failed', [

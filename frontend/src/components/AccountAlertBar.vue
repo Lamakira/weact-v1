@@ -60,7 +60,7 @@ const alerts = computed<AccountAlert[]>(() => {
       tone: 'danger',
       icon: Ban,
       title: 'Compte suspendu.',
-      message: `${cause} Vos missions sont en pause et votre accès UGC est bloqué.`,
+      message: `${cause} Votre accès UGC est bloqué.`,
       blocking: true,
       actionLabel: 'Voir les détails',
       onAction: () => { void router.push({ name: 'face-ugc-suspension' }) },

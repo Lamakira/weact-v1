@@ -200,7 +200,7 @@ describe('UgcReliabilityPanel', () => {
 
     const text = read(wrapper.get('[data-testid="ugc-reliability-blocked"]').text())
     expect(text).toContain("Vous ne pouvez plus proposer d'UGC")
-    expect(text).toContain('Vous pourrez de nouveau en proposer le 1 mars 2027.')
+    expect(text).toContain('Vous pourrez de nouveau en proposer le 1er mars 2027.')
     expect(wrapper.find('[data-testid="ugc-reliability-warning"]').exists()).toBe(false)
   })
 

@@ -6,7 +6,6 @@ namespace App\Concerns;
 
 use App\Enums\BookingStatus;
 use App\Enums\PriceReviewStatus;
-use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Face;
@@ -145,7 +144,7 @@ trait ScopesBookingsToProcess
                 ->where('validity_starts_on', '<=', Mission::businessToday())
                 ->where('validity_ends_on', '>', self::lastValidityDayClosed())
                 ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
-                ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->where('status', UgcDisputeStatus::Open->value)))
+                ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->scopes('open')))
             // Absence / annulation tardive contestable : escrow bloqué, délai de contestation ouvert.
             ->orWhere(fn (Builder $b) => $b
                 ->pendingSettlement()

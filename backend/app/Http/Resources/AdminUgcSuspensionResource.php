@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Models\Booking;
 use App\Models\Candidature;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -27,7 +28,7 @@ class AdminUgcSuspensionResource extends JsonResource
         return [
             'uuid' => $this->uuid,
             'reason' => $this->reason->value,
-            'reason_label' => $this->reason->label(),
+            'reason_label' => $this->reason->label(UgcPrestation::is($this->shipment)),
             'suspended_at' => $this->suspended_at->toIso8601String(),
             'reactivated_at' => $this->reactivated_at?->toIso8601String(),
             'appeal_status' => $this->appeal_status->value,
@@ -54,6 +55,7 @@ class AdminUgcSuspensionResource extends JsonResource
                 'owner_kind' => 'booking',
                 'product_name' => (string) $owner->nom_produit,
                 'nature' => $owner->isPrestation() ? 'prestation' : 'product',
+                ...$this->period(),
                 'closed_by_dispute' => $closedByDispute,
             ];
         }
@@ -63,11 +65,27 @@ class AdminUgcSuspensionResource extends JsonResource
             return [
                 'owner_kind' => 'candidature',
                 'product_name' => $owner->mission !== null ? (string) $owner->mission->nom_produit : '',
-                'nature' => 'product',
+                'nature' => UgcPrestation::is($owner) ? 'prestation' : 'product',
+                ...$this->period(),
                 'closed_by_dispute' => $closedByDispute,
             ];
         }
 
         return null;
+    }
+
+    /**
+     * Période de validité d'une prestation (#341) ; nulle pour un produit.
+     *
+     * @return array{validity_starts_on: string|null, validity_ends_on: string|null}
+     */
+    private function period(): array
+    {
+        $terms = UgcPrestation::is($this->shipment) ? UgcPrestation::terms($this->shipment?->owner) : null;
+
+        return [
+            'validity_starts_on' => $terms?->validity_starts_on?->toDateString(),
+            'validity_ends_on' => $terms?->validity_ends_on?->toDateString(),
+        ];
     }
 }

@@ -25,17 +25,20 @@ final class MissionAnnouncement
     }
 
     /**
-     * Cash budget (« 50 000 FCFA »), « Produit offert » or « Produit + 20 000 FCFA » (UGC).
+     * Cash budget (« 50 000 FCFA »), « Produit offert » or « Produit + 20 000 FCFA » (UGC), with
+     * « Prestation » instead of « Produit » when the mission offers one (#332).
      * Null when nothing is worth showing.
      */
     public static function compensationLabel(Mission $mission): ?string
     {
         if ($mission->type_mission === MissionType::Ugc) {
+            $isPrestation = UgcPrestation::is($mission);
+
             if ($mission->type_compensation === CompensationType::Hybrid && (int) $mission->montant_remuneration > 0) {
-                return 'Produit + '.self::money((int) $mission->montant_remuneration);
+                return ($isPrestation ? 'Prestation + ' : 'Produit + ').self::money((int) $mission->montant_remuneration);
             }
 
-            return 'Produit offert';
+            return $isPrestation ? 'Prestation offerte' : 'Produit offert';
         }
 
         return $mission->budget > 0 ? self::money($mission->budget) : null;

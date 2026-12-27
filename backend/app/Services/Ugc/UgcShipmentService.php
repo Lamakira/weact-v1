@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Ugc;
 
 use App\Enums\PriceValueAnswer;
-use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Events\PrestationVisitConfirmed;
 use App\Events\ProductReceived;
@@ -18,6 +17,7 @@ use App\Models\Mission;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Services\ProductPhotoService;
+use App\Support\UgcPrestation;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -58,9 +58,9 @@ class UgcShipmentService
                 $face = $locked->face; // face_id = faces.id → Face direct
             }
 
-            // Booking prestation (#319) : rien n'est jamais expédié. Avant l'idempotence : sa ligne
-            // existe dès l'acceptation, ce n'est pas une expédition « déjà confirmée ».
-            if ($locked instanceof Booking && $locked->isPrestation()) {
+            // Prestation (#319, place de mission #335) : rien n'est jamais expédié. Avant l'idempotence : sa
+            // ligne existe dès la confirmation, ce n'est pas une expédition « déjà confirmée ».
+            if (UgcPrestation::is($locked)) {
                 return ['outcome' => 'prestation'];
             }
 
@@ -202,33 +202,36 @@ class UgcShipmentService
     }
 
     /**
-     * Confirmation de passage d'un booking prestation (#320) : elle remplace la réception d'un
-     * produit. Sous le verrou de l'envoi : pose recu_le (ancre de la vidéo sur place), passe le tunnel
-     * à `received`, enregistre la réponse à la question de valeur et stocke les 1 ou 2 photos comme
-     * des photos de réception. Une seule fois, pendant la période de validité (dates du Bénin, bornes
-     * incluses), sur un deal payé, non clos, sans litige ouvert. PrestationVisitConfirmed après le commit.
+     * Confirmation de passage d'une prestation, booking (#320) ou place de mission (#336) : elle
+     * remplace la réception d'un produit. Sous le verrou de l'envoi (et de la place, freshDealOf) :
+     * pose recu_le (ancre de la vidéo sur place), passe le tunnel à `received`, enregistre la réponse
+     * à la question de valeur et stocke les 1 ou 2 photos comme des photos de réception. Une seule
+     * fois, pendant la période de validité (dates du Bénin, bornes incluses), sur un deal payé, non
+     * clos, sans litige ouvert. PrestationVisitConfirmed après le commit.
      *
      * @param  list<\Illuminate\Http\UploadedFile>  $photos
-     * @return array{outcome: 'visited'|'already'|'invalid_status'|'refund_in_progress'|'too_early'|'too_late'|'dispute_open'|'value_answer_required', shipment?: Shipment, booking?: Booking}
+     * @return array{outcome: 'visited'|'already'|'invalid_status'|'refund_in_progress'|'too_early'|'too_late'|'dispute_open'|'value_answer_required', shipment?: Shipment, terms?: Booking|Mission}
      */
     public function confirmVisit(Shipment $shipment, array $photos, ?PriceValueAnswer $valueAnswer): array
     {
         $result = DB::transaction(function () use ($shipment, $photos, $valueAnswer): array {
             /** @var Shipment $locked */
             $locked = Shipment::query()->lockForUpdate()->findOrFail($shipment->id);
-            $booking = $locked->owner;
+            $deal = $this->freshDealOf($locked);
+            // Un booking porte sa période ; une place lit celle de sa mission.
+            $terms = UgcPrestation::terms($deal);
 
-            if (! $booking instanceof Booking || ! $booking->isPrestation()) {
+            if ($deal === null || $terms?->isPrestation() !== true) {
                 return ['outcome' => 'invalid_status'];
             }
 
             // Une seule confirmation, avant tout stockage : un second envoi n'ajoute aucune photo.
             if ($locked->recu_le !== null) {
-                return ['outcome' => 'already', 'booking' => $booking];
+                return ['outcome' => 'already', 'terms' => $terms];
             }
 
             $guard = $locked->tunnel_status === UgcTunnelStatus::AwaitingVisit
-                ? $this->guard->blocker($booking)
+                ? $this->guard->blocker($deal)
                 : 'invalid_status';
 
             if ($guard !== null) {
@@ -236,19 +239,19 @@ class UgcShipmentService
             }
 
             $today = Mission::businessToday();
-            if ($booking->validity_starts_on !== null && $today < $booking->validity_starts_on->toDateString()) {
-                return ['outcome' => 'too_early', 'booking' => $booking];
+            if ($terms->validity_starts_on !== null && $today < $terms->validity_starts_on->toDateString()) {
+                return ['outcome' => 'too_early', 'terms' => $terms];
             }
-            if ($booking->validity_ends_on !== null && $today > $booking->validity_ends_on->toDateString()) {
-                return ['outcome' => 'too_late', 'booking' => $booking];
+            if ($terms->validity_ends_on !== null && $today > $terms->validity_ends_on->toDateString()) {
+                return ['outcome' => 'too_late', 'terms' => $terms];
             }
 
-            if ($booking->ugcDisputes()->where('status', UgcDisputeStatus::Open->value)->exists()) {
+            if ($deal->ugcDisputes()->open()->exists()) {
                 return ['outcome' => 'dispute_open'];
             }
 
             // Question de valeur : déjà refusée par ConfirmVisitRequest ; relue ici pour tout autre appelant.
-            if ($valueAnswer === null && $this->reliability->requiresAnswer($booking)) {
+            if ($valueAnswer === null && $this->reliability->requiresAnswer($deal)) {
                 return ['outcome' => 'value_answer_required'];
             }
 
@@ -269,7 +272,7 @@ class UgcShipmentService
 
             // Le contrat d'image d'une prestation seule prend effet au passage, comme un produit seul à
             // sa réception (écrit après le commit).
-            ImageContract::markEffectiveOnReception($booking);
+            ImageContract::markEffectiveOnReception($deal);
 
             return ['outcome' => 'visited', 'shipment' => $locked];
         });
@@ -279,5 +282,22 @@ class UgcShipmentService
         }
 
         return $result;
+    }
+
+    /**
+     * Le deal de cet envoi, tel qu'il est maintenant. Une place de mission est verrouillée : la libérer
+     * la verrouille aussi (MissionPaymentService::closeUgcCandidatureSlot), donc une place libérée au
+     * même moment n'est jamais aussi « passage confirmé ».
+     */
+    private function freshDealOf(Shipment $locked): Booking|Candidature|null
+    {
+        $deal = $locked->owner;
+
+        if ($deal instanceof Candidature) {
+            $deal = Candidature::query()->lockForUpdate()->findOrFail($deal->id);
+            $locked->setRelation('owner', $deal);
+        }
+
+        return $deal;
     }
 }

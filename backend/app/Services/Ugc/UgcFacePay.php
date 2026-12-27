@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Ugc;
 
 use App\Enums\EscrowStatus;
+use App\Enums\UgcTunnelStatus;
 use App\Models\Booking;
 use App\Models\Candidature;
 
@@ -18,7 +19,8 @@ final class UgcFacePay
     public static function wasReturned(Booking|Candidature $owner): bool
     {
         $shipment = $owner->shipment;
-        if ($shipment === null || $shipment->isClosedByDispute()) {
+        // Prestation en attente de passage : aucune vidéo n'est attendue, il n'y a rien à dire de sa paie.
+        if ($shipment === null || $shipment->isClosedByDispute() || $shipment->tunnel_status === UgcTunnelStatus::AwaitingVisit) {
             return false;
         }
 

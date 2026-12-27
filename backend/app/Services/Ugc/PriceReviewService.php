@@ -70,7 +70,8 @@ final class PriceReviewService
 
     /**
      * Version de ce que l'admin lit avant de décider : valeur, description, noms, lieu et période. Elle
-     * change avec l'un d'eux et avec rien d'autre.
+     * change avec l'un d'eux et avec rien d'autre. La description d'une prestation n'est ajoutée que pour
+     * une mission, qui a aussi celle de l'appel : les demandes déjà affichées gardent leur version.
      */
     public static function versionOf(Booking|Mission $owner): string
     {
@@ -81,10 +82,11 @@ final class PriceReviewService
             (string) self::descriptionOf($owner),
             $isBooking ? null : (string) $owner->titre,
             (string) $owner->nom_produit,
-            $isBooking ? $owner->prestation_location?->value : null,
-            $isBooking ? $owner->prestation_address : null,
-            $isBooking ? $owner->validity_starts_on?->toDateString() : null,
-            $isBooking ? $owner->validity_ends_on?->toDateString() : null,
+            $owner->prestation_location?->value,
+            $owner->prestation_address,
+            $owner->validity_starts_on?->toDateString(),
+            $owner->validity_ends_on?->toDateString(),
+            ...(! $isBooking && $owner->isPrestation() ? [$owner->prestation_description] : []),
         ], JSON_THROW_ON_ERROR));
     }
 
@@ -234,7 +236,7 @@ final class PriceReviewService
      * Un renvoi relance un nouvel UGC : il passe par la même garde que la création (#318), un
      * Producteur bloqué reçoit le même refus.
      *
-     * @param  array{valeur_produit?: int|null, description?: string|null}  $changes
+     * @param  array{valeur_produit?: int|null, description?: string|null, prestation_description?: string|null}  $changes
      *
      * @throws CodedValidationException
      * @throws ValidationException
@@ -257,6 +259,11 @@ final class PriceReviewService
             $locked instanceof Booking
                 ? $locked->assertPrestationPeriodNotOver('cette demande ne peut plus être renvoyée.')
                 : $locked->assertCandidatureDeadlineNotPassed('cette demande ne peut plus être renvoyée.');
+            if ($locked instanceof Mission && $locked->prestationDeadlineIsTooLate()) {
+                throw ValidationException::withMessages([
+                    'status' => [Mission::prestationDeadlineTooLateMessage('cette demande ne peut plus être renvoyée.')],
+                ]);
+            }
 
             $this->creationGate->assertCanCreate($this->producerOf($locked));
 
@@ -346,7 +353,7 @@ final class PriceReviewService
      * Valeur déclarée et description corrigées. La commission d'un UGC produit seul suit la valeur ;
      * celle d'un hybride se calcule sur le cash et ne bouge pas.
      *
-     * @param  array{valeur_produit?: int|null, description?: string|null}  $changes
+     * @param  array{valeur_produit?: int|null, description?: string|null, prestation_description?: string|null}  $changes
      * @return array<string, mixed>
      */
     private function corrections(Booking|Mission $locked, array $changes): array
@@ -375,6 +382,13 @@ final class PriceReviewService
             } elseif ($locked->isPrestation()) {
                 $attributes['prestation_description'] = $description;
             }
+        }
+
+        // Mission prestation : la description de la prestation se corrige à part de celle de la mission.
+        $prestation = trim((string) ($changes['prestation_description'] ?? ''));
+
+        if ($prestation !== '' && $locked instanceof Mission && $locked->isPrestation()) {
+            $attributes['prestation_description'] = $prestation;
         }
 
         return $attributes;

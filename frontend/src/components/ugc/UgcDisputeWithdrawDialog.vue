@@ -4,6 +4,7 @@ import { CircleAlert, Loader2, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import { formatMoney } from '@/utils/money'
+import { UGC_SUSPENDED_FOR } from './prestationPeriod'
 import { ofName } from './ugcDisputeText'
 
 /**
@@ -22,10 +23,12 @@ const props = withDefaults(
     failure: string | null
     /** Face au compte supprimé : montant de l'API que le retrait rend en closant le booking. */
     closureRefund?: number | null
-    /** Prestation non assurée, période finie : le retrait clôt le booking et suspend l'accès de la Face. */
+    /** Prestation non assurée, période finie : le retrait clôt le booking (ou la place) et suspend l'accès de la Face. */
     closesBooking?: boolean
+    /** Place d'une mission prestation (#340), et non booking. */
+    isPlace?: boolean
   }>(),
-  { kind: 'contest', closureRefund: null, closesBooking: false },
+  { kind: 'contest', closureRefund: null, closesBooking: false, isPlace: false },
 )
 
 const emit = defineEmits<{ close: []; confirm: [] }>()
@@ -108,8 +111,8 @@ function onKeydown(event: KeyboardEvent): void {
           </template>
           <template v-else-if="kind === 'not_provided'">
             <p v-if="closesBooking" class="text-pretty" data-testid="ugc-withdraw-closes-booking">
-              La période de validité est terminée&nbsp;: si vous retirez votre signalement, le booking sera clos et votre
-              accès à l'UGC suspendu 7&nbsp;jours.
+              La période de validité est terminée&nbsp;: si vous retirez votre signalement,
+              {{ isPlace ? 'la place sera close' : 'le booking sera clos' }} et votre accès à l'UGC {{ UGC_SUSPENDED_FOR }}.
             </p>
             <p v-else class="text-pretty">Le litige se ferme et le deal continue.</p>
             <p class="font-bold text-balance text-gray-900">

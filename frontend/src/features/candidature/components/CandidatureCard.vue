@@ -46,6 +46,9 @@ function handleRated(rating: MissionRating): void {
   emit('rated', props.candidature.id, rating)
 }
 
+/** Mission prestation : la Face confirme sa place, elle ne « reconfirme » pas une participation (#330). */
+const isPrestation = computed(() => props.candidature.mission.ugc_nature === 'prestation')
+
 /**
  * Computed: Show confirm button for accepted candidatures
  */
@@ -236,13 +239,14 @@ const formattedConfirmationDeadline = computed(() =>
       data-testid="reconfirm-deadline-label"
       class="text-center text-xs text-amber-600 dark:text-amber-400"
     >
-      Reconfirmez avant le {{ formattedReconfirmDeadline }}, sinon votre place sera libérée.
+      <template v-if="isPrestation">Confirmez votre place avant le {{ formattedReconfirmDeadline }}, sinon elle sera libérée.</template>
+      <template v-else>Reconfirmez avant le {{ formattedReconfirmDeadline }}, sinon votre place sera libérée.</template>
     </p>
 
 
     <!-- Tracking expédition UGC (3.4) — bloc compact informatif, l'action vit sur le détail (D-3.4.h) -->
     <div
-      v-if="candidature.shipment"
+      v-if="candidature.shipment && (candidature.shipment.transporteur || candidature.status !== 'cancelled')"
       class="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground"
       data-testid="candidature-shipment-info"
     >
@@ -250,7 +254,8 @@ const formattedConfirmationDeadline = computed(() =>
       <StatusPill v-if="!closedLabel && candidature.status !== 'cancelled'" :kind="tunnelStatusToPillKind(candidature.shipment.tunnel_status)">
         {{ candidature.shipment.tunnel_status_label }}
       </StatusPill>
-      <span>{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
+      <!-- Prestation : aucun colis (#335) -->
+      <span v-if="candidature.shipment.transporteur">{{ candidature.shipment.transporteur }} · {{ candidature.shipment.numero_suivi }}</span>
     </div>
 
     <!-- Absence déclarée par le Producteur : contestation 72 h (le clic ne navigue pas) -->
@@ -288,7 +293,7 @@ const formattedConfirmationDeadline = computed(() =>
           v-if="primaryAction === 'confirm' && candidature.must_sign_image_contract === true"
           :to="{ name: 'face-mission-detail', params: { id: candidature.mission.id } }"
           class="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-green-700"
-          aria-label="Lire et signer le contrat pour confirmer ma participation"
+          :aria-label="`Lire et signer le contrat pour confirmer ma ${isPrestation ? 'place' : 'participation'}`"
           data-testid="candidature-sign"
           @click.stop
         >
@@ -300,7 +305,7 @@ const formattedConfirmationDeadline = computed(() =>
           v-else-if="primaryAction === 'confirm'"
           type="button"
           class="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-          aria-label="Confirmer ma participation"
+          :aria-label="isPrestation ? 'Confirmer ma place' : 'Confirmer ma participation'"
           data-testid="candidature-confirm"
           :disabled="isConfirming"
           @click.stop.prevent="handleConfirm"

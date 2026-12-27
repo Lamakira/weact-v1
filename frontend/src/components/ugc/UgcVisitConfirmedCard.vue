@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ShieldAlert } from 'lucide-vue-next'
-import { formatBusinessDateTime, formatBusinessShortDateTime } from '@/lib/dates'
+import { computed, useId } from 'vue'
+import { formatBusinessDateTime } from '@/lib/dates'
 import StatusPill from './StatusPill.vue'
 import ProductPhotoGallery from './ProductPhotoGallery.vue'
 import { UGC_PRESTATION_AVIS_DAYS, tunnelStatusToPillKind, type Shipment } from './ugc'
-import { UGC_DISPUTE_ALREADY_OPEN, UGC_DISPUTE_ALREADY_OPEN_TEXT, type UgcDisputePrestationRight } from './ugcDispute'
+import UgcFalseVisitAction from './UgcFalseVisitAction.vue'
+import type { UgcDisputePrestationRight } from './ugcDispute'
 
 /**
- * Passage confirmé, côté Producteur (#320, maquette P3) : quand la Face est passée, ses photos et les
+ * Passage confirmé, côté Producteur, sur un booking (#320, maquette P3) ou une place de mission (#336, R3) : quand la Face est passée, ses photos et les
  * échéances des vidéos. Le Producteur ne voit jamais la réponse de la Face à la question de valeur.
  * Les dates viennent du serveur. Sous 72 h, il peut signaler une fausse confirmation (#321).
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   shipment: Shipment
   /** « Aïcha » ; null : « La Face ». */
   faceName: string | null
@@ -21,13 +21,20 @@ const props = defineProps<{
   closedLabel?: string | null
   /** Droit de signaler une fausse confirmation de passage (#321), tel que l'API le donne. */
   falseVisit?: UgcDisputePrestationRight | null
-}>()
+  /** Nature du deal, après le nom de la prestation. */
+  dealLabel?: string
+  /** Posée dans une carte qui a déjà son cadre (place de mission) : ni bordure ni marge. */
+  embedded?: boolean
+  /** La carte qui la porte affiche déjà l'état du deal : ne pas l'écrire deux fois. */
+  hideStatus?: boolean
+  /** Prestation à domicile : le Producteur s'est déplacé, pas la Face. */
+  atHome?: boolean
+}>(), { closedLabel: null, falseVisit: null, dealLabel: 'Booking prestation', embedded: false, hideStatus: false, atHome: false })
+
+// Une page de mission montre une carte par place : le titre de chacune a son identifiant.
+const titleId = useId()
 
 const emit = defineEmits<{ 'report-false-visit': [] }>()
-
-/** Un autre litige est ouvert : le bouton reste là, grisé, avec la raison dessous. */
-const isFalseVisitBlocked = computed(() => props.falseVisit?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)
-const showFalseVisit = computed(() => !props.closedLabel && (props.falseVisit?.allowed === true || isFalseVisitBlocked.value))
 
 const who = computed(() => props.faceName || 'La Face')
 const pillKind = computed(() => (props.closedLabel ? 'closed' : tunnelStatusToPillKind(props.shipment.tunnel_status)))
@@ -56,20 +63,21 @@ const avisLine = computed(() => {
 <template>
   <section
     v-if="shipment.recu_le"
-    class="flex min-w-0 flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5"
-    aria-labelledby="ugc-visit-confirmed-title"
+    class="flex min-w-0 flex-col gap-4"
+    :class="{ 'rounded-xl border border-gray-200 bg-white p-5': !embedded }"
+    :aria-labelledby="titleId"
     data-testid="ugc-visit-confirmed-card"
   >
-    <div class="flex min-w-0 items-start gap-3">
-      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h2 id="ugc-visit-confirmed-title" class="text-[15px] font-semibold leading-5 text-gray-900">
+    <div class="flex min-w-0 items-start gap-3" :class="{ 'flex-wrap': embedded }">
+      <div class="flex min-w-0 flex-col gap-0.5" :class="embedded ? 'flex-[1_1_180px]' : 'flex-1'">
+        <component :is="embedded ? 'h4' : 'h2'" :id="titleId" class="text-[15px] font-semibold leading-5 text-gray-900">
           {{ who }} a confirmé son passage le {{ formatBusinessDateTime(shipment.recu_le, 'long') }}
-        </h2>
+        </component>
         <p class="text-sm leading-5 text-pretty text-gray-500">
-          <template v-if="prestationName">{{ prestationName }} · </template>Booking prestation
+          <template v-if="prestationName">{{ prestationName }} · </template>{{ dealLabel }}
         </p>
       </div>
-      <StatusPill class="shrink-0" :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>
+      <StatusPill v-if="!hideStatus" class="shrink-0" :kind="pillKind">{{ closedLabel || shipment.tunnel_status_label }}</StatusPill>
     </div>
 
     <ProductPhotoGallery
@@ -93,34 +101,6 @@ const avisLine = computed(() => {
       </dl>
     </div>
 
-    <!-- Maquette P3 : fausse confirmation de passage, sous 72 h -->
-    <div v-if="showFalseVisit" class="border-t border-gray-100 pt-4" data-testid="ugc-false-visit-zone">
-      <p class="text-sm leading-5 text-pretty text-gray-700">
-        {{ who }} n’est pas venue, ou ces photos ne viennent pas de chez vous&nbsp;?
-        <template v-if="falseVisit?.deadline_at">
-          Vous pouvez le signaler jusqu’au
-          <strong class="font-semibold text-gray-900">{{ formatBusinessShortDateTime(falseVisit.deadline_at) }}</strong>.
-        </template>
-      </p>
-      <button
-        type="button"
-        class="mt-3 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-weact-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-white max-sm:w-full pointer-coarse:min-h-11"
-        :disabled="isFalseVisitBlocked"
-        :aria-describedby="isFalseVisitBlocked ? 'ugc-false-visit-blocked' : undefined"
-        data-testid="ugc-false-visit-btn"
-        @click="emit('report-false-visit')"
-      >
-        <ShieldAlert class="h-4 w-4" aria-hidden="true" />
-        Signaler
-      </button>
-      <p
-        v-if="isFalseVisitBlocked"
-        id="ugc-false-visit-blocked"
-        class="mt-2 text-[13px] leading-[18px] text-pretty text-gray-600"
-        data-testid="ugc-false-visit-blocked"
-      >
-        {{ UGC_DISPUTE_ALREADY_OPEN_TEXT }}
-      </p>
-    </div>
+    <UgcFalseVisitAction v-if="!closedLabel" :right="falseVisit" :who="who" :at-home="atHome" @report="emit('report-false-visit')" />
   </section>
 </template>

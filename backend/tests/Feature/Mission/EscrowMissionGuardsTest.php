@@ -11,6 +11,7 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\Mission;
@@ -191,7 +192,7 @@ class EscrowMissionGuardsTest extends TestCase
         $candidature->update(['status' => CandidatureStatus::Accepted, 'accepted_at' => now()]);
         $mission->update(['date_limite_candidature' => now()->addWeek()]);
 
-        $this->assertFalse(app(MissionPaymentService::class)->unwindUgcCandidatureSlot($candidature, 'producer_released'));
+        $this->assertFalse(app(MissionPaymentService::class)->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::ProducerReleased));
 
         $this->assertSame(MissionStatus::Closed, $mission->fresh()->status);
         $this->assertSame(EscrowStatus::Locked, $faces[0]['entry']->fresh()->escrow_status);

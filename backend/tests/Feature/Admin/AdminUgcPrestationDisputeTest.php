@@ -436,6 +436,25 @@ class AdminUgcPrestationDisputeTest extends TestCase
         $this->assertSame('2026-12-26T09:20:00+00:00', $item['shipment']['recu_le']);
     }
 
+    /** La première vidéo d'une prestation se nomme « Vidéo sur place », jamais « Unboxing » (#340). */
+    public function test_the_admin_reads_the_video_of_a_prestation_as_filmed_on_site(): void
+    {
+        $deal = $this->makeVisitedPrestation('paid_prestation', ['tunnel_status' => UgcTunnelStatus::UnboxingInReview]);
+        $deal->deliverables()->create([
+            'kind' => DeliverableKind::Unboxing,
+            'validation_status' => DeliverableValidationStatus::InReview,
+            'chrono_started_at' => '2026-12-26 09:20:00',
+            'deadline_at' => '2026-12-29 09:20:00',
+            'submitted_at' => '2026-12-27 08:00:00',
+            'video_path' => 'ugc/videos/sur-place.mp4',
+            'duree_seconds' => 42,
+        ]);
+        $this->makeDispute($deal, UgcDisputeType::FalseVisitConfirmation);
+
+        $this->actingAs($this->admin)->getJson('/api/v1/admin/ugc/disputes')->assertOk()
+            ->assertJsonPath('data.0.videos.0.kind_label', 'Vidéo sur place');
+    }
+
     public function test_a_withdrawn_report_reads_as_abandoned_in_the_history(): void
     {
         $deal = $this->makePrestationDeal('paid_prestation');

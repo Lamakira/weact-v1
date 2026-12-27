@@ -56,16 +56,18 @@ class UgcPriceReviewController extends Controller
     }
 
     /**
-     * @return array{valeur_produit?: int|null, description?: string|null}
+     * @return array{valeur_produit?: int|null, description?: string|null, prestation_description?: string|null}
      */
     private function changes(ResubmitPriceReviewRequest $request): array
     {
         $value = $request->validated('valeur_produit');
         $description = $request->validated('description');
+        $prestation = $request->validated('prestation_description');
 
         return [
             'valeur_produit' => $value === null ? null : (int) $value,
             'description' => $description === null ? null : (string) $description,
+            'prestation_description' => $prestation === null ? null : (string) $prestation,
         ];
     }
 

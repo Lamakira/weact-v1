@@ -2,12 +2,20 @@
 import { computed } from 'vue'
 import { formatMoney } from '@/utils/money'
 import { Video, Package, Coins, Film, Wallet, Info, MapPin, Sparkles } from 'lucide-vue-next'
-import { FloatingDateField, FloatingField, FloatingTextarea } from '@/components/ui/form'
+import { FloatingField } from '@/components/ui/form'
 import type { PrestationLocation, UgcNature } from '../types'
-import { PRESTATION_MAX_DAYS, PRESTATION_MIN_DAYS, prestationPeriodDays } from '@/components/ugc/prestationPeriod'
 import { clothingSizeEntries, EMPTY_CLOTHING_SIZES, type ClothingSizes } from '@/features/face/clothingSizes'
 import { ofName } from '@/components/ugc/ugcDisputeText'
-import { CompensationToggle, PriceProofField, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
+import {
+  CompensationToggle,
+  PrestationDescriptionField,
+  PrestationLocationChoice,
+  PrestationPeriodFields,
+  PriceProofField,
+  ProductPhotosUpload,
+  UgcNatureChoice,
+  type UgcCompensationType,
+} from '@/components/ugc'
 
 const props = withDefaults(
   defineProps<{
@@ -87,20 +95,6 @@ const sizeEntries = computed(() => clothingSizeEntries(props.clothingSizes))
 
 const isPrestation = computed(() => props.nature === 'prestation')
 
-/** « 30 jours » sous les dates, tant que la période se lit. */
-const periodDays = computed(() => prestationPeriodDays(props.validityStartsOn, props.validityEndsOn))
-const periodError = computed(() => props.validityStartsOnError || props.validityEndsOnError)
-
-const NATURE_OPTIONS: Array<{ value: UgcNature; label: string; sub: string }> = [
-  { value: 'product', label: 'Un produit', sub: 'Vous l’envoyez à la Face par un transporteur' },
-  { value: 'prestation', label: 'Une prestation', sub: 'La Face vient chez vous, ou vous allez chez elle' },
-]
-
-const LOCATION_OPTIONS: Array<{ value: PrestationLocation; label: string }> = [
-  { value: 'on_site', label: 'Sur place, chez vous' },
-  { value: 'at_face_home', label: 'À domicile, chez la Face' },
-]
-
 const emit = defineEmits<{
   'update:nature': [value: UgcNature]
   'update:prestationDescription': [value: string]
@@ -129,31 +123,7 @@ const emit = defineEmits<{
     </div>
 
     <!-- Nature (#319) : un produit expédié ou une prestation -->
-    <fieldset class="min-w-0" data-testid="ugc-nature">
-      <legend class="mb-1.5 text-xs font-medium text-gray-600">Que proposez-vous ?</legend>
-      <div class="flex flex-wrap gap-2">
-        <label
-          v-for="option in NATURE_OPTIONS"
-          :key="option.value"
-          class="flex min-h-11 min-w-0 flex-1 basis-48 cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-weact/40"
-          :class="nature === option.value ? 'border-weact bg-weact/5' : 'border-gray-300 bg-white hover:bg-gray-50'"
-        >
-          <input
-            type="radio"
-            name="ugc_nature"
-            class="mt-0.5 h-4 w-4 shrink-0 accent-weact focus-visible:outline-none"
-            :value="option.value"
-            :checked="nature === option.value"
-            :data-testid="`ugc-nature-${option.value}`"
-            @change="emit('update:nature', option.value)"
-          >
-          <span class="flex min-w-0 flex-col gap-0.5">
-            <span class="font-semibold text-gray-900">{{ option.label }}</span>
-            <span class="text-[13px] leading-[18px] text-gray-500">{{ option.sub }}</span>
-          </span>
-        </label>
-      </div>
-    </fieldset>
+    <UgcNatureChoice :model-value="nature" @update:model-value="emit('update:nature', $event)" />
 
     <!-- Type de compensation (produit : en tête, comme avant) -->
     <div v-if="!isPrestation">
@@ -194,30 +164,13 @@ const emit = defineEmits<{
       @update:model-value="emit('update:nomProduit', $event)"
     />
 
-    <template v-if="isPrestation">
-      <!-- Description : ce que la Face reçoit -->
-      <div>
-        <FloatingTextarea
-          id="prestation_description"
-          :model-value="prestationDescription"
-          label="Description"
-          :error="prestationDescriptionError"
-          :maxlength="1000"
-          :rows="3"
-          required
-          :aria-describedby="prestationDescriptionError ? 'prestation_description-error' : 'prestation_description-hint'"
-          @update:model-value="emit('update:prestationDescription', $event)"
-        />
-        <p
-          v-if="!prestationDescriptionError"
-          id="prestation_description-hint"
-          class="mt-1 flex justify-between gap-3 px-0.5 text-xs text-gray-500"
-        >
-          <span>Ce que la Face reçoit, en quelques phrases.</span>
-          <span class="shrink-0 tabular-nums" data-testid="prestation-description-count">{{ prestationDescription.length }} / 1 000</span>
-        </p>
-      </div>
-    </template>
+    <!-- Description : ce que la Face reçoit -->
+    <PrestationDescriptionField
+      v-if="isPrestation"
+      :model-value="prestationDescription"
+      :error="prestationDescriptionError"
+      @update:model-value="emit('update:prestationDescription', $event)"
+    />
 
     <template v-else>
       <!-- Rappel des tailles de la Face (rien si aucune n'est renseignée) -->
@@ -260,36 +213,11 @@ const emit = defineEmits<{
 
     <template v-if="isPrestation">
       <!-- Lieu : sur place ou à domicile -->
-      <fieldset class="min-w-0" data-testid="prestation-location">
-        <legend class="mb-1.5 text-xs font-medium text-gray-600">Où se passe la prestation ?</legend>
-        <div class="flex flex-wrap gap-2">
-          <label
-            v-for="option in LOCATION_OPTIONS"
-            :key="option.value"
-            class="flex min-h-11 min-w-0 flex-1 basis-48 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-sm text-gray-900 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-weact/40"
-            :class="prestationLocation === option.value ? 'border-weact bg-weact/5' : 'border-gray-300 bg-white hover:bg-gray-50'"
-          >
-            <input
-              type="radio"
-              name="prestation_location"
-              class="h-4 w-4 shrink-0 accent-weact focus-visible:outline-none"
-              :value="option.value"
-              :checked="prestationLocation === option.value"
-              :data-testid="`prestation-location-${option.value}`"
-              @change="emit('update:prestationLocation', option.value)"
-            >
-            {{ option.label }}
-          </label>
-        </div>
-        <p
-          v-if="prestationLocationError"
-          class="mt-1 px-0.5 text-xs text-red-600"
-          role="alert"
-          data-testid="prestation-location-error"
-        >
-          {{ prestationLocationError }}
-        </p>
-      </fieldset>
+      <PrestationLocationChoice
+        :model-value="prestationLocation"
+        :error="prestationLocationError"
+        @update:model-value="emit('update:prestationLocation', $event)"
+      />
 
       <!-- Adresse (sur place) ou ville de la Face (à domicile) -->
       <div>
@@ -311,35 +239,15 @@ const emit = defineEmits<{
       </div>
 
       <!-- Période de validité : 7 à 60 jours -->
-      <div data-testid="prestation-period">
-        <p class="text-xs font-medium text-gray-600">Période de validité</p>
-        <p class="mb-2 mt-0.5 text-xs text-gray-500">
-          Entre {{ PRESTATION_MIN_DAYS }} et {{ PRESTATION_MAX_DAYS }} jours. La Face passe quand elle veut dans cette période ; vous fixez le créneau ensemble dans la conversation.
-        </p>
-        <div class="grid grid-cols-2 items-start gap-3">
-          <FloatingDateField
-            id="validity_starts_on"
-            :model-value="validityStartsOn"
-            label="Du"
-            :min="validityMin"
-            :error="validityStartsOnError"
-            required
-            @update:model-value="emit('update:validityStartsOn', $event)"
-          />
-          <FloatingDateField
-            id="validity_ends_on"
-            :model-value="validityEndsOn"
-            label="Au"
-            :min="validityStartsOn || validityMin"
-            :error="validityEndsOnError"
-            required
-            @update:model-value="emit('update:validityEndsOn', $event)"
-          />
-        </div>
-        <p v-if="periodDays && !periodError" class="mt-1 px-0.5 text-xs text-gray-500" data-testid="prestation-period-days">
-          {{ periodDays }} jours
-        </p>
-      </div>
+      <PrestationPeriodFields
+        :starts-on="validityStartsOn"
+        :ends-on="validityEndsOn"
+        :min="validityMin"
+        :starts-on-error="validityStartsOnError"
+        :ends-on-error="validityEndsOnError"
+        @update:starts-on="emit('update:validityStartsOn', $event)"
+        @update:ends-on="emit('update:validityEndsOn', $event)"
+      />
     </template>
 
     <!-- Preuve de prix (#315) : photo, PDF ou lien, facultative -->

@@ -10,6 +10,7 @@ use App\Enums\UgcDisputeReason;
 use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcDisputeType;
 use App\Enums\UgcRefundReason;
+use App\Support\UgcPrestation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -196,20 +197,27 @@ class UgcDispute extends Model
         return $closed && (int) $this->refunded_amount > 0 ? (int) $this->refunded_amount : null;
     }
 
-    /** Motif affiché : celui de l'auteur, ou le libellé du type pour un produit non reçu. */
-    public function reasonLabel(): string
+    /**
+     * Motif affiché : celui de l'auteur, ou le libellé du type pour un produit non reçu.
+     *
+     * @param  Booking|Candidature|null  $deal  le deal, si l'appelant l'a déjà chargé
+     */
+    public function reasonLabel(Booking|Candidature|null $deal = null): string
     {
-        return $this->reason?->label() ?? $this->type->label();
+        // Seul un motif de prestation dépend du lieu : le deal d'un litige produit n'est pas relu.
+        $atFaceHome = $this->type->isAboutPrestation() && UgcPrestation::isAtFaceHome($deal ?? $this->owner);
+
+        return $this->reason?->label($atFaceHome) ?? $this->type->label();
     }
 
     /** Formule du deal en litige : un deal payant porte une rémunération. */
     public function formulaLabel(): string
     {
-        $source = $this->owner instanceof Candidature ? $this->owner->mission : $this->owner;
-        if ($source?->montant_remuneration !== null) {
+        $terms = UgcPrestation::terms($this->owner);
+        if ($terms?->montant_remuneration !== null) {
             return 'UGC payant';
         }
 
-        return $source instanceof Booking && $source->isPrestation() ? 'UGC prestation seule' : 'UGC produit seul';
+        return $terms?->isPrestation() ? 'UGC prestation seule' : 'UGC produit seul';
     }
 }

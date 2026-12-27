@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
+import { prestationCommissionNote } from '@/components/ugc/prestationCommission'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import { formatMoney } from '@/utils/money'
 import type { MissionPublicationCommission } from '../types'
@@ -8,7 +9,7 @@ interface Props {
   isOpen: boolean
   missionTitle: string
   isLoading?: boolean
-  /** Mission UGC produit seul : ce que devient la commission de publication (donné par le serveur). */
+  /** Mission UGC sans rémunération : ce que devient la commission de publication (donné par le serveur). */
   commission?: MissionPublicationCommission | null
 }
 
@@ -55,6 +56,12 @@ const NBSP = '\u00A0'
 
 const commissionText = computed(() => {
   if (!props.commission) return null
+  // Prestation : une place confirmée ne suffit pas, il faut qu'une Face soit venue (#339).
+  if (props.commission.prestation_commission_kept !== undefined) {
+    return props.commission.prestation_commission_kept
+      ? `WeAct garde votre commission de publication${NBSP}: elle ne sera pas rendue.`
+      : prestationCommissionNote(props.commission.amount)
+  }
   if (props.commission.face_confirmed) {
     return `Une Face a confirmé sa participation${NBSP}: votre commission de publication ne sera pas rendue.`
   }

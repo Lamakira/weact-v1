@@ -101,6 +101,8 @@ class MissionSummaryService
             'ugc_places' => $isUgc && $mission->type_compensation === CompensationType::Hybrid
                 ? $this->ugcPlaces($mission)
                 : null,
+            // Places d'une prestation (#341) ; clé absente pour toute autre mission.
+            ...($mission->isPrestation() ? ['prestation_places' => $this->prestationPlaces($mission, $candidatureCounts)] : []),
             'completion_blocker' => $blocker[1] ?? null,
             // Lot C9 : toutes les Faces sélectionnées ont échoué et leurs places sont remboursées — la mission
             // reste clôturée et peut être republiée. Même source de vérité que le refus de « Terminer ».
@@ -223,13 +225,31 @@ class MissionSummaryService
     }
 
     /**
+     * Pourvue : une Face retenue, confirmée ou allée au bout. Fermée : une place perdue par une Face et que
+     * plus personne ne peut prendre ; tant que la mission la rouvre aux candidatures, elle n'est pas comptée.
+     *
+     * @param  array<string, int>  $candidatureCounts
+     * @return array{filled: int, closed: int}
+     */
+    private function prestationPlaces(Mission $mission, array $candidatureCounts): array
+    {
+        $filled = array_sum(array_map(fn (CandidatureStatus $status): int => $candidatureCounts[$status->value] ?? 0, CandidatureStatus::engaged()));
+        $free = max(0, (int) $mission->nombre_faces_voulu - $filled);
+        $closed = $free > 0 && $mission->freePlaceOpenUntil() === null
+            ? Candidature::query()->whereBelongsTo($mission)->where('status', CandidatureStatus::Cancelled->value)->whereNotNull('accepted_at')->count()
+            : 0;
+
+        return ['filled' => $filled, 'closed' => min($closed, $free)];
+    }
+
+    /**
      * Places d'une mission UGC payante. Elle n'a ni commission de publication ni MissionPayment :
      * chaque place se règle à l'acceptation d'une Face, par une entry sans parent. Un checkout
      * ouvert mais pas encore approuvé (entry `pending`) n'est pas une place réglée.
      *
      * `total_regle` = ce que le Producteur a payé, place libérée comprise : WeAct y garde sa part. Un
-     * paiement arrivé trop tard est rendu en entier et n'y figure pas (montant rendu lu dans le
-     * journal, comme PlatformRevenueService). L'entry ne garde que le net de la Face : le montant payé se recalcule depuis la rémunération, car les frais
+     * place rendue en entier (paiement arrivé trop tard, ou tout rendu en une ou deux fois, #330) n'y
+     * figure pas : montant rendu lu comme dans PlatformRevenueService. L'entry ne garde que le net de la Face : le montant payé se recalcule depuis la rémunération, car les frais
      * Producteur ne dépendent pas du palier de la Face.
      *
      * @return array{locked: int, released: int, refunded: int, cout_par_face: int, total_regle: int}
@@ -244,7 +264,7 @@ class MissionSummaryService
                 ->whereRaw('refunds.idempotency_key = CONCAT(?, e.id)', [$refundKey]))
             ->where('c.mission_id', $mission->id)
             ->whereNull('e.mission_payment_id')
-            ->selectRaw('e.escrow_status, COUNT(*) as total, SUM(refunds.amount >= ?) as given_back', [$coutParFace])
+            ->selectRaw('e.escrow_status, COUNT(*) as total, SUM(COALESCE(e.refunded_total, refunds.amount, e.montant_face_recoit) >= ?) as given_back', [$coutParFace])
             ->groupBy('e.escrow_status')
             ->get()
             ->keyBy('escrow_status');

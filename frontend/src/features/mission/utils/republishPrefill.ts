@@ -4,7 +4,7 @@ import type { CreateMissionData, Mission } from '../types'
 /**
  * Lot C9 : pré-remplissage du formulaire de publication à partir d'une mission clôturée sans Face
  * (`/producer/missions/publish?from={uuid}`). On ne reprend que le brief : titre, description,
- * type, budget, nombre de Faces, profil/genre, ville/lieu et dotation UGC. Les dates restent
+ * type, budget, nombre de Faces, profil/genre, ville/lieu et dotation UGC (produit ou prestation). Les dates restent
  * VIDES (le Producteur les ajuste) ; paiement, candidatures, statuts et photos produit ne sont
  * jamais copiés — la nouvelle mission repart de zéro. Les conditions d'image sont reprises
  * (sans la signature : le Producteur signe de nouveau).
@@ -38,6 +38,16 @@ export function buildRepublishValues(mission: Mission): Partial<CreateMissionDat
     values.valeur_produit = mission.valeur_produit ?? undefined
     values.nombre_videos = mission.nombre_videos ?? undefined
     values.montant_remuneration = mission.montant_remuneration ?? undefined
+    if (mission.ugc_nature === 'prestation') {
+      values.ugc_nature = 'prestation'
+      values.prestation_description = mission.prestation_description ?? undefined
+      values.prestation_location = mission.prestation_location ?? undefined
+      values.lieu = mission.lieu
+      values.prestation_address = mission.prestation_address ?? undefined
+      // Période à choisir de nouveau, comme les autres dates.
+      values.validity_starts_on = ''
+      values.validity_ends_on = ''
+    }
     return values
   }
 

@@ -57,14 +57,15 @@ interface UseUgcDisputeReturn {
   damageErrors: Ref<UgcContestErrors>
   damageFailure: Ref<string | null>
   reportDamage: UgcDisputeForm<UgcDamagePayload>['submit']
-  /** Litiges d'une prestation (#321), booking seulement. */
+  /** Litiges d'une prestation : booking (#321) par défaut, ou place de mission (#340). */
   isReportingPrestation: Ref<boolean>
   prestationErrors: Ref<UgcContestErrors>
   prestationFailure: Ref<string | null>
   reportPrestation: (
     kind: UgcPrestationDisputeKind,
-    bookingId: string,
+    ownerId: string,
     payload: UgcPrestationDisputePayload,
+    owner?: UgcDisputeOwnerKind,
   ) => Promise<UgcDisputeResult>
   isWithdrawing: Ref<boolean>
   withdrawFailure: Ref<string | null>
@@ -118,9 +119,8 @@ export function useUgcDispute(): UseUgcDisputeReturn {
   const contest = useDisputeForm<UgcContestPayload>((...args) => ugcDisputeApi.contest(...args))
   const report = useDisputeForm<UgcReportPayload>((...args) => ugcDisputeApi.report(...args))
   const damage = useDisputeForm<UgcDamagePayload>((...args) => ugcDisputeApi.reportDamage(...args))
-  // Le premier argument porte le type de litige de la prestation, pas « booking » ou « candidature ».
   const prestation = useDisputeForm<UgcPrestationDisputePayload & { kind: UgcPrestationDisputeKind }>(
-    (_owner, bookingId, { kind, ...payload }) => ugcDisputeApi.reportPrestation(kind, bookingId, payload),
+    (owner, ownerId, { kind, ...payload }) => ugcDisputeApi.reportPrestation(kind, ownerId, payload, owner),
   )
   const isWithdrawing = ref(false)
   const withdrawFailure = ref<string | null>(null)
@@ -155,7 +155,7 @@ export function useUgcDispute(): UseUgcDisputeReturn {
     isReportingPrestation: prestation.isSubmitting,
     prestationErrors: prestation.errors,
     prestationFailure: prestation.failure,
-    reportPrestation: (kind, bookingId, payload) => prestation.submit('booking', bookingId, { kind, ...payload }),
+    reportPrestation: (kind, ownerId, payload, owner = 'booking') => prestation.submit(owner, ownerId, { kind, ...payload }),
     isWithdrawing,
     withdrawFailure,
     withdraw,

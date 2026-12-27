@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Enums\ImageContractSupport;
 use App\Enums\ImageContractTerritoire;
+use App\Enums\MissionType;
 use App\Models\Admin;
 use App\Models\Face;
 use App\Models\Producer;
@@ -34,6 +35,10 @@ class MissionResource extends JsonResource
             : \App\Models\MissionPayment::where('mission_id', $this->id)->where('status', 'paid')->exists();
         $displayStatus = $this->resource->displayStatus($hasPaidPayment);
 
+        // Producteur de cette mission, ou admin : motif d'un refus de l'admin, adresse exacte d'une prestation.
+        $isOwnerOrAdmin = $request->user() instanceof Admin
+            || ($request->user()?->userable instanceof Producer && $request->user()->userable->id === $this->producer_id);
+
         $hasProducerFacts = ! $requesterIsFace && $this->resource->hasProducerFacts();
 
         return [
@@ -56,7 +61,17 @@ class MissionResource extends JsonResource
             'status_label' => $this->status->label(),
             // Champs UGC (null pour les missions non-UGC)
             'type_compensation' => $this->type_compensation?->value,
-            'type_compensation_label' => $this->type_compensation?->label(),
+            'type_compensation_label' => $this->type_compensation?->label($this->resource->isPrestation()),
+            // Nature (#333) : `product` pour toute mission UGC d'avant la prestation, null hors UGC. Nom et valeur
+            // d'une prestation : nom_produit et valeur_produit ; sa ville et son quartier : lieu.
+            'ugc_nature' => $this->type_mission === MissionType::Ugc ? $this->ugc_nature->value : null,
+            'prestation_description' => $this->prestation_description,
+            'prestation_location' => $this->prestation_location?->value,
+            'prestation_location_label' => $this->prestation_location?->label(),
+            'validity_starts_on' => $this->validity_starts_on?->toDateString(),
+            'validity_ends_on' => $this->validity_ends_on?->toDateString(),
+            // Adresse exacte : clé absente pour tout autre lecteur.
+            'prestation_address' => $this->when($isOwnerOrAdmin, fn () => $this->prestation_address),
             'nom_produit' => $this->nom_produit,
             'valeur_produit' => $this->valeur_produit,
             'nombre_videos' => $this->nombre_videos,
@@ -79,10 +94,7 @@ class MissionResource extends JsonResource
             // Vérification par l'admin d'une mission sans preuve (#316) : jamais publiée avant validation ;
             // le motif d'un refus est pour son Producteur et l'admin.
             'price_review_status' => $this->price_review_status?->value,
-            'price_review_note' => $request->user() instanceof Admin
-                || ($request->user()?->userable instanceof Producer && $request->user()->userable->id === $this->producer_id)
-                ? $this->price_review_note
-                : null,
+            'price_review_note' => $isOwnerOrAdmin ? $this->price_review_note : null,
             'price_review_expires_at' => (PriceReviewService::expiry($this->resource)['at'] ?? null)?->toIso8601String(),
             // Autorisation d'image : conditions signées à la publication. Null si la fonctionnalité est
             // éteinte, si la relation n'est pas chargée (listes : pas de N+1) ou si la mission n'en porte pas.

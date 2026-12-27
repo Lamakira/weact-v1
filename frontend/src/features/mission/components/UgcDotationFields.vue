@@ -1,9 +1,21 @@
 <script setup lang="ts">
-import { Video, Package, Coins, Film, Wallet } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
+import { Video, Package, Coins, Film, Wallet, Sparkles } from 'lucide-vue-next'
 import { FloatingField } from '@/components/ui/form'
-import { CompensationToggle, PriceProofField, ProductPhotosUpload, type UgcCompensationType } from '@/components/ugc'
+import {
+  CompensationToggle,
+  PrestationDescriptionField,
+  PriceProofField,
+  ProductPhotosUpload,
+  UgcNatureChoice,
+  UGC_PRESTATION_ON_SITE_DAYS,
+  type UgcCompensationType,
+} from '@/components/ugc'
+import { UGC_PRESTATION_AVIS_DAYS } from '@/components/ugc/ugc'
+import type { UgcNature } from '@/features/booking/types'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     compensationType: UgcCompensationType
     nomProduit: string
@@ -23,8 +35,15 @@ withDefaults(
     nombreVideosError?: string
     montantRemunerationError?: string
     productPhotosError?: string
+    /** Prestation (#333) : nature et description ; lieu et période sont dans « Lieu et dates ». */
+    nature?: UgcNature
+    prestationDescription?: string
+    prestationDescriptionError?: string
   }>(),
   {
+    nature: 'product',
+    prestationDescription: '',
+    prestationDescriptionError: undefined,
     productPhotos: () => [],
     showProductPhotos: true,
     priceProofFiles: () => [],
@@ -39,7 +58,18 @@ withDefaults(
   },
 )
 
+const [DefineCompensationBlock, CompensationBlock] = createReusableTemplate()
+
+const PRESTATION_SUBTITLES: Record<UgcCompensationType, string> = {
+  product: 'La Face est payée par la prestation offerte',
+  hybrid: 'La Face reçoit aussi une rémunération',
+}
+
+const isPrestation = computed(() => props.nature === 'prestation')
+
 const emit = defineEmits<{
+  'update:nature': [value: UgcNature]
+  'update:prestationDescription': [value: string]
   'update:compensationType': [value: UgcCompensationType]
   'update:nomProduit': [value: string | number]
   'update:valeurProduit': [value: string | number]
@@ -52,18 +82,14 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="space-y-4 rounded-xl bg-weact/[0.025] p-4" data-testid="ugc-dotation-fields">
-    <!-- Header -->
-    <div class="flex items-center gap-2">
-      <Video :size="14" class="text-weact" />
-      <div class="text-[10px] font-bold uppercase tracking-widest text-weact">Détails UGC</div>
-      <div class="h-px flex-1 bg-weact/15" />
-    </div>
-
-    <!-- Type de compensation -->
+  <!-- Type de compensation : en tête pour un produit, après la preuve de prix pour une prestation -->
+  <DefineCompensationBlock>
     <div>
       <p class="mb-1.5 text-xs font-medium text-gray-600">Type de compensation</p>
       <CompensationToggle
+        :prestation="isPrestation"
+        :subtitles="isPrestation ? PRESTATION_SUBTITLES : undefined"
+        aria-label="Type de compensation"
         :model-value="compensationType"
         :aria-invalid="compensationTypeError ? 'true' : undefined"
         :aria-describedby="compensationTypeError ? 'type_compensation-error' : undefined"
@@ -78,38 +104,66 @@ const emit = defineEmits<{
         {{ compensationTypeError }}
       </p>
     </div>
+  </DefineCompensationBlock>
 
-    <!-- Nom du produit -->
+  <div class="space-y-4 rounded-xl bg-weact/[0.025] p-4" data-testid="ugc-dotation-fields">
+    <!-- Header -->
+    <div class="flex items-center gap-2">
+      <Video :size="14" class="text-weact" />
+      <div class="text-[10px] font-bold uppercase tracking-widest text-weact">Détails UGC</div>
+      <div class="h-px flex-1 bg-weact/15" />
+    </div>
+
+    <!-- Nature (#333) : un produit expédié ou une prestation, création seulement -->
+    <UgcNatureChoice v-if="showProductPhotos" :model-value="nature" mission @update:model-value="emit('update:nature', $event)" />
+
+    <CompensationBlock v-if="!isPrestation" />
+
+    <!-- Nom du produit, ou de la prestation -->
     <FloatingField
       id="nom_produit"
       :model-value="nomProduit"
-      label="Nom du produit"
-      :icon="Package"
+      :label="isPrestation ? 'Nom de la prestation' : 'Nom du produit'"
+      :icon="isPrestation ? Sparkles : Package"
       :error="nomProduitError"
       required
       @update:model-value="emit('update:nomProduit', $event)"
     />
 
+    <PrestationDescriptionField
+      v-if="isPrestation"
+      :model-value="prestationDescription"
+      :error="prestationDescriptionError"
+      mission
+      @update:model-value="emit('update:prestationDescription', $event)"
+    />
+
     <!-- Photos du produit (1-2, obligatoires, création seulement — spec photos produit, symétrie réception Face) -->
     <ProductPhotosUpload
-      v-if="showProductPhotos"
+      v-if="showProductPhotos && !isPrestation"
       :model-value="productPhotos"
       :error="productPhotosError"
       hint="(obligatoire, 1 à 2)"
       @update:model-value="emit('update:productPhotos', $event)"
     />
 
-    <!-- Valeur marchande -->
-    <FloatingField
-      id="valeur_produit"
-      :model-value="valeurProduit ?? ''"
-      type="number"
-      label="Valeur marchande (F CFA)"
-      :icon="Coins"
-      :error="valeurProduitError"
-      required
-      @update:model-value="emit('update:valeurProduit', $event)"
-    />
+    <!-- Valeur marchande, ou valeur déclarée de la prestation -->
+    <div>
+      <FloatingField
+        id="valeur_produit"
+        :model-value="valeurProduit ?? ''"
+        type="number"
+        :label="isPrestation ? 'Valeur déclarée (F CFA)' : 'Valeur marchande (F CFA)'"
+        :icon="Coins"
+        :error="valeurProduitError"
+        required
+        :aria-describedby="valeurProduitError ? 'valeur_produit-error' : isPrestation ? 'valeur_produit-hint' : undefined"
+        @update:model-value="emit('update:valeurProduit', $event)"
+      />
+      <p v-if="isPrestation && !valeurProduitError" id="valeur_produit-hint" class="mt-1 px-0.5 text-xs text-gray-500">
+        Le prix public de la prestation. La commission UGC se calcule sur cette valeur.
+      </p>
+    </div>
 
     <!-- Preuve de prix (#315) : photo, PDF ou lien, facultative, création seulement -->
     <PriceProofField
@@ -121,8 +175,10 @@ const emit = defineEmits<{
       @update:links="emit('update:priceProofLinks', $event)"
     />
 
-    <!-- Nombre de vidéos : product verrouillé / hybrid éditable -->
-    <div v-if="compensationType === 'product'">
+    <CompensationBlock v-if="isPrestation" />
+
+    <!-- Nombre de vidéos : product verrouillé (les livrables le disent pour une prestation) / hybrid éditable -->
+    <div v-if="compensationType === 'product' && !isPrestation">
       <p class="mb-1.5 text-xs font-medium text-gray-600">Nombre de vidéos</p>
       <div
         class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900"
@@ -132,7 +188,7 @@ const emit = defineEmits<{
       </div>
     </div>
     <FloatingField
-      v-else
+      v-else-if="compensationType === 'hybrid'"
       id="nombre_videos"
       :model-value="nombreVideos ?? ''"
       type="number"
@@ -149,7 +205,7 @@ const emit = defineEmits<{
       id="montant_remuneration"
       :model-value="montantRemuneration ?? ''"
       type="number"
-      label="Montant de la rémunération par face"
+      :label="isPrestation ? 'Montant de la rémunération par Face' : 'Montant de la rémunération par face'"
       :icon="Wallet"
       :error="montantRemunerationError"
       required
@@ -164,12 +220,12 @@ const emit = defineEmits<{
       <p class="mb-2 text-[10px] font-bold uppercase tracking-widest text-weact">Livrables attendus</p>
       <ul class="space-y-1.5 text-xs text-gray-600">
         <li class="flex items-center justify-between">
-          <span>1. Vidéo Unboxing</span>
-          <span class="font-medium text-gray-500">à livrer sous 7 jours</span>
+          <span>{{ isPrestation ? '1. Vidéo sur place' : '1. Vidéo Unboxing' }}</span>
+          <span class="font-medium text-gray-500">{{ isPrestation ? `${UGC_PRESTATION_ON_SITE_DAYS} jours après le passage` : 'à livrer sous 7 jours' }}</span>
         </li>
         <li class="flex items-center justify-between">
           <span>2. Vidéo Avis</span>
-          <span class="font-medium text-gray-500">à livrer sous 14 jours</span>
+          <span class="text-right font-medium text-gray-500">{{ isPrestation ? `${UGC_PRESTATION_AVIS_DAYS} jours après la validation de la première` : 'à livrer sous 14 jours' }}</span>
         </li>
       </ul>
     </div>

@@ -1,8 +1,10 @@
 import { expiredPriceReviewReason, isExpiredPriceReview, isHeldForPriceReview } from '@/components/ugc/priceReview'
-import { formatBusinessLastMoment } from '@/lib/dates'
+import { prestationCommissionNote } from '@/components/ugc/prestationCommission'
+import { PRESTATION_PERIOD_OVER_TITLE, formatPrestationDay, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
+import { businessTodayIso, formatBusinessLastMoment } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
-import type { Mission, MissionSummary, MissionSummaryStep } from '../types'
+import { isPrestationMission, type Mission, type MissionSummary, type MissionSummaryStep } from '../types'
 
 /**
  * Modèle de la page détail mission Producteur (lot C2) : étapes de la barre de
@@ -327,10 +329,13 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
   if (isUgc) {
     if (summary.step === 'commission') {
       const commission = mission.commission_ugc ?? 0
+      const refund = isPrestationMission(mission)
+        ? prestationCommissionNote(commission)
+        : 'Elle est créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite.'
       return block(
         'Réglez la commission pour publier',
         commission > 0
-          ? `Votre mission sera visible des Faces dès le paiement de la commission (${formatMoney(commission)}). Elle est créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite.`
+          ? `Votre mission sera visible des Faces dès le paiement de la commission (${formatMoney(commission)}). ${refund}`
           : 'Votre mission sera visible des Faces dès le paiement de la commission.',
         WHO_YOU,
       )
@@ -375,6 +380,25 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
     }
     // tunnel
     const validated = summary.ugc_deliverables?.validated ?? 0
+    if (isPrestationMission(mission)) {
+      const progress = validated > 0 ? `${validated} ${plural(validated, 'vidéo validée', 'vidéos validées')} pour l'instant. ` : ''
+      if (isPrestationPeriodOver(mission.validity_ends_on)) {
+        return block(
+          PRESTATION_PERIOD_OVER_TITLE,
+          `${progress}Les Faces venues finissent de livrer leurs vidéos. Suivez chaque place dans l'onglet Candidatures.`,
+          WHO_FACES,
+        )
+      }
+      const startsOn = mission.validity_starts_on
+      return block(
+        startsOn && businessTodayIso() < startsOn
+          ? `Les passages commencent le ${formatPrestationDay(startsOn)}`
+          : 'Les passages sont en cours',
+        // « confirment leur passage » vaut aussi à domicile, où c'est le Producteur qui se déplace.
+        `${progress}Les Faces confirment leur passage pendant la période, puis livrent leurs vidéos. Suivez chaque place dans l'onglet Candidatures.`,
+        WHO_FACES,
+      )
+    }
     return block(
       'Le tunnel est en cours',
       validated > 0

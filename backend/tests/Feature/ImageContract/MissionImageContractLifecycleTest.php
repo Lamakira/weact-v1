@@ -7,6 +7,7 @@ namespace Tests\Feature\ImageContract;
 use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
 use App\Enums\EscrowStatus;
+use App\Enums\PlaceClosedReason;
 use App\Enums\UgcTunnelStatus;
 use App\Events\ProductReceived;
 use App\Events\UgcCommissionRefunded;
@@ -216,7 +217,7 @@ class MissionImageContractLifecycleTest extends TestCase
         $candidature->update(['status' => CandidatureStatus::Confirmed]);
         $contract = $this->makeCandidatureContract($candidature);
 
-        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($candidature, 'ugc_face_declined'));
+        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::FaceDeclined));
 
         $this->assertSame(CandidatureStatus::Cancelled, $candidature->fresh()->status);
         $this->assertSame('void', $contract->fresh()->status());
@@ -229,7 +230,7 @@ class MissionImageContractLifecycleTest extends TestCase
         $candidature->update(['status' => CandidatureStatus::Confirmed]);
         $contract = $this->makeCandidatureContract($candidature);
 
-        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($candidature, 'ugc_face_declined'));
+        $this->assertTrue($this->payments()->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::FaceDeclined));
 
         $this->assertSame('void', $contract->fresh()->status());
     }

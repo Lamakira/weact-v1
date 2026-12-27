@@ -39,10 +39,10 @@ class AdminUgcDealLabelsTest extends TestCase
         ]);
 
         $read = fn () => $this->actingAs($this->admin)->getJson("/api/v1/admin/bookings/{$booking->uuid}")->assertOk();
-        $read()->assertJsonPath('data.ugc_nature', 'prestation')->assertJsonPath('data.type_compensation_label', 'Prestation seule');
+        $read()->assertJsonPath('data.ugc_nature', 'prestation')->assertJsonPath('data.type_compensation_label', 'UGC prestation seule');
 
         $booking->update(['type_compensation' => 'hybrid']);
-        $read()->assertJsonPath('data.type_compensation_label', 'Prestation + argent');
+        $read()->assertJsonPath('data.type_compensation_label', 'UGC payant');
 
         $booking->update(['ugc_nature' => 'product', 'type_compensation' => 'product']);
         $read()->assertJsonPath('data.ugc_nature', 'product')->assertJsonPath('data.type_compensation_label', 'Produit seul');

@@ -19,14 +19,18 @@ import {
   UgcFaceTrackingCard,
   UgcFaceUploadPanel,
   UgcLateReceipt,
+  UgcNotProvidedAction,
+  UgcVisitAction,
   PAY_RETURNED_LABEL,
   candidatureDisputeAnchor,
   isClosedByDispute,
+  isNotProvidedReported,
+  verifiedProducerText,
 } from '@/components/ugc'
 import type { Shipment, UgcUploadProgress } from '@/components/ugc'
 import { useDealDispute } from '@/composables/useDealDispute'
 import { useSharedNow } from '@/composables/useSharedNow'
-import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
+import { UgcMissionPrestation, UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import PushMomentCard from '@/features/notification/components/PushMomentCard.vue'
 import MissionAbsenceContestBlock from '@/features/candidature/components/MissionAbsenceContestBlock.vue'
 import MissionRatingDialog from '@/features/candidature/components/MissionRatingDialog.vue'
@@ -38,7 +42,17 @@ import ImageContractCodeNotice from '@/features/imageContract/components/ImageCo
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
 import { deriveFaceHubState, formatRemaining, formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey, HubTone } from '@/features/candidature/utils/faceMissionHub'
-import type { Mission, MissionCandidature } from '@/features/mission/types'
+import { isPrestationMission, type Mission, type MissionCandidature } from '@/features/mission/types'
+import {
+  isPrestationPeriodOver,
+  prestationVisitPhase,
+  visitAfterPeriodText,
+} from '@/components/ugc/prestationPeriod'
+import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
+import PrestationConfirmCard from '@/features/candidature/components/PrestationConfirmCard.vue'
+import PrestationRenounceAction from '@/features/candidature/components/PrestationRenounceAction.vue'
+import PrestationWaitingCard from '@/features/candidature/components/PrestationWaitingCard.vue'
+import { producerInSentence } from '@/features/candidature/utils/prestationPlace'
 import MissionDateChangeFaceBlock from '@/features/dateChange/components/MissionDateChangeFaceBlock.vue'
 import { isFaceDateChange, type FaceMissionDateChange, type MissionDateDecision } from '@/features/dateChange/types'
 
@@ -65,11 +79,17 @@ const props = defineProps<{
 const emit = defineEmits<{
   action: [key: HubActionKey]
   'confirm-receipt': []
+  /** Prestation (#336) : la Face ouvre la confirmation de son passage. */
+  'confirm-visit': []
   'report-not-received': []
   'report-damaged': []
+  /** Prestation (#340) : la Face ouvre le signalement d'une prestation non assurée. */
+  'report-not-provided': []
   'withdraw-dispute': []
   upload: [file: File]
   contested: []
+  /** La Face a renoncé à sa place prestation, ou ne le peut plus (#337) : la page relit la mission. */
+  renounced: []
   /** La Face vient de noter le producteur : la page peut relire la mission en silence. */
   rated: [rating: MissionRating]
   /** Réponse de la Face au changement de date (la page porte l'appel réseau). */
@@ -81,11 +101,37 @@ const localRating = ref<MissionRating | null>(null)
 const myRating = computed(() => localRating.value ?? props.candidature.my_rating ?? null)
 const ratingOpen = ref(false)
 
+// Horloge partagée : comptes à rebours et fin de la période d'une prestation, recalculés chaque minute.
+const sharedNow = useSharedNow()
+const now = computed(() => new Date(sharedNow.value))
+
+// Mission prestation (#335) : la carte de la place porte le titre, la phrase et l'échéance de « Et ensuite ? ».
+const isPrestation = computed(() => isPrestationMission(props.mission))
+const showPrestationConfirm = computed(
+  () => isPrestation.value
+    && props.candidature.status === 'accepted'
+    && !isPrestationPeriodOver(props.mission.validity_ends_on, now.value),
+)
+const showPrestationWaiting = computed(
+  () => isPrestation.value
+    && props.candidature.status === 'confirmed'
+    && props.candidatureShipment?.tunnel_status === 'awaiting_visit',
+)
+const notProvided = computed(() => props.candidature.ugc_dispute?.not_provided ?? null)
+// Fin du droit de signaler et clôture faute de passage : le même instant, 48 h après la période (API).
+const visitPhase = computed(() =>
+  prestationVisitPhase(
+    { startsOn: props.mission.validity_starts_on, endsOn: props.mission.validity_ends_on, closesAt: notProvided.value?.deadline_at },
+    now.value,
+  ),
+)
+const hasPrestationCard = computed(() => showPrestationConfirm.value || showPrestationWaiting.value)
+
 const hub = computed(() =>
   deriveFaceHubState(
     props.mission,
     localRating.value ? { ...props.candidature, can_rate: false } : props.candidature,
-    { isUgc: props.isUgc, producerName: props.producerName, mustSign: props.mustSign },
+    { isUgc: props.isUgc, producerName: props.producerName, mustSign: props.mustSign, now: now.value },
   ),
 )
 
@@ -100,7 +146,7 @@ const codeNoticeProps = computed(() =>
   props.mission.image_terms?.requires_guardian
     ? {
         title: 'Le code part à votre parent ou tuteur',
-        text: 'Il reçoit le contrat et le code par e-mail. Sans ce code, votre participation ne peut pas être confirmée.',
+        text: `Il reçoit le contrat et le code par e-mail. Sans ce code, votre ${isPrestation.value ? 'place' : 'participation'} ne peut pas être confirmée.`,
       }
     : {},
 )
@@ -111,19 +157,35 @@ const { dispute, isRecordedUploadDue, isDisputeLeading, isReportOpen, isUploadIn
     role: 'face',
     deal: props.candidature,
     isActive: ['confirmed', 'in_progress'].includes(props.candidature.status),
-    dealNoun: 'deal',
+    dealNoun: isPrestation.value ? 'place' : 'deal',
     otherName: pushProducerName.value,
     expectedAmount: props.candidature.montant_face_recoit ?? null,
+    isPeriodOver: showPrestationWaiting.value && isPrestationPeriodOver(props.mission.validity_ends_on, now.value),
   }))
+const isVisitBlocked = computed(() => isNotProvidedReported(dispute.value))
+/** Période finie : ce qui attend la Face ; null tant que le passage peut encore se confirmer. */
+const visitOverText = computed<string | null>(() => {
+  // Sans ses droits, la page ne sait pas si elle peut encore signaler : elle n'annonce rien.
+  if (notProvided.value === null && !isVisitBlocked.value) return null
+  return visitAfterPeriodText(visitPhase.value, {
+    kind: 'place',
+    producer: producerInSentence(props.producerName) ?? 'le Producteur',
+    closesAt: notProvided.value?.deadline_at,
+    canReport: notProvided.value?.allowed === true,
+    isReported: isVisitBlocked.value,
+  })
+})
 const disputeAnchor = computed(() => candidatureDisputeAnchor(props.candidature.id))
 const disputeUploadPanel = ref<InstanceType<typeof UgcFaceUploadPanel> | null>(null)
 const disputeCard = ref<InstanceType<typeof UgcDisputeCard> | null>(null)
 const trackingCard = ref<InstanceType<typeof UgcFaceTrackingCard> | null>(null)
+const title = ref<HTMLHeadingElement | null>(null)
 
 // Après une action, le bouton utilisé disparaît : la page envoie le focus à ce qui le remplace.
 defineExpose({
   focusDispute: () => (disputeCard.value ?? trackingCard.value)?.focus(),
   focusTracking: () => trackingCard.value?.focus(),
+  focusTitle: () => title.value?.focus(),
 })
 
 /** Le dépôt de la vidéo n'existe qu'une fois : dans la carte du litige, ou dans le suivi. */
@@ -138,7 +200,7 @@ const barAction = computed(() => hub.value.barAction ?? hub.value.action)
 function isBusy(key: HubActionKey): boolean {
   return props.busy
     || (key === 'upload' && props.isUploadingDeliverable)
-    || (key === 'receipt' && props.isSubmittingReceipt)
+    || ((key === 'receipt' || key === 'visit') && props.isSubmittingReceipt)
 }
 
 function onAction(key: HubActionKey): void {
@@ -148,6 +210,10 @@ function onAction(key: HubActionKey): void {
   }
   if (key === 'receipt') {
     emit('confirm-receipt')
+    return
+  }
+  if (key === 'visit') {
+    emit('confirm-visit')
     return
   }
   if (key === 'rate') {
@@ -162,10 +228,6 @@ function onRated(rating: MissionRating): void {
   ratingOpen.value = false
   emit('rated', rating)
 }
-
-// Compte à rebours : recalculé chaque minute, sans animation.
-const sharedNow = useSharedNow()
-const now = computed(() => new Date(sharedNow.value))
 
 // Changement de date : la Face voit sa ligne de réponse ; le montant est celui que la page connaît déjà.
 const dateChange = computed<FaceMissionDateChange | null>(() => {
@@ -231,7 +293,10 @@ const moneyLabel = computed(() => {
     return `Rémunération proposée ${formatMoney(props.mission.budget)}`
   }
   const cash = props.mission.montant_remuneration
-  const product = props.mission.nom_produit ? `Produit offert : ${props.mission.nom_produit}` : 'Dotation produit'
+  const offered = isPrestation.value ? 'Prestation offerte' : 'Produit offert'
+  const product = props.mission.nom_produit
+    ? `${offered} : ${props.mission.nom_produit}`
+    : isPrestation.value ? offered : 'Dotation produit'
   if (isPayReturned.value) return `${product} · ${PAY_RETURNED_LABEL}`
   return cash ? `${product} + ${formatMoney(cash)}` : product
 })
@@ -258,7 +323,7 @@ const chatTarget = computed(() =>
     <header class="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:gap-x-5">
       <div class="min-w-0">
         <p class="text-xs text-muted-foreground" data-testid="hub-eyebrow">{{ eyebrow }}</p>
-        <h1 class="text-lg font-bold leading-tight text-foreground [text-wrap:balance] sm:text-[22px]">
+        <h1 ref="title" tabindex="-1" class="focus:outline-none text-lg font-bold leading-tight text-foreground [text-wrap:balance] sm:text-[22px]">
           {{ mission.titre }}
         </h1>
         <div class="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted-foreground">
@@ -395,6 +460,7 @@ const chatTarget = computed(() =>
               :deliverables="candidature.deliverables ?? []"
               :is-uploading="isUploadingDeliverable"
               :upload-progress="uploadProgress"
+              :prestation="isPrestation"
               @upload="(file: File) => emit('upload', file)"
             />
           </template>
@@ -418,9 +484,44 @@ const chatTarget = computed(() =>
           </template>
         </UgcDisputeCard>
 
-        <!-- Suivi du colis : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
+        <!-- Prestation (#335) : à lire avant de confirmer, puis l'adresse en attendant le passage -->
+        <PrestationConfirmCard v-if="showPrestationConfirm" :mission="mission" :candidature="candidature" />
+        <PrestationWaitingCard
+          v-if="showPrestationWaiting"
+          :mission="mission"
+          :candidature="candidature"
+          :producer-name="producerName"
+          :now="now"
+        >
+          <template v-if="visitPhase === 'before' || visitPhase === 'open'" #visit>
+            <UgcVisitAction
+              :phase="visitPhase"
+              :starts-on="mission.validity_starts_on"
+              :is-submitting="isSubmittingReceipt"
+              :blocked="isVisitBlocked"
+              @confirm="emit('confirm-visit')"
+            />
+          </template>
+          <template v-else-if="visitOverText" #visit>
+            <p class="text-sm leading-5 text-pretty text-gray-700" data-testid="prestation-visit-over">{{ visitOverText }}</p>
+          </template>
+          <template v-if="notProvided" #report>
+            <UgcNotProvidedAction :right="notProvided" @report="emit('report-not-provided')" />
+          </template>
+          <template v-if="candidature.renounce" #renounce>
+            <PrestationRenounceAction
+              :candidature-id="candidature.id"
+              :prestation-name="mission.nom_produit ?? null"
+              :producer-name="producerName"
+              :until="candidature.renounce.until"
+              @changed="emit('renounced')"
+            />
+          </template>
+        </PrestationWaitingCard>
+
+        <!-- Suivi du colis ou de la prestation : c'est là que la Face agit (réception, vidéo), donc avant le brief -->
         <UgcFaceTrackingCard
-          v-if="showFaceTrackingCard && candidatureShipment"
+          v-else-if="showFaceTrackingCard && candidatureShipment"
           ref="trackingCard"
           :hide-upload="isUploadInDisputeCard"
           :unpaid="isPayReturned"
@@ -433,6 +534,7 @@ const chatTarget = computed(() =>
           :is-uploading="isUploadingDeliverable"
           :upload-progress="uploadProgress"
           :deliverables="candidature.deliverables ?? []"
+          :prestation="isPrestation"
           @confirm-receipt="emit('confirm-receipt')"
           @report-not-received="emit('report-not-received')"
           @report-damaged="emit('report-damaged')"
@@ -448,6 +550,19 @@ const chatTarget = computed(() =>
             :valeur-produit="mission.valeur_produit"
             :montant-remuneration="isPayReturned ? null : mission.montant_remuneration"
             :nombre-videos="mission.nombre_videos"
+            :prestation="isPrestation"
+          />
+          <!-- Une fois la Face retenue, son échéance et son lieu sont dans la carte de sa place (#335) -->
+          <UgcMissionPrestation v-if="isPrestation && candidature.status === 'pending'" :mission="mission" />
+          <!-- Sans carte de place (passage fait, place close) : le lieu et la période restent lisibles -->
+          <PrestationPlaceFacts
+            v-else-if="isPrestation && !hasPrestationCard"
+            :location-label="mission.prestation_location_label"
+            :area="mission.lieu"
+            :address="candidature.prestation_address"
+            :starts-on="mission.validity_starts_on"
+            :ends-on="mission.validity_ends_on"
+            :value="null"
           />
           <ProductPhotoGallery v-if="isUgc && mission.product_photos?.length" :photos="mission.product_photos" />
           <!-- Preuve de prix (#315) : la Face retenue la retrouve ; rien pour une mission créée avant -->
@@ -456,7 +571,7 @@ const chatTarget = computed(() =>
             :proofs="mission.price_proofs"
             :owner-name="pushProducerName"
           />
-          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" />
+          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" :prestation="isPrestation" />
 
           <dl class="mt-1 grid gap-2 text-[13px]" data-testid="hub-details">
             <div v-if="mission.profil_recherche" class="flex justify-between gap-3">
@@ -502,7 +617,7 @@ const chatTarget = computed(() =>
             Discuter avec le producteur
           </router-link>
           <div
-            v-else-if="!isClosedByDispute(candidatureShipment)"
+            v-else-if="!isClosedByDispute(candidatureShipment) && !(isPrestation && hub.stopped)"
             class="flex items-start gap-2.5 rounded-[9px] border border-dashed border-border bg-muted p-3 text-[13px] text-muted-foreground"
             data-testid="hub-chat-locked"
           >
@@ -516,12 +631,14 @@ const chatTarget = computed(() =>
           v-if="showImageTerms && mission.image_terms"
           :terms="mission.image_terms"
           :retained="candidature.status === 'accepted'"
+          :prestation="isPrestation"
         />
         <ImageContractCard
           v-if="candidature.image_contract"
           :contract="candidature.image_contract"
           :candidature-id="candidature.id"
           :product-only="mission.type_compensation === 'product'"
+          :prestation="isPrestation"
           role="face"
         />
 
@@ -573,6 +690,7 @@ const chatTarget = computed(() =>
       <!-- Aside : « Et ensuite ? » + producteur -->
       <aside class="grid grid-cols-1 gap-3 lg:sticky lg:top-6">
         <section
+          v-if="!hasPrestationCard"
           class="rounded-[10px] border border-primary bg-primary-50 p-4"
           aria-label="Et ensuite ?"
           data-testid="hub-next"
@@ -612,7 +730,7 @@ const chatTarget = computed(() =>
           </component>
           <p v-if="isUgc" class="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary">
             <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
-            Producteur vérifié — dotation réglée via WeAct
+            {{ verifiedProducerText(isPrestation) }}
           </p>
         </section>
       </aside>

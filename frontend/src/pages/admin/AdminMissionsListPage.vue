@@ -4,6 +4,9 @@ import { onMounted, onUnmounted, onDeactivated, computed, ref, watch } from 'vue
 import { useRouter } from 'vue-router'
 import { Search, Briefcase, AlertCircle, Loader2, X } from 'lucide-vue-next'
 import { useAdminMissions } from '@/features/admin/composables/useAdminMissions'
+import { formatPrestationPeriodShort } from '@/components/ugc/prestationPeriod'
+import { isPrestationMission } from '@/features/mission/types'
+import type { AdminMissionData } from '@/features/admin/services/adminMissionsApi'
 import { useRefreshOnReturn } from '@/composables/useRefreshOnReturn'
 
 // Explicit name (devtools). Caching is driven by the route's meta.keepAlive flag.
@@ -81,6 +84,12 @@ const hasActiveFilters = computed(
   () => searchQuery.value || statusFilter.value || typeFilter.value,
 )
 
+/** « Du 11 janv. au 9 févr. » : une prestation n'a pas de tournage, elle a une période. */
+function prestationPeriod(m: AdminMissionData): string | null {
+  if (!isPrestationMission(m) || !m.validity_starts_on || !m.validity_ends_on) return null
+  return formatPrestationPeriodShort(m.validity_starts_on, m.validity_ends_on) || null
+}
+
 function getStatusClass(status: string): string {
   switch (status) {
     case 'draft': return 'bg-gray-100 text-gray-800'
@@ -131,6 +140,7 @@ function formatDate(dateString: string | null): string {
       >
         <option value="">Tous les statuts</option>
         <option value="draft">Brouillon</option>
+        <option value="pending_payment">En attente de paiement</option>
         <option value="published">Publiée</option>
         <option value="closed">Clôturée</option>
         <option value="completed">Terminée</option>
@@ -146,6 +156,7 @@ function formatDate(dateString: string | null): string {
         <option value="film">Film</option>
         <option value="court_metrage">Court-métrage</option>
         <option value="clip_musical">Clip musical</option>
+        <option value="ugc">UGC</option>
         <option value="autre">Autre</option>
       </select>
 
@@ -241,7 +252,8 @@ function formatDate(dateString: string | null): string {
               <AdminDealStatusBadge :deal="m" :status-class="getStatusClass(m.status)" />
             </td>
             <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500">
-              {{ m.type_mission_label ?? '—' }}
+              {{ m.type_mission_label ?? '—' }}{{ isPrestationMission(m) ? ' · Prestation ' : '' }}
+              <span v-if="prestationPeriod(m)" class="block text-xs text-gray-500" data-testid="admin-mission-period">{{ prestationPeriod(m) }}</span>
             </td>
             <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500 max-w-[150px] truncate">
               {{ m.lieu ?? '—' }}

@@ -1,6 +1,7 @@
 import { PAY_RETURNED_LABEL } from '@/components/ugc/ugc'
 import { formatMoney } from '@/utils/money'
 import type { FaceCandidature } from '../types'
+import { CLOSED_PLACE_LABEL } from './prestationPlace'
 
 /**
  * Présentation d'une carte de « Mes candidatures » du point de vue de la Face (lot F4) :
@@ -24,6 +25,7 @@ export function isUgcCandidature(candidature: FaceCandidature): boolean {
  * « Non retenue » quand il ne l'a pas choisie. Les autres libellés viennent du serveur.
  */
 export function candidatureFaceStatusLabel(candidature: FaceCandidature): string {
+  if (candidature.place_closed) return CLOSED_PLACE_LABEL
   const serverLabel = candidature.display_status_label ?? candidature.status_label
   const display = candidature.display_status ?? candidature.status
 
@@ -46,14 +48,15 @@ function ugcTypeText(candidature: FaceCandidature): string {
   return videos ? `UGC · ${videos} vidéo${videos > 1 ? 's' : ''}` : 'UGC'
 }
 
-/** « Produit : crème Jolyderm + 25 000 F CFA » ; null si rien n'est connu. */
+/** « Produit : crème Jolyderm + 25 000 F CFA », ou « Prestation : … » ; null si rien n'est connu. */
 function ugcReceivesText(candidature: FaceCandidature): string | null {
   const { nom_produit: product, montant_remuneration: cash } = candidature.mission
+  const label = candidature.mission.ugc_nature === 'prestation' ? 'Prestation' : 'Produit'
   if (candidature.face_pay_returned === true) {
-    return product ? `Produit : ${product} (argent rendu au Producteur)` : PAY_RETURNED_LABEL
+    return product ? `${label}\u00A0: ${product} (argent rendu au Producteur)` : PAY_RETURNED_LABEL
   }
   const parts: string[] = []
-  if (product) parts.push(`Produit : ${product}`)
+  if (product) parts.push(`${label}\u00A0: ${product}`)
   if (cash && cash > 0) parts.push(formatMoney(cash))
   return parts.length > 0 ? parts.join(' + ') : null
 }
@@ -69,13 +72,17 @@ export function candidatureNextStep(candidature: FaceCandidature): string | null
     case 'pending':
       return 'Réponse du Producteur'
     case 'accepted':
+      if (candidature.mission.ugc_nature === 'prestation') return 'Confirmer votre place'
       return ugc ? 'Reconfirmer votre participation' : 'Confirmer votre participation'
     case 'confirmed':
     case 'in_progress': {
       if (!ugc) return display === 'confirmed' ? 'Tournage' : 'Fin du tournage'
       switch (candidature.shipment?.tunnel_status) {
         case undefined:
-          return 'Expédition du produit'
+          return candidature.mission.ugc_nature === 'prestation' ? 'Votre passage' : 'Expédition du produit'
+        // Prestation (#335) : rien n'est expédié, la Face doit venir.
+        case 'awaiting_visit':
+          return 'Votre passage'
         case 'shipped':
           return 'Réception du produit'
         case 'received':

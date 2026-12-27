@@ -124,6 +124,9 @@ class DeletedNameInNotificationsTest extends TestCase
             'deal repris' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur vous a donné raison sur « Coffret ». Le deal reprend\u{00A0}: {nom} a jusqu'au 26 décembre 2026 à 17:05 pour envoyer sa vidéo Unboxing."],
             'vidéo retirée' => ['ugc_video_withdrawn', 'ugc_dispute_id', "Le litige sur « Coffret » a clos le deal. La vidéo Unboxing d'{nom} vous est retirée\u{00A0}: ne l'utilisez plus et supprimez toute copie que vous avez téléchargée."],
             'prestation non assurée signalée' => ['ugc_dispute_opened', 'ugc_dispute_id', "{nom} signale une prestation non assurée pour « Soin ». Un administrateur vérifie avec vous deux, puis tranche. Motif\u{00A0}: « L’établissement était fermé »"],
+            'renoncement' => ['ugc_place_renounced', 'candidature_id', "{nom} a renoncé à sa place pour « Soin ». La place est rouverte aux candidatures jusqu'au 3 janvier 2027."],
+            'passage encore possible, avec le motif' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur vous a donné raison sur « Soin ». Le deal continue\u{00A0}: {nom} peut confirmer son passage jusqu'au 5 janvier 2027. Motif de l'administrateur\u{00A0}: « Vérifié. »"],
+            'deal repris, avec le motif' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur vous a donné raison sur « Coffret ». Le deal reprend\u{00A0}: {nom} a jusqu'au 26 décembre 2026 à 17:05 pour envoyer sa vidéo Unboxing. Motif de l'administrateur\u{00A0}: « Vérifié. »"],
             'passage encore possible' => ['ugc_dispute_resolved', 'ugc_dispute_id', "Un administrateur vous a donné raison sur « Soin ». Le deal continue\u{00A0}: {nom} peut confirmer son passage jusqu'au 5 janvier 2027."],
         ];
     }

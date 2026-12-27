@@ -232,10 +232,13 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     Route::post('/candidatures/{candidature}/disputes/damaged', [UgcDisputeController::class, 'storeDamagedForCandidature'])
         ->middleware(['face', 'throttle:30,1,ugc-damage-reports'])
         ->name('face.candidatures.disputes.damaged');
-    // Litige d'un booking prestation (#321) : la Face signale une prestation non assurée
+    // Litige d'une prestation (booking : #321, place de mission : #340) : la Face signale une prestation non assurée
     Route::post('/bookings/{booking}/disputes/not-provided', [UgcDisputeController::class, 'storeNotProvidedForBooking'])
         ->middleware(['face', 'throttle:30,1,ugc-not-provided-reports'])
         ->name('face.bookings.disputes.not-provided');
+    Route::post('/candidatures/{candidature}/disputes/not-provided', [UgcDisputeController::class, 'storeNotProvidedForCandidature'])
+        ->middleware(['face', 'throttle:30,1,ugc-not-provided-reports'])
+        ->name('face.candidatures.disputes.not-provided');
     Route::post('/disputes/{ugcDispute}/withdraw', [UgcDisputeController::class, 'withdraw'])
         ->middleware(['face', 'throttle:30,1,ugc-dispute-withdrawals'])
         ->name('face.disputes.withdraw');
@@ -269,6 +272,11 @@ Route::prefix('v1/face')->middleware(['auth:sanctum', 'api.token'])->group(funct
     // Candidature routes - cancel pending candidature (Face only)
     Route::post('/candidatures/{candidature}/cancel', [CandidatureController::class, 'cancel'])
         ->middleware(['face', 'throttle:30,1']);
+
+    // Mission prestation : la Face renonce à sa place confirmée, sans sanction jusqu'au dernier jour prévu (#337)
+    Route::post('/candidatures/{candidature}/renounce', [CandidatureController::class, 'renounce'])
+        ->middleware(['face', 'throttle:30,1,ugc-renounce'])
+        ->name('face.candidatures.renounce');
 
     // Rating routes - rate Producer after completed mission (Face only)
     Route::post('/candidatures/{candidature}/rate', [RatingController::class, 'store'])

@@ -32,6 +32,7 @@ import ImageContractSignDialog from '@/features/imageContract/components/ImageCo
 import { useImageContractsEnabled } from '@/features/imageContract/composables/useImageContractsEnabled'
 import {
   FINALITE_MAX_LENGTH,
+  FINALITE_PRESTATION,
   defaultFinalite,
   supportLabel,
   territoireLabel,
@@ -45,7 +46,15 @@ import type {
 } from '@/features/imageContract/types'
 import { signatureFieldError } from '@/features/imageContract/utils/signatureErrors'
 import { useAuthStore } from '@/stores/auth'
-import { CommissionBreakdown, computeUgcCommission, type UgcCompensationType } from '@/components/ugc'
+import {
+  CommissionBreakdown,
+  PrestationLocationChoice,
+  PrestationPeriodFields,
+  computeUgcCommission,
+  type UgcCompensationType,
+} from '@/components/ugc'
+import { latestPrestationDeadline, PRESTATION_APPLICATION_MARGIN_DAYS } from '@/components/ugc/prestationPeriod'
+import type { PrestationLocation, UgcNature } from '@/features/booking/types'
 import {
   Film,
   Users,
@@ -66,7 +75,7 @@ import {
 } from 'lucide-vue-next'
 import { authApi } from '@/features/auth/services/authApi'
 import { useToast } from '@/composables/useToast'
-import { addDaysIso, tomorrowIso } from '@/lib/dates'
+import { addDaysIso, businessTodayIso, tomorrowIso } from '@/lib/dates'
 import { focusFirstError } from '@/lib/formErrors'
 
 const props = withDefaults(defineProps<{
@@ -161,6 +170,12 @@ const { handleSubmit, setFieldError } = useForm({
     valeur_produit: props.initialValues?.valeur_produit ?? undefined,
     nombre_videos: props.initialValues?.nombre_videos ?? undefined,
     montant_remuneration: props.initialValues?.montant_remuneration ?? undefined,
+    ugc_nature: props.initialValues?.ugc_nature ?? 'product',
+    prestation_description: props.initialValues?.prestation_description ?? '',
+    prestation_location: props.initialValues?.prestation_location ?? '',
+    prestation_address: props.initialValues?.prestation_address ?? '',
+    validity_starts_on: props.initialValues?.validity_starts_on ?? '',
+    validity_ends_on: props.initialValues?.validity_ends_on ?? '',
   },
 })
 
@@ -180,16 +195,21 @@ const { value: date_limite_candidature, errorMessage: dateLimiteError } =
   useField<string>('date_limite_candidature')
 const { value: date_tournage, errorMessage: dateTournageError } = useField<string>('date_tournage')
 
-// Bornes alignées sur les règles backend : clôture `after:today`, tournage `after:date_limite_candidature`.
-// Édition : la valeur initiale (même passée) reste sélectionnable ; une autre valeur garde `after:today`.
+// Bornes alignées sur les règles backend : clôture après aujourd’hui (Bénin), tournage `after:date_limite_candidature`.
+// Édition : la valeur initiale (même passée) reste sélectionnable ; une autre valeur garde cette règle.
 const dateLimiteMin = (() => {
   const tomorrow = tomorrowIso()
   const initial = initialDeadline ? initialDeadline.slice(0, 10) : null
   return initial !== null && initial < tomorrow ? initial : tomorrow
 })()
-const dateLimiteMax = computed(() =>
-  date_tournage.value && !isUgc.value ? addDaysIso(date_tournage.value, -1) : undefined,
-)
+const dateLimiteMax = computed(() => {
+  if (isPrestation.value) {
+    // Aucune date possible : pas de borne, c'est la fin de la période qui se corrige.
+    const latest = latestPrestationDeadline(validity_ends_on.value)
+    return latest !== null && latest >= dateLimiteMin ? latest : undefined
+  }
+  return date_tournage.value && !isUgc.value ? addDaysIso(date_tournage.value, -1) : undefined
+})
 const dateTournageMin = computed(() => {
   const afterDeadline = addDaysIso(date_limite_candidature.value || dateLimiteMin, 1)
   // Édition avec clôture passée conservée : le tournage ne peut pas être aujourd'hui ni passé.
@@ -206,6 +226,15 @@ const { value: nombre_videos, errorMessage: nombreVideosError } =
   useField<number | string | undefined>('nombre_videos')
 const { value: montant_remuneration, errorMessage: montantRemunerationError } =
   useField<number | string | undefined>('montant_remuneration')
+
+// Prestation (#333) : nature et description dans « Détails UGC », lieu et période dans « Lieu et dates ».
+const { value: ugc_nature } = useField<UgcNature>('ugc_nature')
+const { value: prestation_description, errorMessage: prestationDescriptionError } = useField<string>('prestation_description')
+const { value: prestation_location, errorMessage: prestationLocationError } = useField<PrestationLocation | ''>('prestation_location')
+const { value: prestation_address, errorMessage: prestationAddressError } = useField<string>('prestation_address')
+const { value: validity_starts_on, errorMessage: validityStartsOnError } = useField<string>('validity_starts_on')
+const { value: validity_ends_on, errorMessage: validityEndsOnError } = useField<string>('validity_ends_on')
+const validityMin = businessTodayIso()
 
 // Photos produit (0-2, facultatives, création seulement — spec photos produit).
 // Hors vee-validate : fichiers locaux avec préviews, envoyés en FormData.
@@ -225,6 +254,13 @@ watch([priceProofFiles, priceProofLinks], () => {
 })
 
 const isUgc = computed(() => type_mission.value === 'ugc')
+const isPrestation = computed(() => isUgc.value && ugc_nature.value === 'prestation')
+const isAtHome = computed(() => prestation_location.value === 'at_face_home')
+
+// « Cotonou, Haie Vive » n'est pas une ville de la liste d'une mission standard : elle partirait sans être vue.
+watch(isUgc, (ugc) => {
+  if (!ugc && !BENIN_CITY_OPTIONS.some((option) => option.value === lieu.value)) lieu.value = ''
+})
 
 // Sanctions de fiabilité (#318) : un Producteur bloqué voit pourquoi dès qu'il choisit l'UGC. Le
 // serveur reste le juge (refus `UGC_CREATION_BLOCKED`, clé `ugc`), lu aussi après un envoi.
@@ -267,6 +303,7 @@ const IMAGE_TERMS_INTRO = 'Ces choix s\'appliquent à toutes les Faces que vous 
 
 // Finalité proposée d'après le type de mission, sinon d'après le titre, tant que le Producteur n'y a pas touché.
 const suggestedFinalite = computed(() => {
+  if (isPrestation.value) return FINALITE_PRESTATION
   const label = isUgc.value ? 'UGC' : (MissionTypeLabel[type_mission.value as keyof typeof MissionTypeLabel] ?? '')
   return (defaultFinalite(label) || (titre.value ?? '').trim()).slice(0, FINALITE_MAX_LENGTH)
 })
@@ -294,7 +331,7 @@ const signerDefaultName = computed(() => {
 // Photos produit obligatoires (1-2) pour l'UGC à la CRÉATION uniquement — calque la garde
 // confirm-disabled de la modale de réception Face. Masquées/non requises en édition (v1).
 const ugcPhotosMissing = computed(
-  () => isUgc.value && props.mode === 'create' && productPhotos.value.length === 0,
+  () => isUgc.value && !isPrestation.value && props.mode === 'create' && productPhotos.value.length === 0,
 )
 const ugcCommission = computed(() => computeUgcCommission(Number(valeur_produit.value) || 0))
 const submitLabel = computed(() => {
@@ -361,6 +398,8 @@ function showFirstError(): void {
 }
 
 const onSubmit = handleSubmit(async (values) => {
+  const prestation = values.type_mission === 'ugc' && values.ugc_nature === 'prestation'
+
   // Sanctions de fiabilité (#318) : le refus est déjà affiché, l'envoi y ramène sans appeler le serveur.
   if (values.type_mission === 'ugc' && props.mode === 'create' && ugcRefusal.value) {
     focusUgcRefusal()
@@ -376,7 +415,7 @@ const onSubmit = handleSubmit(async (values) => {
 
   // Garde photos produit UGC à la création : au moins une photo requise (miroir du
   // backend `product_photos.required`).
-  if (values.type_mission === 'ugc' && props.mode === 'create' && productPhotos.value.length === 0) {
+  if (values.type_mission === 'ugc' && !prestation && props.mode === 'create' && productPhotos.value.length === 0) {
     productPhotosError.value = PHOTOS_REQUIRED_MESSAGE
     showFirstError()
     return
@@ -403,8 +442,17 @@ const onSubmit = handleSubmit(async (values) => {
       data.nombre_videos = Number(values.nombre_videos)
       data.montant_remuneration = Number(values.montant_remuneration)
     }
+    if (prestation) {
+      data.ugc_nature = 'prestation'
+      data.prestation_description = values.prestation_description?.trim()
+      data.prestation_location = values.prestation_location as PrestationLocation
+      data.lieu = values.lieu.trim()
+      if (values.prestation_location === 'on_site') data.prestation_address = values.prestation_address?.trim()
+      data.validity_starts_on = values.validity_starts_on
+      data.validity_ends_on = values.validity_ends_on
+    }
     // Upload uniquement à la création (v1) — jamais joint au payload d'édition.
-    if (props.mode === 'create' && productPhotos.value.length > 0) {
+    if (props.mode === 'create' && !prestation && productPhotos.value.length > 0) {
       data.product_photos = productPhotos.value
     }
     if (props.mode === 'create' && priceProofFiles.value.length > 0) data.price_proof_files = priceProofFiles.value
@@ -481,6 +529,12 @@ const validFields = [
   'valeur_produit',
   'nombre_videos',
   'montant_remuneration',
+  'ugc_nature',
+  'prestation_description',
+  'prestation_location',
+  'prestation_address',
+  'validity_starts_on',
+  'validity_ends_on',
 ] as const
 type ValidField = (typeof validFields)[number]
 
@@ -530,6 +584,7 @@ const signCompensation = computed(() => {
         nom_produit: nom_produit.value,
         valeur_produit: Number(valeur_produit.value) || 0,
         cachet: type_compensation.value === 'hybrid' ? Number(montant_remuneration.value) || 0 : null,
+        prestation: isPrestation.value,
       },
       { parFace: true },
     )
@@ -747,6 +802,8 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
         <div v-if="isUgc" class="md:col-span-2 space-y-4">
           <UgcCreationBlockedNotice v-if="ugcRefusal && mode === 'create'" ref="ugcRefusalNotice" :message="ugcRefusal" />
           <UgcDotationFields
+            v-model:nature="ugc_nature"
+            v-model:prestation-description="prestation_description"
             v-model:compensation-type="type_compensation"
             v-model:nom-produit="nom_produit"
             v-model:valeur-produit="valeur_produit"
@@ -762,6 +819,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
             :nombre-videos-error="nombreVideosError"
             :montant-remuneration-error="montantRemunerationError"
             :product-photos-error="productPhotosError || undefined"
+            :prestation-description-error="prestationDescriptionError"
             :price-proof-error="priceProofError || undefined"
           />
           <CommissionBreakdown
@@ -769,6 +827,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
             :product-value="Number(valeur_produit) || 0"
             :pay-amount="type_compensation === 'hybrid' ? (Number(montant_remuneration) || 0) : 0"
             :nombre-faces="Number(nombre_faces_voulu) || 1"
+            :prestation="isPrestation"
           />
         </div>
       </div>
@@ -822,7 +881,7 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
         <div class="w-8 h-8 rounded-lg bg-weact/10 flex items-center justify-center">
           <MapPin class="w-4 h-4" />
         </div>
-        Dates & Lieu
+        {{ isPrestation ? 'Lieu et dates' : 'Dates & Lieu' }}
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -885,19 +944,74 @@ const sectionClasses = 'bg-white rounded-2xl border border-gray-100 p-6 mb-6'
           data-testid="date-tournage-input"
         />
 
+        <!-- Prestation (#333) : lieu public, adresse exacte et période, avant la clôture -->
+        <div v-if="isPrestation" class="space-y-6 md:col-span-2" data-testid="mission-prestation-place">
+          <PrestationLocationChoice v-model="prestation_location" :error="prestationLocationError" />
+          <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+            <div>
+              <FloatingField
+                id="lieu"
+                v-model="lieu"
+                :label="isAtHome ? 'Ville où vous vous déplacez' : 'Ville et quartier'"
+                :icon="MapPin"
+                :error="lieuError"
+                required
+                maxlength="150"
+                :aria-describedby="lieuError ? 'lieu-error' : 'lieu-hint'"
+              />
+              <p v-if="!lieuError" id="lieu-hint" class="mt-1 px-0.5 text-xs text-gray-500">
+                Visible par tout le monde sur la mission.<template v-if="isAtHome"> Chaque Face vous donne son adresse dans la conversation.</template>
+              </p>
+            </div>
+            <div v-if="!isAtHome">
+              <FloatingField
+                id="prestation_address"
+                v-model="prestation_address"
+                label="Adresse exacte"
+                :icon="MapPin"
+                :error="prestationAddressError"
+                required
+                maxlength="255"
+                :aria-describedby="prestationAddressError ? 'prestation_address-error' : 'prestation_address-hint'"
+              />
+              <p v-if="!prestationAddressError" id="prestation_address-hint" class="mt-1 px-0.5 text-xs text-gray-500">
+                Visible seulement par les Faces qui ont confirmé leur place.
+              </p>
+            </div>
+          </div>
+          <PrestationPeriodFields
+            v-model:starts-on="validity_starts_on"
+            v-model:ends-on="validity_ends_on"
+            :min="validityMin"
+            :starts-on-error="validityStartsOnError"
+            :ends-on-error="validityEndsOnError"
+            mission
+          />
+        </div>
+
         <!-- Date limite de candidature -->
-        <FloatingField
-          id="date_limite_candidature"
-          v-model="date_limite_candidature"
-          type="date"
-          label="Clôture des candidatures"
-          :min="dateLimiteMin"
-          :max="dateLimiteMax"
-          :icon="Calendar"
-          :error="dateLimiteError"
-          required
-          data-testid="date-limite-input"
-        />
+        <div>
+          <FloatingField
+            id="date_limite_candidature"
+            v-model="date_limite_candidature"
+            type="date"
+            label="Clôture des candidatures"
+            :min="dateLimiteMin"
+            :max="dateLimiteMax"
+            :icon="Calendar"
+            :error="dateLimiteError"
+            required
+            :aria-describedby="dateLimiteError ? 'date_limite_candidature-error' : isPrestation ? 'date_limite_candidature-hint' : undefined"
+            data-testid="date-limite-input"
+          />
+          <p
+            v-if="isPrestation && !dateLimiteError"
+            id="date_limite_candidature-hint"
+            class="mt-1 px-0.5 text-xs text-gray-500"
+          >
+            Au moins {{ PRESTATION_APPLICATION_MARGIN_DAYS }} jours avant la fin de la période, pour que chaque Face ait le temps de venir.
+          </p>
+        </div>
       </div>
     </div>
 

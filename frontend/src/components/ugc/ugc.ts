@@ -288,6 +288,17 @@ export interface DeliverableAssetListResponse {
   withdrawn?: WithdrawnDeliverableItem[]
 }
 
+/** Formule à côté d'une pastille « UGC » : « UGC prestation seule » s'y lit « Prestation seule ». */
+export function formulaBesideUgc(label: string): string {
+  const formula = label.replace(/^UGC /, '')
+  return formula.charAt(0).toUpperCase() + formula.slice(1)
+}
+
+/** Sous le nom du Producteur ; la dotation ne se dit que d'un produit. */
+export function verifiedProducerText(isPrestation: boolean): string {
+  return isPrestation ? 'Producteur vérifié' : 'Producteur vérifié — dotation réglée via WeAct'
+}
+
 /** Motif de suspension UGC (miroir UgcSuspensionReason backend, story 5.1/5.2 ; prestation sans passage : #322). */
 export type UgcSuspensionReasonCode = 'unboxing_deadline_missed' | 'avis_deadline_missed' | 'visit_not_confirmed'
 
@@ -301,6 +312,12 @@ export interface UgcSuspensionDeal {
   closed_by_dispute: boolean
   /** Argent du deal rendu au Producteur : la Face peut finir en retard, sans être payée. */
   face_pay_returned?: boolean
+  /** Place de mission seulement ; vide sans nom affichable. */
+  producer_name?: string
+  /** Mission prestation : dernier jour de la période, `AAAA-MM-JJ`. */
+  validity_ends_on?: string | null
+  /** Prestation : où elle a lieu. */
+  prestation_location?: 'on_site' | 'at_face_home' | null
 }
 
 /** Bloc suspension active (data.suspension de GET /face/ugc/suspension). */

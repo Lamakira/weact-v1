@@ -7,6 +7,7 @@ namespace App\Listeners\Mission;
 use App\Events\UgcMissionDealAccepted;
 use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Notification;
+use App\Support\UgcPrestation;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
@@ -35,7 +36,9 @@ class NotifyProducerOnUgcDealAccepted
                 'user_id' => $producerUser->id,
                 'type' => 'ugc_deal_accepted',
                 'data' => [
-                    'message' => $candidature->face->prenom.' a accepté votre mission UGC "'.$mission->titre.'" — préparez l\'expédition du produit.',
+                    'message' => UgcPrestation::is($candidature)
+                        ? "{$candidature->face->prenom} a accepté votre mission UGC « {$mission->titre} »\u{00A0}: fixez son créneau dans la conversation."
+                        : $candidature->face->prenom.' a accepté votre mission UGC "'.$mission->titre.'" — préparez l\'expédition du produit.',
                     'mission_id' => $mission->id,
                     'candidature_id' => $candidature->id,
                     'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",

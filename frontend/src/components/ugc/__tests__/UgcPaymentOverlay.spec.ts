@@ -82,6 +82,14 @@ describe('UgcPaymentOverlay', () => {
     expect(wrapper.text()).not.toContain('encaissée')
   })
 
+  it("mission prestation : la commission est rendue si aucune Face ne vient, pas si aucune ne confirme", () => {
+    const wrapper = mountOverlay({ kind: 'mission', ownerId: 'm1', amount: 3000, prestation: true })
+    expect(wrapper.text().replace(/\s/g, ' ')).toContain(
+      "Paiement sécurisé par FedaPay. WeAct garde la commission dès qu'une Face est venue. Si aucune Face ne vient, les 3 000 F CFA vous sont rendus en crédit sur votre portefeuille WeAct.",
+    )
+    expect(wrapper.text()).not.toContain('confirme')
+  })
+
   it('pays by redirecting the same tab to FedaPay and shows « Redirection vers FedaPay… » (booking)', async () => {
     vi.mocked(bookingApi.payCommission).mockResolvedValue(bookingCheckout())
 

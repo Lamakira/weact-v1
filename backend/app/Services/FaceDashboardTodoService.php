@@ -23,6 +23,8 @@ use App\Models\Producer;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Services\Ugc\UgcDeadlineService;
+use App\Support\FrenchText;
+use App\Support\UgcPrestation;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -77,6 +79,7 @@ class FaceDashboardTodoService
         'mission_absence_contest' => 'missions',
         'confirm_participation' => 'candidatures',
         'ugc_reconfirm' => 'candidatures',
+        'ugc_visit' => 'candidatures',
         'pending_candidatures' => 'candidatures',
         'ugc_deliverable' => 'livrables',
         'ugc_receipt' => 'livrables',
@@ -118,6 +121,7 @@ class FaceDashboardTodoService
             ...$this->missionAbsenceEntries($face),
             ...$this->candidatureConfirmationEntries($face),
             ...$this->ugcReceiptEntries($user, $face),
+            ...$this->ugcVisitEntries($face),
             ...$this->ugcTunnelEntries($user, $face),
             ...$this->staleCandidatureEntries($face),
             ...$this->rateEntries($user, $face),
@@ -365,7 +369,7 @@ class FaceDashboardTodoService
         $candidatures = Candidature::query()
             ->where('face_id', $face->id)
             ->where('status', CandidatureStatus::Accepted->value)
-            ->with(['mission', 'paymentEntry'])
+            ->with(['mission.producer', 'paymentEntry'])
             ->get();
 
         $entries = [];
@@ -377,6 +381,8 @@ class FaceDashboardTodoService
                 continue;
             }
 
+            $prestation = $mission->isPrestation();
+
             if ($mission->type_mission === MissionType::Ugc) {
                 // Hybride : reconfirmable seulement si l'escrow est verrouillé (garde de `reconfirm`).
                 if ($mission->type_compensation === CompensationType::Hybrid
@@ -386,8 +392,8 @@ class FaceDashboardTodoService
 
                 $deadline = $candidature->reconfirmDeadline();
                 $type = 'ugc_reconfirm';
-                $title = 'Reconfirmer votre participation';
-                $actionLabel = 'Reconfirmer';
+                $title = $prestation ? 'Confirmer votre place' : 'Reconfirmer votre participation';
+                $actionLabel = $prestation ? 'Confirmer' : 'Reconfirmer';
             } else {
                 // Cash : la sélection doit être payée (entrée d'escrow de la Face).
                 if ($candidature->paymentEntry === null) {
@@ -408,16 +414,62 @@ class FaceDashboardTodoService
             $entries[] = $this->deadlineEntry(
                 type: $type,
                 title: $title,
-                baseMeta: [$this->missionMeta($mission)],
+                baseMeta: $prestation ? $this->prestationMeta($mission) : [$this->missionMeta($mission)],
                 deadline: $deadline,
                 urgentWording: 'reste',
                 actionLabel: $actionLabel,
                 url: "/face/missions/{$mission->uuid}",
                 rank: self::RANK_CONFIRM,
+                before: $prestation ? $this->beforeInstant($deadline) : null,
             );
         }
 
         return $entries;
+    }
+
+    /**
+     * Mission prestation : passage que la Face peut confirmer, jusqu'au dernier jour de la période (#341).
+     *
+     * @return list<array{rank: int, at: int, item: array<string, mixed>}>
+     */
+    private function ugcVisitEntries(Face $face): array
+    {
+        $entries = [];
+
+        foreach (Candidature::query()->where('face_id', $face->id)->awaitingFaceVisit()->with('mission.producer')->get() as $place) {
+            $mission = $place->mission;
+            $endsAt = $mission?->validityEndsAt();
+
+            if ($mission === null || $endsAt === null) {
+                continue;
+            }
+
+            $entries[] = $this->deadlineEntry(
+                type: 'ugc_visit',
+                title: 'Confirmer mon passage',
+                baseMeta: $this->prestationMeta($mission),
+                deadline: $endsAt,
+                urgentWording: 'reste',
+                actionLabel: 'Confirmer',
+                url: "/face/missions/{$mission->uuid}",
+                rank: self::RANK_UGC,
+                before: 'Avant le '.FrenchText::day($mission->validity_ends_on),
+            );
+        }
+
+        return $entries;
+    }
+
+    /** @return array<int, string|null> */
+    private function prestationMeta(Mission $mission): array
+    {
+        return [$mission->titre, $this->producerName($mission->producer)];
+    }
+
+    /** « Avant le 7 janvier à 09:40 », heure du Bénin. */
+    private function beforeInstant(CarbonInterface $instant): string
+    {
+        return 'Avant le '.FrenchText::businessDay($instant).' à '.Booking::formatForBusiness($instant, 'H:i');
     }
 
     /**
@@ -618,7 +670,7 @@ class FaceDashboardTodoService
 
         foreach ($bookings as $booking) {
             // La nature du deal choisit les délais d'une prestation (#320), sans relire le booking.
-            $booking->shipment?->setRelation('owner', $booking);
+            UgcPrestation::shareDealWithFollowUp($booking);
             $entry = $this->tunnelEntry(
                 $booking->shipment,
                 $booking->deliverables->first()?->validated_at,
@@ -633,13 +685,14 @@ class FaceDashboardTodoService
 
         foreach ($candidatures as $candidature) {
             $mission = $candidature->mission;
+            UgcPrestation::shareDealWithFollowUp($candidature);
             $entry = $this->tunnelEntry(
                 $candidature->shipment,
                 $candidature->deliverables->first()?->validated_at,
                 (string) ($mission->nom_produit ?? $mission->titre),
                 $this->producerName($mission->producer),
                 "/face/missions/{$mission->uuid}",
-                $this->missionMeta($mission),
+                $mission,
             );
             if ($entry !== null) {
                 $entries[] = $entry;
@@ -658,7 +711,7 @@ class FaceDashboardTodoService
         string $label,
         string $producerName,
         string $url,
-        ?string $missionMeta = null,
+        ?Mission $mission = null,
     ): ?array {
         if ($shipment === null) {
             return null;
@@ -669,19 +722,34 @@ class FaceDashboardTodoService
         $deadlines = app(UgcDeadlineService::class);
 
         if ($shipment->tunnel_status === UgcTunnelStatus::Received && $shipment->recu_le !== null) {
-            $kind = Booking::ownsPrestation($shipment) ? 'sur place' : 'Unboxing';
+            $kind = DeliverableKind::Unboxing->afterVideo(UgcPrestation::is($shipment));
             $deadline = $shipment->recu_le->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Unboxing))->addSeconds($extension);
         } elseif ($shipment->tunnel_status === UgcTunnelStatus::AvisPending && $unboxingValidatedAt !== null) {
-            $kind = 'Avis';
+            $kind = DeliverableKind::Avis->afterVideo(UgcPrestation::is($shipment));
             $deadline = $unboxingValidatedAt->copy()->addDays($deadlines->deliverableDays($shipment, DeliverableKind::Avis))->addSeconds($deadlines->avisExtensionOf($shipment));
         } else {
             return null;
         }
 
+        if ($mission?->isPrestation() === true) {
+            return $this->deadlineEntry(
+                type: 'ugc_deliverable',
+                title: "Livrer la vidéo {$kind}",
+                baseMeta: $this->prestationMeta($mission),
+                deadline: $deadline,
+                urgentWording: 'reste',
+                actionLabel: 'Livrer',
+                url: $url,
+                rank: self::RANK_UGC,
+                overdueWording: 'échéance dépassée',
+                before: $this->beforeInstant($deadline),
+            );
+        }
+
         return $this->deadlineEntry(
             type: 'ugc_deliverable',
             title: "Envoyer la vidéo {$kind} — {$label}",
-            baseMeta: [$missionMeta, $producerName],
+            baseMeta: [$mission === null ? null : $this->missionMeta($mission), $producerName],
             deadline: $deadline,
             urgentWording: 'reste',
             actionLabel: 'Envoyer la vidéo',
@@ -811,7 +879,8 @@ class FaceDashboardTodoService
 
     /**
      * Entrée à échéance : urgente (< 48 h) => rang 0 et compte à rebours en
-     * `urgent_meta` ; sinon rang du type et compte à rebours dans `meta`.
+     * `urgent_meta` ; sinon rang du type et compte à rebours dans `meta`. `before` remplace le compte à
+     * rebours par une date (« Avant le 9 février ») tant que l'échéance n'est pas passée.
      *
      * @param  array<int, string|null>  $baseMeta
      * @return array{rank: int, at: int, item: array<string, mixed>}
@@ -826,10 +895,11 @@ class FaceDashboardTodoService
         string $url,
         int $rank,
         string $overdueWording = 'expire bientôt',
+        ?string $before = null,
     ): array {
         $seconds = $deadline->getTimestamp() - now()->getTimestamp();
         $urgent = $seconds < self::URGENT_HOURS * 3600;
-        $countdown = $seconds <= 0 ? $overdueWording : "{$urgentWording} ".$this->humanizeRemaining($seconds);
+        $countdown = $seconds <= 0 ? $overdueWording : ($before ?? "{$urgentWording} ".$this->humanizeRemaining($seconds));
 
         $meta = array_filter($baseMeta, fn (?string $part): bool => $part !== null && $part !== '');
 

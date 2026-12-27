@@ -298,7 +298,7 @@ class UgcAutoSuspensionTest extends TestCase
         $this->assertDatabaseCount('escrow_transactions', 0);
         $this->assertDatabaseHas('notifications', [
             'user_id' => $this->producerUser->id,
-            'type' => 'ugc_face_suspended',
+            'type' => 'ugc_video_not_delivered',
         ]);
     }
 
@@ -478,7 +478,7 @@ class UgcAutoSuspensionTest extends TestCase
         );
         $this->assertSame(
             2,
-            Notification::where('user_id', $this->producerUser->id)->where('type', 'ugc_face_suspended')->count(),
+            Notification::where('user_id', $this->producerUser->id)->where('type', 'ugc_video_not_delivered')->count(),
         );
     }
 
@@ -494,7 +494,7 @@ class UgcAutoSuspensionTest extends TestCase
 
         $this->assertDatabaseHas('notifications', [
             'user_id' => $this->producerUser->id,
-            'type' => 'ugc_face_suspended',
+            'type' => 'ugc_video_not_delivered',
         ]);
         $this->assertDatabaseHas('notifications', [
             'user_id' => $this->faceUser->id,

@@ -28,7 +28,13 @@ final class DeletedNameInNotifications
     public const REPLACEMENT = 'Utilisateur supprimé';
 
     /** Écrits à la place d'un nom inconnu : ils ne désignent personne. */
-    private const NEUTRAL = ['La Face', 'la Face', 'Une Face', 'Le Producteur', 'L\'autre partie', 'Un utilisateur', self::REPLACEMENT];
+    private const NEUTRAL = ['La Face', 'la Face', 'Une Face', 'Le Producteur', 'le Producteur', 'L\'autre partie', 'Un utilisateur', self::REPLACEMENT];
+
+    /** Place prestation close sans passage : sur place, puis à domicile. */
+    private const PLACE_WITHOUT_VISIT = [
+        ['.*pas confirmé de passage chez ', ' avant le '],
+        ['.*pas confirmé le passage d(?:e |\')', ' avant le '],
+    ];
 
     /**
      * Par type, les phrases qui nomment l'autre partie : ce qui précède le nom, puis ce qui le suit.
@@ -54,6 +60,7 @@ final class DeletedNameInNotifications
         'ugc_shipment_confirmed' => [['', ' a expédié votre produit ']],
         'ugc_product_received' => [['', ' a confirmé la réception ']],
         'ugc_visit_confirmed' => [['', ' a confirmé son passage ']],
+        'ugc_place_renounced' => [['', ' a renoncé à sa place ']],
         'ugc_deal_accepted' => [['', ' a accepté votre mission UGC ']],
         'ugc_dispute_opened' => [
             ['', ' conteste la réception '], ['', ' signale ne pas avoir reçu '], ['', ' signale un problème sur '],
@@ -61,15 +68,18 @@ final class DeletedNameInNotifications
         ],
         'ugc_dispute_withdrawn' => [['', ' a retiré sa contestation '], ['', ' a confirmé la réception'], ['', ' a retiré son signalement ']],
         'ugc_dispute_resolved' => [
-            ['Un administrateur a donné raison à ', '(?: sur (?:«|votre produit)| et a enregistré )'],
-            ['.*(?:»|votre produit)\. (?!Le deal reprend)', ' a jusqu\'au [^.]+ pour envoyer sa vidéo Unboxing\.$'],
-            ['.*»\. Le deal reprend\x{a0}: ', ' a jusqu\'au [^.]+ pour envoyer sa vidéo (?:Unboxing|Avis)\.$'],
-            ['.*»\. Le deal continue\x{a0}: ', ' peut confirmer son passage jusqu\'au [^.]+\.$'],
+            ['Un administrateur a donné raison à ', '(?: sur (?:«|votre produit|votre prestation)| et a enregistré )'],
+            ['.*(?:»|votre produit)\. (?!Le deal reprend)', ' a jusqu\'au [^.]+ pour envoyer sa vidéo Unboxing\.(?: Motif de l\'administrateur|$)'],
+            ['.*»\. Le deal reprend\x{a0}: ', ' a jusqu\'au [^.]+ pour envoyer sa vidéo (?:Unboxing|Avis)\.(?: Motif de l\'administrateur|$)'],
+            ['.*(?:»|votre prestation)\. Le deal continue\x{a0}: ', ' peut confirmer son passage jusqu\'au [^.]+\.(?: Motif de l\'administrateur|$)'],
         ],
         'ugc_video_withdrawn' => [
             ['.*a clos le deal\. L(?:a|es) vidéos? [^.]*? d(?:e |\')', ' vous (?:est|sont) retirées?\x{a0}:'],
             ['.*a clos le deal\. Vo(?:tre|s) vidéos? [^.]*? été retirées? à ', '\x{a0}:'],
         ],
+        'ugc_place_closed_no_visit' => [['', ' n\'a pas confirmé de passage ']],
+        'ugc_account_suspended' => self::PLACE_WITHOUT_VISIT,
+        'mission_candidature_slot_released' => self::PLACE_WITHOUT_VISIT,
         'mission_place_freed' => [['', ' n\'a pas confirmé sa participation ']],
         'mission_face_confirmation_expired' => [['', ' n\'a pas confirmé sa participation ']],
         'mission_date_change_withdrawn' => [['', ' a quitté la mission ']],

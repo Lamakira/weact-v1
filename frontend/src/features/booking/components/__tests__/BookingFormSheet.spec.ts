@@ -1106,7 +1106,7 @@ describe('BookingFormSheet — UGC prestation (#319)', () => {
     await flushPromises()
 
     const nature = wrapper.get('[data-testid="ugc-nature"]')
-    expect(nature.text()).toContain('Que proposez-vous ?')
+    expect(nature.text()).toContain('Que proposez-vous\u00A0?')
     expect(nature.text()).toContain('Un produit')
     expect(nature.text()).toContain('Vous l’envoyez à la Face par un transporteur')
     expect(nature.text()).toContain('Une prestation')
@@ -1124,7 +1124,7 @@ describe('BookingFormSheet — UGC prestation (#319)', () => {
     expect(wrapper.get('label[for="nom_produit"]').text()).toContain('Nom de la prestation')
     expect(wrapper.get('label[for="valeur_produit"]').text()).toContain('Valeur déclarée')
     expect(wrapper.text()).toContain('Le prix public de la prestation. La commission UGC se calcule sur cette valeur.')
-    expect(wrapper.text()).toContain('Où se passe la prestation ?')
+    expect(wrapper.text()).toContain('Où se passe la prestation\u00A0?')
     expect(wrapper.text()).toContain('Période de validité')
     expect(wrapper.find('[data-testid="price-proof-file-input"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="compensation-product"]').text()).toContain('UGC prestation seule')

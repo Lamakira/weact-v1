@@ -77,6 +77,21 @@ class FinancialEvent extends Model
     }
 
     /**
+     * Clé du remboursement du reste (part de WeAct) d'une place UGC dont le séquestre est déjà rendu.
+     * Distincte de celle du séquestre : les lectures qui relient un seul événement à la place l'ignorent.
+     */
+    public static function missionPlaceFeeRefundKey(int $entryId): string
+    {
+        return "mission_place_fee_refund:{$entryId}";
+    }
+
+    /** Clé du remboursement de la commission de publication d'une mission prestation (#339) : un seul par mission. */
+    public static function missionCommissionRefundKey(int $missionId): string
+    {
+        return "mission_commission_refund:{$missionId}";
+    }
+
+    /**
      * Get the booking for this financial event.
      */
     public function booking(): BelongsTo

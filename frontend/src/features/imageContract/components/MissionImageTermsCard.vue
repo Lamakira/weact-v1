@@ -8,6 +8,8 @@ const props = defineProps<{
   terms: MissionImageTerms
   /** La Face est déjà retenue : la phrase annonce la signature à faire plutôt qu'une éventualité. */
   retained?: boolean
+  /** Mission prestation : la Face confirme une place, pas une participation. */
+  prestation?: boolean
 }>()
 
 const rows = computed(() => [
@@ -37,7 +39,7 @@ const rows = computed(() => [
 
     <p class="mt-4 border-t border-gray-100 pt-3 text-sm text-gray-600" data-testid="mission-image-terms-note">
       <template v-if="retained">
-        Vous êtes retenue : vous signerez ces conditions avec un code reçu par e-mail pour confirmer votre participation.
+        Vous êtes retenue : vous signerez ces conditions avec un code reçu par e-mail pour confirmer votre {{ prestation ? 'place' : 'participation' }}.
       </template>
       <template v-else>
         Si vous êtes retenue, vous signerez ces conditions avec un code reçu par e-mail. Candidater ne vous engage pas encore.

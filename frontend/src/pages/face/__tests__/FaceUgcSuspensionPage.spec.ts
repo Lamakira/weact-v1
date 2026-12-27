@@ -272,7 +272,8 @@ describe('FaceUgcSuspensionPage', () => {
     const wrapper = mount(FaceUgcSuspensionPage)
     await flushPromises()
 
-    expect(wrapper.get('[role="alert"]').text()).toContain("Vous n'avez pas confirmé votre passage à temps. Vos missions sont en pause.")
+    expect(wrapper.get('[role="alert"]').text()).toContain("Vous n'avez pas confirmé votre passage à temps.")
+    expect(wrapper.text()).not.toContain('en pause')
     expect(wrapper.text()).not.toContain('deadline UGC')
     const why = wrapper.get('[data-testid="ugc-suspension-why"]').text()
     expect(why).toContain('Passage non confirmé pendant la période de validité')
@@ -364,5 +365,80 @@ describe('FaceUgcSuspensionPage', () => {
     await wrapper.get('[data-testid="ugc-suspension-retry"]').trigger('click')
     // once on mount + once on retry
     expect(mockFetchStatus).toHaveBeenCalledTimes(2)
+  })
+
+  describe("place d'une mission prestation sans passage (#338, maquette F5)", () => {
+    function placeSuspension(overrides: Partial<UgcSuspensionStatus> = {}): UgcSuspensionStatus {
+      return {
+        reason: 'visit_not_confirmed',
+        reason_label: 'Passage non confirmé pendant la période de validité',
+        suspended_at: '2027-02-11T23:00:00+00:00',
+        reactivation_deadline: '2027-02-18T23:00:00+00:00',
+        appeal_status: 'none',
+        deal: {
+          owner_kind: 'candidature',
+          owner_uuid: 'mission-uuid-1',
+          product_name: 'Soin visage éclat 60 min',
+          missed_deadline_at: '2027-02-09T23:00:00+00:00',
+          closed_by_dispute: false,
+          producer_name: 'Spa Lumière',
+          validity_ends_on: '2027-02-09',
+        },
+        ...overrides,
+      }
+    }
+
+    async function mountPage(overrides: Partial<UgcSuspensionStatus> = {}) {
+      mockIsSuspended.value = true
+      mockSuspension.value = placeSuspension(overrides)
+      const wrapper = mount(FaceUgcSuspensionPage)
+      await flushPromises()
+      return wrapper
+    }
+
+    it('dit la raison, la date de levée et ce qui continue', async () => {
+      const wrapper = await mountPage()
+      const card = wrapper.get('[data-testid="ugc-place-absence"]')
+      const text = card.text()
+
+      expect(card.get('h2').text()).toBe('Votre accès aux missions UGC est suspendu')
+      expect(text).toContain('Jusqu’au 19 février 2027')
+      expect(text).toContain('Suspendu 7\u00A0jours')
+      expect(text).toContain(
+        'Vous n’avez pas confirmé de passage chez Spa Lumière avant le 9 février, fin de la période de validité. Votre place est fermée.',
+      )
+      expect(card.findAll('li').map((item) => item.text())).toEqual([
+        'Vos candidatures UGC en attente sont retirées.',
+        'La suspension se lève toute seule le 19 février.',
+        'Vos bookings et vos autres missions continuent normalement.',
+      ])
+    })
+
+    it('ne parle ni de booking clos, ni de missions en pause, ni de reprise en retard', async () => {
+      const wrapper = await mountPage()
+
+      expect(wrapper.text()).not.toMatch(/booking est clos|en pause|terminer la mission|terminez la mission/i)
+      expect(wrapper.find('[data-testid="ugc-suspension-why"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="ugc-suspension-how"]').exists()).toBe(false)
+    })
+
+    it('mène à ses candidatures et garde le support et l’appel', async () => {
+      const wrapper = await mountPage()
+
+      const link = wrapper.getComponent('[data-testid="ugc-place-absence-missions"]')
+      expect(link.text()).toBe('Voir mes missions')
+      expect((link as unknown as { props: (key: string) => unknown }).props('to')).toEqual({ name: 'face-candidatures' })
+      expect(wrapper.find('[data-testid="ugc-suspension-support"]').exists()).toBe(true)
+
+      await wrapper.get('[data-testid="ugc-suspension-appeal"]').trigger('click')
+      expect(mockAppeal).toHaveBeenCalledOnce()
+    })
+
+    it('reste lisible sans nom de Producteur', async () => {
+      const base = placeSuspension()
+      const wrapper = await mountPage({ deal: { ...base.deal!, producer_name: '' } })
+
+      expect(wrapper.text()).toContain('passage chez le Producteur avant le 9 février')
+    })
   })
 })

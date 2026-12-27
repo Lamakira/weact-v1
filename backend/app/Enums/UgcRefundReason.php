@@ -15,6 +15,8 @@ enum UgcRefundReason: string
     case FaceSuspendedWithoutResume = 'face_suspended_without_resume';
     case FaceAccountDeletedDuringDeal = 'face_account_deleted_during_deal';
     case FaceDidNotShowUp = 'face_did_not_show_up';
+    /** Mission prestation seule : des Faces avaient confirmé leur place, aucune n'est venue (#339). */
+    case NoFaceCame = 'no_face_came';
 
     public function label(): string
     {
@@ -28,6 +30,7 @@ enum UgcRefundReason: string
             self::FaceSuspendedWithoutResume => 'Face suspendue sans reprise',
             self::FaceAccountDeletedDuringDeal => 'Compte de la Face supprimé, deal en cours',
             self::FaceDidNotShowUp => 'Passage de la Face non confirmé (prestation)',
+            self::NoFaceCame => "Aucune Face n'est venue (prestation)",
         };
     }
 

@@ -19,6 +19,8 @@ use App\Models\UgcDispute;
 use App\Models\User;
 use App\Services\Ugc\UgcDisputeEligibility;
 use App\Services\Ugc\UgcDisputeService;
+use App\Support\FrenchText;
+use App\Support\UgcPrestation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -27,10 +29,12 @@ use Illuminate\Support\Facades\Gate;
 /**
  * Litiges UGC ouverts par la Face du deal : produit non reçu (sans retrait manuel, il se ferme
  * quand elle confirme la réception), produit abîmé ou différent (#314) et prestation non assurée
- * (#321), qu'elle peut retirer.
+ * (#321, place de mission : #340), qu'elle peut retirer.
  */
 class UgcDisputeController extends Controller
 {
+    private const NO_PRODUCT_TO_REPORT = "Ce deal est une prestation\u{00A0}: il n'y a pas de produit à signaler.";
+
     public function __construct(
         private readonly UgcDisputeService $disputes,
         private readonly UgcDisputeEligibility $eligibility,
@@ -58,31 +62,12 @@ class UgcDisputeController extends Controller
 
     public function storeNotProvidedForBooking(ReportPrestationNotProvidedRequest $request, Booking $booking): JsonResponse
     {
-        Gate::authorize('report', [UgcDispute::class, $booking]);
+        return $this->reportNotProvided($request, $booking);
+    }
 
-        $result = $this->disputes->open(
-            $booking,
-            UgcDisputeType::PrestationNotProvided,
-            $request->user(),
-            UgcDisputeReason::from($request->string('reason')->toString()),
-            $request->string('message')->toString(),
-        );
-        $booking->load(['shipment', 'ugcDisputes']);
-
-        if ($result['dispute'] === null) {
-            return response()->json(
-                ErrorCodes::InvalidStatus->envelope(
-                    $this->notProvidedRefusalMessage($result['outcome'], $booking),
-                    ['blocked_reason' => $result['outcome']],
-                ),
-                422
-            );
-        }
-
-        return response()->json([
-            'data' => UgcDisputeContextResource::forViewer($booking, $request->user()),
-            'message' => 'Votre signalement est envoyé.',
-        ], 201);
+    public function storeNotProvidedForCandidature(ReportPrestationNotProvidedRequest $request, Candidature $candidature): JsonResponse
+    {
+        return $this->reportNotProvided($request, $candidature);
     }
 
     /** Retrait définitif d'un signalement (produit abîmé, prestation non assurée), tant que l'admin n'a pas tranché. */
@@ -96,7 +81,7 @@ class UgcDisputeController extends Controller
         $deal = $result['dispute']->owner;
         // Deal supprimé entre-temps : son litige n'existe plus pour personne.
         abort_if($deal === null, 404);
-        $deal->load(['shipment', 'ugcDisputes']);
+        UgcDisputeContextResource::loadDeal($deal);
         $context = UgcDisputeContextResource::forViewer($deal, $user);
 
         return match ($result['outcome']) {
@@ -117,6 +102,35 @@ class UgcDisputeController extends Controller
         };
     }
 
+    private function reportNotProvided(ReportPrestationNotProvidedRequest $request, Booking|Candidature $deal): JsonResponse
+    {
+        Gate::authorize('report', [UgcDispute::class, $deal]);
+
+        $result = $this->disputes->open(
+            $deal,
+            UgcDisputeType::PrestationNotProvided,
+            $request->user(),
+            UgcDisputeReason::from($request->string('reason')->toString()),
+            $request->string('message')->toString(),
+        );
+        UgcDisputeContextResource::loadDeal($deal);
+
+        if ($result['dispute'] === null) {
+            return response()->json(
+                ErrorCodes::InvalidStatus->envelope(
+                    $this->notProvidedRefusalMessage($result['outcome'], $deal),
+                    ['blocked_reason' => $result['outcome']],
+                ),
+                422
+            );
+        }
+
+        return response()->json([
+            'data' => UgcDisputeContextResource::forViewer($deal, $request->user()),
+            'message' => 'Votre signalement est envoyé.',
+        ], 201);
+    }
+
     private function reportDamage(ReportDamagedProductRequest $request, Booking|Candidature $deal): JsonResponse
     {
         Gate::authorize('report', [UgcDispute::class, $deal]);
@@ -131,7 +145,7 @@ class UgcDisputeController extends Controller
             $request->string('message')->toString(),
             $photos,
         );
-        $deal->load(['shipment', 'ugcDisputes']);
+        UgcDisputeContextResource::loadDeal($deal);
 
         if ($result['dispute'] === null) {
             return response()->json(
@@ -149,13 +163,15 @@ class UgcDisputeController extends Controller
         ], 201);
     }
 
-    private function notProvidedRefusalMessage(string $blockedReason, Booking $booking): string
+    private function notProvidedRefusalMessage(string $blockedReason, Booking|Candidature $deal): string
     {
+        $lastDay = UgcPrestation::terms($deal)?->validity_ends_on;
+
         return match ($blockedReason) {
             UgcDisputeEligibility::WINDOW_EXPIRED => sprintf(
                 "Le délai pour signaler cette prestation est passé\u{00A0}: il s'arrêtait %d\u{00A0}h après la fin de la période de validité, terminée le %s.",
                 Booking::PRESTATION_NO_SHOW_GRACE_HOURS,
-                $booking->validity_ends_on?->locale('fr')->translatedFormat('j F Y'),
+                $lastDay === null ? '' : FrenchText::dayWithYear($lastDay),
             ),
             UgcDisputeEligibility::NOT_A_PRESTATION => "Ce deal porte sur un produit\u{00A0}: il n'y a pas de prestation à signaler.",
             UgcDisputeEligibility::VISIT_CONFIRMED => "Vous avez confirmé votre passage\u{00A0}: la prestation ne peut plus être signalée comme non assurée.",
@@ -172,7 +188,7 @@ class UgcDisputeController extends Controller
                 'Le délai de %d h pour signaler un produit abîmé ou différent est passé.',
                 (int) config('ugc.damage_report_hours', 72),
             ),
-            UgcDisputeEligibility::NO_PRODUCT => "Ce deal est une prestation\u{00A0}: il n'y a pas de produit à signaler.",
+            UgcDisputeEligibility::NO_PRODUCT => self::NO_PRODUCT_TO_REPORT,
             UgcDisputeEligibility::ALREADY_USED => 'Vous avez déjà signalé ce produit. Un seul signalement est possible par deal.',
             UgcDisputeEligibility::OTHER_DISPUTE_OPEN => UgcDisputeEligibility::OTHER_DISPUTE_OPEN_MESSAGE,
             UgcDisputeEligibility::NOT_RECEIVED_YET => "Confirmez d'abord la réception du produit\u{00A0}: vous pourrez ensuite le signaler abîmé ou différent.",
@@ -191,7 +207,7 @@ class UgcDisputeController extends Controller
             null,
             $request->string('message')->toString(),
         );
-        $deal->load(['shipment', 'ugcDisputes']);
+        UgcDisputeContextResource::loadDeal($deal);
 
         if ($result['dispute'] === null) {
             return response()->json(
@@ -216,6 +232,7 @@ class UgcDisputeController extends Controller
                 'Vous pourrez signaler un produit non reçu à partir du %s.',
                 $this->reportableFrom($deal),
             ),
+            UgcDisputeEligibility::NO_PRODUCT => self::NO_PRODUCT_TO_REPORT,
             UgcDisputeEligibility::ALREADY_USED => 'Vous avez déjà signalé ce produit comme non reçu. Un seul signalement est possible par deal.',
             UgcDisputeEligibility::OTHER_DISPUTE_OPEN => UgcDisputeEligibility::OTHER_DISPUTE_OPEN_MESSAGE,
             UgcDisputeEligibility::ALREADY_RECEIVED => "La réception de ce produit est déjà enregistrée\u{00A0}: il ne peut plus être signalé comme non reçu.",

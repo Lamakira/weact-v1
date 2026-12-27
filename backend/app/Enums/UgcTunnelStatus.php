@@ -12,8 +12,9 @@ namespace App\Enums;
  * chrono Avis → clôture, + branche reject/retouche) ; Overdue / Suspended
  * réservés au moteur de deadlines (4.5/5.1) ; ClosedByDispute = état FINAL posé par
  * la décision de l'admin sur un litige UGC (plus aucune action, échéance ni rappel).
- * AwaitingVisit = premier état d'un booking prestation (#319), posé à l'acceptation, sans
- * aucune donnée d'expédition : ni retard, ni rappel, ni suspension tant que la Face n'est pas passée.
+ * AwaitingVisit = premier état d'une prestation, posé à l'acceptation d'un booking (#319) ou à la
+ * confirmation d'une place de mission (#335), sans aucune donnée d'expédition : ni retard, ni rappel,
+ * ni suspension tant que la Face n'est pas passée.
  * JAMAIS dans une Rule::in sur input
  * client (pas de values(), délibéré) ; pas de match exhaustif hors label()
  * (toujours un default).

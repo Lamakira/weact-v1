@@ -1,9 +1,12 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   addDaysIso,
   bookingMinStartDateIso,
   bookingResponseDeadline,
+  formatBusinessDateTime,
+  formatBusinessDay,
   formatBusinessDeadline,
+  formatBusinessShortDateTime,
   toLocalIsoDate,
   tomorrowIso,
 } from '../dates'
@@ -13,13 +16,26 @@ describe('dates', () => {
     expect(toLocalIsoDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
   })
 
+  it('premier du mois : « 1er », les autres jours en chiffre', () => {
+    expect(formatBusinessDay('2027-01-01')).toBe('1er janvier 2027')
+    expect(formatBusinessDay('2027-01-11')).toBe('11 janvier 2027')
+    // 23:30 UTC le 31 décembre = 00:30 le 1er janvier au Bénin.
+    expect(formatBusinessDateTime('2026-12-31T23:30:00Z', 'long')).toBe('1er janvier 2027 à 00:30')
+    expect(formatBusinessShortDateTime('2027-01-21T10:00:00Z')).toBe('21 janvier à 11:00')
+  })
+
   it('ajoute des jours en franchissant mois et année', () => {
     expect(addDaysIso('2026-12-31', 1)).toBe('2027-01-01')
     expect(addDaysIso('2026-03-01', -1)).toBe('2026-02-28')
   })
 
-  it('calcule demain à partir de la date locale', () => {
-    expect(tomorrowIso(new Date(2026, 9, 9, 23, 30))).toBe('2026-10-10')
+  it('calcule demain à partir du jour du Bénin, pas de celui du navigateur', () => {
+    expect(tomorrowIso(new Date('2026-10-09T22:30:00Z'))).toBe('2026-10-10')
+    expect(tomorrowIso(new Date('2026-10-09T23:30:00Z'))).toBe('2026-10-11')
+
+    vi.stubEnv('TZ', 'America/New_York')
+    expect(tomorrowIso(new Date('2026-10-09T23:30:00Z'))).toBe('2026-10-11')
+    vi.unstubAllEnvs()
   })
 
   it('date de début minimale d\'un booking : aujourd\'hui au Bénin, à 10 h comme à 18 h', () => {
