@@ -68,7 +68,7 @@ function handleCardClick(id: string): void {
     <div class="mb-8">
       <h1 class="text-xl min-[376px]:text-2xl font-bold text-slate-800">Missions UGC</h1>
       <p class="mt-1 text-xs min-[376px]:text-sm text-slate-500">
-        Recevez des produits et créez du contenu rémunéré
+        Recevez des produits ou des prestations et créez du contenu rémunéré
       </p>
     </div>
 

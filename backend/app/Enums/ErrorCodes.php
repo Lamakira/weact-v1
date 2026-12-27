@@ -64,12 +64,14 @@ enum ErrorCodes: string
     case PrestationNotShippable = 'PRESTATION_NOT_SHIPPABLE';
     case UgcCreationBlocked = 'UGC_CREATION_BLOCKED';
     case AlreadyReceived = 'ALREADY_RECEIVED';
-    // Confirmation de passage d'un booking prestation (#320) : hors de la période de validité, ou déjà faite.
+    // Confirmation de passage d'une prestation (#320) : hors de la période de validité, ou déjà faite.
     case VisitTooEarly = 'VISIT_TOO_EARLY';
     case VisitTooLate = 'VISIT_TOO_LATE';
     case AlreadyVisited = 'ALREADY_VISITED';
     // Période de validité d'une prestation finie : ni acceptation, ni paiement, ni validation, ni renvoi.
     case PrestationPeriodOver = 'PRESTATION_PERIOD_OVER';
+    // Place prestation : le dernier jour pour renoncer sans sanction est passé (#337).
+    case RenounceTooLate = 'RENOUNCE_TOO_LATE';
     // Mission UGC dont la date limite de candidature est passée : ni validation de la demande, ni paiement.
     case MissionDeadlinePassed = 'MISSION_DEADLINE_PASSED';
     case AlreadyUploaded = 'ALREADY_UPLOADED';

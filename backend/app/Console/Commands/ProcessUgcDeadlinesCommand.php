@@ -8,6 +8,7 @@ use App\Enums\BookingStatus;
 use App\Enums\UgcTunnelStatus;
 use App\Events\UgcDeadlineApproaching;
 use App\Models\Booking;
+use App\Models\Candidature;
 use App\Models\Shipment;
 use App\Services\Ugc\UgcDeadlineService;
 use App\Services\Ugc\UgcSuspensionService;
@@ -40,7 +41,10 @@ class ProcessUgcDeadlinesCommand extends Command
             ->where(fn ($owner) => $owner
                 ->where('owner_type', '!=', (new Booking)->getMorphClass())
                 ->orWhereHasMorph('owner', [Booking::class], fn ($booking) => $booking->where('status', BookingStatus::Accepted->value)))
-            ->with('owner')
+            // La nature d'une place (ses délais) est sur sa mission : pas de lecture par envoi.
+            ->with(['owner' => function ($morphTo): void {
+                $morphTo->morphWith([Candidature::class => ['mission']]);
+            }])
             ->get();
 
         $dispatched = 0;
@@ -77,14 +81,15 @@ class ProcessUgcDeadlinesCommand extends Command
             }
         }
 
-        // Booking prestation sans passage 48 h après sa période de validité (#322) : Face suspendue, booking clos.
+        // Prestation sans passage 48 h après sa période de validité : Face suspendue, booking (#322) ou place de
+        // mission (#338) clos. Chacun a sa transaction : un échec n'arrête pas les autres.
         $noShows = 0;
 
         foreach ($this->suspensions->noShowPrestationShipments() as $shipment) {
             try {
                 $noShows += (int) $this->suspensions->closeNoShowPrestation($shipment);
             } catch (\Throwable $e) {
-                Log::critical('Clôture d\'un booking prestation sans passage échouée', [
+                Log::critical('Clôture d\'une prestation sans passage échouée', [
                     'shipment_id' => $shipment->id,
                     'error' => $e->getMessage(),
                 ]);

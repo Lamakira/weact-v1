@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Concerns\HasPrestationTerms;
 use App\Concerns\HasRouteUuid;
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
@@ -16,12 +17,15 @@ use App\Enums\MissionGender;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PrestationLocation;
 use App\Enums\PriceReviewStatus;
+use App\Enums\UgcNature;
 use App\Enums\UgcRefundReason;
 use App\Enums\UgcTunnelStatus;
 use App\Exceptions\CodedValidationException;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -83,10 +87,17 @@ use Illuminate\Support\Str;
  * @property \Illuminate\Support\Carbon|null $price_reviewed_at
  * @property int|null $price_reviewed_by
  * @property string|null $price_review_note
+ * @property \App\Enums\UgcNature $ugc_nature Produit par défaut ; seule une mission UGC peut être une prestation
+ * @property string|null $prestation_description
+ * @property \App\Enums\PrestationLocation|null $prestation_location
+ * @property string|null $prestation_address Adresse exacte, cachée : `lieu` porte la ville et le quartier
+ * @property \Carbon\CarbonInterface|null $validity_starts_on Premier jour de la période de validité
+ * @property \Carbon\CarbonInterface|null $validity_ends_on Dernier jour de la période de validité, inclus
  */
 class Mission extends Model
 {
     use HasFactory;
+    use HasPrestationTerms;
     use HasRouteUuid;
 
     protected static function boot(): void
@@ -145,6 +156,17 @@ class Mission extends Model
      */
     protected $attributes = [
         'status' => 'draft',
+        'ugc_nature' => 'product',
+    ];
+
+    /**
+     * L'adresse exacte d'une prestation ne sort que par une ressource qui la donne exprès (#332) :
+     * Producteur, admin, Face dont la place est confirmée.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'prestation_address',
     ];
 
     /**
@@ -188,6 +210,12 @@ class Mission extends Model
         'price_reviewed_at',
         'price_reviewed_by',
         'price_review_note',
+        'ugc_nature',
+        'prestation_description',
+        'prestation_location',
+        'prestation_address',
+        'validity_starts_on',
+        'validity_ends_on',
     ];
 
     /**
@@ -223,7 +251,17 @@ class Mission extends Model
             'price_proof_required' => 'boolean',
             'price_review_status' => PriceReviewStatus::class,
             'price_reviewed_at' => 'datetime',
+            'ugc_nature' => UgcNature::class,
+            'prestation_location' => PrestationLocation::class,
+            'validity_starts_on' => 'date',
+            'validity_ends_on' => 'date',
         ];
+    }
+
+    /** Seule une mission UGC a une nature (HasPrestationTerms). */
+    protected function isUgcDeal(): bool
+    {
+        return $this->type_mission === MissionType::Ugc;
     }
 
     /**
@@ -605,6 +643,73 @@ class Mission extends Model
         }
     }
 
+    /** Jours laissés entre la clôture des candidatures et le dernier jour d'une prestation (#333). */
+    public static function prestationApplicationMarginDays(): int
+    {
+        return (int) config('ugc.mission_prestation.application_margin_days', 7);
+    }
+
+    /** Dernière date limite de candidature possible pour une prestation qui finit ce jour-là (Y-m-d), incluse. */
+    public static function latestPrestationDeadline(string $validityEndsOn): CarbonImmutable
+    {
+        return CarbonImmutable::parse($validityEndsOn)->startOfDay()->subDays(self::prestationApplicationMarginDays());
+    }
+
+    /**
+     * Date limite de candidature trop proche de la fin de la période : la phrase à montrer sous le champ, avec
+     * la date la plus tardive possible. Null si la date convient. Seule règle de cette borne, à la création
+     * comme partout où la mission repart en ligne avec sa date.
+     */
+    public static function prestationDeadlineError(string $deadline, string $validityEndsOn): ?string
+    {
+        $latest = self::latestPrestationDeadline($validityEndsOn);
+
+        if (CarbonImmutable::parse($deadline)->toDateString() <= $latest->toDateString()) {
+            return null;
+        }
+
+        return "Choisissez une date au plus tard le {$latest->format('d/m/Y')}, "
+            .self::prestationApplicationMarginDays()."\u{00A0}jours avant la fin de la période.";
+    }
+
+    /** La date limite de cette mission prestation laisse trop peu de temps pour venir. Faux pour un produit. */
+    public function prestationDeadlineIsTooLate(): bool
+    {
+        return $this->isPrestation()
+            && $this->date_limite_candidature !== null
+            && $this->validity_ends_on !== null
+            && self::prestationDeadlineError($this->date_limite_candidature->toDateString(), $this->validity_ends_on->toDateString()) !== null;
+    }
+
+    /**
+     * Dernier jour, inclus, où une Face renonce à sa place sans sanction (#335) : dernier jour de validité moins
+     * la marge réglée. Fin le 9 février : le 2 février. Null pour un produit. Seule règle de cette date.
+     */
+    public function lastRenounceDay(): ?CarbonImmutable
+    {
+        if (! $this->isPrestation() || $this->validity_ends_on === null) {
+            return null;
+        }
+
+        return CarbonImmutable::parse($this->validity_ends_on->toDateString())
+            ->subDays((int) config('ugc.mission_prestation.renounce_margin_days', 7));
+    }
+
+    /** Aujourd'hui, au jour du Bénin, une Face peut-elle encore renoncer sans sanction ? Faux pour un produit. */
+    public function canStillBeRenounced(): bool
+    {
+        $lastDay = $this->lastRenounceDay();
+
+        return $lastDay !== null && self::businessToday() <= $lastDay->toDateString();
+    }
+
+    /** Refus de remettre en ligne une telle mission, avec la suite de la phrase. */
+    public static function prestationDeadlineTooLateMessage(string $consequence): string
+    {
+        return 'Les candidatures de cette mission se clôturent moins de '.self::prestationApplicationMarginDays()
+            ."\u{00A0}jours avant la fin de la période\u{00A0}: {$consequence}";
+    }
+
     /**
      * Peut-on ajouter des places ? UGC publiée ou fermée (pleine), jamais remboursée ni retenue par la vérification de prix.
      */
@@ -614,10 +719,14 @@ class Mission extends Model
             && in_array($this->status, [MissionStatus::Published, MissionStatus::Closed], true)
             // Close sans avoir passé la vérification de prix : jamais remise en ligne.
             && ! $this->isHeldForPriceReview()
-            && ! $this->commissionGivenBack();
+            && ! $this->commissionGivenBack()
+            && ! $this->prestationDeadlineIsTooLate();
     }
 
     public const COMMISSION_GIVEN_BACK_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle ne peut pas être rouverte. Créez une nouvelle mission pour recruter d'autres Faces.";
+
+    /** Suite du refus de retenir une Face quand la période de la prestation est finie (#335). */
+    public const PERIOD_OVER_ACCEPT_CONSEQUENCE = "cette mission n'accepte plus de Face.";
 
     public const COMMISSION_GIVEN_BACK_ACCEPT_MESSAGE = "La commission de cette mission a été rendue ou est en cours de remboursement\u{00A0}: elle n'accepte plus de Face. Créez une nouvelle mission pour recruter.";
 
@@ -638,7 +747,7 @@ class Mission extends Model
      */
     public function canReopen(): bool
     {
-        if ($this->status !== MissionStatus::Closed || $this->isHeldForPriceReview() || $this->commissionGivenBack()) {
+        if ($this->status !== MissionStatus::Closed || $this->isHeldForPriceReview() || $this->commissionGivenBack() || $this->prestationDeadlineIsTooLate()) {
             return false;
         }
 
@@ -763,7 +872,8 @@ class Mission extends Model
             $this->status === MissionStatus::PendingAttendanceValidation => 'Une mission en attente de validation des présences ne peut pas être supprimée',
             // Whatever its status, a mission holding cash escrow (paid or settled) is never deletable.
             $this->producerFact('has_cash_payment') => 'Une mission dont le paiement a été effectué ne peut pas être supprimée.',
-            $this->producerFact('has_shipped_product') => self::PRODUCT_SHIPPED_MESSAGE,
+            // Une place prestation en attente de passage n'y figure pas : la mission a été payée, refus plus bas.
+            $this->producerFact('has_shipped_product') => $this->isPrestation() ? self::VISIT_CONFIRMED_MESSAGE : self::PRODUCT_SHIPPED_MESSAGE,
             // Supprimer effacerait le deal avant la décision.
             $this->producerFact('has_open_ugc_dispute') => "Un litige UGC est en cours sur cette mission\u{00A0}: elle ne peut pas être supprimée avant sa fin.",
             $this->hasUgcProducerPayment() => self::ALREADY_PAID_MESSAGE,
@@ -775,7 +885,10 @@ class Mission extends Model
      * Commission de publication que la date limite peut encore rendre, pour l'annoncer avant de
      * clôturer. Null s'il n'y a rien à rendre ou si la date est passée.
      *
-     * @return array{amount: int, deadline: string, face_confirmed: bool}|null
+     * Produit : `face_confirmed` dit que la commission est acquise. Prestation (#339) : c'est
+     * `prestation_commission_kept`, présent seulement là, car une place confirmée ne suffit pas.
+     *
+     * @return array{amount: int, deadline: string, face_confirmed: bool, prestation_commission_kept?: bool}|null
      */
     public function refundablePublicationCommission(): ?array
     {
@@ -793,6 +906,7 @@ class Mission extends Model
             'amount' => (int) $this->commission_ugc,
             'deadline' => $this->date_limite_candidature->toDateString(),
             'face_confirmed' => $this->producerFact('has_confirmed_ugc_face'),
+            ...($this->isPrestation() ? ['prestation_commission_kept' => $this->producerFact('has_earned_ugc_commission')] : []),
         ];
     }
 
@@ -811,7 +925,11 @@ class Mission extends Model
     /**
      * Missions UGC publiées, date limite passée, dont aucune Face n'est engagée ni n'a terminé et dont
      * au moins une place est close par litige, ou libérée après une suspension jamais reprise
-     * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer.
+     * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer. Mission prestation :
+     * aussi quand une Face avait confirmé sa place et n'est pas venue, absente, partie ou libérée (#338). Sa
+     * place est annulée et son envoi resté en attente de passage. Mission prestation payante : aussi quand aucune
+     * place n'a jamais été confirmée (prestation seule : la commission rendue la clôture, #339). Une mission
+     * prestation attend tant que le Producteur peut encore répondre (scopePrestationAwaitingProducerAnswer).
      */
     public function scopeUgcEndedInDispute(Builder $query): Builder
     {
@@ -819,12 +937,43 @@ class Mission extends Model
             ->where('type_mission', MissionType::Ugc->value)
             ->where('status', MissionStatus::Published->value)
             ->whereDate('date_limite_candidature', '<', self::businessToday())
+            ->whereNot(fn ($answerable) => $answerable->scopes('prestationAwaitingProducerAnswer'))
             ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()))
-            ->whereHas('candidatures', fn ($place) => $place
-                ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
-                ->orWhere(fn ($abandoned) => $abandoned
-                    ->where('status', CandidatureStatus::Cancelled->value)
-                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value))));
+            ->where(fn ($ended) => $ended
+                ->whereHas('candidatures', fn ($place) => $place
+                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
+                    ->orWhere(fn ($abandoned) => $abandoned
+                        ->where('status', CandidatureStatus::Cancelled->value)
+                        ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value)))
+                    ->orWhere(fn ($notVisited) => $notVisited
+                        ->where('status', CandidatureStatus::Cancelled->value)
+                        ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
+                        ->whereHas('mission', fn ($mission) => $mission->scopes('offersPrestation'))))
+                ->orWhere(fn ($neverConfirmed) => $neverConfirmed
+                    ->scopes('offersPrestation')
+                    ->where('type_compensation', CompensationType::Hybrid->value)));
+    }
+
+    /**
+     * Missions prestation dont le Producteur peut encore retenir une Face : publiées, une candidature en attente,
+     * et moins de 72 h depuis la date limite. Seule règle de cette attente : ni la clôture (scopeUgcEndedInDispute)
+     * ni la commission rendue (UgcRefundService::closeMissionPastDeadlineWithoutEngagement) ne passent avant.
+     * Bornée par producerResponseDeadline (une mission UGC n'a pas de jour de tournage), jamais par la seule
+     * candidature en attente : un paiement ouvert puis abandonné la laisse en attente pour toujours.
+     */
+    public function scopePrestationAwaitingProducerAnswer(Builder $query): Builder
+    {
+        return $query
+            ->scopes('offersPrestation')
+            ->where('status', MissionStatus::Published->value)
+            ->whereRaw(BusinessTimeSql::localInstant('date_limite_candidature', 24 + self::PRODUCER_RESPONSE_WINDOW_HOURS).' > ?', [now()])
+            ->whereHas('candidatures', fn ($q) => $q->where('status', CandidatureStatus::Pending->value));
+    }
+
+    /** Missions UGC qui offrent une prestation : même question que isPrestation(), en requête. */
+    public function scopeOffersPrestation(Builder $query): Builder
+    {
+        return $query->where('type_mission', MissionType::Ugc->value)->where('ugc_nature', UgcNature::Prestation->value);
     }
 
     /** Dernier jour de candidature dépassé (fuseau métier). Faux sans date limite. */
@@ -865,12 +1014,14 @@ class Mission extends Model
                     CandidatureStatus::Cancelled->value,
                     CandidatureStatus::Expired->value,
                 ])
-                ->whereHas('shipment'),
+                // En attente de passage (#335) : aucun produit n'est parti, le deal n'a pas commencé.
+                ->whereHas('shipment', fn ($shipment) => $shipment->where('tunnel_status', '!=', UgcTunnelStatus::AwaitingVisit->value)),
             'candidatures as has_open_ugc_dispute' => fn ($q) => $q->whereHas('ugcDisputes', fn ($dispute) => $dispute->open()),
             'candidatures as has_paid_ugc_place' => fn ($q) => $q->whereHas('paymentEntry', fn ($entry) => $entry
                 ->whereNull('mission_payment_id')
                 ->whereIn('escrow_status', $settled)),
             'candidatures as has_confirmed_ugc_face' => fn ($q) => $q->scopes('confirmedByUgcFace'),
+            'candidatures as has_earned_ugc_commission' => fn ($q) => $q->scopes('earningUgcCommission'),
             'candidatures as has_active_face' => fn ($q) => $q->whereIn('status', self::UGC_ACTIVE_CANDIDATURE_STATUSES),
             'candidatures as has_completed_face' => fn ($q) => $q->where('status', CandidatureStatus::Completed->value),
         ];
@@ -919,6 +1070,9 @@ class Mission extends Model
 
     /** Refus de suppression une fois le produit envoyé, partagé par DeleteMissionRequest et MissionService::deleteMission. */
     public const PRODUCT_SHIPPED_MESSAGE = 'Un produit a déjà été envoyé à une Face : cette mission ne peut plus être supprimée. Vous pouvez la clôturer pour ne plus recevoir de candidatures.';
+
+    /** Même refus sur une prestation, une fois le passage d'une Face confirmé. */
+    public const VISIT_CONFIRMED_MESSAGE = "Une Face est déjà venue pour cette prestation\u{00A0}: cette mission ne peut plus être supprimée. Vous pouvez la clôturer pour ne plus recevoir de candidatures.";
 
     /**
      * Whether a cash entry still blocks completion: a Disputed entry (open dispute) or an
@@ -1155,11 +1309,40 @@ class Mission extends Model
         return User::isDeletedProfile(Producer::class, $this->producer_id);
     }
 
-    /** Précharge ce que lit freePlaceOpenUntil, pour une liste. */
+    /**
+     * Mission prestation seule : pourquoi WeAct garde déjà la commission de publication, quoi qu'on décide des
+     * places encore en jeu. Null tant qu'elle peut être rendue. Un passage contesté ne compte pas encore.
+     *
+     * Sans requête si la mission vient de withFreePlaceFacts.
+     */
+    public function keptCommissionReason(): ?string
+    {
+        $fact = fn (string $name): bool => (bool) ($this->getAttributes()[$name]
+            ?? $this->candidatures()->tap(self::keptCommissionFacts()["candidatures as {$name}"])->exists());
+
+        return match (true) {
+            $fact('has_settled_visit') => 'un autre passage est déjà confirmé sur cette mission',
+            $fact('has_earned_commission') => "une autre prestation de cette mission n'a pas été assurée",
+            default => null,
+        };
+    }
+
+    /** @return array<string, \Closure> */
+    private static function keptCommissionFacts(): array
+    {
+        $undisputed = fn ($q) => $q->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->open());
+
+        return [
+            'candidatures as has_settled_visit' => fn ($q) => $q->scopes('visitedByUgcFace')->tap($undisputed),
+            'candidatures as has_earned_commission' => fn ($q) => $q->scopes('earningUgcCommission')->tap($undisputed),
+        ];
+    }
+
+    /** Précharge ce que lisent freePlaceOpenUntil et keptCommissionReason, pour une liste. */
     public function scopeWithFreePlaceFacts(Builder $query): Builder
     {
         return $query->with(['payment', 'producer.user'])->withCount([
             'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
-        ]);
+        ])->withExists(self::keptCommissionFacts());
     }
 }

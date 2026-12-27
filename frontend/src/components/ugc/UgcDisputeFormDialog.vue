@@ -9,7 +9,9 @@ import { formatNumber } from '@/utils/money'
 import type { Shipment } from './ugc'
 import {
   UGC_DISPUTE_REASONS,
+  UGC_FALSE_VISIT_HOME_REASONS,
   UGC_FALSE_VISIT_REASONS,
+  UGC_NOT_PROVIDED_HOME_REASONS,
   UGC_NOT_PROVIDED_REASONS,
   type UgcContestPayload,
   type UgcDisputeReasonCode,
@@ -21,7 +23,8 @@ import {
 /**
  * Ouverture d'un litige UGC : contestation de la réception par le Producteur ou, avec
  * `notReceived`, signalement d'un produit non reçu par la Face (un message, pas de motif), ou avec
- * `prestation`, litige d'un booking prestation (#321, maquettes P4 et F6 : un motif et un message).
+ * `prestation`, litige d'un booking prestation (#321, maquettes P4 et F6 : un motif et un message) ou d'une
+ * place de mission (#340, R2 et R4).
  * Plein écran au téléphone, fenêtre sur ordinateur. Reste monté : fermer la fenêtre garde le
  * brouillon jusqu'à l'envoi.
  */
@@ -37,9 +40,10 @@ const props = defineProps<{
   notReceived?: { shipment: Shipment; producerName: string } | null
   /**
    * Litige d'une prestation : `otherName`, l'autre partie dans une phrase (« Aïcha », « Spa Lumière ») ;
-   * `deadlineAt`, fin du droit, 48 h après la période de validité (prestation non assurée).
+   * `deadlineAt`, fin du droit, 48 h après la période de validité (prestation non assurée) ; `isPlace`, place
+   * d'une mission et non booking ; `atHome`, prestation à domicile.
    */
-  prestation?: { kind: UgcPrestationDisputeKind; otherName: string; deadlineAt: string | null } | null
+  prestation?: { kind: UgcPrestationDisputeKind; otherName: string; deadlineAt: string | null; isPlace?: boolean; atHome?: boolean } | null
   isSubmitting: boolean
   /** Saisie refusée par le serveur, champ par champ. */
   serverErrors: UgcContestErrors
@@ -69,7 +73,9 @@ const title = computed(() => {
 const reasons = computed(() => {
   if (!props.prestation) return UGC_DISPUTE_REASONS.map(({ value, label }) => ({ value, label }))
   const name = props.prestation.otherName.replace(/^./u, (letter) => letter.toUpperCase())
-  const list = isFalseVisit.value ? UGC_FALSE_VISIT_REASONS : UGC_NOT_PROVIDED_REASONS
+  const list = props.prestation.atHome
+    ? isFalseVisit.value ? UGC_FALSE_VISIT_HOME_REASONS : UGC_NOT_PROVIDED_HOME_REASONS
+    : isFalseVisit.value ? UGC_FALSE_VISIT_REASONS : UGC_NOT_PROVIDED_REASONS
   return list.map((option) => ({ value: option.value, label: option.named ? option.named(name) : option.label }))
 })
 
@@ -336,7 +342,7 @@ function onKeydown(event: KeyboardEvent): void {
               <li class="flex items-start gap-2.5">
                 <Info class="mt-0.5 h-4 w-4 shrink-0 text-gray-600" aria-hidden="true" />
                 <span class="min-w-0">
-                  {{ prestation ? 'Vous ne pouvez faire ce signalement qu’une seule fois pour ce deal.' : 'Vous ne pouvez contester cette réception qu\'une seule fois.' }}
+                  {{ prestation ? `Vous ne pouvez faire ce signalement qu’une seule fois pour ${prestation.isPlace ? 'cette place' : 'ce deal'}.` : 'Vous ne pouvez contester cette réception qu\'une seule fois.' }}
                 </span>
               </li>
             </ul>

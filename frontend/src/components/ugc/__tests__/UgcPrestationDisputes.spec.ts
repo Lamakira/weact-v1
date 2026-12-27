@@ -25,7 +25,7 @@ afterEach(() => {
 const NBSP = '\u00A0'
 const normalize = (text: string): string => text.replace(/[\u00A0\u202F]/g, ' ').replace(/\s+/g, ' ')
 
-function mountForm(kind: 'false_visit' | 'not_provided') {
+function mountForm(kind: 'false_visit' | 'not_provided', atHome = false) {
   wrapper = mount(UgcDisputeFormDialog, {
     props: {
       isOpen: false,
@@ -36,6 +36,7 @@ function mountForm(kind: 'false_visit' | 'not_provided') {
         otherName: kind === 'false_visit' ? 'Aïcha' : 'Spa Lumière',
         // Période finie le 5 janvier 2027 ; signalement possible encore 48 h.
         deadlineAt: kind === 'false_visit' ? '2026-12-29T09:20:00+00:00' : '2027-01-07T23:00:00+00:00',
+        atHome,
       },
       isSubmitting: false,
       serverErrors: { reason: null, message: null },
@@ -65,6 +66,14 @@ describe('UgcDisputeFormDialog, fausse confirmation de passage (P4)', () => {
     expect(text).toContain('Vous ne pouvez faire ce signalement qu’une seule fois pour ce deal.')
     expect(text).toContain('Envoyer le signalement')
     expect(document.querySelector('input[type="file"]')).toBeNull()
+  })
+
+  it('à domicile : la Face n’avait pas à venir, le Producteur se déplace', async () => {
+    const text = await open(mountForm('false_visit', true))
+
+    expect(text).toContain('Le passage n’a pas eu lieu')
+    expect(text).toContain('Ces photos ne viennent pas de notre prestation')
+    expect(text).not.toMatch(/n’est pas venue|de chez nous/)
   })
 
   it('sends the reason code and the trimmed message', async () => {
@@ -117,6 +126,14 @@ describe('UgcDisputeFormDialog, prestation non assurée (F6)', () => {
   })
 })
 
+it('prestation non assurée à domicile : le Producteur n’est pas venu, aucun établissement', async () => {
+  const text = await open(mountForm('not_provided', true))
+
+  expect(text).toContain('Le Producteur n’est pas venu')
+  expect(text).toContain('Le Producteur ne répond plus pour fixer un créneau')
+  expect(text).not.toMatch(/me recevoir|établissement/)
+})
+
 function visited(overrides: Partial<Shipment> = {}): Shipment {
   return {
     id: 'shipment-1',
@@ -137,9 +154,9 @@ function visited(overrides: Partial<Shipment> = {}): Shipment {
 }
 
 describe('UgcVisitConfirmedCard, fausse confirmation (P3)', () => {
-  const mountCard = (falseVisit: { allowed: boolean; deadline_at: string | null; blocked_reason: string | null } | null) =>
+  const mountCard = (falseVisit: { allowed: boolean; deadline_at: string | null; blocked_reason: string | null } | null, atHome = false) =>
     mount(UgcVisitConfirmedCard, {
-      props: { shipment: visited(), faceName: 'Aïcha', prestationName: 'Soin visage éclat 60 min', falseVisit },
+      props: { shipment: visited(), faceName: 'Aïcha', prestationName: 'Soin visage éclat 60 min', falseVisit, atHome },
     })
 
   it('offers to report until the deadline given by the API', async () => {
@@ -151,6 +168,13 @@ describe('UgcVisitConfirmedCard, fausse confirmation (P3)', () => {
     expect(text).toContain('Vous pouvez le signaler jusqu’au 29 décembre à 10:20.')
     await card.get('[data-testid="ugc-false-visit-btn"]').trigger('click')
     expect(card.emitted('report-false-visit')).toHaveLength(1)
+  })
+
+  it('à domicile : les photos ne viennent pas de la prestation, pas « de chez vous »', () => {
+    const text = normalize(mountCard({ allowed: true, deadline_at: null, blocked_reason: null }, true).text())
+
+    expect(text).toContain('Le passage n’a pas eu lieu, ou ces photos ne viennent pas de votre prestation ?')
+    expect(text).not.toMatch(/n’est pas venue|chez vous/)
   })
 
   it('keeps the button disabled with its reason while another dispute is open', () => {

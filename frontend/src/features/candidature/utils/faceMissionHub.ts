@@ -7,30 +7,35 @@ import {
   CLOSED_BY_DISPUTE_LABEL,
   PAY_RETURNED_DONE_TEXT,
   PAY_RETURNED_UPLOAD_TEXT,
-  VIDEO_LABELS,
   activeUpload,
   isClosedByDispute,
+  videoLabel,
   type ActiveUpload,
 } from '@/components/ugc/ugc'
 import {
   currentDispute,
   isDamageReported,
+  isNotProvidedReported,
   isNotReceivedReported,
   isReceptionContested,
 } from '@/components/ugc/ugcDispute'
 import { recordedUploadDeadline } from '@/components/ugc/ugcDisputeText'
 import { formatBusinessDay, formatBusinessShortDateTime } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
-import type { Mission, MissionCandidature } from '@/features/mission/types'
+import { isPrestationMission, type Mission, type MissionCandidature } from '@/features/mission/types'
 import { isFaceDateChange } from '@/features/dateChange/types'
 import { formatConfirmationDeadline } from './formatConfirmationDeadline'
+import { CLOSED_PLACE_LABEL, placeVisitPhase, prestationConfirmText, prestationWaiting } from './prestationPlace'
+import { PRESTATION_PERIOD_OVER_TITLE, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 
 export const FACE_STANDARD_STEPS = ['Candidature', 'Sélection', 'Confirmation', 'Tournage', 'Payée'] as const
 export const FACE_UGC_STEPS = ['Candidature', 'Acceptée', 'Reconfirmée', 'Livrables', 'Terminée'] as const
+/** Prestation (#336) : la Face vient sur place avant d'envoyer ses vidéos. */
+export const FACE_PRESTATION_STEPS = ['Candidature', 'Acceptée', 'Reconfirmée', 'Passage', 'Livrables', 'Terminée'] as const
 
 export type HubTone = 'info' | 'warn' | 'ok' | 'mute'
 
-export type HubActionKey = 'confirm' | 'reconfirm' | 'chat' | 'cancel' | 'browse' | 'rate' | 'upload' | 'receipt'
+export type HubActionKey = 'confirm' | 'reconfirm' | 'chat' | 'cancel' | 'browse' | 'rate' | 'upload' | 'receipt' | 'visit'
 
 export interface HubAction {
   key: HubActionKey
@@ -97,11 +102,11 @@ export function formatRemaining(deadlineIso: string, now: Date): string {
   return `Reste ${minutes} min`
 }
 
-/** « Et ensuite ? » d'un deal UGC sans litige, hors colis en route. */
-function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null): HubNext {
+/** « Et ensuite ? » d'un deal UGC sans litige, hors colis en route et passage attendu. */
+function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null, prestation: boolean): HubNext {
   if (due) {
     return {
-      headline: `Envoyez votre vidéo ${VIDEO_LABELS[due.kind]}`,
+      headline: `Envoyez votre vidéo ${videoLabel(due.kind, prestation)}`,
       text: candidature.face_pay_returned === true
         ? `Choisissez-la dans la carte de suivi. ${PAY_RETURNED_UPLOAD_TEXT}`
         : 'Choisissez-la dans la carte de suivi. Passé la date limite, votre compte est suspendu.',
@@ -119,9 +124,9 @@ function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null)
       }
     case 'unboxing_in_review':
     case 'avis_in_review': {
-      const video = candidature.shipment?.tunnel_status === 'avis_in_review' ? 'Avis' : 'Unboxing'
+      const video = candidature.shipment?.tunnel_status === 'avis_in_review' ? 'avis' : 'unboxing'
       return {
-        headline: `Le producteur regarde votre vidéo ${video}`,
+        headline: `Le producteur regarde votre vidéo ${videoLabel(video, prestation)}`,
         text: 'Vous serez prévenue de sa réponse par notification et par e-mail.',
         who: 'Le producteur doit agir',
         deadline: null,
@@ -139,7 +144,7 @@ function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null)
       }
     default:
       return {
-        headline: 'Livraison et vidéos en cours',
+        headline: prestation ? 'Vidéos en cours' : 'Livraison et vidéos en cours',
         text: 'Déposez vos vidéos dans les délais indiqués.',
         who: '',
         deadline: null,
@@ -150,22 +155,30 @@ function deliveryNext(candidature: MissionCandidature, due: ActiveUpload | null)
 export function deriveFaceHubState(
   mission: Mission,
   candidature: MissionCandidature,
-  options: { isUgc: boolean; producerName: string; mustSign?: boolean },
+  options: { isUgc: boolean; producerName: string; mustSign?: boolean; now?: Date },
 ): FaceHubState {
-  const { isUgc, producerName, mustSign = false } = options
-  const steps = isUgc ? FACE_UGC_STEPS : FACE_STANDARD_STEPS
+  const { isUgc, producerName, mustSign = false, now = new Date() } = options
+  const isPrestation = isUgc && isPrestationMission(mission)
+  const steps = isPrestation ? FACE_PRESTATION_STEPS : isUgc ? FACE_UGC_STEPS : FACE_STANDARD_STEPS
+  // Place confirmée : le passage d'une prestation d'abord, puis les vidéos.
+  const hasVisited = !!candidature.shipment?.recu_le
+  const dealStep = isPrestation && hasVisited ? 4 : 3
   const status = candidature.status
   const display = candidature.display_status ?? status
   const chatOpen = CHAT_STATUSES.includes(status) && !!candidature.conversation_id
   const net = candidature.montant_face_recoit ?? null
   const shootDate = formatShortDate(mission.date_tournage)
 
+  const canConfirmVisit = isPrestation
+    && candidature.shipment?.tunnel_status === 'awaiting_visit'
+    && placeVisitPhase(mission, now) === 'open'
+
   const chatAction: HubAction = {
     key: 'chat',
     label: 'Ouvrir le chat',
     sub: producerName ? `Producteur : ${producerName}` : '',
-    // Colis en route : « Produit reçu » est le seul bouton plein de la page.
-    kind: candidature.shipment?.tunnel_status === 'shipped' ? 'ghost' : 'primary',
+    // Colis en route ou passage à confirmer : ce bouton-là est le seul plein de la page.
+    kind: candidature.shipment?.tunnel_status === 'shipped' || canConfirmVisit ? 'ghost' : 'primary',
   }
   const uploadAction: HubAction = { key: 'upload', label: 'Choisir une vidéo', sub: '', kind: 'primary' }
   const browseAction: HubAction = { key: 'browse', label: 'Voir d’autres missions', sub: '', kind: 'ghost' }
@@ -175,7 +188,7 @@ export function deriveFaceHubState(
   // --- États « honnêtes » hors parcours nominal -------------------------------------------------
   if (isClosedByDispute(candidature.shipment)) {
     return {
-      steps, currentStep: 3, stopped: true, chatOpen,
+      steps, currentStep: dealStep, stopped: true, chatOpen,
       pill: { tone: 'mute', label: CLOSED_BY_DISPUTE_LABEL },
       action: browseAction,
       next: closed(
@@ -230,10 +243,20 @@ export function deriveFaceHubState(
     }
   }
 
+  // Place prestation fermée : la raison vient du serveur, la frise garde l'étape atteinte.
+  if (status === 'cancelled' && candidature.place_closed) {
+    return {
+      steps, currentStep: candidature.shipment ? dealStep : 2, stopped: true, chatOpen,
+      pill: { tone: 'mute', label: CLOSED_PLACE_LABEL },
+      action: browseAction,
+      next: { headline: candidature.place_closed.title, text: candidature.place_closed.text, who: CLOSED_PLACE_LABEL, deadline: null },
+    }
+  }
+
   // Deal resté suspendu, jamais repris dans les 7 jours : le serveur a libéré la place.
   if (status === 'cancelled' && candidature.shipment?.tunnel_status === 'suspended') {
     return {
-      steps, currentStep: 3, stopped: true, chatOpen,
+      steps, currentStep: dealStep, stopped: true, chatOpen,
       pill: { tone: 'mute', label: 'Annulée' },
       action: browseAction,
       next: closed(
@@ -292,18 +315,29 @@ export function deriveFaceHubState(
   if (status === 'accepted') {
     if (isUgc) {
       const deadline = candidature.reconfirm_deadline ?? null
+      // Prestation (#335) : période finie, le serveur refuse la confirmation.
+      if (isPrestation && isPrestationPeriodOver(mission.validity_ends_on, now)) {
+        return {
+          steps, currentStep: 2, stopped: true, chatOpen,
+          pill: { tone: 'mute', label: 'Période terminée' },
+          action: browseAction,
+          next: closed(PRESTATION_PERIOD_OVER_TITLE, 'Cette place ne peut plus être confirmée. D’autres missions vous attendent.'),
+        }
+      }
       return {
         steps, currentStep: 2, stopped: false, chatOpen,
         pill: { tone: 'warn', label: 'À reconfirmer' },
         action: {
           key: 'reconfirm',
-          label: mustSign ? SIGN_AND_CONFIRM_LABEL : 'Reconfirmer ma participation',
+          label: mustSign ? SIGN_AND_CONFIRM_LABEL : isPrestation ? 'Confirmer ma place' : 'Reconfirmer ma participation',
           sub: deadline ? `Avant le ${formatConfirmationDeadline(deadline)}` : '',
           kind: 'primary',
         },
         next: {
           headline: 'Votre candidature est acceptée',
-          text: 'Reconfirmez votre participation : le producteur expédiera alors votre produit. Sans réponse avant l’échéance, la place est proposée à une autre Face.',
+          text: isPrestation
+            ? prestationConfirmText(mission, candidature)
+            : 'Reconfirmez votre participation : le producteur expédiera alors votre produit. Sans réponse avant l’échéance, la place est proposée à une autre Face.',
           who: 'À vous d’agir',
           deadline,
         },
@@ -336,13 +370,17 @@ export function deriveFaceHubState(
       const reported = isNotReceivedReported(dispute)
       // Produit abîmé signalé (#314) : délais arrêtés, la décision de l'administrateur est attendue.
       const damaged = isDamageReported(dispute)
+      // Prestation non assurée (#340) : le passage ne se confirme plus jusqu'à la décision.
+      const notProvided = isNotProvidedReported(dispute)
       const upload = contested ? activeUpload(candidature.shipment, candidature.deliverables) : null
-      if (contested || reported || damaged) {
+      if (contested || reported || damaged || notProvided) {
         return {
-          steps, currentStep: 3, stopped: false, chatOpen,
+          steps, currentStep: dealStep, stopped: false, chatOpen,
           pill: {
             tone: 'warn',
-            label: damaged ? 'Produit abîmé signalé' : reported ? 'Produit non reçu signalé' : 'Réception contestée',
+            label: notProvided
+              ? 'Prestation non assurée signalée'
+              : damaged ? 'Produit abîmé signalé' : reported ? 'Produit non reçu signalé' : 'Réception contestée',
           },
           action: upload
             ? uploadAction
@@ -367,7 +405,7 @@ export function deriveFaceHubState(
       const recordedDeadline = recordedUploadDeadline(candidature)
       if (recordedDeadline) {
         return {
-          steps, currentStep: 3, stopped: false, chatOpen, pill,
+          steps, currentStep: dealStep, stopped: false, chatOpen, pill,
           action: uploadAction,
           next: {
             headline: 'Envoyez votre vidéo Unboxing',
@@ -380,7 +418,7 @@ export function deriveFaceHubState(
       if (candidature.shipment?.tunnel_status === 'shipped') {
         const canReport = candidature.ugc_dispute?.report?.allowed === true
         return {
-          steps, currentStep: 3, stopped: false, chatOpen, pill,
+          steps, currentStep: dealStep, stopped: false, chatOpen, pill,
           action: chatOpen ? chatAction : browseAction,
           barAction: { key: 'receipt', label: 'Produit reçu', sub: '', kind: 'primary' },
           next: {
@@ -391,12 +429,25 @@ export function deriveFaceHubState(
           },
         }
       }
+      // Prestation (#335) : la place est confirmée, la Face doit encore venir.
+      if (isPrestation && !hasVisited) {
+        const waiting = prestationWaiting(mission, producerName, now)
+        return {
+          steps, currentStep: dealStep, stopped: false, chatOpen,
+          pill: { tone: 'info', label: candidature.shipment?.tunnel_status_label ?? pill.label },
+          action: chatOpen ? chatAction : browseAction,
+          barAction: canConfirmVisit
+            ? { key: 'visit', label: 'Confirmer mon passage', sub: '', kind: 'primary' }
+            : undefined,
+          next: { headline: waiting.headline, text: waiting.text, who: waiting.until ?? '', deadline: null },
+        }
+      }
       const due = activeUpload(candidature.shipment, candidature.deliverables)
       return {
-        steps, currentStep: 3, stopped: false, chatOpen, pill,
+        steps, currentStep: dealStep, stopped: false, chatOpen, pill,
         action: chatOpen ? chatAction : browseAction,
         barAction: due ? uploadAction : undefined,
-        next: deliveryNext(candidature, due),
+        next: deliveryNext(candidature, due, isPrestation),
       }
     }
     return {
@@ -418,7 +469,9 @@ export function deriveFaceHubState(
       ? PAY_RETURNED_DONE_TEXT
       : net !== null
         ? `${formatMoney(net)} ont été versés sur votre portefeuille.`
-        : 'Votre paiement a été versé sur votre portefeuille.'
+        : isPrestation
+          ? 'Vos vidéos sont validées.'
+          : 'Votre paiement a été versé sur votre portefeuille.'
     return {
       steps, currentStep: steps.length, stopped: false, chatOpen,
       pill: { tone: 'ok', label: isUgc ? 'Terminée' : 'Payée' },

@@ -26,7 +26,8 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
  * - Compte supprimé : rien, d'un côté comme de l'autre.
  * - Face : seulement à la PREMIÈRE suspension ($event->faceNewlySuspended) — un
  *   2ᵉ deal mort d'une Face déjà suspendue ne la re-notifie pas.
- * - Prestation sans passage (#322) : texte propre pour la Face ; rien ici pour le Producteur, prévenu
+ * - Place d'une mission prestation sans passage (#338) : rien ici, voir NotifyPartiesOnPlaceWithoutVisit.
+ * - Booking prestation sans passage (#322) : texte propre pour la Face ; rien ici pour le Producteur, prévenu
  *   par le crédit de la clôture. Une Face déjà suspendue ailleurs apprend seulement que le booking est clos.
  */
 #[AsEventListener(event: FaceUgcSuspended::class)]
@@ -38,6 +39,10 @@ class NotifyPartiesOnFaceUgcSuspended
     {
         $shipment = $event->shipment;
         $owner = $shipment->owner;
+
+        if ($owner instanceof Candidature && $event->reason === UgcSuspensionReason::VisitNotConfirmed) {
+            return;
+        }
 
         if ($owner instanceof Booking) {
             $productName = (string) $owner->nom_produit;
@@ -65,7 +70,7 @@ class NotifyPartiesOnFaceUgcSuspended
             try {
                 Notification::create([
                     'user_id' => $producerUser->id,
-                    'type' => 'ugc_face_suspended',
+                    'type' => 'ugc_video_not_delivered',
                     'data' => [
                         'message' => "La vidéo pour « {$productName} » n'a pas été livrée dans les délais."
                             .(($event->moneyReturned ?? $this->moneyWasReturned($owner)) ? " L'argent dû a été rendu sur votre portefeuille." : '')

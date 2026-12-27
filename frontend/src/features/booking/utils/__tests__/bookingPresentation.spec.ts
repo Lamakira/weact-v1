@@ -68,7 +68,7 @@ describe('buildBookingView — titres selon le statut et le rôle', () => {
     [{ status: 'cancelled_by_face' }, 'face', 'Vous avez annulé le booking'],
     [{ status: 'no_show' }, 'producer', "Absence d'Adjoua signalée"],
     [{ status: 'no_show' }, 'face', 'Votre absence a été signalée'],
-    [{ status: 'commission_paid', type_contenu: 'UGC' }, 'producer', "Commission réglée : en attente d'Adjoua"],
+    [{ status: 'commission_paid', type_contenu: 'UGC' }, 'producer', "Commission réglée\u00A0: en attente d'Adjoua"],
     [{ status: 'commission_paid', type_contenu: 'UGC' }, 'face', 'Nouvelle demande de Tropical Bénin'],
   ] as const)('%j vu par %s → « %s »', (overrides, role, expected) => {
     expect(title(overrides as Record<string, unknown>, role)).toBe(expected)

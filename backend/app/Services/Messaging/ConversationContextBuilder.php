@@ -13,6 +13,7 @@ use App\Models\Candidature;
 use App\Models\Conversation;
 use App\Models\Face;
 use App\Models\User;
+use App\Support\UgcPrestation;
 use App\ValueObjects\BookingPricing;
 use App\ValueObjects\MissionPricing;
 
@@ -108,7 +109,9 @@ class ConversationContextBuilder
             return false;
         }
 
-        return $candidature->loadMissing('shipment')->shipment === null;
+        // Une prestation (#332) n'est jamais expédiée : aucune adresse à demander à la Face.
+        return ! UgcPrestation::is($candidature)
+            && $candidature->loadMissing('shipment')->shipment === null;
     }
 
     /** La décision annule la candidature : l'envoi n'est lu que pour elles. */

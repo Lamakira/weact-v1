@@ -123,6 +123,7 @@ export type FaceTodoType =
   | 'late_cancellation_contest'
   | 'confirm_participation'
   | 'ugc_reconfirm'
+  | 'ugc_visit'
   | 'ugc_receipt'
   | 'rate'
   | 'missing_tarifs'

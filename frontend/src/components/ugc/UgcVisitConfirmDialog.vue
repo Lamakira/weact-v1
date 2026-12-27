@@ -8,7 +8,7 @@ import UgcValueQuestion from './UgcValueQuestion.vue'
 import { UGC_FALSE_VISIT_DAYS, UGC_PRESTATION_ON_SITE_DAYS, type PriceValueAnswer } from './ugc'
 
 /**
- * Confirmation de passage d'un booking prestation (#320, maquette F2) : 1 ou 2 photos prises sur
+ * Confirmation de passage d'une prestation, booking (#320, maquette F2) ou place de mission (#336, R1) : 1 ou 2 photos prises sur
  * place et, sur un deal du nouveau régime, la question de valeur. Plein écran au téléphone, fenêtre
  * sur ordinateur. Le bouton reste actif : un envoi incomplet montre ses erreurs à côté des champs.
  */

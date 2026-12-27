@@ -9,7 +9,7 @@ use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * Passage confirmé par la Face sur un booking prestation (#320), le pendant de ProductReceived pour
+ * Passage confirmé par la Face, sur un booking (#320) ou une place de mission (#336), le pendant de ProductReceived pour
  * un produit. Dispatché POST-COMMIT par UgcShipmentService::confirmVisit, uniquement sur transition
  * effective. Le Producteur est prévenu, avec les photos ; il ne voit jamais la réponse de valeur.
  */

@@ -7,9 +7,9 @@ import { useToast } from '@/composables/useToast'
 import { formatApiError } from '@/services/errorFormatter'
 import { formatMoney } from '@/utils/money'
 import PriceProofList from '@/components/ugc/PriceProofList.vue'
-import { businessTodayIso } from '@/lib/dates'
+import { businessTodayIso, formatBusinessDay } from '@/lib/dates'
 import { ofName } from '@/components/ugc/ugcDisputeText'
-import { formatPrestationPeriod, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
+import { formatPrestationPeriod, formatPrestationPeriodShort, formatPrestationPeriodWithYear, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import AdminUgcPriceReviewRefuseDialog from '@/features/admin/components/AdminUgcPriceReviewRefuseDialog.vue'
 import { useAdminPriceReviewCount } from '@/features/admin/composables/useAdminPriceReviewCount'
 import {
@@ -74,16 +74,33 @@ function natureLabel(review: AdminUgcPriceReview): string {
   return review.nature === 'prestation' ? 'Prestation' : 'Produit'
 }
 
-/** « Booking · Prestation · Il y a 2 h », « Mission · 3 places · Produit · Hier à 18:40 ». */
+/** Mission prestation (#341, maquette A2) : deux descriptions, sa formule, ses places et sa clôture. */
+function isPrestationMissionReview(review: AdminUgcPriceReview): boolean {
+  return review.kind === 'mission' && review.nature === 'prestation'
+}
+
+/** « Du 11 janv. au 9 févr. » ; null pour un produit, qui n'a pas de période. */
+function periodLabel(review: AdminUgcPriceReview): string | null {
+  const { validity_starts_on: startsOn, validity_ends_on: endsOn } = review.prestation ?? {}
+  return startsOn && endsOn ? formatPrestationPeriodShort(startsOn, endsOn) || null : null
+}
+
+/** La période s'affiche pour toutes les demandes dès qu'une mission prestation attend (#341, maquette A1). */
+const showsPeriods = computed(() => reviews.value.some(isPrestationMissionReview))
+
+/** « Booking · Prestation · Il y a 2 h », « Mission · 3 places · Produit · Hier à 18:40 » ; la période en plus quand elle s'affiche. */
 function cardMeta(review: AdminUgcPriceReview): string {
   const kind = review.kind === 'mission' ? requestLabel(review) : 'Booking'
-  return [kind, natureLabel(review), review.submitted_at ? formatSubmittedAt(review.submitted_at) : null].filter(Boolean).join(' · ')
+  const period = showsPeriods.value ? periodLabel(review) : null
+  return [kind, natureLabel(review), period, review.submitted_at ? formatSubmittedAt(review.submitted_at) : null].filter(Boolean).join(' · ')
 }
 
 /** « Spa Lumière · booking prestation pour Aïcha Dossou · envoyé il y a 2 h ». */
 function contextLine(review: AdminUgcPriceReview): string {
   const sent = review.submitted_at ? formatSubmittedAt(review.submitted_at) : null
   const when = sent ? sent.charAt(0).toLowerCase() + sent.slice(1) : null
+  // Le Producteur et les places ont leur ligne plus bas.
+  if (isPrestationMissionReview(review)) return ['Mission', 'Prestation', when ? `envoyée ${when}` : null].filter(Boolean).join(' · ')
   if (review.kind === 'mission') {
     const places = review.places ?? 1
     return [review.producer.name, `mission ${review.nature === 'prestation' ? 'prestation' : 'produit'} · ${places} ${places > 1 ? 'places' : 'place'}`, when ? `envoyée ${when}` : null]
@@ -134,7 +151,8 @@ const prestationPlace = computed(() => {
 const prestationPeriod = computed(() => {
   const prestation = selected.value?.prestation
   if (!prestation?.validity_starts_on || !prestation.validity_ends_on) return null
-  return formatPrestationPeriod(prestation.validity_starts_on, prestation.validity_ends_on) || null
+  const format = selected.value?.kind === 'mission' ? formatPrestationPeriodWithYear : formatPrestationPeriod
+  return format(prestation.validity_starts_on, prestation.validity_ends_on) || null
 })
 
 function errorCode(error: unknown): string | null {
@@ -294,7 +312,30 @@ async function refuse(note: string): Promise<void> {
           <p class="mt-1 text-dash text-ink-2" data-testid="price-review-context">{{ contextLine(selected) }}</p>
           <p v-if="selected.description" class="mt-4 whitespace-pre-line break-words text-dash text-ink">{{ selected.description }}</p>
 
+          <template v-if="isPrestationMissionReview(selected) && selected.prestation?.description">
+            <h2 class="mt-4 text-dash font-semibold text-ink">Ce que chaque Face reçoit</h2>
+            <p class="mt-1 whitespace-pre-line break-words text-dash text-ink" data-testid="price-review-prestation-description">{{ selected.prestation.description }}</p>
+          </template>
+
           <dl class="mt-5 divide-y divide-line border-y border-line text-dash">
+            <template v-if="isPrestationMissionReview(selected)">
+              <div class="flex justify-between gap-4 py-2.5">
+                <dt class="text-ink-2">Producteur</dt>
+                <dd class="min-w-0 break-words text-right text-ink">{{ selected.producer.name }}</dd>
+              </div>
+              <div class="flex justify-between gap-4 py-2.5">
+                <dt class="text-ink-2">Prestation</dt>
+                <dd class="min-w-0 break-words text-right text-ink">{{ selected.product_name }}</dd>
+              </div>
+              <div class="flex justify-between gap-4 py-2.5">
+                <dt class="text-ink-2">Formule</dt>
+                <dd class="text-right text-ink" data-testid="price-review-formula">{{ selected.type_compensation === 'hybrid' ? 'UGC payant' : 'UGC prestation seule' }}</dd>
+              </div>
+              <div class="flex justify-between gap-4 py-2.5">
+                <dt class="text-ink-2">Places</dt>
+                <dd class="text-right tabular-nums text-ink" data-testid="price-review-places">{{ selected.places ?? 1 }}</dd>
+              </div>
+            </template>
             <div class="flex justify-between gap-4 py-2.5">
               <dt class="text-ink-2">Valeur déclarée</dt>
               <dd class="text-right font-semibold tabular-nums text-ink" data-testid="price-review-value">{{ formatMoney(selected.declared_value) }}</dd>
@@ -309,7 +350,11 @@ async function refuse(note: string): Promise<void> {
             </div>
             <div v-if="prestationPeriod" class="flex justify-between gap-4 py-2.5">
               <dt class="text-ink-2">Période</dt>
-              <dd class="text-right text-ink">{{ prestationPeriod }}</dd>
+              <dd class="text-right text-ink" data-testid="price-review-period">{{ prestationPeriod }}</dd>
+            </div>
+            <div v-if="isPrestationMissionReview(selected) && selected.candidature_deadline" class="flex justify-between gap-4 py-2.5">
+              <dt class="text-ink-2">Clôture des candidatures</dt>
+              <dd class="text-right text-ink" data-testid="price-review-deadline">{{ formatBusinessDay(selected.candidature_deadline) }}</dd>
             </div>
             <div class="flex justify-between gap-4 py-2.5">
               <dt class="text-ink-2">Preuve de prix</dt>
@@ -387,6 +432,7 @@ async function refuse(note: string): Promise<void> {
                 <th scope="col" class="px-4 py-2.5 font-medium">Producteur</th>
                 <th scope="col" class="px-4 py-2.5 font-medium">Demande</th>
                 <th scope="col" class="px-4 py-2.5 font-medium">Nature</th>
+                <th v-if="showsPeriods" scope="col" class="px-4 py-2.5 font-medium">Période</th>
                 <th scope="col" class="px-4 py-2.5 text-right font-medium">Valeur déclarée</th>
                 <th scope="col" class="px-4 py-2.5 font-medium">Envoyée</th>
                 <th scope="col" class="px-4 py-2.5"><span class="sr-only">Action</span></th>
@@ -397,6 +443,7 @@ async function refuse(note: string): Promise<void> {
                 <td class="px-4 py-3 font-semibold text-ink">{{ review.producer.name }}</td>
                 <td class="px-4 py-3 text-ink">{{ requestLabel(review) }}</td>
                 <td class="px-4 py-3 text-ink-2">{{ natureLabel(review) }}</td>
+                <td v-if="showsPeriods" class="whitespace-nowrap px-4 py-3 text-ink-2" data-testid="price-reviews-period">{{ periodLabel(review) ?? 'Sans objet' }}</td>
                 <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-ink">{{ formatMoney(review.declared_value) }}</td>
                 <td class="whitespace-nowrap px-4 py-3 text-ink-2">{{ review.submitted_at ? formatSubmittedAt(review.submitted_at) : '' }}</td>
                 <td class="px-4 py-3 text-right">

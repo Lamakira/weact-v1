@@ -49,6 +49,9 @@ const FINALITE_BY_CONTENT_TYPE: Record<string, string> = {
   'UGC': 'Vidéos de présentation du produit (UGC)',
 }
 
+/** Finalité proposée pour une mission prestation : il n'y a pas de produit à présenter. */
+export const FINALITE_PRESTATION = 'Vidéos de présentation de la prestation (UGC)'
+
 export function defaultFinalite(contentType: string): string {
   return FINALITE_BY_CONTENT_TYPE[contentType] ?? ''
 }

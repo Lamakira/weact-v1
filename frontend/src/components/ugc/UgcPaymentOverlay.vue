@@ -8,6 +8,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { X, Loader2, AlertCircle, ShieldCheck, ExternalLink } from 'lucide-vue-next'
 import PayTile from './PayTile.vue'
+import { prestationCommissionNote } from './prestationCommission'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 
 const props = withDefaults(
@@ -18,8 +19,10 @@ const props = withDefaults(
     amount: number
     /** Booking avec une rémunération versée à la Face. */
     hasPay?: boolean
+    /** Mission prestation : la commission dépend de la venue d'une Face, pas de sa confirmation (#339). */
+    prestation?: boolean
   }>(),
-  { hasPay: false },
+  { hasPay: false, prestation: false },
 )
 
 const emit = defineEmits<{
@@ -52,6 +55,7 @@ const title = computed((): string =>
 
 const reassurance = computed((): string => {
   if (props.kind === 'mission') {
+    if (props.prestation) return `Paiement sécurisé par FedaPay. ${prestationCommissionNote(props.amount)}`
     return 'Paiement sécurisé par FedaPay. La commission est créditée sur votre portefeuille WeAct si aucune Face ne confirme avant la date limite.'
   }
   return props.hasPay

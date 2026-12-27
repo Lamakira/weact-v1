@@ -17,8 +17,8 @@ import {
 } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useMissionDetail } from '@/features/mission/composables'
-import { isUgcMission } from '@/features/mission/types'
-import { UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
+import { isPrestationMission, isUgcMission } from '@/features/mission/types'
+import { UgcMissionPrestation, UgcMissionStats, UgcDeliverablesPreview } from '@/features/mission/components'
 import { formatMissionDurationForDisplay } from '@/features/mission/constants/missionDuration'
 import { ApplyToMissionModal } from '@/features/candidature/components'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
@@ -40,19 +40,23 @@ import {
   receiptConfirmationText,
   ugcCandidatureTunnelStep,
   UGC_UNBOXING_DAYS,
+  UGC_PRESTATION_ON_SITE_DAYS,
   ProductPhotoGallery,
   ProductPhotosUpload,
   UgcValueQuestion,
   UgcReceptionNextSteps,
+  UgcVisitConfirmDialog,
   type PriceValueAnswer,
   PriceProofList,
   UgcDisputeFormDialog,
   UgcDamageReportDialog,
   activeUpload,
   uploadMessages,
+  verifiedProducerText,
   type UgcReportPayload,
+  formulaBesideUgc,
 } from '@/components/ugc'
-import type { UgcDamagePayload } from '@/components/ugc/ugcDispute'
+import type { UgcDamagePayload, UgcPrestationDisputePayload } from '@/components/ugc/ugcDispute'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
 import { formatShortDate } from '@/features/candidature/utils/faceMissionHub'
 import type { HubActionKey } from '@/features/candidature/utils/faceMissionHub'
@@ -79,6 +83,8 @@ const { mission, candidature, isLoading, error, notFound, ugcPaywall, ugcPaywall
   useMissionDetail()
 
 const isUgc = computed(() => mission.value !== null && isUgcMission(mission.value))
+// Prestation (#334) : rien n'est envoyé, la fiche dit où et quand la Face vient.
+const isPrestation = computed(() => mission.value !== null && isPrestationMission(mission.value))
 
 // FR5 : Face non éligible → paywall /pricing (D-2.3.c ; replace = pas de boucle back)
 watch(
@@ -215,6 +221,7 @@ const {
   error: receiptError,
   errorCode: receiptErrorCode,
   confirmReceipt,
+  confirmVisit,
 } = useUgcShipment()
 
 // Upload du livrable Unboxing (4.2) — miroir d'AC5, noms distincts du receipt.
@@ -252,6 +259,13 @@ async function refetchMission(): Promise<void> {
   if (missionId.value) await fetchMission(missionId.value, { silent: true })
 }
 const hubRef = ref<InstanceType<typeof FaceMissionHub> | null>(null)
+
+/** La place prestation est fermée, ou ne se renonce plus (#337) : le bouton disparaît, le focus va au titre. */
+async function handleRenounced(): Promise<void> {
+  await refetchMission()
+  await nextTick()
+  hubRef.value?.focusTitle()
+}
 
 // Notation envoyée (lot C8) : le hub affiche déjà l'évaluation ; relecture silencieuse pour resynchroniser.
 async function handleRated(): Promise<void> {
@@ -517,6 +531,47 @@ async function handleConfirmReceipt(): Promise<void> {
   hubRef.value?.focusDispute()
 }
 
+/** Confirmation de passage d'une prestation (#336, maquette R1) : même parcours que sur un booking. */
+const showVisitDialog = ref(false)
+const visitFailure = ref<string | null>(null)
+
+function closeVisitDialog(): void {
+  showVisitDialog.value = false
+  visitFailure.value = null
+}
+
+async function handleConfirmVisit(payload: { photos: File[]; valueAnswer: PriceValueAnswer | null }): Promise<void> {
+  const shipment = candidatureShipment.value
+  if (!shipment) return
+  visitFailure.value = null
+
+  const confirmed = await confirmVisit(shipment.id, payload.photos, payload.valueAnswer)
+  if (confirmed) {
+    closeVisitDialog()
+    // Relue après l'attente : la candidature peut avoir été remplacée pendant la requête.
+    if (candidature.value) {
+      setCandidature({
+        ...candidature.value,
+        shipment: confirmed.shipment,
+        ...(confirmed.dispute ? { ugc_dispute: confirmed.dispute } : {}),
+      })
+    }
+    toast.success(`Passage confirmé. Vous avez ${UGC_PRESTATION_ON_SITE_DAYS}\u00A0jours pour envoyer la vidéo sur place.`)
+  } else if (receiptErrorCode.value === 'ALREADY_VISITED' || receiptErrorCode.value === 'INVALID_STATUS') {
+    // Déjà confirmé (autre onglet) ou place changée entre-temps : la page est périmée.
+    closeVisitDialog()
+    toast.info(receiptError.value || 'Votre passage est déjà confirmé.')
+    await refetchMission()
+  } else {
+    // Hors de la période ou envoi refusé : la fenêtre reste ouverte, les photos choisies aussi.
+    visitFailure.value = receiptError.value || 'Le passage n\'a pas pu être confirmé. Réessayez.'
+    return
+  }
+  // « Confirmer mon passage » a disparu : le focus va au suivi, où la vidéo est à envoyer.
+  await nextTick()
+  hubRef.value?.focusTracking()
+}
+
 /**
  * Signalement d'un produit non reçu (#274) : le droit vient de `ugc_dispute.report`.
  */
@@ -529,12 +584,17 @@ const {
   damageErrors,
   damageFailure,
   reportDamage,
+  isReportingPrestation,
+  prestationErrors,
+  prestationFailure,
+  reportPrestation,
   isWithdrawing: isWithdrawingDispute,
   withdrawFailure: disputeWithdrawFailure,
   withdraw: withdrawDispute,
 } = useUgcDispute()
 const showReportDialog = ref(false)
 const showDamageDialog = ref(false)
+const showNotProvidedDialog = ref(false)
 /** Vidéo attendue et son échéance, pour dire à la Face le temps que son signalement mettra en pause. */
 const damageVideo = computed(() => {
   const upload = activeUpload(candidatureShipment.value, candidature.value?.deliverables ?? [])
@@ -552,7 +612,13 @@ async function handleReportDamage(payload: UgcDamagePayload): Promise<void> {
   await applyDisputeResult(await reportDamage('candidature', candidature.value.id, payload), true)
 }
 
-/** La Face retire son signalement de produit abîmé : ses délais reprennent. */
+/** Prestation non assurée (#340) : relue, car la date de renoncement disparaît pendant le litige. */
+async function handleReportNotProvided(payload: UgcPrestationDisputePayload): Promise<void> {
+  if (!candidature.value) return
+  await applyDisputeResult(await reportPrestation('not_provided', candidature.value.id, payload, 'candidature'), true)
+}
+
+/** La Face retire son signalement : ses délais reprennent, ou son passage peut de nouveau se confirmer. */
 async function handleWithdrawDispute(): Promise<void> {
   const dispute = candidatureDispute.value
   if (!dispute) return
@@ -563,6 +629,7 @@ async function applyDisputeResult(result: UgcDisputeResult, reloadShipment = fal
   if (result.kind === 'retry') return // l'erreur est dans la fenêtre, la saisie est gardée
   showReportDialog.value = false
   showDamageDialog.value = false
+  showNotProvidedDialog.value = false
   // Relue après l'attente : la candidature peut avoir été remplacée pendant la requête.
   if (candidature.value && result.context) setCandidature({ ...candidature.value, ugc_dispute: result.context })
   if (result.kind === 'saved') {
@@ -586,10 +653,10 @@ async function handleUploadDeliverable(file: File): Promise<void> {
 
   // Lu avant l'envoi : c'est la vidéo attendue à ce moment qui est nommée.
   const expectedKind = activeUpload(shipment, candidature.value?.deliverables ?? [])?.kind ?? 'unboxing'
-  const messages = uploadMessages(expectedKind, false)
+  const messages = uploadMessages(expectedKind, isPrestation.value)
   const deliverable = await uploadDeliverable(shipment.id, file)
   if (deliverable) {
-    toast.success(uploadMessages(deliverable.kind === 'avis' ? 'avis' : 'unboxing', false).uploaded)
+    toast.success(uploadMessages(deliverable.kind === 'avis' ? 'avis' : 'unboxing', isPrestation.value).uploaded)
     if (missionId.value) await fetchMission(missionId.value) // D-4.2.d
     return
   }
@@ -606,6 +673,13 @@ async function handleUploadDeliverable(file: File): Promise<void> {
   toast.error(deliverableError.value || messages.failed)
 }
 
+/** Message d'une place UGC confirmée ; celui d'une prestation vient du serveur. */
+function reconfirmedMessage(serverMessage: string | undefined): string {
+  return isPrestation.value
+    ? serverMessage || 'Place confirmée. Fixez votre créneau dans la conversation.'
+    : 'Participation reconfirmée — le producteur va expédier votre produit'
+}
+
 /**
  * UGC RECONFIRMATION (8-3, D-8.3.d/f) — accepted → confirmed.
  */
@@ -614,12 +688,12 @@ async function handleReconfirm(): Promise<void> {
 
   const result = await reconfirmCandidature(candidature.value.id)
   if (result) {
-    toast.success('Participation reconfirmée — le producteur va expédier votre produit')
+    toast.success(reconfirmedMessage(result.message))
     await fetchMission(missionId.value) // D-8.3.f : refetch (pas setCandidature)
     return
   }
 
-  toast.error(reconfirmError.value || 'Impossible de reconfirmer votre participation.')
+  toast.error(reconfirmError.value || (isPrestation.value ? 'Impossible de confirmer votre place.' : 'Impossible de reconfirmer votre participation.'))
 }
 
 /**
@@ -658,6 +732,7 @@ const signSummary = computed<ContractSummary>(() => {
       nom_produit: m.nom_produit,
       valeur_produit: m.valeur_produit ?? 0,
       cachet: hybrid ? m.montant_remuneration : null,
+      prestation: isPrestation.value,
     })
     // Produit seul : pas de net en argent.
     if (hybrid) net = netLine(candidature.value?.montant_face_recoit)
@@ -693,7 +768,7 @@ async function submitSignature(signature: ImageSignature): Promise<SignatureSubm
     showSignDialog.value = false
     toast.success(
       isReconfirm
-        ? 'Participation reconfirmée — le producteur va expédier votre produit'
+        ? reconfirmedMessage(result.message)
         : 'Participation confirmée. Le chat est ouvert.',
     )
     await fetchMission(missionId.value, { silent: true })
@@ -908,13 +983,16 @@ onMounted(() => {
       :upload-progress="uploadProgress"
       @action="handleHubAction"
       @confirm-receipt="openReceiptModal"
+      @confirm-visit="showVisitDialog = true"
       :is-withdrawing-dispute="isWithdrawingDispute"
       :dispute-withdraw-failure="disputeWithdrawFailure"
       @report-not-received="showReportDialog = true"
       @report-damaged="showDamageDialog = true"
+      @report-not-provided="showNotProvidedDialog = true"
       @withdraw-dispute="handleWithdrawDispute"
       @upload="handleUploadDeliverable"
       @contested="handleAbsenceContested"
+      @renounced="handleRenounced"
       @rated="handleRated"
       @date-change-respond="handleDateChangeRespond"
     />
@@ -934,10 +1012,10 @@ onMounted(() => {
             class="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs min-[376px]:text-sm font-medium text-muted-foreground"
             data-testid="ugc-compensation-tag"
           >
-            {{ mission.type_compensation_label }}
+            {{ formulaBesideUgc(mission.type_compensation_label) }}
           </span>
           <span
-            v-if="isUgc"
+            v-if="isUgc && !isPrestation"
             class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700"
           >
             <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
@@ -947,7 +1025,10 @@ onMounted(() => {
         <h1 class="text-xl min-[376px]:text-2xl sm:text-3xl font-bold text-foreground">
           {{ mission.titre }}
         </h1>
-        <p class="mt-1.5 text-xs min-[376px]:text-sm text-gray-400">
+        <p v-if="isPrestation" class="mt-1.5 text-xs min-[376px]:text-sm text-gray-500">
+          {{ producerName }} · {{ verifiedProducerText(true) }}
+        </p>
+        <p v-else class="mt-1.5 text-xs min-[376px]:text-sm text-gray-400">
           Publiée le {{ formatDate(mission.created_at) }} · {{ producerName }}
         </p>
       </div>
@@ -967,6 +1048,7 @@ onMounted(() => {
               :valeur-produit="mission.valeur_produit"
               :montant-remuneration="mission.montant_remuneration"
               :nombre-videos="mission.nombre_videos"
+              :prestation="isPrestation"
             />
             <router-link
               v-if="mission.producer?.slug"
@@ -1009,6 +1091,12 @@ onMounted(() => {
             <p class="whitespace-pre-line text-sm leading-relaxed text-gray-600">{{ mission.description }}</p>
           </section>
 
+          <UgcMissionPrestation
+            v-if="isPrestation"
+            class="rounded-2xl border border-gray-100 bg-white p-4 min-[376px]:p-6 shadow-sm"
+            :mission="mission"
+          />
+
           <!-- Utilisation de l'image : conditions vues avant de candidater (mission à conditions) -->
           <MissionImageTermsCard v-if="mission.image_terms" :terms="mission.image_terms" />
 
@@ -1033,7 +1121,7 @@ onMounted(() => {
           </section>
 
           <!-- Livrables UGC -->
-          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" />
+          <UgcDeliverablesPreview v-if="isUgc" :nombre-videos="mission.nombre_videos" :prestation="isPrestation" />
 
           <!-- Détails de la mission (champs de tournage masqués pour l'UGC : valeurs null) -->
           <section class="rounded-2xl border border-gray-100 bg-white p-4 min-[376px]:p-6 shadow-sm">
@@ -1136,6 +1224,7 @@ onMounted(() => {
                 :valeur-produit="mission.valeur_produit"
                 :montant-remuneration="mission.montant_remuneration"
                 :nombre-videos="mission.nombre_videos"
+                :prestation="isPrestation"
               />
 
               <dl class="mb-4 space-y-2 text-sm">
@@ -1199,7 +1288,7 @@ onMounted(() => {
               </div>
               <p v-if="isUgc" class="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary" data-testid="ugc-verified-producer">
                 <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
-                Producteur vérifié — dotation réglée via WeAct
+                {{ verifiedProducerText(isPrestation) }}
               </p>
             </div>
           </div>
@@ -1242,6 +1331,7 @@ onMounted(() => {
       :default-name="faceSignerName"
       :candidature-id="candidature?.id"
       :product-only="mission.type_compensation === 'product'"
+      :prestation="isPrestation"
       :requires-guardian="mission.image_terms.requires_guardian === true"
       :account-email="authStore.user?.email ?? ''"
       :submit="submitSignature"
@@ -1287,6 +1377,39 @@ onMounted(() => {
       :failure="reportFailure"
       @close="showReportDialog = false"
       @submit-report="handleReportNotReceived"
+    />
+
+    <!-- Confirmation de passage (prestation #336, maquette R1) -->
+    <UgcVisitConfirmDialog
+      v-if="mission && isPrestation && candidatureShipment"
+      :is-open="showVisitDialog"
+      :subtitle="[mission.nom_produit, producerKnownName].filter(Boolean).join(' · ')"
+      :producer-name="producerKnownName"
+      :declared-value="mission.valeur_produit ?? null"
+      :asks-value="asksValue"
+      :is-submitting="isSubmittingReceipt"
+      :failure="visitFailure"
+      @close="closeVisitDialog"
+      @submit="handleConfirmVisit"
+    />
+
+    <!-- Prestation non assurée (#340, maquette R2) : reste montée pour la même raison -->
+    <UgcDisputeFormDialog
+      v-if="mission && isPrestation && candidatureShipment"
+      :is-open="showNotProvidedDialog"
+      :subtitle="[mission.nom_produit, producerKnownName].filter(Boolean).join(' · ')"
+      :prestation="{
+        kind: 'not_provided',
+        otherName: otherParty({ role: 'face', otherName: producerKnownName }).inline,
+        deadlineAt: candidature?.ugc_dispute?.not_provided?.deadline_at ?? null,
+        isPlace: true,
+        atHome: mission.prestation_location === 'at_face_home',
+      }"
+      :is-submitting="isReportingPrestation"
+      :server-errors="prestationErrors"
+      :failure="prestationFailure"
+      @close="showNotProvidedDialog = false"
+      @submit-prestation="handleReportNotProvided"
     />
 
     <!-- Signalement d'un produit abîmé ou différent (#314) : reste monté pour la même raison -->

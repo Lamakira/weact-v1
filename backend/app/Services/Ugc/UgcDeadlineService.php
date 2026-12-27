@@ -7,9 +7,9 @@ namespace App\Services\Ugc;
 use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\UgcTunnelStatus;
-use App\Models\Booking;
 use App\Models\Deliverable;
 use App\Models\Shipment;
+use App\Support\UgcPrestation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -68,7 +68,7 @@ class UgcDeadlineService
      */
     public function deliverableDays(Shipment $shipment, DeliverableKind $kind): int
     {
-        if (Booking::ownsPrestation($shipment)) {
+        if (UgcPrestation::is($shipment)) {
             return $kind === DeliverableKind::Unboxing
                 ? (int) config('ugc.deliverable_days.prestation_on_site', 3)
                 : (int) config('ugc.deliverable_days.prestation_avis', 7);

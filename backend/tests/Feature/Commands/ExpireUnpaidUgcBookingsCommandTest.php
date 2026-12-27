@@ -186,7 +186,7 @@ class ExpireUnpaidUgcBookingsCommandTest extends TestCase
         Mail::assertQueued(
             WalletCreditedMail::class,
             fn (WalletCreditedMail $m): bool => $m->motif === WalletCreditMotif::UgcCommissionPaidAfterExpiry
-                && $m->motif->label() === "Paiement reçu après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct.",
+                && $m->motif->label() === "Paiement reçu après l'expiration de votre demande : le montant a été crédité sur votre portefeuille WeAct.",
         );
         $message = Notification::query()
             ->where('user_id', $this->producerUser->id)

@@ -189,6 +189,32 @@ describe('UgcPriceReviewResubmitDialog', () => {
     expect(document.activeElement).toBe(field('price-review-description'))
   })
 
+  it('mission prestation : deux descriptions distinctes, celle de la prestation jamais vide', async () => {
+    const wrapper = mountDialog({ kind: 'mission', description: 'Nous cherchons 3 Faces.', prestationDescription: 'Soin complet.' })
+    await wrapper.setProps({ isOpen: true })
+    const labels = [...body().querySelectorAll('label')].map((label) => norm(label.textContent ?? ''))
+    expect(labels).toEqual(expect.arrayContaining(['Description de la mission', 'Description de la prestation']))
+
+    const prestation = field<HTMLTextAreaElement>('price-review-prestation-description')!
+    prestation.value = ' '
+    prestation.dispatchEvent(new Event('input'))
+    field<HTMLButtonElement>('price-review-submit')!.click()
+    await flushPromises()
+    expect(wrapper.emitted('submit')).toBeUndefined()
+    expect(norm(body().querySelector('#price-review-prestation-description-error')!.textContent ?? '')).toBe('La description de la prestation est obligatoire.')
+    expect(document.activeElement).toBe(prestation)
+
+    prestation.value = 'Soin complet, 60 min.'
+    prestation.dispatchEvent(new Event('input'))
+    field<HTMLButtonElement>('price-review-submit')!.click()
+    await flushPromises()
+    expect(wrapper.emitted('submit')![0]![0]).toEqual({
+      prestation_description: 'Soin complet, 60 min.',
+      price_proof_files: [],
+      price_proof_links: [],
+    })
+  })
+
   it('montre l’échec de l’envoi', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ isOpen: true, failure: 'La demande n’a pas pu être renvoyée. Réessayez.' })

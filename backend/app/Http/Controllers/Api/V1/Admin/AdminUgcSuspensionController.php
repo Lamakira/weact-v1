@@ -8,6 +8,7 @@ use App\Enums\ErrorCodes;
 use App\Enums\UgcSuspensionAppealStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminUgcSuspensionResource;
+use App\Models\Candidature;
 use App\Models\UgcSuspension;
 use App\Services\Ugc\UgcSuspensionService;
 use App\Support\AdminAccountWrite;
@@ -36,7 +37,9 @@ class AdminUgcSuspensionController extends Controller
             ->whereNull('reactivated_at')
             ->where('appeal_status', UgcSuspensionAppealStatus::Pending)
             ->whereHas('face', fn (Builder $face) => $face->scopes('withoutDeletedAccounts'))
-            ->with(['face', 'shipment.owner'])
+            ->with(['face', 'shipment.owner' => function ($morphTo): void {
+                $morphTo->morphWith([Candidature::class => ['mission']]);
+            }])
             ->orderBy('updated_at')
             ->orderBy('id')
             ->paginate(20);

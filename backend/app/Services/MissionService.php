@@ -11,7 +11,9 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PrestationLocation;
 use App\Enums\PriceReviewStatus;
+use App\Enums\UgcNature;
 use App\Exceptions\SignatureCodeException;
 use App\Models\Candidature;
 use App\Models\Mission;
@@ -170,8 +172,10 @@ class MissionService
         // Photos produit (spec photos produit) : création + stockage originaux + rows
         // en transaction — sur throw, ProductPhotoService nettoie les fichiers écrits
         // et la mission est rollbackée. Jobs de variantes afterCommit.
+        // Une prestation n'en a pas.
+        $isPrestation = ($data['ugc_nature'] ?? null) === UgcNature::Prestation->value;
         /** @var list<\Illuminate\Http\UploadedFile> $productPhotos */
-        $productPhotos = $data['product_photos'] ?? [];
+        $productPhotos = $isPrestation ? [] : ($data['product_photos'] ?? []);
 
         // Sans aucune preuve, l'admin vérifie la valeur avant la publication (#316, C9). Un hybride, publié
         // d'habitude dès sa création, reste en brouillon : aucune Face ne voit un brouillon.
@@ -195,6 +199,7 @@ class MissionService
             $productPhotos,
             $priceProofs,
             $priceReview,
+            $isPrestation,
         ): Mission {
             /** @var Mission $mission */
             $mission = $producer->missions()->create([
@@ -208,7 +213,9 @@ class MissionService
                 'type_mission' => MissionType::Ugc->value,
                 'type_mission_autre' => null,
                 'genre_voulu' => $data['genre_voulu'],
-                'lieu' => null, // dotation UGC : pas de lieu de tournage (invariant serveur)
+                // Pas de lieu de tournage pour un produit (invariant serveur) ; pour une prestation, la ville et
+                // le quartier, publics.
+                'lieu' => $isPrestation ? $data['lieu'] : null,
                 'duree' => null, // dotation UGC : pas de durée de tournage (invariant serveur)
                 'status' => $status,                                  // D-8.4.c : hybride = Published (Draft si vérifié, #316), produit-seul = PendingPayment
                 'type_compensation' => $compensation,
@@ -219,6 +226,7 @@ class MissionService
                 'commission_ugc' => $commission,                      // D-8.4.c : null pour l'hybride
                 'price_proof_required' => true,                       // C1 : toute nouvelle mission UGC
                 'price_review_status' => $priceReview,
+                ...($isPrestation ? $this->prestationTerms($data) : []),
             ]);
 
             // Photos d'une mission = disque PUBLIC (vitrine visible des candidates,
@@ -231,6 +239,24 @@ class MissionService
 
             return $mission;
         });
+    }
+
+    /**
+     * Nature et champs d'une mission prestation (#333). L'adresse exacte n'existe que sur place.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function prestationTerms(array $data): array
+    {
+        return [
+            'ugc_nature' => UgcNature::Prestation,
+            'prestation_description' => $data['prestation_description'],
+            'prestation_location' => $data['prestation_location'],
+            'prestation_address' => $data['prestation_location'] === PrestationLocation::OnSite->value ? $data['prestation_address'] : null,
+            'validity_starts_on' => $data['validity_starts_on'],
+            'validity_ends_on' => $data['validity_ends_on'],
+        ];
     }
 
     /**
@@ -483,8 +509,8 @@ class MissionService
 
     /**
      * Clôture par le système une mission UGC dont la date limite est passée et dont toutes les places
-     * engagées ont fini en litige ou ont été abandonnées : jamais « terminée », aucun argent ne bouge. Règle relue sous
-     * verrou. Retourne vrai si la mission vient d'être clôturée.
+     * engagées ont fini en litige ou ont été abandonnées, ou dont aucune Face n'est venue (prestation) : jamais
+     * « terminée », aucun argent ne bouge. Règle relue sous verrou. Retourne vrai si la mission vient d'être clôturée.
      */
     public function closeUgcMissionEndedInDispute(Mission $mission): bool
     {
@@ -560,9 +586,11 @@ class MissionService
             $locked = Mission::query()->lockForUpdate()->findOrFail($mission->id);
 
             if (! $locked->canReopen()) {
-                throw ValidationException::withMessages(['status' => [$locked->commissionGivenBack()
-                    ? Mission::COMMISSION_GIVEN_BACK_MESSAGE
-                    : 'Cette mission ne peut pas être réouverte dans son état actuel.']]);
+                throw ValidationException::withMessages(['status' => [match (true) {
+                    $locked->commissionGivenBack() => Mission::COMMISSION_GIVEN_BACK_MESSAGE,
+                    $locked->prestationDeadlineIsTooLate() => Mission::prestationDeadlineTooLateMessage('elle ne peut pas être rouverte.'),
+                    default => 'Cette mission ne peut pas être réouverte dans son état actuel.',
+                }]]);
             }
 
             $locked->update(['status' => MissionStatus::Published]);
@@ -592,7 +620,9 @@ class MissionService
 
             if (! $locked->canAddPlaces()) {
                 throw ValidationException::withMessages([
-                    'mission' => ["Impossible d'ajouter des places à cette mission."],
+                    'mission' => [$locked->prestationDeadlineIsTooLate()
+                        ? Mission::prestationDeadlineTooLateMessage('elle ne peut pas recevoir de nouvelles places.')
+                        : "Impossible d'ajouter des places à cette mission."],
                 ]);
             }
 

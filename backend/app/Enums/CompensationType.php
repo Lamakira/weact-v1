@@ -12,8 +12,8 @@ enum CompensationType: string
     public function label(bool $prestation = false): string
     {
         return match ($this) {
-            self::Product => $prestation ? 'Prestation seule' : 'Produit seul',
-            self::Hybrid => $prestation ? 'Prestation + argent' : 'Produit + argent',
+            self::Product => $prestation ? 'UGC prestation seule' : 'Produit seul',
+            self::Hybrid => $prestation ? 'UGC payant' : 'Produit + argent',
         };
     }
 

@@ -24,9 +24,17 @@ enum UgcDisputeReason: string
     case ProducerUnreachable = 'producer_unreachable';
     case PlaceClosed = 'place_closed';
 
-    public function label(): string
+    /** @param  bool  $atFaceHome  prestation à domicile : le Producteur se déplace, pas la Face */
+    public function label(bool $atFaceHome = false): string
     {
-        return match ($this) {
+        $atHome = $atFaceHome ? match ($this) {
+            self::FaceDidNotCome => 'Le passage n’a pas eu lieu',
+            self::PhotosNotFromUs => 'Ces photos ne viennent pas de notre prestation',
+            self::ProducerCouldNotReceive => 'Le Producteur n’est pas venu',
+            default => null,
+        } : null;
+
+        return $atHome ?? match ($this) {
             self::PhotosDoNotShowProduct => 'Les photos ne montrent pas mon produit',
             self::DifferentProduct => 'Le produit est différent de celui envoyé',
             self::Other => 'Autre',

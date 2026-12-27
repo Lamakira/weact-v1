@@ -6,6 +6,7 @@ namespace Tests\Feature\Ugc;
 
 use App\Enums\CandidatureStatus;
 use App\Enums\MissionStatus;
+use App\Enums\PlaceClosedReason;
 use App\Models\Candidature;
 use App\Models\Mission;
 use App\Services\MissionPaymentService;
@@ -108,7 +109,7 @@ class ProducerClosedMissionStaysClosedTest extends TestCase
     {
         [$mission, $place] = $this->missionWithOnePlace(true, $byProducer);
 
-        app(MissionPaymentService::class)->unwindUgcCandidatureSlot($place, 'face_expired');
+        app(MissionPaymentService::class)->unwindUgcCandidatureSlot($place, PlaceClosedReason::ReconfirmExpired);
 
         $this->assertSame($expected, $mission->fresh()->status);
     }

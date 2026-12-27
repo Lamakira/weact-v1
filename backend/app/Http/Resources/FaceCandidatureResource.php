@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Enums\MissionType;
 use App\Services\Ugc\UgcFacePay;
+use App\Support\PrestationPlaceClosure;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Str;
@@ -47,6 +49,17 @@ class FaceCandidatureResource extends JsonResource
             // Échéance de confirmation (lot B3) : non-null seulement pour une candidature cash `accepted`
             // non encore confirmée ; null si la mission n'est pas chargée (pas de lazy-load en liste).
             'confirmation_deadline' => $this->relationLoaded('mission') ? $this->confirmationDeadline()?->toIso8601String() : null,
+            // Adresse exacte d'une prestation (#335) : clé absente tant que la place n'est pas confirmée, et une fois
+            // close. Jamais dans MissionResource pour une Face. Null à domicile.
+            'prestation_address' => $this->when(
+                $this->relationLoaded('mission') && $this->revealsPrestationAddress(),
+                fn () => $this->mission?->prestation_address,
+            ),
+            // Place prestation close (#341) : pourquoi, dans les mots de la Face. Clé absente sinon, jamais la raison brute.
+            'place_closed' => $this->when(
+                $this->relationLoaded('mission') && PrestationPlaceClosure::forFace($this->resource) !== null,
+                fn () => PrestationPlaceClosure::forFace($this->resource),
+            ),
             // Absence mission contestable (fenêtre 72 h) — clé omise si paymentEntry non chargée.
             'attendance_dispute' => $this->when(
                 $this->relationLoaded('paymentEntry'),
@@ -78,6 +91,8 @@ class FaceCandidatureResource extends JsonResource
                 'lieu' => $mission?->lieu,
                 'budget' => $mission?->budget,
                 'type_compensation' => $mission?->type_compensation?->value,
+                // « Vous recevez » : un produit ou une prestation (#334), null hors UGC.
+                'ugc_nature' => $mission?->type_mission === MissionType::Ugc ? $mission->ugc_nature->value : null,
                 // Lot F4 : carte UGC sans champ vide (« UGC · 2 vidéos », « Vous recevez »).
                 'nom_produit' => $mission?->nom_produit,
                 'nombre_videos' => $mission?->nombre_videos,

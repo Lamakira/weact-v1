@@ -10,6 +10,7 @@ use App\Enums\ErrorCodes;
 use App\Enums\MissionGender;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Producer\IndexMissionCandidaturesRequest;
 use App\Http\Resources\CandidatureResource;
@@ -30,6 +31,9 @@ use App\Services\MissionPaymentService;
 use App\Services\Ugc\UgcCommissionPaymentService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Support\Money;
+use App\Support\PrestationPlaceClosure;
+use App\Support\PrestationRenounceText;
+use App\Support\UgcPrestation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
@@ -102,9 +106,9 @@ class CandidatureController extends Controller
             page: $designated === null ? null : $this->pageOfCandidature($query, $designated, $perPage),
         );
 
-        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        // Le colis et les livrables connaissent leur deal : ni échéance ni nature relue par ligne.
         $candidatures->getCollection()->each(
-            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+            fn (Candidature $candidature) => UgcPrestation::shareDealWithFollowUp($candidature),
         );
 
         // Lot B4 : seules les candidatures que le serveur accepterait pour reprendre une place libérée.
@@ -131,9 +135,24 @@ class CandidatureController extends Controller
             );
 
             // Libérer une place rouvre-t-il la mission ? Même règle que la réouverture elle-même.
-            $reopens = $mission->status === MissionStatus::Closed && $mission->freePlaceOpenUntil(leaving: 1) !== null;
+            // Une mission produit encore publiée n'a rien à rouvrir ; une prestation dit aussi jusqu'à quand (#337).
+            $isClosed = $mission->status === MissionStatus::Closed;
+            $openUntil = $isClosed || $mission->isPrestation()
+                ? $mission->freePlaceOpenUntil(leaving: 1)?->toDateString()
+                : null;
+            $reopens = $isClosed && $openUntil !== null;
             $candidatures->getCollection()->each(
-                fn (Candidature $candidature) => $candidature->setAttribute('release_reopens_mission', $reopens),
+                fn (Candidature $candidature) => $candidature
+                    ->setAttribute('release_reopens_mission', $reopens)
+                    ->setAttribute('release_open_until', $openUntil),
+            );
+        }
+
+        // Place prestation close (#341) : rouverte ou fermée, la même phrase pour toute la page.
+        if ($mission->isPrestation() && $candidatures->getCollection()->contains('status', CandidatureStatus::Cancelled)) {
+            $reopening = PrestationPlaceClosure::reopening($mission);
+            $candidatures->getCollection()->each(
+                fn (Candidature $candidature) => $candidature->setAttribute('place_reopening', $reopening),
             );
         }
 
@@ -267,6 +286,8 @@ class CandidatureController extends Controller
                 return ['outcome' => 'commission_given_back'];
             }
 
+            $lockedMission->assertPrestationPeriodNotOver(Mission::PERIOD_OVER_ACCEPT_CONSEQUENCE);
+
             if ($lockedMission->status !== MissionStatus::Published) {
                 return ['outcome' => 'full']; // auto-fermée à capacité (Closed) ou état non engageable
             }
@@ -314,7 +335,8 @@ class CandidatureController extends Controller
                     'data' => [
                         'mission_title' => $accepted->mission->titre,
                         'candidature_id' => $accepted->id,
-                        'message' => 'Votre candidature a été acceptée — confirmez votre participation.',
+                        'message' => PrestationRenounceText::toConfirm($accepted)
+                            ?? 'Votre candidature a été acceptée — confirmez votre participation.',
                         'url' => "/face/missions/{$accepted->mission->uuid}",
                     ],
                 ]);
@@ -332,6 +354,8 @@ class CandidatureController extends Controller
                         productName: (string) $accepted->mission->nom_produit,
                         reconfirmUrl: rtrim((string) config('app.frontend_url'), '/')."/face/missions/{$accepted->mission->uuid}",
                         reconfirmDeadline: $accepted->reconfirmDeadline(),
+                        prestationLocation: $accepted->mission->isPrestation() ? $accepted->mission->prestation_location : null,
+                        renounceTerms: PrestationRenounceText::terms($accepted),
                     ));
                 }
             } catch (\Throwable $e) {
@@ -401,7 +425,7 @@ class CandidatureController extends Controller
             return $this->releaseRefused($candidature);
         }
 
-        $released = $this->missionPayments->unwindUgcCandidatureSlot($candidature, 'producer_released', onlyBeforeShipment: true);
+        $released = $this->missionPayments->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::ProducerReleased, onlyBeforeShipment: true);
 
         $fresh = $candidature->fresh() ?? $candidature;
 
@@ -427,7 +451,8 @@ class CandidatureController extends Controller
             return 'La place a été libérée.';
         }
 
-        $message = 'La place a été libérée. '.Money::format($returned).' ont été crédités sur votre portefeuille.';
+        $wallet = $candidature->mission?->isPrestation() === true ? 'votre portefeuille WeAct' : 'votre portefeuille';
+        $message = 'La place a été libérée. '.Money::format($returned)." ont été crédités sur {$wallet}.";
         $kept = (int) $amounts->kept($candidature);
 
         return $kept > 0
@@ -440,9 +465,7 @@ class CandidatureController extends Controller
         return response()->json([
             'error' => [
                 'code' => 'INVALID_STATUS',
-                'message' => $candidature->shipment !== null
-                    ? "Le produit a déjà été envoyé à cette Face\u{00A0}: sa place ne peut plus être libérée."
-                    : 'Seule une place acceptée ou confirmée peut être libérée.',
+                'message' => $candidature->producerReleaseBlocker() ?? 'Seule une place acceptée ou confirmée peut être libérée.',
             ],
         ], 400);
     }

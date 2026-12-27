@@ -42,8 +42,8 @@ class UpdateMissionRequest extends FormRequest
     {
         $rules = $this->missionRules();
 
-        // Clôture inchangée : plus d'`after:today`, pour pouvoir déplacer le tournage une fois la clôture passée.
-        // Une clôture modifiée garde `after:today` ; `date_tournage` reste `after:date_limite_candidature`.
+        // Clôture inchangée : plus de borne « après aujourd'hui », pour pouvoir déplacer le tournage une fois la clôture passée.
+        // Une clôture modifiée garde cette borne ; `date_tournage` reste `after:date_limite_candidature`.
         /** @var Mission $mission */
         $mission = $this->route('mission');
         $submitted = $this->input('date_limite_candidature');
@@ -52,8 +52,8 @@ class UpdateMissionRequest extends FormRequest
             && $mission->date_limite_candidature !== null
             && substr($submitted, 0, 10) === $mission->date_limite_candidature->toDateString()) {
             $rules['date_limite_candidature'] = ['required', 'date'];
-            // Sans `after:today` sur la clôture, le tournage ne doit pas pouvoir passer dans le passé.
-            $rules['date_tournage'] = ['required', 'date', 'after:date_limite_candidature', 'after:today'];
+            // Sans cette borne sur la clôture, le tournage ne doit pas pouvoir passer dans le passé.
+            $rules['date_tournage'] = ['required', 'date', 'after:date_limite_candidature', 'after:'.Mission::businessToday()];
         }
 
         return $rules;

@@ -8,6 +8,7 @@ use App\Enums\UgcSuspensionReason;
 use App\Models\Booking;
 use App\Services\Ugc\UgcDeadlineService;
 use App\Services\Ugc\UgcFacePay;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,7 +27,7 @@ class UgcSuspensionStatusResource extends JsonResource
     {
         return [
             'reason' => $this->reason->value,
-            'reason_label' => $this->reason->label(),
+            'reason_label' => $this->reason->label(UgcPrestation::is($this->shipment)),
             'suspended_at' => $this->suspended_at->toIso8601String(),
             'reactivation_deadline' => $this->suspended_at
                 ->copy()
@@ -56,7 +57,7 @@ class UgcSuspensionStatusResource extends JsonResource
         $deadline = match ($this->reason) {
             UgcSuspensionReason::UnboxingDeadlineMissed => app(UgcDeadlineService::class)->unboxingDeadlineFor($shipment),
             UgcSuspensionReason::AvisDeadlineMissed => app(UgcDeadlineService::class)->avisDeadlineFor($shipment),
-            UgcSuspensionReason::VisitNotConfirmed => $owner instanceof Booking ? $owner->validityEndsAt() : null,
+            UgcSuspensionReason::VisitNotConfirmed => UgcPrestation::terms($shipment)?->validityEndsAt(),
         };
 
         // Deal clos par litige : la page ne doit plus proposer de le terminer en retard.
@@ -74,7 +75,7 @@ class UgcSuspensionStatusResource extends JsonResource
         }
 
         // Candidature : la cible de routage front est la Mission (owner_uuid).
-        $owner->loadMissing('mission');
+        $owner->loadMissing('mission.producer');
         $mission = $owner->mission;
 
         return [
@@ -84,6 +85,10 @@ class UgcSuspensionStatusResource extends JsonResource
             'missed_deadline_at' => $deadline?->toIso8601String(),
             'closed_by_dispute' => $closedByDispute,
             'face_pay_returned' => UgcFacePay::wasReturned($owner),
+            // Mission prestation (#338) : chez qui et avant quel jour la Face devait passer.
+            'producer_name' => (string) $mission?->producer?->display_name,
+            'validity_ends_on' => $mission?->validity_ends_on?->toDateString(),
+            'prestation_location' => $mission?->prestation_location?->value,
         ];
     }
 }

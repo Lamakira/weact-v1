@@ -13,7 +13,7 @@ use Illuminate\Validation\Validator;
 
 /**
  * Le Producteur corrige une demande UGC retenue par la vérification de prix (#316) : nouvelle valeur
- * déclarée, nouvelle description, preuves de prix. Tout est facultatif ; l'état (en attente ou refusée)
+ * déclarée, nouvelle description (pour une mission prestation, l'appel et la prestation), preuves de prix. Tout est facultatif ; l'état (en attente ou refusée)
  * se vérifie sous verrou dans PriceReviewService::resubmit.
  *
  * Route `bookings/{booking}/price-review/resubmit` ou `producer/missions/{mission}/price-review/resubmit`.
@@ -50,10 +50,15 @@ class ResubmitPriceReviewRequest extends FormRequest
             // Description d'une prestation (1 000 caractères, sans coordonnées) ou d'une mission : absente,
             // elle ne change pas ; vidée, elle est refusée comme à la création. Un booking produit n'en a pas.
             'description' => match (true) {
+                // Celle d'une mission prestation refuse les coordonnées, comme à la création (#333).
+                $owner instanceof Mission && $owner->isPrestation() => ['sometimes', 'required', 'string', 'max:10000', new NoContactDetails],
                 $owner instanceof Mission => ['sometimes', 'required', 'string', 'max:10000'],
                 $owner?->isPrestation() === true => ['sometimes', 'required', 'string', 'max:1000', new NoContactDetails],
                 default => ['nullable', 'string', 'max:1000', new NoContactDetails],
             },
+            ...($owner instanceof Mission && $owner->isPrestation()
+                ? ['prestation_description' => ['sometimes', 'required', 'string', 'max:1000', new NoContactDetails]]
+                : []),
             ...$this->priceProofRules(),
         ];
     }
@@ -71,6 +76,8 @@ class ResubmitPriceReviewRequest extends FormRequest
                 ? 'La description est obligatoire.'
                 : 'La description de la prestation est obligatoire.',
             'description.max' => 'La description ne doit pas dépasser :max caractères.',
+            'prestation_description.required' => 'La description de la prestation est obligatoire.',
+            'prestation_description.max' => 'La description ne peut pas dépasser :max caractères.',
             ...$this->priceProofMessages(),
         ];
     }

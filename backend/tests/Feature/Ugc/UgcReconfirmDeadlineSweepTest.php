@@ -9,6 +9,7 @@ use App\Enums\CompensationType;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
 use App\Models\Candidature;
 use App\Models\Face;
 use App\Models\FaceSubscription;
@@ -168,7 +169,7 @@ class UgcReconfirmDeadlineSweepTest extends TestCase
 
         // Appel direct sur une candidature déjà terminale → garde idempotente → false, 0 crédit.
         $this->assertFalse(
-            app(MissionPaymentService::class)->unwindUgcCandidatureSlot($candidature->fresh(), 'reconfirm_window_expired')
+            app(MissionPaymentService::class)->unwindUgcCandidatureSlot($candidature->fresh(), PlaceClosedReason::ReconfirmExpired)
         );
 
         // Un seul crédit Producteur au total.

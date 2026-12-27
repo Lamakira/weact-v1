@@ -1,5 +1,6 @@
 import adminApiClient from './adminApiClient'
 import type { PriceProof } from '@/components/ugc/ugc'
+import type { UgcNature } from '@/features/booking/types'
 import type { PriceReviewStatus } from '@/components/ugc/priceReview'
 
 /**
@@ -45,6 +46,16 @@ export interface AdminMissionData {
   /** Preuve de prix (#315) : régime de la mission, et preuves sur le détail seulement. */
   price_proof_required?: boolean
   price_proofs?: PriceProof[]
+  /** Mission UGC (#341) : nature, formule, valeur ; le reste pour une prestation seulement. */
+  ugc_nature?: UgcNature | null
+  type_compensation?: string | null
+  nom_produit?: string | null
+  valeur_produit?: number | null
+  prestation_description?: string | null
+  prestation_location_label?: string | null
+  prestation_address?: string | null
+  validity_starts_on?: string | null
+  validity_ends_on?: string | null
   producer: AdminMissionProducer | null
   created_at: string
   updated_at: string

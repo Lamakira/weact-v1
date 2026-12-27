@@ -3,6 +3,7 @@
  */
 
 import type { Deliverable, Shipment, UgcDisputeContext } from '@/components/ugc'
+import type { UgcNature } from '@/features/booking/types'
 import type { ImageContract } from '@/features/imageContract/types'
 import type { FaceVideoView } from '@/features/face/types'
 
@@ -131,6 +132,8 @@ export interface MissionSummary {
    * existants — le runtime `!= null` traite absent ET null comme cash.
    */
   type_compensation?: string | null
+  /** Produit ou prestation (#334), null hors UGC : change « Vous recevez ». */
+  ugc_nature?: UgcNature | null
   /** Lot F4 : champs UGC de la carte de candidature (optionnels, comme type_compensation). */
   nom_produit?: string | null
   nombre_videos?: number | null
@@ -211,6 +214,8 @@ export interface FaceCandidature {
   shipment?: Shipment
   /** Deal UGC expédié dont l'argent a été rendu au Producteur (retard) : la Face finit sans être payée. */
   face_pay_returned?: boolean
+  /** Place prestation close (#341) : pourquoi, dans les mots de la Face ; clé absente sinon. */
+  place_closed?: { title: string; text: string }
 }
 
 // Paginated candidatures response for Face list view
@@ -296,6 +301,10 @@ export interface ProducerCandidature {
   deliverables?: Deliverable[]
   /** Ce que « Libérer la place » ferait ; null si le serveur refuserait (mission UGC). */
   release?: CandidatureRelease | null
+  /** Place prestation que le début de la période empêche de libérer (#337) ; clé absente pour un produit. */
+  release_period_started?: ReleasePeriodStarted | null
+  /** Suivi d'une place prestation (#341) ; clé absente pour un produit. */
+  place?: PrestationPlaceTracking
   /** Litige UGC : clé absente hors deal expédié. */
   ugc_dispute?: UgcDisputeContext
 }
@@ -304,6 +313,41 @@ export interface ProducerCandidature {
 export interface CandidatureRelease {
   reopens_mission: boolean
   amounts: { paid: number; refunded: number; kept: number } | null
+  /**
+   * Mission prestation seulement (#337), dates `AAAA-MM-JJ`. `open_until` : dernier jour où une autre Face
+   * pourrait postuler, null si la place reste fermée ; `closed_since` : date limite passée, null si les
+   * candidatures sont closes pour une autre raison.
+   */
+  prestation?: {
+    name: string | null
+    open_until: string | null
+    closed_since: string | null
+    period_starts_on: string | null
+  }
+}
+
+/** Dates d'une place prestation, et pourquoi elle est close (texte du serveur, déjà neutre). */
+export interface PrestationPlaceTracking {
+  accepted_at: string | null
+  confirmed_at: string | null
+  /** Dernier jour pour renoncer sans sanction ; null une fois passé. */
+  renounce_until: string | null
+  /** Dernier jour de la période. */
+  visit_until: string | null
+  closed: {
+    kind: string
+    text: string | null
+    reopening: string | null
+    /** La place est de nouveau proposée aux candidatures. */
+    is_open: boolean
+  } | null
+}
+
+/** `closes_on` : jour où la place est fermée si la Face ne vient pas ; null si elle n'a pas confirmé sa place. */
+export interface ReleasePeriodStarted {
+  starts_on: string | null
+  ends_on: string | null
+  closes_on: string | null
 }
 
 // Paginated candidatures response for Producer list view

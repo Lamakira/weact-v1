@@ -153,6 +153,7 @@ final class AccountErasure
             $this->cleanup->run($user);
             $this->eraseRecipientOfParcels($user);
             $this->eraseHomeAddressOfPrestations($user);
+            $this->eraseOnSiteAddressOfMissions($user);
             $this->replaceNameForOthers($user);
         }
 
@@ -188,6 +189,19 @@ final class AccountErasure
         Booking::query()
             ->where('face_id', $user->id)
             ->where('prestation_location', PrestationLocation::AtFaceHome->value)
+            ->whereNotNull('prestation_address')
+            ->update(['prestation_address' => null]);
+    }
+
+    /** Missions prestation sur place (#335) : l'adresse exacte est celle du Producteur. La ville et le quartier restent. */
+    private function eraseOnSiteAddressOfMissions(User $user): void
+    {
+        if ($user->userable_type !== Producer::class) {
+            return;
+        }
+
+        Mission::query()
+            ->where('producer_id', $user->userable_id)
             ->whereNotNull('prestation_address')
             ->update(['prestation_address' => null]);
     }

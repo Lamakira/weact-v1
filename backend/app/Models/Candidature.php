@@ -8,9 +8,13 @@ use App\Concerns\HasRouteUuid;
 use App\Enums\AttendanceStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
+use App\Enums\DisputeResolutionOutcome;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\UgcDisputeStatus;
+use App\Enums\UgcDisputeType;
+use App\Enums\UgcNature;
 use App\Enums\UgcTunnelStatus;
 use App\Services\MissionPaymentService;
 use App\Support\BusinessTimeSql;
@@ -34,6 +38,8 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property \App\Enums\CandidatureStatus $status
  * @property \Illuminate\Support\Carbon|null $accepted_at
  * @property \Illuminate\Support\Carbon|null $confirmed_at Mission UGC : confirmation de la Face, jamais effacée ensuite
+ * @property string|null $place_closed_reason Place UGC close : raison interne, jamais montrée telle quelle (PrestationPlaceClosure)
+ * @property \Illuminate\Support\Carbon|null $place_closed_at
  * @property \Illuminate\Support\Carbon|null $confirmation_reminder_sent_at
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property-read \App\Models\Face|null $face
@@ -71,6 +77,17 @@ class Candidature extends Model
         'accepted_at',
         'confirmed_at',
         'confirmation_reminder_sent_at',
+        'place_closed_reason',
+        'place_closed_at',
+    ];
+
+    /**
+     * La raison brute peut dire qu'une Face ne s'est pas présentée ou a supprimé son compte.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'place_closed_reason',
     ];
 
     /**
@@ -85,6 +102,7 @@ class Candidature extends Model
             'accepted_at' => 'datetime',
             'confirmed_at' => 'datetime',
             'confirmation_reminder_sent_at' => 'datetime',
+            'place_closed_at' => 'datetime',
         ];
     }
 
@@ -181,14 +199,102 @@ class Candidature extends Model
     }
 
     /**
-     * Le Producteur peut-il encore libérer cette place UGC ? Jusqu'à l'envoi du produit, que la Face
-     * ait confirmé ou non. Relu sous verrou par MissionPaymentService::unwindUgcCandidatureSlot.
+     * Le Producteur peut-il encore libérer cette place UGC ? Relu sous verrou par
+     * MissionPaymentService::unwindUgcCandidatureSlot ; la raison d'un refus est dans producerReleaseBlocker.
      */
     public function canBeReleasedByProducer(): bool
     {
-        return $this->mission?->type_mission === MissionType::Ugc
-            && in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true)
-            && $this->shipment === null;
+        return $this->mission?->type_mission === MissionType::Ugc && $this->producerReleaseBlocker() === null;
+    }
+
+    /** Seule raison d'un refus de libérer que l'écran du Producteur explique d'avance (#337). */
+    public const RELEASE_PERIOD_STARTED = "La période de validité a commencé\u{00A0}: la place de cette Face ne peut plus être libérée.";
+
+    /**
+     * Ce qui empêche le Producteur de libérer cette place UGC, dit en une phrase ; null s'il le peut, que la
+     * Face ait confirmé ou non. Produit : jusqu'à son envoi. Prestation (#335) : la Face n'est pas venue,
+     * aucun litige n'est ouvert, et la période de validité n'a pas commencé (jour du Bénin). Lit `mission`,
+     * `shipment` et `ugcDisputes` : les charger d'avance dans une liste.
+     */
+    public function producerReleaseBlocker(): ?string
+    {
+        $held = in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true);
+        $notHeld = 'Seule une place acceptée ou confirmée peut être libérée.';
+
+        if ($this->mission?->isPrestation() !== true) {
+            return match (true) {
+                $this->shipment !== null => "Le produit a déjà été envoyé à cette Face\u{00A0}: sa place ne peut plus être libérée.",
+                ! $held => $notHeld,
+                default => null,
+            };
+        }
+
+        $startsOn = $this->mission->validity_starts_on?->toDateString();
+
+        return match (true) {
+            ! $held => $notHeld,
+            ! $this->dealHasNotStarted() => "Cette Face a déjà confirmé son passage\u{00A0}: sa place ne peut plus être libérée.",
+            $this->hasOpenDispute() => "Un litige est ouvert sur cette place\u{00A0}: elle ne peut pas être libérée avant sa fin.",
+            $startsOn !== null && Mission::businessToday() >= $startsOn => self::RELEASE_PERIOD_STARTED,
+            default => null,
+        };
+    }
+
+    private function hasOpenDispute(): bool
+    {
+        return $this->ugcDisputes->contains(fn (UgcDispute $dispute): bool => $dispute->status === UgcDisputeStatus::Open);
+    }
+
+    /**
+     * Le deal de cette place UGC n'a pas commencé : aucun produit n'est parti, ou la Face d'une prestation
+     * n'est pas encore venue (#335). Autre question que canBeReleasedByProducer, relue sous verrou par
+     * MissionPaymentService::unwindUgcCandidatureSlot. En requête : scopeDealNotStarted.
+     */
+    public function dealHasNotStarted(): bool
+    {
+        return $this->shipment === null || $this->shipment->tunnel_status === UgcTunnelStatus::AwaitingVisit;
+    }
+
+    /**
+     * Même question que dealHasNotStarted, en requête.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeDealNotStarted(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('shipment', fn (Builder $s) => $s
+            ->where('tunnel_status', '!=', UgcTunnelStatus::AwaitingVisit->value));
+    }
+
+    /**
+     * La Face de cette place lit-elle l'adresse exacte de la prestation (#335) ? Une fois sa place confirmée, et
+     * tant qu'elle n'est pas close. Seule règle pour une Face : retenue, elle lit la ville et le quartier
+     * (`lieu`). Lit `mission` : la charger d'avance dans une liste.
+     */
+    public function revealsPrestationAddress(): bool
+    {
+        return in_array($this->status, [CandidatureStatus::Confirmed, CandidatureStatus::Completed], true)
+            && $this->mission?->isPrestation() === true;
+    }
+
+    /**
+     * Ce que la Face doit savoir avant de renoncer à sa place prestation (#335) : dernier jour sans sanction,
+     * inclus, et s'il est encore temps. Null pour un produit, une place close, un passage confirmé ou un litige
+     * ouvert. Lit `mission`, `shipment` et `ugcDisputes` : les charger d'avance dans une liste.
+     *
+     * @return array{until: string, without_penalty: bool}|null
+     */
+    public function renounceTerms(): ?array
+    {
+        $lastDay = in_array($this->status, [CandidatureStatus::Accepted, CandidatureStatus::Confirmed], true)
+            ? $this->mission?->lastRenounceDay()
+            : null;
+
+        if ($lastDay === null || ! $this->dealHasNotStarted() || $this->hasOpenDispute()) {
+            return null;
+        }
+
+        return ['until' => $lastDay->toDateString(), 'without_penalty' => $this->mission->canStillBeRenounced()];
     }
 
     /**
@@ -381,7 +487,28 @@ class Candidature extends Model
     {
         return $query->where(fn (Builder $root) => $root
             ->where(fn (Builder $b) => $b->toProcessSelection())
-            ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo()));
+            ->orWhere(fn (Builder $b) => $b->awaitingFaceVideo())
+            ->orWhere(fn (Builder $b) => $b->awaitingFaceVisit()));
+    }
+
+    /**
+     * Places prestation dont la Face peut confirmer son passage aujourd'hui (#341) : mêmes gardes que
+     * UgcShipmentService::confirmVisit, du premier au dernier jour de la période, au Bénin.
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeAwaitingFaceVisit(Builder $query): Builder
+    {
+        $today = Mission::businessToday();
+
+        return $query->where('status', CandidatureStatus::Confirmed->value)
+            ->whereHas('mission', fn (Builder $m) => $m->scopes('offersPrestation')
+                ->where('validity_starts_on', '<=', $today)
+                ->where('validity_ends_on', '>=', $today)
+                ->whereNull('commission_refund_requested_at')
+                ->whereNull('commission_refunded_at'))
+            ->whereHas('shipment', fn (Builder $s) => $s->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
+            ->whereDoesntHave('ugcDisputes', fn (Builder $d) => $d->scopes('open'));
     }
 
     /**
@@ -435,6 +562,7 @@ class Candidature extends Model
     /**
      * Place UGC dont le Producteur doit envoyer le produit : Face confirmée sans colis, paiement réglé
      * (payante = séquestre bloqué de cette place, produit seul = commission payée), commission non remboursée.
+     * Jamais une prestation : rien n'est expédié (#335).
      *
      * @param  Builder<Candidature>  $query
      */
@@ -445,6 +573,7 @@ class Candidature extends Model
         return $query->where('status', CandidatureStatus::Confirmed->value)
             ->whereDoesntHave('shipment')
             ->whereHas('mission', fn (Builder $m) => $m->where('type_mission', MissionType::Ugc->value)
+                ->where('ugc_nature', '!=', UgcNature::Prestation->value)
                 ->whereNull('commission_refund_requested_at')
                 ->whereNull('commission_refunded_at'))
             ->where(fn (Builder $paid) => $paid
@@ -492,22 +621,66 @@ class Candidature extends Model
     }
 
     /**
-     * Candidatures qui ont consommé la commission de publication d'une mission UGC : une Face engagée,
-     * ou qui a confirmé (quelle que soit la suite : place libérée, annulée), ou une place close par
-     * litige. Son produit a été expédié et reçu : la candidature est annulée, mais la mission n'est
-     * pas pour autant « terminée sans participant ».
+     * Candidatures qui empêchent la date limite de rendre la commission de publication d'une mission UGC.
+     *
+     * Produit : une Face engagée, ou qui a confirmé (quelle que soit la suite : place libérée, annulée), ou
+     * une place close par litige. Son produit a été expédié et reçu : la candidature est annulée, mais la
+     * mission n'est pas pour autant « terminée sans participant ».
+     *
+     * Prestation (#339) : une place encore vivante (un litige ouvert la laisse vivante), ou une commission
+     * acquise. Une place confirmée puis renoncée, libérée ou close pour absence n'empêche plus rien.
      *
      * @param  Builder<Candidature>  $query
      */
     public function scopeConsumingUgcCommission(Builder $query): Builder
     {
         return $query->where(fn (Builder $any) => $any
-            ->where('status', CandidatureStatus::Accepted->value)
-            ->orWhere(fn (Builder $confirmed) => $confirmed->scopes('confirmedByUgcFace')));
+            ->whereIn('status', CandidatureStatus::engaged())
+            ->orWhere(fn (Builder $earned) => $earned->scopes('earningUgcCommission')));
     }
 
     /**
-     * Candidatures UGC qu'une Face a confirmées un jour : la commission de publication est acquise.
+     * Candidatures qui font gagner à WeAct la commission de publication, quoi qu'il arrive ensuite.
+     * Produit : une Face a confirmé sa place. Prestation (#339) : une Face est venue, ou n'a pas pu venir par la
+     * faute du Producteur (prestation non assurée tranchée pour elle).
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeEarningUgcCommission(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $any) => $any
+            ->where(fn (Builder $product) => $product
+                ->whereDoesntHave('mission', fn (Builder $mission) => $mission->scopes('offersPrestation'))
+                ->scopes('confirmedByUgcFace'))
+            ->orWhere(fn (Builder $prestation) => $prestation
+                ->whereHas('mission', fn (Builder $mission) => $mission->scopes('offersPrestation'))
+                ->where(fn (Builder $earned) => $earned
+                    ->scopes('visitedByUgcFace')
+                    ->orWhereHas('ugcDisputes', fn (Builder $dispute) => $dispute
+                        ->where('type', UgcDisputeType::PrestationNotProvided->value)
+                        ->where('status', UgcDisputeStatus::Resolved->value)
+                        ->where('outcome', DisputeResolutionOutcome::FavorFace->value)))));
+    }
+
+    /**
+     * Places prestation dont la Face est venue : passage confirmé, sauf fausse confirmation tranchée pour
+     * le Producteur. Seule règle de « une Face est venue » (#339).
+     *
+     * @param  Builder<Candidature>  $query
+     */
+    public function scopeVisitedByUgcFace(Builder $query): Builder
+    {
+        return $query
+            ->whereHas('shipment', fn (Builder $shipment) => $shipment->whereNotNull('recu_le'))
+            ->whereDoesntHave('ugcDisputes', fn (Builder $dispute) => $dispute
+                ->where('type', UgcDisputeType::FalseVisitConfirmation->value)
+                ->where('status', UgcDisputeStatus::Resolved->value)
+                ->where('outcome', DisputeResolutionOutcome::FavorProducer->value));
+    }
+
+    /**
+     * Candidatures UGC qu'une Face a confirmées un jour. Mission produit : la commission de publication est
+     * acquise ; mission prestation, pas encore (scopeEarningUgcCommission).
      *
      * @param  Builder<Candidature>  $query
      */

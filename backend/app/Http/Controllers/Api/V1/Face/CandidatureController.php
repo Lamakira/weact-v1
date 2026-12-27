@@ -11,6 +11,8 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
+use App\Enums\UgcTunnelStatus;
 use App\Events\UgcMissionDealAccepted;
 use App\Exceptions\SignatureCodeException;
 use App\Http\Controllers\Controller;
@@ -30,7 +32,9 @@ use App\Services\DateChange\MissionDateChangeService;
 use App\Services\ImageContract\ImageContractService;
 use App\Services\MissionEligibility;
 use App\Services\MissionPaymentService;
+use App\Services\Ugc\UgcPlaceRenouncement;
 use App\Support\DateChangePayload;
+use App\Support\UgcPrestation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -90,9 +94,9 @@ class CandidatureController extends Controller
 
         $candidatures = $query->paginate(15);
 
-        // Le colis connaît son deal, donc ses livrables déjà chargés : pas de requête d'échéance par ligne.
+        // Le colis et les livrables connaissent leur deal : ni échéance ni nature relue par ligne.
         $candidatures->getCollection()->each(
-            fn (Candidature $candidature) => $candidature->shipment?->setRelation('owner', $candidature),
+            fn (Candidature $candidature) => UgcPrestation::shareDealWithFollowUp($candidature),
         );
 
         return FaceCandidatureResource::collection($candidatures);
@@ -473,7 +477,9 @@ class CandidatureController extends Controller
         // Verify candidature is accepted
         if ($candidature->status !== CandidatureStatus::Accepted) {
             return response()->json(ErrorCodes::InvalidStatus->envelope(
-                'Seules les candidatures acceptées peuvent être reconfirmées.'
+                $candidature->mission->isPrestation()
+                    ? 'Seule une place acceptée peut être confirmée.'
+                    : 'Seules les candidatures acceptées peuvent être reconfirmées.'
             ), 422);
         }
 
@@ -500,6 +506,9 @@ class CandidatureController extends Controller
                 return null; // idempotence : une requête concurrente a déjà reconfirmé
             }
 
+            // Avant la signature : un code reçu par e-mail ne se consomme pas sur une place perdue.
+            $candidature->mission->assertPrestationPeriodNotOver('cette place ne peut plus être confirmée.');
+
             $signed = app(ImageContractService::class)->signForCandidature(
                 $locked,
                 $user,
@@ -515,6 +524,11 @@ class CandidatureController extends Controller
 
             $locked->update(['status' => CandidatureStatus::Confirmed, 'confirmed_at' => now()]);
 
+            // Prestation (#335) : rien ne s'expédie, le deal attend le passage de la Face dès maintenant.
+            if ($candidature->mission->isPrestation()) {
+                $locked->shipment()->create(['tunnel_status' => UgcTunnelStatus::AwaitingVisit]);
+            }
+
             return $locked;
         });
 
@@ -524,7 +538,9 @@ class CandidatureController extends Controller
 
         if ($confirmed === null) {
             return response()->json(ErrorCodes::InvalidStatus->envelope(
-                'Cette candidature a déjà été reconfirmée.'
+                $candidature->mission->isPrestation()
+                    ? 'Cette place n\'est plus à confirmer.'
+                    : 'Cette candidature a déjà été reconfirmée.'
             ), 422);
         }
 
@@ -538,10 +554,44 @@ class CandidatureController extends Controller
         // Post-commit : le deal est ON, le Producteur doit expédier (D-8.2.e, event REPURPOSÉ).
         UgcMissionDealAccepted::dispatch($confirmed);
 
+        // Prestation : le suivi, la date pour renoncer et l'adresse exacte partent avec la réponse.
+        $isPrestation = $candidature->mission->isPrestation();
+        if ($isPrestation) {
+            $confirmed->loadMissing(['mission', 'shipment']);
+            UgcPrestation::shareDealWithFollowUp($confirmed);
+        }
+
         return response()->json([
             'data' => new CandidatureResource($confirmed),
-            'message' => 'Participation reconfirmée — le producteur va expédier le produit',
+            'message' => $isPrestation
+                ? 'Place confirmée. Fixez votre créneau dans la conversation.'
+                : 'Participation reconfirmée — le producteur va expédier le produit',
         ]);
+    }
+
+    /**
+     * Renonce à une place confirmée d'une mission prestation, sans sanction jusqu'au dernier jour prévu (#337).
+     * Conditions relues sous verrou par UgcPlaceRenouncement. Le refus avant confirmation passe par cancel.
+     *
+     * POST /api/v1/face/candidatures/{candidature}/renounce
+     */
+    public function renounce(Request $request, Candidature $candidature, UgcPlaceRenouncement $renouncement): JsonResponse
+    {
+        $user = $request->user();
+
+        if ($user->userable_type !== Face::class) {
+            abort(403, 'Accès réservé aux Faces');
+        }
+        if ($candidature->face_id !== $user->userable->id) {
+            abort(403, 'Cette candidature ne vous appartient pas');
+        }
+
+        $refusal = $renouncement->renounce($candidature);
+        if ($refusal !== null) {
+            return response()->json($refusal['code']->envelope($refusal['message']), 422);
+        }
+
+        return response()->json(['message' => 'Vous avez renoncé à votre place.']);
     }
 
     /**
@@ -574,7 +624,7 @@ class CandidatureController extends Controller
         $candidature->loadMissing('mission');
         if ($candidature->status === CandidatureStatus::Accepted
             && $candidature->mission?->type_compensation === CompensationType::Hybrid) {
-            app(MissionPaymentService::class)->unwindUgcCandidatureSlot($candidature, 'ugc_face_declined');
+            app(MissionPaymentService::class)->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::FaceDeclined);
 
             return response()->json([
                 'message' => 'Candidature annulée — le producteur a été remboursé.',

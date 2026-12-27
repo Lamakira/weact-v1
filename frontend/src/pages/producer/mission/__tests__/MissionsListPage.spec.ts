@@ -63,14 +63,17 @@ const ugcMissionFixture: Mission = {
   commission_ugc: 2500,
 }
 
+// Prestation seule : la commission dépend de la venue d'une Face (#339).
+const prestationMissionFixture: Mission = { ...ugcMissionFixture, id: 'prestation-mission-1', ugc_nature: 'prestation' }
+
 vi.mock('@/features/mission/composables', () => ({
   useMissionsList: () => ({
-    missions: ref<Mission[]>([missionFixture, ugcMissionFixture]),
+    missions: ref<Mission[]>([missionFixture, ugcMissionFixture, prestationMissionFixture]),
     isLoading: ref(false),
     error: ref(null),
     currentPage: ref(1),
     lastPage: ref(1),
-    total: ref(2),
+    total: ref(3),
     hasLoaded: ref(true),
     fetchMissions: fetchMissionsSpy,
     refreshMissions: vi.fn(),
@@ -148,7 +151,7 @@ describe('MissionsListPage — UGC commission tunnel (story 1.6)', () => {
   const overlayStub = defineComponent({
     name: 'UgcPaymentOverlay',
     // RH.2 : prop renommée commission → amount (mission paie toujours commission_ugc).
-    props: { modelValue: { type: Boolean, required: true }, amount: { type: Number, default: 0 } },
+    props: { modelValue: { type: Boolean, required: true }, amount: { type: Number, default: 0 }, prestation: { type: Boolean, default: false } },
     setup: (props) => () => (props.modelValue ? h('div', { 'data-testid': 'ugc-overlay-stub' }) : null),
   })
 
@@ -172,6 +175,17 @@ describe('MissionsListPage — UGC commission tunnel (story 1.6)', () => {
     await wrapper.find('[data-testid="pay-commission-ugc-mission-1"]').trigger('click')
 
     expect(wrapper.find('[data-testid="ugc-overlay-stub"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['ugc-mission-1', false],
+    ['prestation-mission-1', true],
+  ])('dit au tunnel si la mission offre une prestation (%s : %s)', async (id, prestation) => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find(`[data-testid="pay-commission-${id}"]`).trigger('click')
+
+    expect(wrapper.findComponent({ name: 'UgcPaymentOverlay' }).props('prestation')).toBe(prestation)
   })
 
   it('auto-opens the commission overlay when arriving with ?pay={missionId}', async () => {

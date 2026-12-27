@@ -673,6 +673,17 @@ describe('ImageContractSignDialog', () => {
       )
     })
 
+    it('Face, mission prestation : c\'est la place qui se confirme', async () => {
+      requestCodeMock.mockResolvedValue(codeReply())
+      const wrapper = mountDialog({ flow: 'mission', role: 'face', candidatureId: 'c-1', prestation: true })
+
+      await goToCodeStep(wrapper)
+
+      expect(wrapper.find('[data-testid="image-contract-no-code-hint"]').text()).toBe(
+        'Sans ce code, votre place ne peut pas être confirmée.',
+      )
+    })
+
     it('Face mineure : le code part au parent, motif candidature_confirm et encadré adapté', async () => {
       requestCodeMock.mockResolvedValue(codeReply('m•••@gmail.com'))
       const wrapper = mountDialog({ flow: 'mission', role: 'face', candidatureId: 'c-1', requiresGuardian: true })

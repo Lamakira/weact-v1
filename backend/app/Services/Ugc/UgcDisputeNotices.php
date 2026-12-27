@@ -16,7 +16,11 @@ use App\Models\Candidature;
 use App\Models\Deliverable;
 use App\Models\Mission;
 use App\Models\UgcDispute;
+use App\Support\FrenchText;
 use App\Support\Money;
+use App\Support\PrestationRenounceText;
+use App\Support\UgcDealFace;
+use App\Support\UgcPrestation;
 use App\ValueObjects\UgcDisputeNotice;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -155,7 +159,8 @@ class UgcDisputeNotices
     public function withdrawal(Booking|Candidature $deal, Collection $videos, bool $toFace): array
     {
         $one = $videos->count() === 1;
-        $kinds = $videos->map(fn (Deliverable $video): string => $video->kind->label())->join(', ', ' et ');
+        $kinds = $videos->map(fn (Deliverable $video): string => $video->kind->afterVideo(UgcPrestation::is($deal)))->join(', ', ' et ');
+        // Repris par DeletedNameInNotifications, qui y cherche le nom : même phrase pour un booking et une place.
         $closed = "Le litige sur {$this->product($deal)} a clos le deal.";
 
         return $toFace
@@ -256,11 +261,12 @@ class UgcDisputeNotices
 
         $face = $this->faceSubjectFor($deal);
         if (in_array($dispute->type, [UgcDisputeType::ProductDamaged, UgcDisputeType::PrestationNotProvided], true)) {
-            $periodOver = $dispute->type === UgcDisputeType::PrestationNotProvided && $deal instanceof Booking && $deal->prestationPeriodIsOver();
+            $periodOver = $dispute->type === UgcDisputeType::PrestationNotProvided
+                && UgcPrestation::terms($deal)?->prestationPeriodIsOver() === true;
             $next = match (true) {
-                // Plus de passage possible : le booking est clos 48 h après la période (UgcSuspensionService::closeNoShowPrestation).
+                // Plus de passage possible : le deal est clos 48 h après la période (UgcSuspensionService).
                 $periodOver => "Le litige est fermé. La période de validité est terminée sans passage confirmé\u{00A0}: "
-                    .'le booking sera clos et vous serez remboursé de tout ce que vous avez payé.',
+                    .$this->willCloseWithoutVisit($deal),
                 // Jamais dit au Producteur que la Face est suspendue.
                 $deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended => 'Le litige est fermé.',
                 default => 'Le litige est fermé et le deal continue.',
@@ -298,7 +304,11 @@ class UgcDisputeNotices
         $verdict = "{$subject} sur {$product}.";
 
         if ($deal->shipment?->isClosedByDispute()) {
-            $closed = $deal instanceof Booking ? 'Le booking est clos.' : 'Le deal est clos.';
+            $closed = match (true) {
+                $deal instanceof Booking => 'Le booking est clos.',
+                UgcPrestation::is($deal) => 'La place est close.',
+                default => 'Le deal est clos.',
+            };
 
             return [$subject, implode(' ', array_filter([
                 $verdict,
@@ -319,6 +329,11 @@ class UgcDisputeNotices
         }
 
         if ($deal->shipment?->tunnel_status === UgcTunnelStatus::Suspended) {
+            // Place prestation : le Producteur lit « Délai dépassé » (ProducerCandidatureResource), jamais une suspension.
+            if (! $toFace && $deal instanceof Candidature && UgcPrestation::is($deal)) {
+                return [$subject, "{$verdict} Le passage reste confirmé. Le délai pour envoyer la vidéo est dépassé."];
+            }
+
             return [$subject, match ($dispute->type) {
                 UgcDisputeType::FalseVisitConfirmation => "{$verdict} Le passage reste confirmé. Le deal reste suspendu.",
                 UgcDisputeType::ProductDamaged => "{$verdict} Le deal reste suspendu.",
@@ -379,22 +394,41 @@ class UgcDisputeNotices
      */
     private function visitStillPossible(Booking|Candidature $deal, bool $toFace): string
     {
-        $lastDay = $deal instanceof Booking ? $deal->validity_ends_on : null;
+        $lastDay = UgcPrestation::terms($deal)?->validity_ends_on;
         if ($lastDay === null) {
             return 'Le deal continue.';
         }
+        // Un booking est alors clos par la décision (closedWithoutFace) ; une place, par la règle d'absence.
+        if ($deal instanceof Candidature && UgcDealFace::isDeleted($deal)) {
+            return "La Face a supprimé son compte\u{00A0}: la place sera libérée "
+                .Booking::PRESTATION_NO_SHOW_GRACE_HOURS."\u{00A0}h après la fin de la période de validité.";
+        }
         // Même règle que la confirmation de passage : jusqu'au dernier jour, heure du Bénin.
         if (Mission::businessToday() > $lastDay->toDateString()) {
-            return "La période de validité est terminée sans passage confirmé\u{00A0}: le booking sera clos et "
-                .($toFace
-                    ? "votre accès à l'UGC suspendu 7\u{00A0}jours."
-                    : 'vous serez remboursé de tout ce que vous avez payé.');
+            return "La période de validité est terminée sans passage confirmé\u{00A0}: ".match (true) {
+                ! $toFace => $this->willCloseWithoutVisit($deal),
+                $deal instanceof Booking => "le booking sera clos et votre accès à l'UGC suspendu ".PrestationRenounceText::suspensionDays().'.',
+                default => "la place sera close et votre accès à l'UGC suspendu ".PrestationRenounceText::suspensionDays().'.',
+            };
         }
-        $until = $lastDay->copy()->locale('fr')->translatedFormat('j F Y');
+        $until = FrenchText::dayWithYear($lastDay);
 
         return $toFace
             ? "Le deal continue\u{00A0}: confirmez votre passage au plus tard le {$until}, dernier jour de la période de validité."
             : "Le deal continue\u{00A0}: {$this->faceSubjectFor($deal)} peut confirmer son passage jusqu'au {$until}.";
+    }
+
+    /**
+     * Période finie sans passage, dit au Producteur : la clôture à venir et ce qu'elle lui rend, sans jamais dire
+     * que la Face est suspendue. Mission prestation seule : il n'a rien payé pour cette place.
+     */
+    private function willCloseWithoutVisit(Booking|Candidature $deal): string
+    {
+        return match (true) {
+            $deal instanceof Booking => 'le booking sera clos et vous serez remboursé de tout ce que vous avez payé.',
+            $this->amounts->isPaidFormula($deal) => 'la place sera close et vous serez remboursé de tout ce que vous avez payé pour elle.',
+            default => 'la place sera close.',
+        };
     }
 
     /** La phrase sur les délais de la Face, seulement tant qu'elle a une vidéo à envoyer à temps. */
@@ -438,7 +472,15 @@ class UgcDisputeNotices
             return '';
         }
         if ($balance['paid'] === null) {
-            return 'La commission de la mission couvre toutes les places, elle n\'est donc pas rendue.';
+            $kept = $deal instanceof Candidature ? $deal->mission?->keptCommissionReason() : null;
+
+            return match (true) {
+                ! UgcPrestation::is($deal) => 'La commission de la mission couvre toutes les places, elle n\'est donc pas rendue.',
+                $dispute->type->closesInFavorOfFace() => "WeAct garde la commission de publication\u{00A0}: la prestation n'a pas été assurée.",
+                $kept !== null => "WeAct garde la commission de publication\u{00A0}: {$kept}.",
+                // Rendue par le contrôle horaire de #339, une fois toutes les places closes.
+                default => 'La commission de publication vous sera rendue si aucune Face n\'est venue sur cette mission.',
+            };
         }
 
         $isPaid = $this->amounts->isPaidFormula($deal);
@@ -466,23 +508,30 @@ class UgcDisputeNotices
     /** Place de mission rouverte par la décision : l'ancienne notification de place libérée n'est plus envoyée. */
     private function reopenedPlace(UgcDispute $dispute): ?string
     {
-        $until = $dispute->place_reopened_until?->locale('fr')->translatedFormat('j F Y');
+        $reopenedUntil = $dispute->place_reopened_until;
 
-        return $until === null ? null : "La place est rouverte aux candidatures jusqu'au {$until}.";
+        return $reopenedUntil === null ? null : "La place est rouverte aux candidatures jusqu'au ".FrenchText::dayWithYear($reopenedUntil).'.';
     }
 
     private function dateTime(?CarbonInterface $date): ?string
     {
-        return $date?->setTimezone((string) config('app.business_timezone'))
-            ->locale('fr')
-            ->translatedFormat('j F Y \à H:i');
+        if ($date === null) {
+            return null;
+        }
+        $local = $date->copy()->setTimezone((string) config('app.business_timezone'));
+
+        return FrenchText::dayWithYear($local).' à '.$local->format('H:i');
     }
 
     private function product(Booking|Candidature $deal): string
     {
         $name = $this->productNameFor($deal);
 
-        return $name === '' ? 'votre produit' : "« {$name} »";
+        return match (true) {
+            $name !== '' => "« {$name} »",
+            UgcPrestation::is($deal) => 'votre prestation',
+            default => 'votre produit',
+        };
     }
 
     /** « à Aïcha Dossou » ; sans nom connu, « au Producteur » ou « à la Face ». */
@@ -505,7 +554,7 @@ class UgcDisputeNotices
             return 'de la Face';
         }
 
-        return (preg_match('/^[aàâäeéèêëiîïoôöuùûüœæ]/iu', $name) === 1 ? "d'" : 'de ').$name;
+        return FrenchText::of($name);
     }
 
     private function pathFor(Booking|Candidature $deal, bool $toFace): string

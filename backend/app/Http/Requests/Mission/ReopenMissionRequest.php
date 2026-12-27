@@ -111,6 +111,10 @@ class ReopenMissionRequest extends FormRequest
 
                 return;
             }
+
+            if ($mission->prestationDeadlineIsTooLate()) {
+                $validator->errors()->add('status', Mission::prestationDeadlineTooLateMessage('elle ne peut pas être rouverte.'));
+            }
         });
     }
 }

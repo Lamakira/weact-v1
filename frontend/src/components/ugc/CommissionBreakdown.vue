@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { formatMoney } from '@/utils/money'
+import { prestationCommissionNote } from './prestationCommission'
 import { computed } from 'vue'
 import { Check, Receipt } from 'lucide-vue-next'
 import {
@@ -41,7 +42,7 @@ const props = withDefaults(
      * Sans effet en mode mission.
      */
     afterReview?: boolean
-    /** Booking prestation (#319) : même calcul, mots de la prestation au lieu du produit. */
+    /** Prestation (booking #319, mission #333) : même calcul, mots de la prestation au lieu du produit. */
     prestation?: boolean
   }>(),
   {
@@ -124,7 +125,10 @@ const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCo
             <span class="font-semibold text-gray-900">À payer maintenant</span>
             <span class="text-base font-bold text-weact">Gratuit</span>
           </div>
-          <p class="mt-1 text-[10px] text-gray-400">
+          <p v-if="prestation" class="mt-1 text-xs text-gray-500" data-testid="prestation-refund-note">
+            Si une Face renonce ou ne vient pas, les {{ formatMoney(onPlatformTotal) }} payés pour elle vous sont rendus en crédit sur votre portefeuille WeAct.
+          </p>
+          <p v-else class="mt-1 text-[10px] text-gray-400">
             Publication gratuite. À l'acceptation de chaque Face, vous réglez la rémunération
             + la commission WeAct. La rémunération est séquestrée par WeAct puis versée
             à la Face après validation des vidéos ; le produit reste géré directement par vous.
@@ -185,7 +189,11 @@ const missionHybridTotal = computed(() => onPlatformTotal.value * missionFacesCo
             <span v-else class="font-semibold text-gray-900">{{ dueLabel }}</span>
             <span class="text-base font-bold text-gray-900">{{ formatMoney(commission) }}</span>
           </div>
-          <p class="mt-1 text-[10px] text-gray-400">
+          <!-- Mission prestation (#333) : quand la commission reste à WeAct, quand elle revient -->
+          <p v-if="prestation && mode === 'mission'" class="mt-1 text-xs text-gray-500" data-testid="prestation-refund-note">
+            {{ prestationCommissionNote(commission) }}
+          </p>
+          <p v-else class="mt-1 text-[10px] text-gray-400">
             {{ prestation ? 'La prestation est gérée directement par vous.' : 'Le produit et la rémunération sont gérés directement par vous.' }} WeAct ne facture que sa commission.
           </p>
         </div>

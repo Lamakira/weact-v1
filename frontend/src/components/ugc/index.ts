@@ -23,6 +23,10 @@ export { default as ProductPhotoGallery } from './ProductPhotoGallery.vue'
 export { default as PriceProofField } from './PriceProofField.vue'
 export { default as PriceProofList } from './PriceProofList.vue'
 export { default as UgcValueQuestion } from './UgcValueQuestion.vue'
+export { default as UgcNatureChoice } from './UgcNatureChoice.vue'
+export { default as PrestationDescriptionField } from './PrestationDescriptionField.vue'
+export { default as PrestationLocationChoice } from './PrestationLocationChoice.vue'
+export { default as PrestationPeriodFields } from './PrestationPeriodFields.vue'
 export { default as UgcPrestationSummary } from './UgcPrestationSummary.vue'
 export { default as UgcPriceReviewNotice } from './UgcPriceReviewNotice.vue'
 export { default as UgcPriceReviewResubmitDialog } from './UgcPriceReviewResubmitDialog.vue'
@@ -37,6 +41,9 @@ export {
   type PriceReviewResubmitPayload,
   type PriceReviewStatus,
 } from './priceReview'
+export { default as UgcFalseVisitAction } from './UgcFalseVisitAction.vue'
+export { default as UgcNotProvidedAction } from './UgcNotProvidedAction.vue'
+export { default as UgcVisitAction } from './UgcVisitAction.vue'
 export { default as UgcVisitConfirmDialog } from './UgcVisitConfirmDialog.vue'
 export { default as UgcVisitConfirmedCard } from './UgcVisitConfirmedCard.vue'
 export { default as UgcReceptionNextSteps } from './UgcReceptionNextSteps.vue'
@@ -85,6 +92,8 @@ export {
   type UgcSuspensionStatus,
   type UgcSuspensionStatusResponse,
   type UgcSuspensionActionResponse,
+  verifiedProducerText,
+  formulaBesideUgc,
 } from './ugc'
 export {
   DISPUTE_ANCHOR,

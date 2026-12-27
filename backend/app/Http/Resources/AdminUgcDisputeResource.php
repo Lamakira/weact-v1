@@ -16,6 +16,7 @@ use App\Services\Ugc\UgcDeadlineService;
 use App\Services\Ugc\UgcDisputeAmounts;
 use App\Services\Ugc\UgcDisputeOptions;
 use App\Support\Money;
+use App\Support\UgcPrestation;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\URL;
@@ -39,6 +40,9 @@ class AdminUgcDisputeResource extends JsonResource
     {
         $dispute = $this->resource;
         $deal = $dispute->owner;
+        if ($deal !== null) {
+            UgcPrestation::shareDealWithFollowUp($deal);
+        }
         $face = $this->face($deal);
         $producer = $this->producer($deal);
         $openedBy = $dispute->type->openedBy();
@@ -60,7 +64,7 @@ class AdminUgcDisputeResource extends JsonResource
             'producer' => $producer,
             'deal' => $deal === null ? null : $this->deal($deal),
             'amounts' => $deal === null ? null : $this->amounts($deal),
-            'shipment' => $deal?->shipment === null ? null : $this->shipment($deal->shipment, $this->isPrestation($deal)),
+            'shipment' => $deal?->shipment === null ? null : $this->shipment($deal->shipment, UgcPrestation::is($deal)),
             'product_photos' => ProductPhotoResource::collection(
                 ($deal instanceof Candidature ? $deal->mission?->productPhotos : $deal?->productPhotos) ?? []
             ),
@@ -100,16 +104,11 @@ class AdminUgcDisputeResource extends JsonResource
             'id' => $source?->uuid,
             'product_name' => $source?->nom_produit,
             'product_value' => $source?->valeur_produit,
-            // Booking prestation (#321) : nature et période de validité, à la place d'un colis.
-            'nature' => $this->isPrestation($deal) ? 'prestation' : 'product',
-            'validity_starts_on' => $deal instanceof Booking ? $deal->validity_starts_on?->toDateString() : null,
-            'validity_ends_on' => $deal instanceof Booking ? $deal->validity_ends_on?->toDateString() : null,
+            // Prestation (#321, #332) : nature et période de validité, à la place d'un colis.
+            'nature' => UgcPrestation::is($deal) ? 'prestation' : 'product',
+            'validity_starts_on' => $source?->validity_starts_on?->toDateString(),
+            'validity_ends_on' => $source?->validity_ends_on?->toDateString(),
         ];
-    }
-
-    private function isPrestation(Booking|Candidature|null $deal): bool
-    {
-        return $deal instanceof Booking && $deal->isPrestation();
     }
 
     /**
@@ -135,7 +134,8 @@ class AdminUgcDisputeResource extends JsonResource
             'held' => $escrow === null ? null : ($escrow['status'] === EscrowStatus::Locked ? $escrow['amount'] : 0),
             'held_note' => $settled === null ? null : sprintf(
                 '%s déjà %s%s',
-                Money::format($escrow['amount']),
+                // Place rendue en entier (#330) : part de WeAct comprise, pas le seul séquestre.
+                Money::format($escrow['status'] === EscrowStatus::Refunded && $deal instanceof Candidature ? $amounts->returned($deal) : $escrow['amount']),
                 $settled,
                 $escrow['settled_at'] === null ? '' : ' le '.Booking::formatForBusiness($escrow['settled_at'], 'd/m/Y'),
             ),
@@ -151,7 +151,7 @@ class AdminUgcDisputeResource extends JsonResource
 
         return [
             'id' => $video->uuid,
-            'kind_label' => $video->kind->label(),
+            'kind_label' => $video->kind->labelFor(UgcPrestation::is($video)),
             'validation_status_label' => $video->validation_status->label(),
             'validated_at' => $video->validated_at?->toIso8601String(),
             'withdrawn_at' => $video->withdrawn_at?->toIso8601String(),
@@ -174,7 +174,7 @@ class AdminUgcDisputeResource extends JsonResource
             'recu_le' => $shipment->recu_le?->toIso8601String(),
             'step_label' => $shipment->tunnel_status === UgcTunnelStatus::Received
                 ? ($prestation ? 'Vidéo sur place attendue' : 'Unboxing attendu')
-                : $shipment->tunnel_status->label(),
+                : $shipment->tunnel_status->labelFor($prestation),
             // Délais arrêtés par un signalement « produit abîmé » ouvert (#314) : aucune échéance ne court.
             'face_deadline_at' => $shipment->deadlinesArePaused()
                 ? null

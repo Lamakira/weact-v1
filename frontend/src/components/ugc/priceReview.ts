@@ -52,12 +52,16 @@ export function expiredPriceReviewReason(status: 'pending' | 'refused', noun: 'd
     : `Votre ${noun} refusée n'a pas été corrigée et renvoyée à temps.`
 }
 
-/** Refus du renvoi : la description à son champ, le reste en bas de la fenêtre. */
-export function splitResubmitError(error: unknown, fallback: string): { description: string | null; failure: string | null } {
-  const { description, ...others } = getApiErrorDetails(error)
+/** Refus du renvoi : chaque description à son champ, le reste en bas de la fenêtre. */
+export function splitResubmitError(
+  error: unknown,
+  fallback: string,
+): { description: string | null; prestationDescription?: string; failure: string | null } {
+  const { description, prestation_description, ...others } = getApiErrorDetails(error)
   const message = description?.[0]
-  if (!message) return { description: null, failure: formatApiError(error, fallback) }
-  return { description: message, failure: Object.values(others)[0]?.[0] ?? null }
+  const prestationDescription = prestation_description?.[0]
+  if (!message && !prestationDescription) return { description: null, failure: formatApiError(error, fallback) }
+  return { description: message ?? null, prestationDescription, failure: Object.values(others)[0]?.[0] ?? null }
 }
 
 export type PriceReviewOwnerKind = 'booking' | 'mission'
@@ -74,6 +78,8 @@ export function priceReviewIntentFrom(value: unknown): PriceReviewIntent | null 
 export interface PriceReviewResubmitPayload {
   valeur_produit?: number
   description?: string
+  /** Mission prestation seulement (#333). */
+  prestation_description?: string
   price_proof_files: File[]
   price_proof_links: string[]
 }
@@ -88,6 +94,7 @@ export async function resubmitPriceReview<T>(kind: PriceReviewOwnerKind, id: str
   const formData = new FormData()
   if (payload.valeur_produit !== undefined) formData.append('valeur_produit', String(payload.valeur_produit))
   if (payload.description !== undefined) formData.append('description', payload.description)
+  if (payload.prestation_description !== undefined) formData.append('prestation_description', payload.prestation_description)
   payload.price_proof_files.forEach((file) => formData.append('price_proof_files[]', file))
   payload.price_proof_links.forEach((link) => formData.append('price_proof_links[]', link))
 

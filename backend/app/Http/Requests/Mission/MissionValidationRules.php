@@ -6,6 +6,7 @@ namespace App\Http\Requests\Mission;
 
 use App\Enums\MissionGender;
 use App\Enums\MissionType;
+use App\Models\Mission;
 use Illuminate\Validation\Rule;
 
 /**
@@ -44,7 +45,8 @@ trait MissionValidationRules
             'date_tournage' => ['required', 'date', 'after:date_limite_candidature'],
             'profil_recherche' => ['required', 'string', 'max:5000'],
             'budget' => ['required', 'integer', 'min:1', 'max:4294967295'],
-            'date_limite_candidature' => ['required', 'date', 'after:today'],
+            // « Aujourd'hui » = jour calendaire du fuseau métier, comme la clôture elle-même.
+            'date_limite_candidature' => ['required', 'date', 'after:'.Mission::businessToday()],
             'nombre_faces_voulu' => ['nullable', 'integer', 'min:1', 'max:65535'],
             'type_mission' => ['required', Rule::in(MissionType::values())],
             'type_mission_autre' => ['nullable', 'required_if:type_mission,autre', 'string', 'max:200'],

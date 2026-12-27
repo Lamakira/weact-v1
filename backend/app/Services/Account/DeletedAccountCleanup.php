@@ -10,6 +10,8 @@ use App\Enums\EscrowStatus;
 use App\Enums\FaceSubscriptionStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
+use App\Enums\PrestationLocation;
 use App\Enums\UgcRefundReason;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -27,13 +29,14 @@ use App\Services\FaceSubscriptionPaymentService;
 use App\Services\MissionPaymentService;
 use App\Services\MissionService;
 use App\Services\Ugc\UgcRefundService;
+use App\Support\FrenchText;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Ferme ce qu'un compte supprimé laissait en attente : candidatures, bookings pas encore payés,
- * sélections, places et abonnement en cours de paiement, places UGC dont le produit n'est pas encore
- * envoyé. L'autre partie est prévenue tout de suite. Un produit de mission déjà envoyé n'est pas touché
+ * sélections, places et abonnement en cours de paiement, places UGC dont le deal n'a pas commencé
+ * (produit pas envoyé, prestation en attente de passage). L'autre partie est prévenue tout de suite. Un produit de mission déjà envoyé n'est pas touché
  * ici. Un booking UGC dont la commission est payée est clos et sa commission rendue au Producteur (spec
  * #308, décision 1), sauf litige ouvert : l'admin tranche.
  *
@@ -62,13 +65,15 @@ final class DeletedAccountCleanup
                 ->get()
                 ->each(fn (Candidature $candidature) => $this->safely($candidature, fn () => $this->withdraw($candidature)));
 
-            // Produit pas encore envoyé : plus personne ne le recevrait. Aucun argent de la Face ici, un
-            // séquestre bloqué refuse la suppression (AccountDeletionGuard).
+            // Deal pas commencé : plus personne ne recevrait le produit ni ne viendrait. Libérée tout de suite,
+            // même pendant la période d'une prestation : la Face n'est pas une absente. Aucun argent de la Face
+            // ici, un séquestre bloqué refuse la suppression (AccountDeletionGuard).
             Candidature::query()
                 ->where('face_id', $user->userable_id)
                 ->whereIn('status', [CandidatureStatus::Accepted->value, CandidatureStatus::Confirmed->value])
                 ->whereHas('mission', fn ($q) => $q->where('type_mission', MissionType::Ugc->value))
-                ->whereDoesntHave('shipment')
+                ->dealNotStarted()
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->scopes('open'))
                 ->get()
                 ->each(fn (Candidature $candidature) => $this->safely($candidature, fn () => $this->freePlace($candidature)));
 
@@ -104,6 +109,17 @@ final class DeletedAccountCleanup
                 ->where('status', MissionPaymentStatus::Pending->value)
                 ->get()
                 ->each(fn (MissionPayment $payment) => $this->safely($payment, fn () => $this->dropSelection($payment)));
+
+            // Places prestation que personne n'accueillera plus (#335) : AccountDeletionGuard refuse la suppression
+            // tant qu'il y en a, filet pour celles arrivées entre-temps.
+            Candidature::query()
+                ->whereIn('status', [CandidatureStatus::Accepted->value, CandidatureStatus::Confirmed->value])
+                ->whereIn('mission_id', Mission::query()->where('producer_id', $user->userable_id)->offersPrestation()->select('id'))
+                ->dealNotStarted()
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->scopes('open'))
+                ->with('mission')
+                ->get()
+                ->each(fn (Candidature $candidature) => $this->safely($candidature, fn () => $this->freePlaceOfDeletedProducer($candidature)));
         }
 
         Booking::query()
@@ -111,6 +127,20 @@ final class DeletedAccountCleanup
             ->whereIn('status', [BookingStatus::Pending->value, BookingStatus::Accepted->value])
             ->get()
             ->each(fn (Booking $booking) => $this->safely($booking, fn () => $this->bookings->cancelForDeletedAccount($booking, $user)));
+    }
+
+    /**
+     * Place prestation restée en attente de passage alors que sa Face ou son Producteur a supprimé son compte
+     * (libération échouée, ou place confirmée pendant la suppression) : libérée sans sanction, avec les mêmes
+     * messages qu'à la suppression (#338).
+     *
+     * @return bool la place vient d'être libérée
+     */
+    public function freeWaitingPlace(Candidature $place): bool
+    {
+        return User::isDeletedProfile(Producer::class, $place->mission?->producer_id)
+            ? $this->freePlaceOfDeletedProducer($place)
+            : $this->freePlace($place);
     }
 
     private function withdraw(Candidature $candidature): void
@@ -133,10 +163,10 @@ final class DeletedAccountCleanup
         $this->withdrawal->withdraw($candidature);
     }
 
-    private function freePlace(Candidature $candidature): void
+    private function freePlace(Candidature $candidature): bool
     {
-        if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, MissionPaymentService::FACE_ACCOUNT_DELETED, onlyBeforeShipment: true)) {
-            return;
+        if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::FaceAccountDeleted, onlyIfNotStarted: true)) {
+            return false;
         }
 
         $mission = Mission::query()->find($candidature->mission_id); // relue : la libération a pu la rouvrir
@@ -146,21 +176,59 @@ final class DeletedAccountCleanup
             ->value('id');
 
         if ($mission === null || $producerUserId === null) {
-            return;
+            return true;
         }
 
-        $until = $mission->freePlaceOpenUntil()?->locale('fr')->translatedFormat('j F Y');
+        $openUntil = $mission->freePlaceOpenUntil();
+        $until = $openUntil === null ? null : FrenchText::dayWithYear($openUntil);
+        $freed = $mission->isPrestation()
+            ? "n'est plus disponible\u{00A0}: sa place est libérée"
+            : "n'est plus disponible. N'envoyez pas le produit\u{00A0}: sa place est libérée";
         Notification::create([
             'user_id' => $producerUserId,
             'type' => 'candidature_withdrawn_unavailable',
             'data' => [
-                'message' => "Une Face retenue pour votre mission « {$mission->titre} » n'est plus disponible. N'envoyez pas le produit\u{00A0}: sa place est libérée"
+                'message' => "Une Face retenue pour votre mission « {$mission->titre} » {$freed}"
                     .($until === null ? '.' : " et rouverte aux candidatures jusqu'au {$until}."),
                 'mission_id' => $mission->id,
                 'candidature_id' => $candidature->id,
                 'url' => "/producer/missions/{$mission->uuid}?tab=candidatures",
             ],
         ]);
+
+        return true;
+    }
+
+    /** Aucune sanction : la Face est prévenue avant de se déplacer. Un séquestre bloqué revient au Producteur. */
+    private function freePlaceOfDeletedProducer(Candidature $candidature): bool
+    {
+        if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::ProducerAccountDeleted, onlyIfNotStarted: true, notify: false)) {
+            return false;
+        }
+
+        $mission = $candidature->mission;
+        $faceUserId = User::query()
+            ->where('userable_type', Face::class)
+            ->where('userable_id', $candidature->face_id)
+            ->value('id');
+
+        if ($mission === null || $faceUserId === null) {
+            return true;
+        }
+
+        $stayHome = $mission->prestation_location === PrestationLocation::OnSite ? ' Ne vous rendez pas sur place.' : '';
+        Notification::create([
+            'user_id' => $faceUserId,
+            'type' => 'mission_candidature_slot_released',
+            'data' => [
+                'message' => "Votre place sur la mission « {$mission->titre} » est libérée\u{00A0}: le Producteur a supprimé son compte.{$stayHome} Aucune sanction ne s'applique à votre compte.",
+                'mission_id' => $mission->id,
+                'candidature_id' => $candidature->id,
+                'url' => "/face/missions/{$mission->uuid}",
+            ] + ($mission->isPrestation() ? [] : ['reason' => MissionPaymentService::PRODUCER_ACCOUNT_DELETED]),
+        ]);
+
+        return true;
     }
 
     /**

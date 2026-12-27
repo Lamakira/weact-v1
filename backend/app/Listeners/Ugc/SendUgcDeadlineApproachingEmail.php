@@ -7,8 +7,8 @@ namespace App\Listeners\Ugc;
 use App\Events\UgcDeadlineApproaching;
 use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Mail\UgcDeadlineApproachingMail;
-use App\Models\Booking;
 use App\Services\Ugc\UgcDeadlineService;
+use App\Support\UgcPrestation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -47,7 +47,7 @@ final class SendUgcDeadlineApproachingEmail
             Mail::to($email)->queue(new UgcDeadlineApproachingMail(
                 faceName: $this->faceNameFor($owner),
                 productName: $this->productNameFor($owner),
-                kindLabel: $window['kind']->labelFor(Booking::ownsPrestation($shipment)),
+                kindLabel: $window['kind']->labelFor(UgcPrestation::is($shipment)),
                 remaining: $this->humanizeRemaining($window['deadline']),
                 level: $event->level,
                 dealUrl: $this->faceDealUrlFor($owner),

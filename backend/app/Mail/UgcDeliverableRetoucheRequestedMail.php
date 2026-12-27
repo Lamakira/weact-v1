@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
-use App\Models\Booking;
 use App\Models\Deliverable;
+use App\Support\UgcPrestation;
 use Illuminate\Mail\Mailables\Content;
 
 /**
@@ -34,7 +34,7 @@ final class UgcDeliverableRetoucheRequestedMail extends BaseMail
             with: [
                 'faceName' => $this->faceName,
                 'productName' => $this->productName,
-                'kindLabel' => $this->deliverable->kind->labelFor(Booking::ownsPrestation($this->deliverable)),
+                'kindLabel' => $this->deliverable->kind->labelFor(UgcPrestation::is($this->deliverable)),
                 'reviewNote' => (string) $this->deliverable->review_note,
                 'dealUrl' => $this->dealUrl,
             ],

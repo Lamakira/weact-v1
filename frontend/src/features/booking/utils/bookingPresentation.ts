@@ -27,7 +27,7 @@ import {
 import { BOOKING_BUSINESS_TIMEZONE, formatBookingDeadline } from './formatBookingDeadline'
 import {
   PRESTATION_PERIOD_OVER_TITLE,
-  VISIT_CLOSING_FACE_TEXT,
+  visitClosingFaceText,
   formatPrestationDay,
   formatPrestationPeriod,
   isPrestationPeriodOver,
@@ -450,7 +450,7 @@ function titleFor(booking: Booking, role: BookingRole, now: number): string {
       if (producer) return ugc ? `Demande à ${other} : ${ugcDue(booking).toSettle.toLowerCase()}` : `Demande envoyée à ${other}`
       return `Nouvelle demande ${ofName(other)}`
     case BookingStatus.COMMISSION_PAID:
-      return producer ? `${ugcDue(booking).done} : en attente ${ofName(other)}` : `Nouvelle demande ${ofName(other)}`
+      return producer ? `${ugcDue(booking).done}\u00A0: en attente ${ofName(other)}` : `Nouvelle demande ${ofName(other)}`
     case BookingStatus.ACCEPTED:
       if (ugc) {
         if (booking.shipment) return ugcDeliveryTitle(booking, role, now)
@@ -555,7 +555,7 @@ function visitOverNext(booking: Booking, role: BookingRole, phase: 'over' | 'clo
   const canReport = !isClosing && canReportNotProvided(booking)
   return {
     headline: PRESTATION_PERIOD_OVER_TITLE,
-    text: isClosing ? VISIT_CLOSING_FACE_TEXT : visitOverFaceText(other, closesAt, canReport),
+    text: isClosing ? visitClosingFaceText('booking') : visitOverFaceText('booking', other, closesAt, canReport),
     who: canReport ? YOU_ACT : 'Clôture automatique',
     deadlineAt,
   }
@@ -613,7 +613,7 @@ function nextFor(booking: Booking, role: BookingRole, now: number): BookingNext 
     case BookingStatus.COMMISSION_PAID:
       if (producer) {
         return none(
-          `${ugcDue(booking).done} : la Face doit répondre`,
+          `${ugcDue(booking).done}\u00A0: la Face doit répondre`,
           `Vous recevrez une notification dès sa décision. Si la Face refuse, ${ugcDue(booking).credited}.`,
           FACE_ACTS,
         )
@@ -997,18 +997,18 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n > 1 ? 's' : ''}`
 }
 
-/** Montant d'une ligne de la liste + sa légende ; « Produit seul » ou « Prestation seule » quand aucun argent ne circule. */
+/** Montant d'une ligne de la liste + sa légende ; « Produit seul » ou « UGC prestation seule » quand aucun argent ne circule. */
 export function bookingListAmount(booking: Booking, role: BookingRole): { text: string; caption: string } {
   const producer = role === 'producer'
   const amount = producer ? booking.montant_total_producteur : booking.montant_face_recoit
-  const alone = isPrestationDeal(booking) ? 'Prestation seule' : 'Produit seul'
+  const alone = isPrestationDeal(booking) ? 'UGC prestation seule' : 'Produit seul'
   if (!producer && isUgc(booking) && booking.face_pay_returned === true) {
     return { text: alone, caption: 'argent rendu au Producteur' }
   }
   if (isUgc(booking) && amount <= 0) return { text: alone, caption: 'sans argent' }
   if (producer) return { text: formatMoney(amount), caption: 'vous payez' }
   if (!isUgc(booking)) return { text: formatMoney(amount), caption: 'vous recevez' }
-  return { text: formatMoney(amount), caption: isPrestationDeal(booking) ? 'prestation + argent' : 'produit + argent' }
+  return { text: formatMoney(amount), caption: isPrestationDeal(booking) ? 'UGC payant' : 'produit + argent' }
 }
 
 /** Faits d'un booking UGC (« Produit : coffret Bissap » ou « Prestation : soin visage », « 2 vidéos ») ; vide pour un booking cash. */
