@@ -1,10 +1,27 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import CommissionBreakdown from '../CommissionBreakdown.vue'
-import { latestPrestationDeadline, prestationDeadlineError } from '../prestationPeriod'
+import {
+  formatPrestationDay,
+  formatPrestationPeriod,
+  formatPrestationPeriodShort,
+  formatPrestationPeriodWithYear,
+  latestPrestationDeadline,
+  prestationDeadlineError,
+} from '../prestationPeriod'
 
 const norm = (text: string): string => text.replace(/[\u00A0\u202F]/g, ' ').replace(/\s+/g, ' ')
 const NOW = new Date('2026-12-22T10:00:00Z')
+
+describe('jours d’une période', () => {
+  it('premier du mois : « 1er »', () => {
+    expect(formatPrestationDay('2027-01-01')).toBe('1er janvier')
+    expect(formatPrestationDay('2027-01-11')).toBe('11 janvier')
+    expect(formatPrestationPeriod('2027-01-01', '2027-02-01')).toBe('Du 1er janvier au 1er février')
+    expect(formatPrestationPeriodWithYear('2026-12-21', '2027-01-01')).toBe('Du 21 décembre 2026 au 1er janvier 2027')
+    expect(formatPrestationPeriodShort('2027-01-01', '2027-01-21')).toBe('Du 1er janv. au 21 janv.')
+  })
+})
 
 describe('clôture des candidatures d’une mission prestation', () => {
   it('fin le 9 février : au plus tard le 2 février', () => {

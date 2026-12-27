@@ -19,6 +19,7 @@ use App\Models\UgcDispute;
 use App\Models\User;
 use App\Services\Ugc\UgcDisputeEligibility;
 use App\Services\Ugc\UgcDisputeService;
+use App\Support\FrenchText;
 use App\Support\UgcPrestation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -164,11 +165,13 @@ class UgcDisputeController extends Controller
 
     private function notProvidedRefusalMessage(string $blockedReason, Booking|Candidature $deal): string
     {
+        $lastDay = UgcPrestation::terms($deal)?->validity_ends_on;
+
         return match ($blockedReason) {
             UgcDisputeEligibility::WINDOW_EXPIRED => sprintf(
                 "Le délai pour signaler cette prestation est passé\u{00A0}: il s'arrêtait %d\u{00A0}h après la fin de la période de validité, terminée le %s.",
                 Booking::PRESTATION_NO_SHOW_GRACE_HOURS,
-                UgcPrestation::terms($deal)?->validity_ends_on?->locale('fr')->translatedFormat('j F Y'),
+                $lastDay === null ? '' : FrenchText::dayWithYear($lastDay),
             ),
             UgcDisputeEligibility::NOT_A_PRESTATION => "Ce deal porte sur un produit\u{00A0}: il n'y a pas de prestation à signaler.",
             UgcDisputeEligibility::VISIT_CONFIRMED => "Vous avez confirmé votre passage\u{00A0}: la prestation ne peut plus être signalée comme non assurée.",

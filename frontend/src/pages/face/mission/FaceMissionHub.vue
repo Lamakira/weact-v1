@@ -146,7 +146,7 @@ const codeNoticeProps = computed(() =>
   props.mission.image_terms?.requires_guardian
     ? {
         title: 'Le code part à votre parent ou tuteur',
-        text: 'Il reçoit le contrat et le code par e-mail. Sans ce code, votre participation ne peut pas être confirmée.',
+        text: `Il reçoit le contrat et le code par e-mail. Sans ce code, votre ${isPrestation.value ? 'place' : 'participation'} ne peut pas être confirmée.`,
       }
     : {},
 )
@@ -631,6 +631,7 @@ const chatTarget = computed(() =>
           v-if="showImageTerms && mission.image_terms"
           :terms="mission.image_terms"
           :retained="candidature.status === 'accepted'"
+          :prestation="isPrestation"
         />
         <ImageContractCard
           v-if="candidature.image_contract"

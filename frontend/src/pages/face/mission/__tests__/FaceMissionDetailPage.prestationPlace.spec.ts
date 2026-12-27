@@ -226,6 +226,8 @@ describe('Face retenue sur une mission prestation (F2)', () => {
       },
     } as never)
     const wrapper = mountPage()
+    expect(plain(wrapper.get('[data-testid="mission-image-terms-note"]').text())).toContain('pour confirmer votre place.')
+    expect(wrapper.text()).not.toContain('votre participation')
     await wrapper.get('[data-testid="hub-action-desktop"]').trigger('click')
     await flushPromises()
 
@@ -233,6 +235,17 @@ describe('Face retenue sur une mission prestation (F2)', () => {
     expect(dialog).toContain('Prestation offerte : Soin visage éclat 60 min (valeur 60 000 F CFA)')
     expect(dialog).toContain("Pas d'exploitation de votre image avant la confirmation de votre passage.")
     wrapper.unmount()
+  })
+
+  it('Face mineure : sans le code du parent, c’est la place qui ne se confirme pas', () => {
+    mission.value = makeMission({
+      image_terms: {
+        finalite: 'Vidéos de présentation de la prestation (UGC)', supports: [], duree_annees: 1, requires_guardian: true,
+        territoire: { value: 'benin', label: 'Bénin' }, producer_signed_at: '2027-01-02T00:00:00Z', producer_signed_name: 'Spa',
+      },
+    } as never)
+
+    expect(plain(mountPage().text())).toContain('Sans ce code, votre place ne peut pas être confirmée.')
   })
 })
 

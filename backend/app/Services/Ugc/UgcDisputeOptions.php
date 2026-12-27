@@ -637,7 +637,7 @@ class UgcDisputeOptions
     /** « 8 décembre », dans le fuseau métier. */
     private function shortDay(?CarbonInterface $date): string
     {
-        return $date === null ? '' : $date->copy()->setTimezone((string) config('app.business_timezone'))->locale('fr')->translatedFormat('j F');
+        return $date === null ? '' : FrenchText::businessDay($date);
     }
 
     /**
@@ -871,7 +871,7 @@ class UgcDisputeOptions
     /** « 22 décembre 2026 ». Une date limite est déjà un jour du fuseau métier : aucune conversion. */
     private function day(CarbonInterface $date): string
     {
-        return $date->copy()->locale('fr')->translatedFormat('j F Y');
+        return FrenchText::dayWithYear($date);
     }
 
     /**

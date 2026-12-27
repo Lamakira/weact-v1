@@ -141,7 +141,7 @@ final class NotifyPartiesOnPlaceWithoutVisit
             ->resumeDeadline()
             ->setTimezone((string) config('app.business_timezone'));
 
-        return FrenchText::day($lift).' '.$lift->year;
+        return FrenchText::dayWithYear($lift);
     }
 
     private function mail(User $user, UgcVisitMissedMail|WalletCreditedMail $mail): void

@@ -411,7 +411,7 @@ class UgcDisputeNotices
                 default => "la place sera close et votre accès à l'UGC suspendu ".PrestationRenounceText::suspensionDays().'.',
             };
         }
-        $until = $lastDay->copy()->locale('fr')->translatedFormat('j F Y');
+        $until = FrenchText::dayWithYear($lastDay);
 
         return $toFace
             ? "Le deal continue\u{00A0}: confirmez votre passage au plus tard le {$until}, dernier jour de la période de validité."
@@ -508,16 +508,19 @@ class UgcDisputeNotices
     /** Place de mission rouverte par la décision : l'ancienne notification de place libérée n'est plus envoyée. */
     private function reopenedPlace(UgcDispute $dispute): ?string
     {
-        $until = $dispute->place_reopened_until?->locale('fr')->translatedFormat('j F Y');
+        $reopenedUntil = $dispute->place_reopened_until;
 
-        return $until === null ? null : "La place est rouverte aux candidatures jusqu'au {$until}.";
+        return $reopenedUntil === null ? null : "La place est rouverte aux candidatures jusqu'au ".FrenchText::dayWithYear($reopenedUntil).'.';
     }
 
     private function dateTime(?CarbonInterface $date): ?string
     {
-        return $date?->setTimezone((string) config('app.business_timezone'))
-            ->locale('fr')
-            ->translatedFormat('j F Y \à H:i');
+        if ($date === null) {
+            return null;
+        }
+        $local = $date->copy()->setTimezone((string) config('app.business_timezone'));
+
+        return FrenchText::dayWithYear($local).' à '.$local->format('H:i');
     }
 
     private function product(Booking|Candidature $deal): string

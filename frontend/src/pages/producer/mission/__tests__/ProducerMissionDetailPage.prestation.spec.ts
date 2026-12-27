@@ -75,6 +75,16 @@ describe('ProducerMissionDetailPage : mission prestation', () => {
     expect(wrapper.text()).toContain('Les passages sont en cours')
   })
 
+  it('avant la période : la suite annonce le premier jour, pas des passages en cours', async () => {
+    vi.setSystemTime(new Date('2027-01-10T22:59:59Z'))
+    const before = await page(mission())
+    expect(before.text()).toContain('Les passages commencent le 11 janvier')
+    expect(before.text()).not.toContain('Les passages sont en cours')
+
+    vi.setSystemTime(new Date('2027-01-10T23:00:00Z'))
+    expect((await page(mission())).text()).toContain('Les passages sont en cours')
+  })
+
   it('mission produit : écran inchangé', async () => {
     const wrapper = await page(mission({ ugc_nature: 'product', validity_starts_on: null, validity_ends_on: null }))
 

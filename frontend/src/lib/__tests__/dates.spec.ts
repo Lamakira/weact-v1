@@ -3,7 +3,10 @@ import {
   addDaysIso,
   bookingMinStartDateIso,
   bookingResponseDeadline,
+  formatBusinessDateTime,
+  formatBusinessDay,
   formatBusinessDeadline,
+  formatBusinessShortDateTime,
   toLocalIsoDate,
   tomorrowIso,
 } from '../dates'
@@ -11,6 +14,14 @@ import {
 describe('dates', () => {
   it('formate une date locale en AAAA-MM-JJ', () => {
     expect(toLocalIsoDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
+  })
+
+  it('premier du mois : « 1er », les autres jours en chiffre', () => {
+    expect(formatBusinessDay('2027-01-01')).toBe('1er janvier 2027')
+    expect(formatBusinessDay('2027-01-11')).toBe('11 janvier 2027')
+    // 23:30 UTC le 31 décembre = 00:30 le 1er janvier au Bénin.
+    expect(formatBusinessDateTime('2026-12-31T23:30:00Z', 'long')).toBe('1er janvier 2027 à 00:30')
+    expect(formatBusinessShortDateTime('2027-01-21T10:00:00Z')).toBe('21 janvier à 11:00')
   })
 
   it('ajoute des jours en franchissant mois et année', () => {

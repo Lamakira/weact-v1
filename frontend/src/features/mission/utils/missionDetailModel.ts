@@ -1,6 +1,7 @@
 import { expiredPriceReviewReason, isExpiredPriceReview, isHeldForPriceReview } from '@/components/ugc/priceReview'
 import { prestationCommissionNote } from '@/components/ugc/prestationCommission'
-import { formatBusinessLastMoment } from '@/lib/dates'
+import { formatPrestationDay } from '@/components/ugc/prestationPeriod'
+import { businessTodayIso, formatBusinessLastMoment } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
 import { isPrestationMission, type Mission, type MissionSummary, type MissionSummaryStep } from '../types'
@@ -381,9 +382,13 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
     const validated = summary.ugc_deliverables?.validated ?? 0
     if (isPrestationMission(mission)) {
       const progress = validated > 0 ? `${validated} ${plural(validated, 'vidéo validée', 'vidéos validées')} pour l'instant. ` : ''
+      const startsOn = mission.validity_starts_on
       return block(
-        'Les passages sont en cours',
-        `${progress}Les Faces viennent pendant la période, puis livrent leurs vidéos. Suivez chaque place dans l'onglet Candidatures.`,
+        startsOn && businessTodayIso() < startsOn
+          ? `Les passages commencent le ${formatPrestationDay(startsOn)}`
+          : 'Les passages sont en cours',
+        // « confirment leur passage » vaut aussi à domicile, où c'est le Producteur qui se déplace.
+        `${progress}Les Faces confirment leur passage pendant la période, puis livrent leurs vidéos. Suivez chaque place dans l'onglet Candidatures.`,
         WHO_FACES,
       )
     }

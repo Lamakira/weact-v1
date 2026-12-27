@@ -86,6 +86,11 @@ export function formatBusinessDeadline(deadline: Date, now: Date = new Date()): 
   return `le ${d}/${m} à ${time}`
 }
 
+/** Le premier du mois s'écrit « 1er » : Intl rend « 1 janvier ». Attend un texte qui commence par le jour. */
+export function withFirstOfMonth(text: string): string {
+  return text.replace(/^1(?=\s)/, '1er')
+}
+
 /** Morceaux d'une date à l'heure du Bénin, quel que soit le navigateur. */
 function businessParts(iso: string, month: 'short' | 'long'): (type: Intl.DateTimeFormatPartTypes) => string {
   const parts = new Intl.DateTimeFormat('fr-FR', {
@@ -104,21 +109,21 @@ function businessParts(iso: string, month: 'short' | 'long'): (type: Intl.DateTi
 export function formatBusinessDateTime(iso: string, month: 'short' | 'long' = 'short'): string {
   const get = businessParts(iso, month)
 
-  return `${get('day')} ${get('month')} ${get('year')} à ${get('hour')}:${get('minute')}`
+  return withFirstOfMonth(`${get('day')} ${get('month')} ${get('year')} à ${get('hour')}:${get('minute')}`)
 }
 
 /** « 16 décembre 2026 », au Bénin. Accepte une date seule (AAAA-MM-JJ) ou un instant. */
 export function formatBusinessDay(iso: string): string {
   const get = businessParts(iso, 'long')
 
-  return `${get('day')} ${get('month')} ${get('year')}`
+  return withFirstOfMonth(`${get('day')} ${get('month')} ${get('year')}`)
 }
 
 /** « 21 décembre à 10:20 » : sans l'année, pour la barre étroite du téléphone. */
 export function formatBusinessShortDateTime(iso: string): string {
   const get = businessParts(iso, 'long')
 
-  return `${get('day')} ${get('month')} à ${get('hour')}:${get('minute')}`
+  return withFirstOfMonth(`${get('day')} ${get('month')} à ${get('hour')}:${get('minute')}`)
 }
 
 /**

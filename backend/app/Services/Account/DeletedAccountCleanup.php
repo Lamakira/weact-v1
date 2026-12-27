@@ -29,6 +29,7 @@ use App\Services\FaceSubscriptionPaymentService;
 use App\Services\MissionPaymentService;
 use App\Services\MissionService;
 use App\Services\Ugc\UgcRefundService;
+use App\Support\FrenchText;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -178,7 +179,8 @@ final class DeletedAccountCleanup
             return true;
         }
 
-        $until = $mission->freePlaceOpenUntil()?->locale('fr')->translatedFormat('j F Y');
+        $openUntil = $mission->freePlaceOpenUntil();
+        $until = $openUntil === null ? null : FrenchText::dayWithYear($openUntil);
         $freed = $mission->isPrestation()
             ? "n'est plus disponible\u{00A0}: sa place est libérée"
             : "n'est plus disponible. N'envoyez pas le produit\u{00A0}: sa place est libérée";

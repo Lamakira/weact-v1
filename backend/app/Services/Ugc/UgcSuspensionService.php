@@ -32,6 +32,7 @@ use App\Services\CandidatureWithdrawal;
 use App\Services\EscrowService;
 use App\Services\MissionPaymentService;
 use App\Services\WalletService;
+use App\Support\FrenchText;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -695,7 +696,8 @@ class UgcSuspensionService
                 return;
             }
 
-            $until = $mission->freePlaceOpenUntil()?->locale('fr')->translatedFormat('j F Y');
+            $openUntil = $mission->freePlaceOpenUntil();
+            $until = $openUntil === null ? null : FrenchText::dayWithYear($openUntil);
             Notification::create([
                 'user_id' => $producerUser->id,
                 'type' => 'candidature_withdrawn_unavailable',

@@ -17,6 +17,7 @@ use App\Models\Shipment;
 use App\Models\User;
 use App\Services\Ugc\UgcDisputeEligibility;
 use App\Services\Ugc\UgcShipmentService;
+use App\Support\FrenchText;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\MissingValue;
@@ -162,7 +163,7 @@ class UgcEngagementController extends Controller
     /** « 24 décembre 2026 » : un jour de la période de validité, déjà en date du Bénin. */
     private function day(?CarbonInterface $date): string
     {
-        return $date === null ? '' : $date->locale('fr')->translatedFormat('j F Y');
+        return $date === null ? '' : FrenchText::dayWithYear($date);
     }
 
     /** Réception déjà enregistrée : par elle, ou par un admin qui tranchait son signalement entre-temps. */

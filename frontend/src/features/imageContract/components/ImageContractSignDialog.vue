@@ -55,7 +55,7 @@ interface Props {
   candidatureId?: string
   /** UGC produit seul : les droits ne démarrent qu'à la réception du produit, pas au paiement. */
   productOnly?: boolean
-  /** Prestation produit seul (booking) : les droits ne démarrent qu'à la confirmation du passage. */
+  /** Prestation : la Face confirme une place, et produit seul, les droits démarrent à la confirmation du passage. */
   prestation?: boolean
   /** Face de moins de 18 ans : le code part à un parent ou tuteur. */
   requiresGuardian?: boolean
@@ -147,7 +147,7 @@ const confirmLabel = computed(() => {
 
 const noCodeHint = computed(() =>
   isMission.value
-    ? 'Sans ce code, votre participation ne peut pas être confirmée.'
+    ? `Sans ce code, votre ${props.prestation ? 'place' : 'participation'} ne peut pas être confirmée.`
     : 'Sans ce code, le booking ne peut pas être accepté.',
 )
 

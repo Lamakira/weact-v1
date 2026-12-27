@@ -11,6 +11,7 @@ use App\Models\CommissionSupplement;
 use App\Models\Producer;
 use App\Models\ReliabilityReport;
 use App\Models\User;
+use App\Support\FrenchText;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -108,10 +109,10 @@ final class UgcCreationGate
         return $gaps[self::BLOCKING_GAPS - 1]->addMonths(self::WINDOW_MONTHS);
     }
 
-    /** « 1 mars 2027 », à l'heure du Bénin. */
+    /** « 1er mars 2027 », à l'heure du Bénin. */
     public function day(CarbonImmutable $date): string
     {
-        return $date->setTimezone((string) config('app.business_timezone'))->locale('fr')->translatedFormat('j F Y');
+        return FrenchText::dayWithYear($date->setTimezone((string) config('app.business_timezone')));
     }
 
     private function producerUserId(User|Producer $producer): ?int

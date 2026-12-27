@@ -1,4 +1,4 @@
-import { businessTodayIso, formatBusinessLastMoment, formatBusinessShortDateTime } from '@/lib/dates'
+import { businessTodayIso, formatBusinessLastMoment, formatBusinessShortDateTime, withFirstOfMonth } from '@/lib/dates'
 
 /**
  * Période de validité d'un booking prestation (#319). Miroir de CreateBookingRequest :
@@ -96,6 +96,11 @@ export function isPrestationPeriodOver(endsOn: string | null | undefined, now: D
   return !!endsOn && businessTodayIso(now) > endsOn
 }
 
+/** Un jour calendaire, avec « 1er » pour le premier du mois. */
+function dayText(format: Intl.DateTimeFormat, day: number): string {
+  return withFirstOfMonth(format.format(new Date(day)))
+}
+
 const DAY_MONTH = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 
 /** « Du 22 décembre au 20 janvier » : dates calendaires, sans fuseau. */
@@ -103,7 +108,7 @@ export function formatPrestationPeriod(start: string, end: string): string {
   const from = utcDay(start)
   const to = utcDay(end)
   if (from === null || to === null) return ''
-  return `Du ${DAY_MONTH.format(new Date(from))} au ${DAY_MONTH.format(new Date(to))}`
+  return `Du ${dayText(DAY_MONTH, from)} au ${dayText(DAY_MONTH, to)}`
 }
 
 const DAY_MONTH_YEAR = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -114,7 +119,7 @@ export function formatPrestationPeriodWithYear(start: string, end: string): stri
   const to = utcDay(end)
   if (from === null || to === null) return ''
   const first = start.slice(0, 4) === end.slice(0, 4) ? DAY_MONTH : DAY_MONTH_YEAR
-  return `Du ${first.format(new Date(from))} au ${DAY_MONTH_YEAR.format(new Date(to))}`
+  return `Du ${dayText(first, from)} au ${dayText(DAY_MONTH_YEAR, to)}`
 }
 
 const DAY_SHORT_MONTH = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -124,13 +129,13 @@ export function formatPrestationPeriodShort(start: string, end: string): string 
   const from = utcDay(start)
   const to = utcDay(end)
   if (from === null || to === null) return ''
-  return `Du ${DAY_SHORT_MONTH.format(new Date(from))} au ${DAY_SHORT_MONTH.format(new Date(to))}`
+  return `Du ${dayText(DAY_SHORT_MONTH, from)} au ${dayText(DAY_SHORT_MONTH, to)}`
 }
 
 /** « 22 décembre » : date calendaire, sans fuseau. */
 export function formatPrestationDay(iso: string): string {
   const day = utcDay(iso)
-  return day === null ? '' : DAY_MONTH.format(new Date(day))
+  return day === null ? '' : dayText(DAY_MONTH, day)
 }
 
 /** Période d'une prestation acceptée et clôture faute de passage (`no_show_closes_at`). */

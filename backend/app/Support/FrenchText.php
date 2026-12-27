@@ -25,6 +25,12 @@ final class FrenchText
         return ($date->day === 1 ? '1er' : (string) $date->day).$date->translatedFormat(' F');
     }
 
+    /** « 1er janvier 2027 » : jour de calendrier, sans conversion de fuseau. */
+    public static function dayWithYear(CarbonInterface $date): string
+    {
+        return self::day($date).' '.$date->year;
+    }
+
     /** Le même jour pour un instant enregistré en UTC, lu au Bénin. */
     public static function businessDay(CarbonInterface $instant): string
     {

@@ -15,6 +15,7 @@ use App\Models\Mission;
 use App\Models\Notification;
 use App\Models\Shipment;
 use App\Services\MissionPaymentService;
+use App\Support\FrenchText;
 use App\Support\Money;
 use App\Support\PrestationRenounceText;
 use Illuminate\Support\Facades\DB;
@@ -133,7 +134,8 @@ class UgcPlaceRenouncement
                 return;
             }
 
-            $until = $mission->freePlaceOpenUntil()?->locale('fr')->translatedFormat('j F Y');
+            $openUntil = $mission->freePlaceOpenUntil();
+            $until = $openUntil === null ? null : FrenchText::dayWithYear($openUntil);
             $opening = $until === null
                 ? "Les candidatures sont closes\u{00A0}: la place reste fermée."
                 : "La place est rouverte aux candidatures jusqu'au {$until}.";
