@@ -241,6 +241,31 @@ class UgcPrestationDisputeTest extends TestCase
             ->assertJsonPath('data.disputes.0.reason_label', $label);
     }
 
+    /** À domicile, la Face ne va pas chez le Producteur : le motif dit ce qui s'est passé. */
+    #[DataProvider('atHomeReasons')]
+    public function test_at_home_the_reasons_do_not_say_who_had_to_come(string $kind, string $reason, string $label): void
+    {
+        $deal = $kind === 'false_visit' ? $this->makeVisitedPrestation('paid_prestation') : $this->makePrestationDeal('paid_prestation');
+        $deal->update(['prestation_location' => 'at_face_home', 'prestation_address' => null]);
+
+        $response = $kind === 'false_visit' ? $this->falseVisit($deal, reason: $reason) : $this->notProvided($deal, reason: $reason);
+
+        $response->assertCreated()->assertJsonPath('data.disputes.0.reason_label', $label);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function atHomeReasons(): array
+    {
+        return [
+            'passage qui n\'a pas eu lieu' => ['false_visit', 'face_did_not_come', 'Le passage n’a pas eu lieu'],
+            'photos d\'ailleurs' => ['false_visit', 'photos_not_from_us', 'Ces photos ne viennent pas de notre prestation'],
+            'Producteur absent' => ['not_provided', 'producer_could_not_receive', 'Le Producteur n’est pas venu'],
+            'Producteur injoignable' => ['not_provided', 'producer_unreachable', 'Le Producteur ne répond plus pour fixer un créneau'],
+        ];
+    }
+
     public function test_the_false_visit_message_is_required(): void
     {
         $this->falseVisit($this->makeVisitedPrestation('paid_prestation'), message: '  ')

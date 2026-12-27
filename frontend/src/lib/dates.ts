@@ -17,9 +17,9 @@ export function addDaysIso(iso: string, days: number): string {
   return toLocalIsoDate(new Date(y!, (m ?? 1) - 1, (d ?? 1) + days))
 }
 
-/** Demain (AAAA-MM-JJ) : première date acceptée par la règle backend `after:today`. */
+/** Demain (AAAA-MM-JJ) au Bénin : première date acceptée par le serveur pour clôturer les candidatures. */
 export function tomorrowIso(now: Date = new Date()): string {
-  return addDaysIso(toLocalIsoDate(now), 1)
+  return addDaysIso(businessTodayIso(now), 1)
 }
 
 /** Fuseau métier (Bénin), aligné sur `app.business_timezone` côté backend. */

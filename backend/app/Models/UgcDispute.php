@@ -197,10 +197,17 @@ class UgcDispute extends Model
         return $closed && (int) $this->refunded_amount > 0 ? (int) $this->refunded_amount : null;
     }
 
-    /** Motif affiché : celui de l'auteur, ou le libellé du type pour un produit non reçu. */
-    public function reasonLabel(): string
+    /**
+     * Motif affiché : celui de l'auteur, ou le libellé du type pour un produit non reçu.
+     *
+     * @param  Booking|Candidature|null  $deal  le deal, si l'appelant l'a déjà chargé
+     */
+    public function reasonLabel(Booking|Candidature|null $deal = null): string
     {
-        return $this->reason?->label() ?? $this->type->label();
+        // Seul un motif de prestation dépend du lieu : le deal d'un litige produit n'est pas relu.
+        $atFaceHome = $this->type->isAboutPrestation() && UgcPrestation::isAtFaceHome($deal ?? $this->owner);
+
+        return $this->reason?->label($atFaceHome) ?? $this->type->label();
     }
 
     /** Formule du deal en litige : un deal payant porte une rémunération. */

@@ -88,6 +88,7 @@ class UgcSuspensionStatusResource extends JsonResource
             // Mission prestation (#338) : chez qui et avant quel jour la Face devait passer.
             'producer_name' => (string) $mission?->producer?->display_name,
             'validity_ends_on' => $mission?->validity_ends_on?->toDateString(),
+            'prestation_location' => $mission?->prestation_location?->value,
         ];
     }
 }

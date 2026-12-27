@@ -27,7 +27,9 @@ const props = withDefaults(defineProps<{
   embedded?: boolean
   /** La carte qui la porte affiche déjà l'état du deal : ne pas l'écrire deux fois. */
   hideStatus?: boolean
-}>(), { closedLabel: null, falseVisit: null, dealLabel: 'Booking prestation', embedded: false, hideStatus: false })
+  /** Prestation à domicile : le Producteur s'est déplacé, pas la Face. */
+  atHome?: boolean
+}>(), { closedLabel: null, falseVisit: null, dealLabel: 'Booking prestation', embedded: false, hideStatus: false, atHome: false })
 
 // Une page de mission montre une carte par place : le titre de chacune a son identifiant.
 const titleId = useId()
@@ -99,6 +101,6 @@ const avisLine = computed(() => {
       </dl>
     </div>
 
-    <UgcFalseVisitAction v-if="!closedLabel" :right="falseVisit" :who="who" @report="emit('report-false-visit')" />
+    <UgcFalseVisitAction v-if="!closedLabel" :right="falseVisit" :who="who" :at-home="atHome" @report="emit('report-false-visit')" />
   </section>
 </template>

@@ -53,6 +53,8 @@ const props = defineProps<{
   isPrestation?: boolean
   /** Dernier jour de la période de validité d'une mission prestation (AAAA-MM-JJ). */
   prestationEndsOn?: string | null
+  /** Prestation à domicile : le Producteur se déplace. */
+  isAtFaceHome?: boolean
   /** Cash par-Face d'une mission UGC hybride (aperçu pricing overlay, D-8.5.i/j). */
   missionMontantRemuneration?: number | null
   /** Lot B4 : une place libérée peut être proposée aux candidatures non retenues. */
@@ -696,6 +698,7 @@ watch(
           :ugc-compensation-type="ugcCompensationType"
           :is-prestation="isPrestation"
           :prestation-ends-on="prestationEndsOn"
+          :is-at-face-home="isAtFaceHome"
           :ugc-product-name="ugcProductName"
           :can-offer-freed-place="canReplaceFreedPlace"
           :image-terms="imageTerms"
@@ -816,6 +819,7 @@ watch(
         otherName: otherParty({ role: 'producer', otherName: candidateFirstName(contestTarget.face) }).inline,
         deadlineAt: contestTarget.falseVisitDeadlineAt,
         isPlace: true,
+        atHome: isAtFaceHome,
       } : null"
       :is-submitting="isPrestation ? isReportingPrestation : isContesting"
       :server-errors="isPrestation ? prestationErrors : contestErrors"

@@ -407,7 +407,7 @@ class UgcRefundService
         $this->wallet->creditDirect(
             (int) $producerUser->getKey(),
             (int) $locked->commission_ugc,
-            WalletCreditMotif::forMissionCommission($reason)->label(),
+            WalletCreditMotif::forMissionCommission($reason, $locked)->label(),
         );
 
         if ($locked->isPrestation()) {
@@ -625,7 +625,7 @@ class UgcRefundService
 
     /**
      * Mission sans rémunération dont la date limite est passée sans Face engagée ni confirmée (produit), ou
-     * sans place vivante ni Face venue (prestation, #339) : la mission se ferme si elle était publiée, et la
+     * sans place vivante, ni Face venue, ni réponse encore attendue du Producteur (prestation, #339) : la mission se ferme si elle était publiée, et la
      * commission de publication est rendue, une seule fois. Une mission déjà clôturée (à la main, pleine, ou
      * par la fin des missions UGC) est réglée de la même façon.
      *
@@ -662,6 +662,12 @@ class UgcRefundService
 
                 if ($engaged > 0) {
                     return false; // engagement partiel : commission consommée (D-2.5.d)
+                }
+
+                // Prestation : le Producteur a encore le temps de retenir une Face. Relu sous le verrou que
+                // prend aussi l'acceptation ; au passage suivant sinon.
+                if (Mission::query()->whereKey($locked->id)->prestationAwaitingProducerAnswer()->exists()) {
+                    return false;
                 }
 
                 // Des Faces avaient confirmé et aucune n'est venue : le Producteur lit pourquoi.

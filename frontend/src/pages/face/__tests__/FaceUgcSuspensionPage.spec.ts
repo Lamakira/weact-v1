@@ -272,7 +272,8 @@ describe('FaceUgcSuspensionPage', () => {
     const wrapper = mount(FaceUgcSuspensionPage)
     await flushPromises()
 
-    expect(wrapper.get('[role="alert"]').text()).toContain("Vous n'avez pas confirmé votre passage à temps. Vos missions sont en pause.")
+    expect(wrapper.get('[role="alert"]').text()).toContain("Vous n'avez pas confirmé votre passage à temps.")
+    expect(wrapper.text()).not.toContain('en pause')
     expect(wrapper.text()).not.toContain('deadline UGC')
     const why = wrapper.get('[data-testid="ugc-suspension-why"]').text()
     expect(why).toContain('Passage non confirmé pendant la période de validité')

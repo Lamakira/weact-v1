@@ -55,7 +55,7 @@ describe('PrestationRenounceAction', () => {
     const wrapper = mountAction('Producteur inconnu')
     await open(wrapper)
 
-    expect(plain(wrapper.get('[data-testid="place-dialog-text"]').text())).toBe('Le producteur sera prévenu et votre place sera fermée.')
+    expect(plain(wrapper.get('[data-testid="place-dialog-text"]').text())).toBe('Le Producteur sera prévenu et votre place sera fermée.')
     expect(plain(wrapper.get('[data-testid="place-dialog-subtitle"]').text())).toBe('Soin visage éclat 60 min')
   })
 

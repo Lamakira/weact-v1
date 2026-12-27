@@ -25,7 +25,7 @@ import { formatMoney } from '@/utils/money'
 import { isPrestationMission, type Mission, type MissionCandidature } from '@/features/mission/types'
 import { isFaceDateChange } from '@/features/dateChange/types'
 import { formatConfirmationDeadline } from './formatConfirmationDeadline'
-import { placeVisitPhase, prestationConfirmText, prestationWaiting } from './prestationPlace'
+import { CLOSED_PLACE_LABEL, placeVisitPhase, prestationConfirmText, prestationWaiting } from './prestationPlace'
 import { PRESTATION_PERIOD_OVER_TITLE, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 
 export const FACE_STANDARD_STEPS = ['Candidature', 'Sélection', 'Confirmation', 'Tournage', 'Payée'] as const
@@ -243,6 +243,16 @@ export function deriveFaceHubState(
     }
   }
 
+  // Place prestation fermée : la raison vient du serveur, la frise garde l'étape atteinte.
+  if (status === 'cancelled' && candidature.place_closed) {
+    return {
+      steps, currentStep: candidature.shipment ? dealStep : 2, stopped: true, chatOpen,
+      pill: { tone: 'mute', label: CLOSED_PLACE_LABEL },
+      action: browseAction,
+      next: { headline: candidature.place_closed.title, text: candidature.place_closed.text, who: CLOSED_PLACE_LABEL, deadline: null },
+    }
+  }
+
   // Deal resté suspendu, jamais repris dans les 7 jours : le serveur a libéré la place.
   if (status === 'cancelled' && candidature.shipment?.tunnel_status === 'suspended') {
     return {
@@ -319,7 +329,7 @@ export function deriveFaceHubState(
         pill: { tone: 'warn', label: 'À reconfirmer' },
         action: {
           key: 'reconfirm',
-          label: mustSign ? SIGN_AND_CONFIRM_LABEL : 'Reconfirmer ma participation',
+          label: mustSign ? SIGN_AND_CONFIRM_LABEL : isPrestation ? 'Confirmer ma place' : 'Reconfirmer ma participation',
           sub: deadline ? `Avant le ${formatConfirmationDeadline(deadline)}` : '',
           kind: 'primary',
         },

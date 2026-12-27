@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Listeners\Ugc;
 
-use App\Enums\DeliverableKind;
 use App\Events\DeliverableUploaded;
 use App\Listeners\Ugc\Concerns\ResolvesUgcOwnerRecipients;
 use App\Models\Booking;
@@ -54,9 +53,7 @@ class NotifyProducerOnDeliverableUploaded
             }
 
             // Prestation (#320) : l'Unboxing est la vidéo sur place.
-            $videoName = $deliverable->kind === DeliverableKind::Unboxing && UgcPrestation::is($owner)
-                ? 'sur place'
-                : $deliverable->kind->label();
+            $videoName = $deliverable->kind->afterVideo(UgcPrestation::is($owner));
 
             Notification::create([
                 'user_id' => $producerUser->id,

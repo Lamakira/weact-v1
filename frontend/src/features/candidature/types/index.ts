@@ -214,6 +214,8 @@ export interface FaceCandidature {
   shipment?: Shipment
   /** Deal UGC expédié dont l'argent a été rendu au Producteur (retard) : la Face finit sans être payée. */
   face_pay_returned?: boolean
+  /** Place prestation close (#341) : pourquoi, dans les mots de la Face ; clé absente sinon. */
+  place_closed?: { title: string; text: string }
 }
 
 // Paginated candidatures response for Face list view
@@ -324,7 +326,6 @@ export interface CandidatureRelease {
   }
 }
 
-/** `closes_on` : jour où la place est fermée si la Face ne vient pas ; null si elle n'a pas confirmé sa place. */
 /** Dates d'une place prestation, et pourquoi elle est close (texte du serveur, déjà neutre). */
 export interface PrestationPlaceTracking {
   accepted_at: string | null
@@ -342,6 +343,7 @@ export interface PrestationPlaceTracking {
   } | null
 }
 
+/** `closes_on` : jour où la place est fermée si la Face ne vient pas ; null si elle n'a pas confirmé sa place. */
 export interface ReleasePeriodStarted {
   starts_on: string | null
   ends_on: string | null

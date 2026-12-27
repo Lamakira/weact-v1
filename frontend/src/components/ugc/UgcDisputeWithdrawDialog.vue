@@ -4,6 +4,7 @@ import { CircleAlert, Loader2, X } from 'lucide-vue-next'
 import { useModalFocusTrap } from '@/composables/useModalFocusTrap'
 import { useDismissOnDeactivate } from '@/composables/useDismissOnDeactivate'
 import { formatMoney } from '@/utils/money'
+import { UGC_SUSPENDED_FOR } from './prestationPeriod'
 import { ofName } from './ugcDisputeText'
 
 /**
@@ -111,7 +112,7 @@ function onKeydown(event: KeyboardEvent): void {
           <template v-else-if="kind === 'not_provided'">
             <p v-if="closesBooking" class="text-pretty" data-testid="ugc-withdraw-closes-booking">
               La période de validité est terminée&nbsp;: si vous retirez votre signalement,
-              {{ isPlace ? 'la place sera close' : 'le booking sera clos' }} et votre accès à l'UGC suspendu 7&nbsp;jours.
+              {{ isPlace ? 'la place sera close' : 'le booking sera clos' }} et votre accès à l'UGC {{ UGC_SUSPENDED_FOR }}.
             </p>
             <p v-else class="text-pretty">Le litige se ferme et le deal continue.</p>
             <p class="font-bold text-balance text-gray-900">

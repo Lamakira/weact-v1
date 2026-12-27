@@ -70,7 +70,7 @@ class NotifyPartiesOnFaceUgcSuspended
             try {
                 Notification::create([
                     'user_id' => $producerUser->id,
-                    'type' => 'ugc_face_suspended',
+                    'type' => 'ugc_video_not_delivered',
                     'data' => [
                         'message' => "La vidéo pour « {$productName} » n'a pas été livrée dans les délais."
                             .(($event->moneyReturned ?? $this->moneyWasReturned($owner)) ? " L'argent dû a été rendu sur votre portefeuille." : '')

@@ -146,7 +146,7 @@ class UgcDeletedAccountMessagesTest extends TestCase
 
             $this->assertSame(0, UgcSuspension::query()->count());
             $this->assertSame($balance, (int) $this->producerUser->fresh()->balance);
-            $this->assertNotContains('ugc_face_suspended', $this->typesSentTo($this->producerUser));
+            $this->assertNotContains('ugc_video_not_delivered', $this->typesSentTo($this->producerUser));
             $this->assertNothingSentTo($this->faceUser);
             $this->assertNoFailureWasSwallowed();
 
@@ -293,7 +293,7 @@ class UgcDeletedAccountMessagesTest extends TestCase
     private function assertDealStoppedAndOnlyTheProducerTold(Booking|Candidature $deal): void
     {
         $this->assertSame(UgcTunnelStatus::Suspended, $deal->shipment()->first()->tunnel_status);
-        $this->assertContains('ugc_face_suspended', $this->typesSentTo($this->producerUser));
+        $this->assertContains('ugc_video_not_delivered', $this->typesSentTo($this->producerUser));
         $this->assertNothingSentTo($this->faceUser);
         $this->assertNoFailureWasSwallowed();
     }

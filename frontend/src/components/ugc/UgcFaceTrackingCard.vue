@@ -9,10 +9,8 @@ import UgcNotProvidedAction from './UgcNotProvidedAction.vue'
 import UgcVisitAction from './UgcVisitAction.vue'
 import {
   PRESTATION_PERIOD_OVER_TITLE,
-  VISIT_REPORTED_FACE_TEXT,
   prestationVisitPhase,
-  visitClosingFaceText,
-  visitOverFaceText,
+  visitAfterPeriodText,
   type PrestationVisitPeriod,
 } from './prestationPeriod'
 import { activeUpload, isClosedByDispute, tunnelStatusToPillKind, UGC_UNBOXING_DAYS, type Deliverable, type Shipment, type UgcUploadProgress } from './ugc'
@@ -103,12 +101,13 @@ const reportAvailableAt = computed(() =>
 
 const visitPhase = computed(() => (props.period ? prestationVisitPhase(props.period, new Date(props.now)) : 'open'))
 /** Période finie : ce qui attend la Face ; null tant que le passage peut encore se confirmer. */
-const visitOverText = computed<string | null>(() => {
-  if (visitPhase.value !== 'over' && visitPhase.value !== 'closing') return null
-  if (props.visitBlocked) return VISIT_REPORTED_FACE_TEXT
-  if (visitPhase.value === 'closing') return visitClosingFaceText('booking')
-  return visitOverFaceText('booking', props.producerName, props.period?.closesAt, props.notProvided?.allowed === true)
-})
+const visitOverText = computed<string | null>(() => visitAfterPeriodText(visitPhase.value, {
+  kind: 'booking',
+  producer: props.producerName,
+  closesAt: props.period?.closesAt,
+  canReport: props.notProvided?.allowed === true,
+  isReported: props.visitBlocked === true,
+}))
 
 /** Un autre litige est ouvert : le bouton reste là, grisé, avec la raison dessous. */
 const isReportBlockedByOpenDispute = computed(() => props.report?.blocked_reason === UGC_DISPUTE_ALREADY_OPEN)

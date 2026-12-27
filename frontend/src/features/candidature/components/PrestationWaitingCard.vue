@@ -4,7 +4,7 @@ import { TriangleAlert } from 'lucide-vue-next'
 import PrestationPlaceFacts from '@/components/ugc/PrestationPlaceFacts.vue'
 import { formatPrestationDay } from '@/components/ugc/prestationPeriod'
 import type { Mission, MissionCandidature } from '@/features/mission/types'
-import { lateRenounceText, prestationWaiting } from '../utils/prestationPlace'
+import { absenceText, lateRenounceText, prestationWaiting } from '../utils/prestationPlace'
 
 /**
  * Place prestation confirmée, en attente de passage (#335, maquette F3) : l'adresse exacte, la période et la
@@ -63,13 +63,13 @@ const renounce = computed(() => (waiting.value.isOver ? null : props.candidature
 
     <div v-if="renounce" class="flex flex-col gap-3" data-testid="prestation-renounce">
       <p v-if="renounce.without_penalty" class="text-sm leading-5 text-pretty text-gray-700">
-        Vous ne pouvez plus venir&nbsp;? Renoncez sans sanction jusqu’au {{ formatPrestationDay(renounce.until) }}.
+        {{ mission.prestation_location === 'at_face_home' ? 'Vous n’êtes plus disponible' : 'Vous ne pouvez plus venir' }}&nbsp;? Renoncez sans sanction jusqu’au {{ formatPrestationDay(renounce.until) }}.
       </p>
       <div v-else class="flex items-start gap-2.5 rounded-lg bg-amber-50 px-3.5 py-3 text-sm leading-5 text-amber-900">
         <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <div class="min-w-0">
           <p class="font-semibold">Vous ne pouvez plus renoncer</p>
-          <p class="text-pretty">{{ lateRenounceText(renounce.until, mission.validity_ends_on, 'Si vous ne venez pas') }}</p>
+          <p class="text-pretty">{{ lateRenounceText(renounce.until, mission.validity_ends_on, absenceText(mission, false)) }}</p>
         </div>
       </div>
       <!-- Trop tard : plus d'action, l'encadré ci-dessus dit pourquoi -->

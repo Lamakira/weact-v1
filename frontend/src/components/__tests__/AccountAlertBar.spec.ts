@@ -156,12 +156,15 @@ describe('AccountAlertBar', () => {
 
   it('suspension : le message dit le motif, délai dépassé ou passage non confirmé', async () => {
     ctx.isSuspended = ref(true)
-    expect((await mountBar()).text()).toContain('Vous avez dépassé une deadline UGC.')
+    const late = (await mountBar()).text()
+    expect(late).toContain('Vous avez dépassé une deadline UGC. Votre accès UGC est bloqué.')
+    // Seul l'accès UGC est suspendu : les bookings et les autres missions continuent (carte F5).
+    expect(late).not.toContain('en pause')
 
     ctx.suspension = ref({ reason: 'visit_not_confirmed' })
     const text = (await mountBar()).text()
     ctx.suspension = ref(null)
-    expect(text).toContain("Vous n'avez pas confirmé votre passage à temps. Vos missions sont en pause et votre accès UGC est bloqué.")
+    expect(text).toContain("Vous n'avez pas confirmé votre passage à temps. Votre accès UGC est bloqué.")
     expect(text).not.toContain('deadline')
   })
 

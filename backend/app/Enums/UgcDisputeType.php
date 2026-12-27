@@ -29,6 +29,15 @@ enum UgcDisputeType: string
         };
     }
 
+    /** Litige d'une prestation : ses motifs dépendent du lieu, sur place ou à domicile. */
+    public function isAboutPrestation(): bool
+    {
+        return match ($this) {
+            self::FalseVisitConfirmation, self::PrestationNotProvided => true,
+            self::ReceptionContested, self::ProductNotReceived, self::ProductDamaged => false,
+        };
+    }
+
     /**
      * @return 'producer'|'face'
      */

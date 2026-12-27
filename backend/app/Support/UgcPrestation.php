@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Enums\PrestationLocation;
 use App\Models\Booking;
 use App\Models\Candidature;
 use App\Models\Deliverable;
@@ -36,6 +37,17 @@ final class UgcPrestation
             $subject instanceof Shipment, $subject instanceof Deliverable => self::termsOfDeal($subject->owner),
             default => self::termsOfDeal($subject),
         };
+    }
+
+    /**
+     * Prestation à domicile : c'est le Producteur qui se déplace. Aucun texte ne dit alors que la Face devait
+     * venir, ni que ses photos viennent de « chez » le Producteur.
+     */
+    public static function isAtFaceHome(Booking|Candidature|Mission|Shipment|Deliverable|null $subject): bool
+    {
+        $terms = self::terms($subject);
+
+        return $terms?->isPrestation() === true && $terms->prestation_location === PrestationLocation::AtFaceHome;
     }
 
     /**

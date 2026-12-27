@@ -123,6 +123,13 @@ describe('FaceUgcMissionsListPage', () => {
     vi.clearAllMocks()
   })
 
+  it('annonce les produits et les prestations', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Recevez des produits ou des prestations et créez du contenu rémunéré')
+  })
+
   it('fetches page 1 on mount', async () => {
     mountPage()
     await flushPromises()

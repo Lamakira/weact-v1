@@ -927,8 +927,9 @@ class Mission extends Model
      * au moins une place est close par litige, ou libérée après une suspension jamais reprise
      * (UgcSuspensionService::releaseAbandonedPlace) : plus rien ne peut les terminer. Mission prestation :
      * aussi quand une Face avait confirmé sa place et n'est pas venue, absente, partie ou libérée (#338). Sa
-     * place est annulée et son envoi resté en attente de passage. Une mission prestation payante attend tant que
-     * le Producteur peut encore répondre à une candidature (#339).
+     * place est annulée et son envoi resté en attente de passage. Mission prestation payante : aussi quand aucune
+     * place n'a jamais été confirmée (prestation seule : la commission rendue la clôture, #339). Une mission
+     * prestation attend tant que le Producteur peut encore répondre (scopePrestationAwaitingProducerAnswer).
      */
     public function scopeUgcEndedInDispute(Builder $query): Builder
     {
@@ -936,23 +937,37 @@ class Mission extends Model
             ->where('type_mission', MissionType::Ugc->value)
             ->where('status', MissionStatus::Published->value)
             ->whereDate('date_limite_candidature', '<', self::businessToday())
-            // Bornée par producerResponseDeadline (une mission UGC n'a pas de jour de tournage), jamais par la seule
-            // candidature en attente : un paiement ouvert puis abandonné la laisse en attente pour toujours.
-            ->whereNot(fn ($answerable) => $answerable
-                ->scopes('offersPrestation')
-                ->where('type_compensation', CompensationType::Hybrid->value)
-                ->whereRaw(BusinessTimeSql::localInstant('date_limite_candidature', 24 + self::PRODUCER_RESPONSE_WINDOW_HOURS).' > ?', [now()])
-                ->whereHas('candidatures', fn ($q) => $q->where('status', CandidatureStatus::Pending->value)))
+            ->whereNot(fn ($answerable) => $answerable->scopes('prestationAwaitingProducerAnswer'))
             ->whereDoesntHave('candidatures', fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()))
-            ->whereHas('candidatures', fn ($place) => $place
-                ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
-                ->orWhere(fn ($abandoned) => $abandoned
-                    ->where('status', CandidatureStatus::Cancelled->value)
-                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value)))
-                ->orWhere(fn ($notVisited) => $notVisited
-                    ->where('status', CandidatureStatus::Cancelled->value)
-                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
-                    ->whereHas('mission', fn ($mission) => $mission->scopes('offersPrestation'))));
+            ->where(fn ($ended) => $ended
+                ->whereHas('candidatures', fn ($place) => $place
+                    ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::ClosedByDispute->value))
+                    ->orWhere(fn ($abandoned) => $abandoned
+                        ->where('status', CandidatureStatus::Cancelled->value)
+                        ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::Suspended->value)))
+                    ->orWhere(fn ($notVisited) => $notVisited
+                        ->where('status', CandidatureStatus::Cancelled->value)
+                        ->whereHas('shipment', fn ($q) => $q->where('tunnel_status', UgcTunnelStatus::AwaitingVisit->value))
+                        ->whereHas('mission', fn ($mission) => $mission->scopes('offersPrestation'))))
+                ->orWhere(fn ($neverConfirmed) => $neverConfirmed
+                    ->scopes('offersPrestation')
+                    ->where('type_compensation', CompensationType::Hybrid->value)));
+    }
+
+    /**
+     * Missions prestation dont le Producteur peut encore retenir une Face : publiées, une candidature en attente,
+     * et moins de 72 h depuis la date limite. Seule règle de cette attente : ni la clôture (scopeUgcEndedInDispute)
+     * ni la commission rendue (UgcRefundService::closeMissionPastDeadlineWithoutEngagement) ne passent avant.
+     * Bornée par producerResponseDeadline (une mission UGC n'a pas de jour de tournage), jamais par la seule
+     * candidature en attente : un paiement ouvert puis abandonné la laisse en attente pour toujours.
+     */
+    public function scopePrestationAwaitingProducerAnswer(Builder $query): Builder
+    {
+        return $query
+            ->scopes('offersPrestation')
+            ->where('status', MissionStatus::Published->value)
+            ->whereRaw(BusinessTimeSql::localInstant('date_limite_candidature', 24 + self::PRODUCER_RESPONSE_WINDOW_HOURS).' > ?', [now()])
+            ->whereHas('candidatures', fn ($q) => $q->where('status', CandidatureStatus::Pending->value));
     }
 
     /** Missions UGC qui offrent une prestation : même question que isPrestation(), en requête. */
@@ -1294,11 +1309,40 @@ class Mission extends Model
         return User::isDeletedProfile(Producer::class, $this->producer_id);
     }
 
-    /** Précharge ce que lit freePlaceOpenUntil, pour une liste. */
+    /**
+     * Mission prestation seule : pourquoi WeAct garde déjà la commission de publication, quoi qu'on décide des
+     * places encore en jeu. Null tant qu'elle peut être rendue. Un passage contesté ne compte pas encore.
+     *
+     * Sans requête si la mission vient de withFreePlaceFacts.
+     */
+    public function keptCommissionReason(): ?string
+    {
+        $fact = fn (string $name): bool => (bool) ($this->getAttributes()[$name]
+            ?? $this->candidatures()->tap(self::keptCommissionFacts()["candidatures as {$name}"])->exists());
+
+        return match (true) {
+            $fact('has_settled_visit') => 'un autre passage est déjà confirmé sur cette mission',
+            $fact('has_earned_commission') => "une autre prestation de cette mission n'a pas été assurée",
+            default => null,
+        };
+    }
+
+    /** @return array<string, \Closure> */
+    private static function keptCommissionFacts(): array
+    {
+        $undisputed = fn ($q) => $q->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->open());
+
+        return [
+            'candidatures as has_settled_visit' => fn ($q) => $q->scopes('visitedByUgcFace')->tap($undisputed),
+            'candidatures as has_earned_commission' => fn ($q) => $q->scopes('earningUgcCommission')->tap($undisputed),
+        ];
+    }
+
+    /** Précharge ce que lisent freePlaceOpenUntil et keptCommissionReason, pour une liste. */
     public function scopeWithFreePlaceFacts(Builder $query): Builder
     {
         return $query->with(['payment', 'producer.user'])->withCount([
             'candidatures as engaged_candidatures_count' => fn ($q) => $q->whereIn('status', CandidatureStatus::engaged()),
-        ]);
+        ])->withExists(self::keptCommissionFacts());
     }
 }

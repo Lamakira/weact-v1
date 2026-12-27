@@ -113,11 +113,8 @@ export function createMissionSchema(options: MissionSchemaOptions = {}) {
         if (!data.date_limite_candidature) return true
         // Édition : une clôture inchangée n'est pas revalidée (elle peut être passée)
         if (unchangedDeadline !== null && data.date_limite_candidature.slice(0, 10) === unchangedDeadline) return true
-        const today = new Date()
-        today.setHours(0, 0, 0, 0)
-        // Parse date explicitly to avoid timezone issues with YYYY-MM-DD format
-        const dateLimite = new Date(data.date_limite_candidature + 'T00:00:00')
-        return dateLimite > today
+        // Jour du Bénin, comme le serveur, quel que soit le fuseau du navigateur
+        return data.date_limite_candidature.slice(0, 10) >= tomorrowIso()
       },
       {
         message: 'La date limite de candidature doit être postérieure à aujourd\'hui',
@@ -256,7 +253,9 @@ export function createMissionSchema(options: MissionSchemaOptions = {}) {
         refuse('nom_produit', 'Le nom de la prestation ne peut pas dépasser 255 caractères.')
       }
       // Textes lus avant l'ouverture de la conversation ; l'adresse exacte, elle, peut porter un numéro.
-      if (containsContactDetails(d.description)) refuse('description', CONTACT_DETAILS_MESSAGE)
+      for (const field of ['titre', 'description', 'profil_recherche', 'nom_produit'] as const) {
+        if (containsContactDetails(d[field] ?? '')) refuse(field, CONTACT_DETAILS_MESSAGE)
+      }
 
       const onSite = d.prestation_location !== 'at_face_home'
       if (!isFilled(d.lieu)) {

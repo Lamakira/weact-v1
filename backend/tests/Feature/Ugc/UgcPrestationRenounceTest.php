@@ -18,6 +18,7 @@ use App\Models\WalletTransaction;
 use App\Services\Account\AccountErasure;
 use App\Services\PlatformRevenueService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -107,6 +108,26 @@ class UgcPrestationRenounceTest extends TestCase
         );
         $this->assertSame(0, $this->revenue());
         $this->assertSame(0, UgcSuspension::query()->count());
+    }
+
+    /** Le remboursement échoue : un refus lisible, une alerte, et la place reste à la Face et au Producteur. */
+    public function test_a_renouncement_that_cannot_give_the_money_back_changes_nothing(): void
+    {
+        $place = $this->place();
+        $this->producerUser->update(['userable_id' => 0]);
+        Log::spy();
+        $before = $this->state($place);
+
+        $this->renounce($place)->assertUnprocessable()
+            ->assertJsonPath('error.code', 'INVALID_STATUS')
+            ->assertJsonPath('error.message', "Cette place n'a pas pu être fermée\u{00A0}: le remboursement n'a pas abouti. Rien n'a changé. Notre équipe est prévenue, réessayez plus tard.");
+
+        $this->assertSame($before, $this->state($place));
+        Log::shouldHaveReceived('critical')->once();
+
+        $this->producerUser->update(['userable_id' => $this->producer->id]);
+        $this->renounce($place)->assertOk();
+        $this->assertSame(44000, (int) $this->producerUser->fresh()->balance);
     }
 
     /** Prestation seule : la commission de publication couvre toute la mission, renoncer ne la rend pas. */

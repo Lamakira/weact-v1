@@ -195,8 +195,8 @@ const { value: date_limite_candidature, errorMessage: dateLimiteError } =
   useField<string>('date_limite_candidature')
 const { value: date_tournage, errorMessage: dateTournageError } = useField<string>('date_tournage')
 
-// Bornes alignées sur les règles backend : clôture `after:today`, tournage `after:date_limite_candidature`.
-// Édition : la valeur initiale (même passée) reste sélectionnable ; une autre valeur garde `after:today`.
+// Bornes alignées sur les règles backend : clôture après aujourd’hui (Bénin), tournage `after:date_limite_candidature`.
+// Édition : la valeur initiale (même passée) reste sélectionnable ; une autre valeur garde cette règle.
 const dateLimiteMin = (() => {
   const tomorrow = tomorrowIso()
   const initial = initialDeadline ? initialDeadline.slice(0, 10) : null

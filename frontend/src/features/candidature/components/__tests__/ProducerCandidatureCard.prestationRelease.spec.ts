@@ -10,7 +10,7 @@ const prestation: NonNullable<CandidatureRelease['prestation']> = {
   name: 'Soin visage éclat 60 min', open_until: null, closed_since: '2027-01-04', period_starts_on: '2027-01-11',
 }
 
-function card(overrides: Partial<ProducerCandidature>, compensation = 'product') {
+function card(overrides: Partial<ProducerCandidature>, compensation = 'product', isAtFaceHome = false) {
   return mount(ProducerCandidatureCard, {
     props: {
       candidature: {
@@ -21,6 +21,7 @@ function card(overrides: Partial<ProducerCandidature>, compensation = 'product')
       } as ProducerCandidature,
       isUgcMission: true,
       ugcCompensationType: compensation,
+      isAtFaceHome,
     },
     global: { stubs: { RouterLink: { template: '<a><slot /></a>', props: ['to'] }, Teleport: true } },
   })
@@ -82,6 +83,14 @@ describe('ProducerCandidatureCard : libérer une place prestation (#337)', () =>
 
     expect(wrapper.emitted('release')).toEqual([['cand-1']])
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('période commencée, à domicile : la Face n’a pas à venir', () => {
+    const wrapper = card({ release: null, release_period_started: { starts_on: '2027-01-11', ends_on: '2027-02-09', closes_on: '2027-02-12' } }, 'product', true)
+
+    expect(plain(wrapper.get('[data-testid="release-period-started"]').text())).toBe(
+      'La période a commencé le 11 janvier : cette place ne peut plus être libérée. Si aucun passage n’est confirmé, la place est fermée le 12 février.',
+    )
   })
 
   it('période commencée : la raison remplace le bouton', () => {

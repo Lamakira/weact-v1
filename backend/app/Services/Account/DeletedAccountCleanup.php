@@ -10,8 +10,8 @@ use App\Enums\EscrowStatus;
 use App\Enums\FaceSubscriptionStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
 use App\Enums\PrestationLocation;
-use App\Enums\UgcDisputeStatus;
 use App\Enums\UgcRefundReason;
 use App\Models\Booking;
 use App\Models\Candidature;
@@ -72,7 +72,7 @@ final class DeletedAccountCleanup
                 ->whereIn('status', [CandidatureStatus::Accepted->value, CandidatureStatus::Confirmed->value])
                 ->whereHas('mission', fn ($q) => $q->where('type_mission', MissionType::Ugc->value))
                 ->dealNotStarted()
-                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value))
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->scopes('open'))
                 ->get()
                 ->each(fn (Candidature $candidature) => $this->safely($candidature, fn () => $this->freePlace($candidature)));
 
@@ -115,7 +115,7 @@ final class DeletedAccountCleanup
                 ->whereIn('status', [CandidatureStatus::Accepted->value, CandidatureStatus::Confirmed->value])
                 ->whereIn('mission_id', Mission::query()->where('producer_id', $user->userable_id)->offersPrestation()->select('id'))
                 ->dealNotStarted()
-                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->where('status', UgcDisputeStatus::Open->value))
+                ->whereDoesntHave('ugcDisputes', fn ($dispute) => $dispute->scopes('open'))
                 ->with('mission')
                 ->get()
                 ->each(fn (Candidature $candidature) => $this->safely($candidature, fn () => $this->freePlaceOfDeletedProducer($candidature)));
@@ -164,7 +164,7 @@ final class DeletedAccountCleanup
 
     private function freePlace(Candidature $candidature): bool
     {
-        if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, MissionPaymentService::FACE_ACCOUNT_DELETED, onlyIfNotStarted: true)) {
+        if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::FaceAccountDeleted, onlyIfNotStarted: true)) {
             return false;
         }
 
@@ -200,7 +200,7 @@ final class DeletedAccountCleanup
     /** Aucune sanction : la Face est prévenue avant de se déplacer. Un séquestre bloqué revient au Producteur. */
     private function freePlaceOfDeletedProducer(Candidature $candidature): bool
     {
-        if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, MissionPaymentService::PRODUCER_ACCOUNT_DELETED, onlyIfNotStarted: true, notify: false)) {
+        if (! $this->missionPayments->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::ProducerAccountDeleted, onlyIfNotStarted: true, notify: false)) {
             return false;
         }
 
@@ -223,8 +223,7 @@ final class DeletedAccountCleanup
                 'mission_id' => $mission->id,
                 'candidature_id' => $candidature->id,
                 'url' => "/face/missions/{$mission->uuid}",
-                'reason' => MissionPaymentService::PRODUCER_ACCOUNT_DELETED,
-            ],
+            ] + ($mission->isPrestation() ? [] : ['reason' => MissionPaymentService::PRODUCER_ACCOUNT_DELETED]),
         ]);
 
         return true;

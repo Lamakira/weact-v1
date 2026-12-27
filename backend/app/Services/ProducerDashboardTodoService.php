@@ -8,7 +8,6 @@ use App\Enums\AttendanceStatus;
 use App\Enums\BookingStatus;
 use App\Enums\CandidatureStatus;
 use App\Enums\CompensationType;
-use App\Enums\DeliverableKind;
 use App\Enums\DeliverableValidationStatus;
 use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
@@ -512,7 +511,7 @@ class ProducerDashboardTodoService
             return ["Valider {$count} vidéos", $mission->titre];
         }
 
-        $video = $deliverable->kind === DeliverableKind::Unboxing ? 'sur place' : $deliverable->kind->label();
+        $video = $deliverable->kind->afterVideo(prestation: true);
         $received = $deliverable->submitted_at === null ? '' : ' · Reçue le '.FrenchText::businessDay($deliverable->submitted_at);
 
         return ["Valider la vidéo {$video} ".FrenchText::of($this->faceName($place->face)), $mission->titre.$received];

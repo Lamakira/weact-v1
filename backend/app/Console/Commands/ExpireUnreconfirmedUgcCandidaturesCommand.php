@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Enums\CandidatureStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
 use App\Models\Candidature;
 use App\Services\MissionPaymentService;
 use Illuminate\Console\Command;
@@ -59,7 +60,7 @@ class ExpireUnreconfirmedUgcCandidaturesCommand extends Command
             // No-throw par candidature : une exception ne doit pas empoisonner le sweep
             // ni stopper les candidatures suivantes (cf. project_fedapay_webhook_no_throw).
             try {
-                if ($this->payments->unwindUgcCandidatureSlot($candidature, 'reconfirm_window_expired')) {
+                if ($this->payments->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::ReconfirmExpired)) {
                     $this->info("Unwound UGC candidature #{$candidature->id} — slot freed.");
                     $unwound++;
                 }

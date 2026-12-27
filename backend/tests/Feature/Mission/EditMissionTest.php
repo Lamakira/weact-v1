@@ -221,6 +221,29 @@ class EditMissionTest extends TestCase
             ->assertJsonPath('errors.date_limite_candidature.0', 'La date limite doit être dans le futur.');
     }
 
+    /** 23:30 UTC le 22 = 00:30 le 23 au Bénin : ni création ni modification n'accepte le jour qui a commencé. */
+    public function test_the_deadline_is_read_on_the_benin_calendar(): void
+    {
+        $this->travelTo('2026-12-22 23:30:00');
+        $requests = [
+            fn (array $data) => $this->actingAs($this->producerUser)->putJson("/api/v1/producer/missions/{$this->mission->uuid}", $data),
+            fn (array $data) => $this->actingAs($this->producerUser)->postJson('/api/v1/producer/missions', $data),
+        ];
+        $data = [...$this->getValidUpdateData(), 'date_tournage' => '2027-02-10'];
+
+        foreach ($requests as $send) {
+            $send([...$data, 'date_limite_candidature' => '2026-12-23'])->assertUnprocessable()
+                ->assertJsonValidationErrors(['date_limite_candidature' => 'La date limite doit être dans le futur.']);
+            $send([...$data, 'date_limite_candidature' => '2026-12-24'])->assertSuccessful();
+        }
+
+        // Clôture inchangée et passée : le tournage reste après aujourd'hui, au Bénin aussi.
+        $this->mission->update(['date_limite_candidature' => '2026-12-20']);
+        $kept = [...$data, 'date_limite_candidature' => '2026-12-20'];
+        $requests[0]([...$kept, 'date_tournage' => '2026-12-23'])->assertUnprocessable()->assertJsonValidationErrors(['date_tournage']);
+        $requests[0]([...$kept, 'date_tournage' => '2026-12-24'])->assertSuccessful();
+    }
+
     public function test_validation_error_for_date_tournage_before_date_limite(): void
     {
         $data = $this->getValidUpdateData();

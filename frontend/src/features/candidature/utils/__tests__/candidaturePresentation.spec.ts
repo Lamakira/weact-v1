@@ -26,7 +26,7 @@ describe('candidatureFacts', () => {
     expect(facts.map((f) => [f.label, f.value])).toEqual([
       ['Producteur', 'Abakar Mahamat'],
       ['Type', 'UGC · 2 vidéos'],
-      ['Vous recevez', 'Produit : crème Jolyderm'],
+      ['Vous recevez', 'Produit\u00A0: crème Jolyderm'],
       ['Prochaine étape', 'Expédition du produit'],
     ])
     expect(facts.every((f) => f.value.trim() !== '')).toBe(true)
@@ -36,7 +36,7 @@ describe('candidatureFacts', () => {
     const facts = candidatureFacts(makeCandidature({}, { ...ugcMission, type_compensation: 'hybrid', montant_remuneration: 25000 }))
     const receives = facts.find((f) => f.key === 'receives')!.value
 
-    expect(receives.startsWith('Produit : crème Jolyderm + 25')).toBe(true)
+    expect(receives.startsWith('Produit\u00A0: crème Jolyderm + 25')).toBe(true)
     expect(receives).toContain('F')
   })
 
@@ -51,7 +51,7 @@ describe('candidatureFacts', () => {
     const hybrid = { ...ugcMission, type_compensation: 'hybrid', montant_remuneration: 25000 }
     const receives = candidatureFacts(makeCandidature({ face_pay_returned: true }, hybrid)).find((f) => f.key === 'receives')!.value
 
-    expect(receives).toBe('Produit : crème Jolyderm (argent rendu au Producteur)')
+    expect(receives).toBe('Produit\u00A0: crème Jolyderm (argent rendu au Producteur)')
     expect(receives).not.toContain('25')
   })
 
@@ -65,7 +65,7 @@ describe('candidatureFacts', () => {
     const hybrid = { ...ugcMission, type_compensation: 'hybrid', montant_remuneration: 25000 }
     const receives = candidatureFacts(makeCandidature({ face_pay_returned: value }, hybrid)).find((f) => f.key === 'receives')!.value
 
-    expect(receives.startsWith('Produit : crème Jolyderm + 25')).toBe(true)
+    expect(receives.startsWith('Produit\u00A0: crème Jolyderm + 25')).toBe(true)
     expect(receives).not.toContain('rendu')
   })
 

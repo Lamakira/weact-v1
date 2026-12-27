@@ -80,7 +80,7 @@ class UgcDisputeController extends Controller
         $deal = $result['dispute']->owner;
         // Deal supprimé entre-temps : son litige n'existe plus pour personne.
         abort_if($deal === null, 404);
-        $this->loadForContext($deal);
+        UgcDisputeContextResource::loadDeal($deal);
         $context = UgcDisputeContextResource::forViewer($deal, $user);
 
         return match ($result['outcome']) {
@@ -112,7 +112,7 @@ class UgcDisputeController extends Controller
             UgcDisputeReason::from($request->string('reason')->toString()),
             $request->string('message')->toString(),
         );
-        $this->loadForContext($deal);
+        UgcDisputeContextResource::loadDeal($deal);
 
         if ($result['dispute'] === null) {
             return response()->json(
@@ -144,7 +144,7 @@ class UgcDisputeController extends Controller
             $request->string('message')->toString(),
             $photos,
         );
-        $this->loadForContext($deal);
+        UgcDisputeContextResource::loadDeal($deal);
 
         if ($result['dispute'] === null) {
             return response()->json(
@@ -204,7 +204,7 @@ class UgcDisputeController extends Controller
             null,
             $request->string('message')->toString(),
         );
-        $this->loadForContext($deal);
+        UgcDisputeContextResource::loadDeal($deal);
 
         if ($result['dispute'] === null) {
             return response()->json(
@@ -237,12 +237,6 @@ class UgcDisputeController extends Controller
                 ? 'Aucun produit n\'a encore été expédié pour ce deal.'
                 : "Ce deal est terminé\u{00A0}: son produit ne peut plus être signalé comme non reçu.",
         };
-    }
-
-    /** Le bloc lit l'envoi et les litiges, et la mission d'une place : elle dit si c'est une prestation. */
-    private function loadForContext(Booking|Candidature $deal): void
-    {
-        $deal->load($deal instanceof Candidature ? ['shipment', 'ugcDisputes', 'mission'] : ['shipment', 'ugcDisputes']);
     }
 
     private function reportableFrom(Booking|Candidature $deal): string

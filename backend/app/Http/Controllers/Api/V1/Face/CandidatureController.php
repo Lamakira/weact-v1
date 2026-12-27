@@ -11,6 +11,7 @@ use App\Enums\EscrowStatus;
 use App\Enums\MissionPaymentStatus;
 use App\Enums\MissionStatus;
 use App\Enums\MissionType;
+use App\Enums\PlaceClosedReason;
 use App\Enums\UgcTunnelStatus;
 use App\Events\UgcMissionDealAccepted;
 use App\Exceptions\SignatureCodeException;
@@ -476,7 +477,9 @@ class CandidatureController extends Controller
         // Verify candidature is accepted
         if ($candidature->status !== CandidatureStatus::Accepted) {
             return response()->json(ErrorCodes::InvalidStatus->envelope(
-                'Seules les candidatures acceptées peuvent être reconfirmées.'
+                $candidature->mission->isPrestation()
+                    ? 'Seule une place acceptée peut être confirmée.'
+                    : 'Seules les candidatures acceptées peuvent être reconfirmées.'
             ), 422);
         }
 
@@ -535,7 +538,9 @@ class CandidatureController extends Controller
 
         if ($confirmed === null) {
             return response()->json(ErrorCodes::InvalidStatus->envelope(
-                'Cette candidature a déjà été reconfirmée.'
+                $candidature->mission->isPrestation()
+                    ? 'Cette place n\'est plus à confirmer.'
+                    : 'Cette candidature a déjà été reconfirmée.'
             ), 422);
         }
 
@@ -619,7 +624,7 @@ class CandidatureController extends Controller
         $candidature->loadMissing('mission');
         if ($candidature->status === CandidatureStatus::Accepted
             && $candidature->mission?->type_compensation === CompensationType::Hybrid) {
-            app(MissionPaymentService::class)->unwindUgcCandidatureSlot($candidature, 'ugc_face_declined');
+            app(MissionPaymentService::class)->unwindUgcCandidatureSlot($candidature, PlaceClosedReason::FaceDeclined);
 
             return response()->json([
                 'message' => 'Candidature annulée — le producteur a été remboursé.',

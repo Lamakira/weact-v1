@@ -863,6 +863,7 @@ function goToEdit(): void {
                   :ugc-product-name="mission.nom_produit"
                   :is-prestation="isPrestation"
                   :prestation-ends-on="mission.validity_ends_on"
+                  :is-at-face-home="mission.prestation_location === 'at_face_home'"
                   :mission-montant-remuneration="mission.montant_remuneration"
                   :can-replace-freed-place="mission.can_replace_freed_place === true"
                   :mission-full="missionFull"

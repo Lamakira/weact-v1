@@ -52,7 +52,9 @@ import {
   UgcDamageReportDialog,
   activeUpload,
   uploadMessages,
+  verifiedProducerText,
   type UgcReportPayload,
+  formulaBesideUgc,
 } from '@/components/ugc'
 import type { UgcDamagePayload, UgcPrestationDisputePayload } from '@/components/ugc/ugcDispute'
 import { useCancelCandidature, useConfirmCandidature, useReconfirmCandidature } from '@/features/candidature/composables'
@@ -691,7 +693,7 @@ async function handleReconfirm(): Promise<void> {
     return
   }
 
-  toast.error(reconfirmError.value || 'Impossible de reconfirmer votre participation.')
+  toast.error(reconfirmError.value || (isPrestation.value ? 'Impossible de confirmer votre place.' : 'Impossible de reconfirmer votre participation.'))
 }
 
 /**
@@ -1010,7 +1012,7 @@ onMounted(() => {
             class="inline-flex items-center rounded-full bg-muted px-3 py-1 text-xs min-[376px]:text-sm font-medium text-muted-foreground"
             data-testid="ugc-compensation-tag"
           >
-            {{ mission.type_compensation_label }}
+            {{ formulaBesideUgc(mission.type_compensation_label) }}
           </span>
           <span
             v-if="isUgc && !isPrestation"
@@ -1024,7 +1026,7 @@ onMounted(() => {
           {{ mission.titre }}
         </h1>
         <p v-if="isPrestation" class="mt-1.5 text-xs min-[376px]:text-sm text-gray-500">
-          {{ producerName }} · Producteur vérifié
+          {{ producerName }} · {{ verifiedProducerText(true) }}
         </p>
         <p v-else class="mt-1.5 text-xs min-[376px]:text-sm text-gray-400">
           Publiée le {{ formatDate(mission.created_at) }} · {{ producerName }}
@@ -1286,7 +1288,7 @@ onMounted(() => {
               </div>
               <p v-if="isUgc" class="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary" data-testid="ugc-verified-producer">
                 <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
-                {{ isPrestation ? 'Producteur vérifié' : 'Producteur vérifié — dotation réglée via WeAct' }}
+                {{ verifiedProducerText(isPrestation) }}
               </p>
             </div>
           </div>
@@ -1401,6 +1403,7 @@ onMounted(() => {
         otherName: otherParty({ role: 'face', otherName: producerKnownName }).inline,
         deadlineAt: candidature?.ugc_dispute?.not_provided?.deadline_at ?? null,
         isPlace: true,
+        atHome: mission.prestation_location === 'at_face_home',
       }"
       :is-submitting="isReportingPrestation"
       :server-errors="prestationErrors"

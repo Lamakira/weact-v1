@@ -28,7 +28,7 @@ const isVisitMissed = computed(() => suspension.value?.reason === 'visit_not_con
 const missedPlace = computed(() => {
   const d = deal.value
   return isVisitMissed.value && d?.owner_kind === 'candidature' && d.validity_ends_on
-    ? { producerName: d.producer_name ?? '', validityEndsOn: d.validity_ends_on }
+    ? { producerName: d.producer_name ?? '', validityEndsOn: d.validity_ends_on, atHome: d.prestation_location === 'at_face_home' }
     : null
 })
 const isDealClosed = computed(() => isClosedByDispute.value || isVisitMissed.value)
@@ -124,6 +124,7 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
       <UgcPlaceAbsenceCard
         v-if="missedPlace"
         :producer-name="missedPlace.producerName"
+        :at-home="missedPlace.atHome"
         :validity-ends-on="missedPlace.validityEndsOn"
         :suspended-at="suspension.suspended_at"
         :reactivation-deadline="suspension.reactivation_deadline"
@@ -138,7 +139,7 @@ const supportMailto = `mailto:${import.meta.env.VITE_SUPPORT_EMAIL ?? 'contact@w
             <div class="flex-1 min-w-0">
               <h2 class="text-sm font-semibold text-red-800">Compte suspendu</h2>
               <p class="mt-1 text-sm text-red-700">
-                {{ isVisitMissed ? "Vous n'avez pas confirmé votre passage à temps." : 'Vous avez dépassé une deadline UGC.' }} Vos missions sont en pause.
+                {{ isVisitMissed ? "Vous n'avez pas confirmé votre passage à temps." : 'Vous avez dépassé une deadline UGC.' }}
               </p>
             </div>
           </div>

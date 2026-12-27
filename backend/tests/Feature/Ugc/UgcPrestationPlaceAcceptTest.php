@@ -6,13 +6,16 @@ namespace Tests\Feature\Ugc;
 
 use App\Enums\CandidatureStatus;
 use App\Enums\EscrowStatus;
+use App\Jobs\SendWebPush;
 use App\Mail\CandidatureAcceptedMail;
 use App\Mail\UgcDealAcceptedMail;
 use App\Models\Candidature;
 use App\Models\FaceSubscription;
 use App\Models\Mission;
 use App\Models\MissionPaymentCandidature;
+use App\Models\Notification;
 use App\Services\FedapayService;
+use App\Support\PrestationRenounceText;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -181,6 +184,75 @@ class UgcPrestationPlaceAcceptTest extends TestCase
 
             return true;
         });
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string, 3: string, 4: string}> formule, instant, lieu, message, phrase de l'e-mail
+     */
+    public static function placesToConfirm(): array
+    {
+        $inTime = "Candidature acceptée\u{00A0}: confirmez votre place avant le 24 décembre à 11:00. Vous pouvez renoncer sans sanction jusqu'au 29 décembre.";
+        $inTimeMail = "Vous pouvez renoncer sans sanction jusqu'au 29 décembre. Après cette date, sans passage confirmé, votre accès aux missions UGC est suspendu 7\u{00A0}jours.";
+        $late = "Confirmez votre place avant le 1er janvier à 11:00. Vous ne pourrez plus y renoncer sans sanction\u{00A0}: sans passage, UGC suspendu 7\u{00A0}jours.";
+
+        return [
+            'prestation seule, dans les temps' => ['prestation_only', '2026-12-22 10:00:00', 'on_site', $inTime, $inTimeMail],
+            'payante, dans les temps' => ['paid_prestation', '2026-12-22 10:00:00', 'on_site', $inTime, $inTimeMail],
+            'prestation seule, date passée' => ['prestation_only', '2026-12-30 10:00:00', 'on_site', $late,
+                "La date pour renoncer sans sanction était le 29 décembre. Si vous confirmez et ne venez pas avant le 5 janvier, votre accès aux missions UGC est suspendu 7\u{00A0}jours."],
+            'payante, date passée, à domicile' => ['paid_prestation', '2026-12-30 10:00:00', 'at_face_home', $late,
+                "La date pour renoncer sans sanction était le 29 décembre. Si vous confirmez votre place et qu'aucun passage n'est confirmé avant le 5 janvier, votre accès aux missions UGC est suspendu 7\u{00A0}jours."],
+        ];
+    }
+
+    /** Notification, push et e-mail : l'échéance pour confirmer, et jusqu'à quand renoncer (ou l'avertissement). */
+    #[DataProvider('placesToConfirm')]
+    public function test_the_retained_face_reads_both_dates_everywhere(string $form, string $now, string $location, string $message, string $email): void
+    {
+        config(['webpush.vapid.public_key' => 'k', 'webpush.vapid.private_key' => 'k']);
+        $this->faceUser->updatePushSubscription('https://updates.push.services.mozilla.com/face', 'k', 'a');
+        $candidature = $this->applied($this->makePrestationMission($form, $this->producer, ['prestation_location' => $location]));
+
+        $this->travelTo($now);
+        if ($form === 'paid_prestation') {
+            $this->paymentOpened($candidature, '9310');
+            $this->dispatchWebhook('transaction.approved', 9310, 'ref_ok', amount: 44000);
+        } else {
+            $this->accept($candidature)->assertOk();
+        }
+
+        $notice = Notification::query()->where('user_id', $this->faceUser->id)->where('type', 'candidature_accepted')->sole();
+        $this->assertSame($message, $notice->data['message']);
+        $this->assertStringNotContainsString('Rue 12.104', (string) json_encode($notice->data));
+        Queue::assertPushed(SendWebPush::class, fn (SendWebPush $push): bool => $push->userId === $this->faceUser->id && $push->payload['body'] === $message);
+
+        Mail::assertQueued(CandidatureAcceptedMail::class, function (CandidatureAcceptedMail $mail) use ($email): bool {
+            $html = html_entity_decode($mail->render());
+            $this->assertSame("Votre candidature a été acceptée\u{00A0}: confirmez votre place", $mail->envelope()->subject);
+            $this->assertStringContainsString($email, $html);
+            $this->assertStringContainsString('pour confirmer votre place, sinon elle sera libérée.', $html);
+            $this->assertStringNotContainsString('participation', $html);
+            $this->assertStringNotContainsString('Rue 12.104', $html);
+
+            return true;
+        });
+    }
+
+    /** Un push s'arrête à 140 caractères : même avec les mois les plus longs, aucune des deux dates n'est coupée. */
+    public function test_the_message_fits_in_a_push_whatever_the_dates(): void
+    {
+        $mission = $this->makePrestationMission('prestation_only', $this->producer, [
+            'validity_starts_on' => '2027-09-10', 'validity_ends_on' => '2027-09-30', 'date_limite_candidature' => '2027-09-23',
+        ]);
+        $candidature = $this->applied($mission);
+        foreach (['2027-09-21 10:00:00' => true, '2027-09-26 10:00:00' => false] as $now => $inTime) {
+            $this->travelTo($now);
+            $candidature->update(['status' => CandidatureStatus::Accepted, 'accepted_at' => now()]);
+            $message = (string) PrestationRenounceText::toConfirm($candidature);
+
+            $this->assertSame($inTime, str_contains($message, "jusqu'au 23 septembre"));
+            $this->assertLessThanOrEqual(139, mb_strlen($message), $message);
+        }
     }
 
     #[DataProvider('prestationPlaceForms')]

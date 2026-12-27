@@ -110,7 +110,7 @@ final class WhatsappAllowlist
         'ugc_place_closed_no_visit' => self::NOT_IN_SCOPE,
         'ugc_account_reactivated' => self::NOT_IN_SCOPE,
         'candidature_withdrawn_unavailable' => self::NOT_IN_SCOPE,
-        'ugc_face_suspended' => self::NOT_IN_SCOPE,
+        'ugc_video_not_delivered' => self::NOT_IN_SCOPE,
         'ugc_dispute_opened' => self::NOT_IN_SCOPE,
         'ugc_dispute_withdrawn' => self::NOT_IN_SCOPE,
         'ugc_dispute_resolved' => self::NOT_IN_SCOPE,

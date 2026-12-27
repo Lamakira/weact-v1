@@ -20,7 +20,7 @@ const OPTIONS: Array<{ value: PrestationLocation; label: string }> = [
 
 <template>
   <fieldset class="min-w-0" data-testid="prestation-location">
-    <legend class="mb-1.5 text-xs font-medium text-gray-600">Où se passe la prestation ?</legend>
+    <legend class="mb-1.5 text-xs font-medium text-gray-600">Où se passe la prestation&nbsp;?</legend>
     <div class="flex flex-wrap gap-2">
       <label
         v-for="option in OPTIONS"

@@ -27,7 +27,7 @@ describe('UgcEngagementModal, booking prestation', () => {
     const text = wrapper.text().replace(/\s+/g, ' ')
 
     expect(text).toContain('Prestation : Soin visage éclat')
-    expect(text).toContain('Prestation seule Aucun montant en argent : vous recevez la prestation (Soin visage éclat).')
+    expect(text).toContain('UGC prestation seule Aucun montant en argent : vous recevez la prestation (Soin visage éclat).')
     expect(text).toContain('Vous fixez le créneau avec Spa Lumière dans la conversation, ouverte dès que vous acceptez.')
     expect(text).toContain('Sur place, confirmez votre passage avec 1 ou 2 photos : le délai démarre.')
     expect(text).toContain('Vidéo sur place : à livrer sous 3 jours')
@@ -46,7 +46,7 @@ describe('UgcEngagementModal, booking prestation', () => {
     const text = read({ ...prestation, typeCompensation: 'hybrid', montantFaceRecoit: 36000 })
 
     expect(text).toContain('36 000 F CFAen plus de la prestation : Soin visage éclat')
-    expect(text).not.toContain('Prestation seule')
+    expect(text).not.toMatch(/prestation seule/i)
   })
 })
 

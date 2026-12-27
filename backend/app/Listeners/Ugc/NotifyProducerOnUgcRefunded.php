@@ -8,12 +8,19 @@ use App\Enums\UgcRefundReason;
 use App\Events\UgcCommissionRefunded;
 use App\Models\Mission;
 use App\Models\Notification;
+use App\Support\UgcPrestation;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 #[AsEventListener(event: UgcCommissionRefunded::class)]
 class NotifyProducerOnUgcRefunded
 {
+    /** Première phrase de la notification et de l'e-mail quand une mission prestation finit sans passage. */
+    public static function nobodyCame(Mission $mission): string
+    {
+        return (UgcPrestation::isAtFaceHome($mission) ? "Aucun passage n'a été confirmé" : "Aucune Face n'est venue")." pour « {$mission->titre} ».";
+    }
+
     /**
      * Notifie le Producteur que son remboursement a été crédité sur son
      * portefeuille WeAct (settlement wallet synchrone — story 2.6). Le montant
@@ -52,9 +59,9 @@ class NotifyProducerOnUgcRefunded
             $amountInt = $isMission ? (int) $owner->commission_ugc : ($event->credited ?? (int) $owner->montant_total_producteur);
             $amount = \App\Support\Money::format($amountInt);
             $message = match (true) {
-                $isMission && $owner->commission_refund_reason === UgcRefundReason::NoFaceCame => "Aucune Face n'est venue pour « {$owner->titre} ». Les {$amount} de commission sont crédités sur votre portefeuille WeAct. La mission est clôturée.",
+                $isMission && $owner->commission_refund_reason === UgcRefundReason::NoFaceCame => self::nobodyCame($owner)." Les {$amount} de commission sont crédités sur votre portefeuille WeAct. La mission est clôturée.",
                 $isMission => "Votre commission UGC de {$amount} a été créditée sur votre portefeuille WeAct.",
-                $owner->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry => "Paiement reçu après l'expiration de votre demande : le montant de {$amount} a été crédité sur votre wallet WeAct.",
+                $owner->commission_refund_reason === UgcRefundReason::CommissionPaidAfterExpiry => "Paiement reçu après l'expiration de votre demande : le montant de {$amount} a été crédité sur votre portefeuille WeAct.",
                 // Neutre : le Producteur n'apprend jamais que la Face est suspendue (décision PO 2026-11-12).
                 $owner->commission_refund_reason === UgcRefundReason::FaceSuspendedWithoutResume => "Votre booking UGC « {$owner->nom_produit} » est clos\u{00A0}: la Face n'a pas livré ses vidéos. {$amount} ont été crédités sur votre portefeuille WeAct.",
                 $owner->commission_refund_reason === UgcRefundReason::FaceDidNotShowUp => "Votre booking UGC « {$owner->nom_produit} » est clos\u{00A0}: la Face n'a pas confirmé son passage pendant la période de validité. {$amount} ont été crédités sur votre portefeuille WeAct.",

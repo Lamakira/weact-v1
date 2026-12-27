@@ -93,3 +93,34 @@ it('« Mes candidatures » : une place prestation n’attend jamais une expédit
 
   expect(candidatureNextStep(candidature)).toBe('Votre passage')
 })
+
+it('place à confirmer : toujours « confirmer », seule la pastille de la maquette dit « À reconfirmer » (#330)', () => {
+  const state = hub(null, '2027-01-05T10:00:00Z', { status: 'accepted', reconfirm_deadline: '2027-01-07T08:40:00Z' })
+
+  expect(state.pill.label).toBe('À reconfirmer')
+  expect(state.action).toMatchObject({ key: 'reconfirm', label: 'Confirmer ma place' })
+  expect(`${state.next.headline} ${state.next.text}`).not.toMatch(/reconfirm/i)
+  expect(candidatureNextStep({
+    status: 'accepted', status_label: 'Acceptée', mission: { type_compensation: 'product', ugc_nature: 'prestation' },
+  } as unknown as FaceCandidature)).toBe('Confirmer votre place')
+})
+
+describe('place prestation fermée (#330)', () => {
+  const place_closed = { title: 'Vous avez renoncé à votre place', text: 'Votre place est fermée depuis le 20 janvier. Aucune sanction ne s\'applique à votre compte.' }
+  const closed = (shipment: Partial<Shipment> | null) => hub(shipment, '2027-01-22T10:00:00Z', { status: 'cancelled', place_closed })
+
+  it('garde l’étape atteinte : passage attendu, vidéos en cours, ou place jamais confirmée', () => {
+    expect(current(closed(waiting))).toBe('Passage')
+    expect(current(closed(visited('suspended')))).toBe('Livrables')
+    expect(current(closed(null))).toBe('Reconfirmée')
+  })
+
+  it('reprend le titre et la raison du serveur', () => {
+    const state = closed(waiting)
+
+    expect(state.stopped).toBe(true)
+    expect(state.pill).toEqual({ tone: 'mute', label: 'Place fermée' })
+    expect(state.next).toMatchObject({ headline: place_closed.title, text: place_closed.text, who: 'Place fermée' })
+    expect(state.action.key).toBe('browse')
+  })
+})

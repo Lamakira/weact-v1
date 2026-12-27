@@ -36,6 +36,16 @@ function card(candidature: ProducerCandidature, isPrestation = true) {
 const plain = (text: string) => text.replace(/\s+/g, ' ')
 
 describe('ProducerCandidatureCard : passage confirmé', () => {
+  it('à domicile, le signalement ne dit pas que la Face devait venir', () => {
+    const candidature = place('1', {}, { ugc_dispute: { disputes: [], false_visit: { allowed: true, deadline_at: null, blocked_reason: null } } } as unknown as Partial<ProducerCandidature>)
+    const wrapper = mount(ProducerCandidatureCard, {
+      props: { candidature, isUgcMission: true, isPrestation: true, isAtFaceHome: true },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>', props: ['to'] }, Teleport: true } },
+    })
+
+    expect(plain(wrapper.get('[data-testid="ugc-false-visit-zone"]').text())).toContain('Le passage n’a pas eu lieu, ou ces photos ne viennent pas de votre prestation ?')
+  })
+
   it('dit quand la Face est passée, avec ses photos et les échéances des vidéos', () => {
     const wrapper = card(place('1'))
     const visit = wrapper.get('[data-testid="ugc-visit-confirmed-card"]')

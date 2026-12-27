@@ -52,7 +52,7 @@ function makeMission(overrides: Partial<Mission> = {}): Mission {
     type_mission_label: 'UGC',
     type_mission_autre: null,
     type_compensation: 'product',
-    type_compensation_label: 'Prestation seule',
+    type_compensation_label: 'UGC prestation seule',
     ugc_nature: 'prestation',
     nom_produit: 'Soin visage éclat 60 min',
     valeur_produit: 60000,
@@ -107,9 +107,10 @@ describe('FaceMissionDetailPage : mission prestation', () => {
   })
 
   it('montre la prestation, son lieu, sa période, ses livrables et les conditions d’image', async () => {
-    const text = plain(await mountPage())
+    const wrapper = await mountPage()
+    const text = plain(wrapper)
 
-    expect(text).toContain('Prestation seule')
+    expect(wrapper.get('[data-testid="ugc-compensation-tag"]').text()).toBe('Prestation seule')
     expect(text).toContain('Spa Lumière · Producteur vérifié')
     expect(text).toContain('Nettoyage, gommage, masque et massage du visage.')
     expect(text).toContain('Sur place · Cotonou, Haie Vive')

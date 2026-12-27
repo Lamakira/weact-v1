@@ -133,7 +133,7 @@ const ANALYTICS_PAYMENT_TYPES: Record<PaymentReturnKind, AnalyticsPaymentType> =
 }
 
 const LATE_CREDIT_MESSAGE =
-  "Paiement reçu après l'expiration de votre demande : le montant a été crédité sur votre wallet WeAct."
+  "Paiement reçu après l'expiration de votre demande : le montant a été crédité sur votre portefeuille WeAct."
 
 const BOOKING_DEAD_STATUSES: string[] = [
   BookingStatus.REFUSED,

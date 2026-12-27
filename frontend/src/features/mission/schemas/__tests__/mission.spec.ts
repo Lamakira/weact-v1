@@ -1,6 +1,6 @@
 import { afterAll, describe, it, expect, vi } from 'vitest'
 import { createMissionSchema, missionSchema } from '../mission'
-import { addDaysIso, toLocalIsoDate } from '@/lib/dates'
+import { addDaysIso, businessTodayIso } from '@/lib/dates'
 
 // Horloge figée à 0 h 30 au Bénin (23 h 30 UTC la veille) : l'heure où la date locale et la
 // date UTC divergent. Ces tests échouaient chaque nuit entre minuit et 1 h ; figés ici, ils
@@ -20,9 +20,9 @@ afterAll(() => {
  */
 
 // Dates futures cohérentes (tournage > limite > aujourd'hui) — calculées pour ne pas pourrir avec le temps.
-// En date LOCALE, comme le schéma (tomorrowIso) et le champ <input type="date"> : toISOString()
-// donnerait la date UTC, en retard d'un jour au Bénin entre minuit et 1 h.
-const futureDate = (daysAhead: number): string => addDaysIso(toLocalIsoDate(new Date()), daysAhead)
+// En date du Bénin, comme le schéma (tomorrowIso) : toISOString() donnerait la date UTC, en retard d'un
+// jour entre minuit et 1 h.
+const futureDate = (daysAhead: number): string => addDaysIso(businessTodayIso(), daysAhead)
 
 const baseStandard = {
   titre: 'Pub été',
@@ -49,6 +49,19 @@ const baseUgc = {
 /** True if a Zod issue exists on the given top-level field path. */
 const hasIssueOn = (result: ReturnType<typeof missionSchema.safeParse>, field: string): boolean =>
   !result.success && result.error.issues.some((i) => i.path[0] === field)
+
+describe('missionSchema, clôture jugée au jour du Bénin', () => {
+  it('refuse le jour qui a déjà commencé au Bénin, même depuis un navigateur en retard', () => {
+    // 00:30 le 8 au Bénin, 18:30 le 7 à New York.
+    vi.stubEnv('TZ', 'America/New_York')
+    const on = (day: string) =>
+      missionSchema.safeParse({ ...baseStandard, budget: 50000, date_limite_candidature: day, date_tournage: '2026-12-20' })
+
+    expect(hasIssueOn(on('2026-11-08'), 'date_limite_candidature')).toBe(true)
+    expect(on('2026-11-09').success).toBe(true)
+    vi.unstubAllEnvs()
+  })
+})
 
 describe('missionSchema — budget conditionnel (standard vs UGC)', () => {
   it('1. standard sans budget → échec sur "budget" (obligatoire)', () => {

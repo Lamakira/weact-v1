@@ -115,7 +115,7 @@ final class PushAllowlist
         'ugc_booking_closed_no_visit' => self::UGC,
         'ugc_place_closed_no_visit' => self::UGC,
         'ugc_account_reactivated' => self::UGC,
-        'ugc_face_suspended' => self::UGC,
+        'ugc_video_not_delivered' => self::UGC,
         'ugc_dispute_opened' => self::UGC,
         'ugc_dispute_withdrawn' => self::UGC,
         'ugc_dispute_resolved' => self::UGC,

@@ -64,7 +64,7 @@ class UgcDisputeController extends Controller
         $deal = $result['dispute']->owner;
         // Deal supprimé entre-temps : son litige n'existe plus pour personne.
         abort_if($deal === null, 404);
-        $this->loadForContext($deal);
+        UgcDisputeContextResource::loadDeal($deal);
         $context = UgcDisputeContextResource::forViewer($deal, $user);
         // Le passage d'une prestation se signale (#321), la réception d'un produit se conteste.
         $isContest = $result['dispute']->type === UgcDisputeType::ReceptionContested;
@@ -116,7 +116,7 @@ class UgcDisputeController extends Controller
         }
 
         return response()->json([
-            'data' => UgcDisputeContextResource::forViewer($this->loadForContext($deal), $request->user()),
+            'data' => UgcDisputeContextResource::forViewer(UgcDisputeContextResource::loadDeal($deal), $request->user()),
             'message' => 'Votre signalement est envoyé.',
         ], 201);
     }
@@ -144,15 +144,9 @@ class UgcDisputeController extends Controller
         }
 
         return response()->json([
-            'data' => UgcDisputeContextResource::forViewer($this->loadForContext($deal), $request->user()),
+            'data' => UgcDisputeContextResource::forViewer(UgcDisputeContextResource::loadDeal($deal), $request->user()),
             'message' => 'Votre contestation est envoyée.',
         ], 201);
-    }
-
-    /** Le bloc lit l'envoi et les litiges, et la mission d'une place : son Producteur, et si c'est une prestation. */
-    private function loadForContext(Booking|Candidature $deal): Booking|Candidature
-    {
-        return $deal->load($deal instanceof Candidature ? ['shipment', 'ugcDisputes', 'mission'] : ['shipment', 'ugcDisputes']);
     }
 
     private function falseVisitRefusalMessage(string $blockedReason): string

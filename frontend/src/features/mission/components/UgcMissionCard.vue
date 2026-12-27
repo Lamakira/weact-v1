@@ -3,7 +3,7 @@ import { formatMoney } from '@/utils/money'
 import { computed } from 'vue'
 import { Calendar, Lock, MapPin, Video } from 'lucide-vue-next'
 import StatusPill from '@/components/ugc/StatusPill.vue'
-import type { ProductPhoto } from '@/components/ugc'
+import { formulaBesideUgc, type ProductPhoto } from '@/components/ugc'
 import { formatPrestationPeriod } from '@/components/ugc/prestationPeriod'
 import MissionMarks from './MissionMarks.vue'
 import { isPrestationMission, type Mission, type UgcMissionTeaser } from '../types'
@@ -122,7 +122,7 @@ function handleClick(): void {
           v-if="item.type_compensation_label"
           class="inline-flex items-center rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-medium text-primary"
         >
-          {{ item.type_compensation_label }}
+          {{ formulaBesideUgc(item.type_compensation_label) }}
         </span>
       </div>
 
@@ -161,7 +161,7 @@ function handleClick(): void {
             v-if="item.type_compensation_label"
             class="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary"
           >
-            {{ item.type_compensation_label }}
+            {{ formulaBesideUgc(item.type_compensation_label) }}
           </span>
         </div>
         <p

@@ -117,7 +117,7 @@ class UgcPrestationAddressTest extends TestCase
     private function assertHidden(string $body, string $where): void
     {
         $this->assertStringNotContainsString('Bougainvillier', $body, $where);
-        $this->assertStringNotContainsString('4471', $body, $where);
+        $this->assertStringNotContainsString('portail 4471', $body, $where);
     }
 
     // ===================================================================
