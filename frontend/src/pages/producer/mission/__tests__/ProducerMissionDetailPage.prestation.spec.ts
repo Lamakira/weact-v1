@@ -75,6 +75,14 @@ describe('ProducerMissionDetailPage : mission prestation', () => {
     expect(wrapper.text()).toContain('Les passages sont en cours')
   })
 
+  it('période finie : plus de passages en cours, les vidéos restent attendues', async () => {
+    vi.setSystemTime(new Date('2027-02-09T23:00:00Z'))
+    const wrapper = await page(mission())
+
+    expect(wrapper.text()).toContain('Les Faces venues finissent de livrer leurs vidéos.')
+    expect(wrapper.text()).not.toContain('Les passages sont en cours')
+  })
+
   it('avant la période : la suite annonce le premier jour, pas des passages en cours', async () => {
     vi.setSystemTime(new Date('2027-01-10T22:59:59Z'))
     const before = await page(mission())

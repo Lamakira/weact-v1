@@ -1,6 +1,6 @@
 import { expiredPriceReviewReason, isExpiredPriceReview, isHeldForPriceReview } from '@/components/ugc/priceReview'
 import { prestationCommissionNote } from '@/components/ugc/prestationCommission'
-import { formatPrestationDay } from '@/components/ugc/prestationPeriod'
+import { PRESTATION_PERIOD_OVER_TITLE, formatPrestationDay, isPrestationPeriodOver } from '@/components/ugc/prestationPeriod'
 import { businessTodayIso, formatBusinessLastMoment } from '@/lib/dates'
 import { formatMoney } from '@/utils/money'
 import { getMissionActionState } from '../composables/missionActionState'
@@ -382,6 +382,13 @@ export function buildNextBlock(ctx: DetailContext): NextBlockContent {
     const validated = summary.ugc_deliverables?.validated ?? 0
     if (isPrestationMission(mission)) {
       const progress = validated > 0 ? `${validated} ${plural(validated, 'vidéo validée', 'vidéos validées')} pour l'instant. ` : ''
+      if (isPrestationPeriodOver(mission.validity_ends_on)) {
+        return block(
+          PRESTATION_PERIOD_OVER_TITLE,
+          `${progress}Les Faces venues finissent de livrer leurs vidéos. Suivez chaque place dans l'onglet Candidatures.`,
+          WHO_FACES,
+        )
+      }
       const startsOn = mission.validity_starts_on
       return block(
         startsOn && businessTodayIso() < startsOn
