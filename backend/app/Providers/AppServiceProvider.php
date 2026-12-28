@@ -11,7 +11,9 @@ use App\Models\PersonalAccessToken;
 use App\Observers\MissionObserver;
 use App\Observers\NotificationObserver;
 use App\Services\Mail\CurrentQueueJob;
+use App\Support\DeadlockRetryingRateLimiter;
 use Carbon\Carbon;
+use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
@@ -35,6 +37,13 @@ class AppServiceProvider extends ServiceProvider
         $this->app->extend('mail.manager', fn ($manager, $app) => new OutageAwareMailManager($app));
 
         $this->app->singleton(CurrentQueueJob::class);
+
+        // Limite de débit : réessaie sur interblocage MySQL au lieu de répondre 500.
+        // `extend` et non `singleton` : le fournisseur de cache du framework est différé et
+        // relierait la classe par-dessus une liaison posée ici.
+        $this->app->extend(CacheRateLimiter::class, fn ($limiter, $app) => new DeadlockRetryingRateLimiter(
+            $app->make('cache')->driver($app['config']->get('cache.limiter'))
+        ));
     }
 
     /**

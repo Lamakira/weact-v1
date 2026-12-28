@@ -7,7 +7,9 @@ namespace Tests\Feature\Auth;
 use App\Models\Admin;
 use App\Models\Face;
 use App\Models\User;
+use App\Support\DeadlockRetryingRateLimiter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
@@ -156,5 +158,13 @@ class NamedRateLimitersTest extends TestCase
             ->assertStatus(429);
 
         $this->postJson('/api/v1/admin/forgot-password', ['email' => 'admin@test.com'])->assertOk();
+    }
+
+    public function test_the_rate_limiter_retries_on_database_deadlocks(): void
+    {
+        $limiter = app(\Illuminate\Cache\RateLimiter::class);
+
+        $this->assertInstanceOf(DeadlockRetryingRateLimiter::class, $limiter);
+        $this->assertSame($limiter, RateLimiter::getFacadeRoot());
     }
 }
